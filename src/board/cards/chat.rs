@@ -160,7 +160,7 @@ fn question(s: &Molly, t: &Thread, c: &Card, h: f32, k: &Kit, mc: &MollyColors) 
     let ask = view::quick_answer(t, f32::INFINITY, k).filter(|ask| {
         let lines = |words: &str, font, w: f32| (rune::text::advance(words, font) / w * 1.15).ceil().max(1.0);
         let shown = ask.shown.as_deref().map_or(0.0, |shown| 18.0 * lines(shown, k.ty.mono, w - 2.0 * theme::GUTTER) + 3.0 * theme::GUTTER);
-        let wide: f32 = ask.choices.iter().map(|c| rune::text::advance(&c.label, k.ty.ui_medium) + 24.0 + theme::GUTTER).sum();
+        let wide: f32 = ask.choices.iter().filter(|c| !c.more).map(|c| rune::text::advance(&c.label, k.ty.ui_medium) + 24.0 + theme::GUTTER).sum();
         let words = if asked(&ask.headline) { 0.0 } else { 20.0 * lines(&ask.headline, k.ty.ui, w) + theme::GUTTER };
         let whole = tall + words + shown;
         let fits = wide <= w && LINES + whole <= h;

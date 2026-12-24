@@ -811,6 +811,10 @@ fn a_permission_is_given_from_the_line_only_when_the_line_says_all_of_it() {
     let quick = |rt: &Runtime<Molly>| shows(rt, "board-answer-allow") && shows(rt, "board-answer-deny");
     ask(&mut rt, "Bash", "bun run release", "", &once);
     assert!(quick(&rt) && !shows(&rt, "board-answer-always"), "a line has no room to say what a lasting rule covers");
+    click(&mut rt, "board-ask-more");
+    assert!(shows(&rt, "answer-always"), "the list behind the arrow has it, and says that");
+    rt.update(|s, _| s.overlay = None);
+    settle(&mut rt);
     assert!(shows(&rt, "board-reply") && !shows(&rt, "board-ask") && !shows(&rt, "board-reply-answer"));
     let said = |rt: &Runtime<Molly>| rt.elements().iter().filter_map(|e| e.text.clone()).any(|t| t.contains("bun run release"));
     assert!(said(&rt), "the command is there to read, whole");

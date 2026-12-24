@@ -62,6 +62,9 @@ fn less(a: [f32; 2], b: [f32; 2]) -> [f32; 2] { [a[0] - b[0], a[1] - b[1]] }
 fn unit(v: [f32; 2]) -> [f32; 2] { let far = v[0].hypot(v[1]); if far > 0.001 { [v[0] / far, v[1] / far] } else { [1.0, 0.0] } }
 fn middle([x, y, w, h]: [f32; 4]) -> [f32; 2] { [x + w / 2.0, y + h / 2.0] }
 
+/// The space between two cards, across and down. Less than none is how much they overlap.
+fn apart(a: [f32; 4], b: [f32; 4]) -> [f32; 2] { [0, 1].map(|i| (b[i] - (a[i] + a[i + 2])).max(a[i] - (b[i] + b[i + 2]))) }
+
 /// The middle of the side of `r` that `way` faces.
 fn side([x, y, w, h]: [f32; 4], way: [f32; 2]) -> [f32; 2] {
     let [mx, my] = middle([x, y, w, h]);
@@ -115,17 +118,9 @@ impl Wire {
             (Hold::Card(a) | Hold::Round(a), Hold::Card(b) | Hold::Round(b)) => (a, b),
         };
         let round = |hold| matches!(hold, Hold::Round(_));
-        // The space between them, across and down. Less than none is how much they overlap.
-        let apart = |i: usize| (b[i] - (a[i] + a[i + 2])).max(a[i] - (b[i] + b[i + 2]));
-        let (across, down) = (apart(0), apart(1));
+        let [across, down] = apart(a, b);
         let (ma, mb) = (middle(a), middle(b));
-        if across.max(down) < ROOM {
-            // Out of the side both have free, and back into it, so it never runs through their words.
-            let i = usize::from(across > down);
-            let past = (a[i] + a[i + 2]).max(b[i] + b[i + 2]) + AWAY + ((ma[1 - i] - mb[1 - i]).abs() * 0.5).clamp(ROUND[0], ROUND[1]);
-            let at = |r: [f32; 4], out: f32| if i == 0 { [out, middle(r)[1]] } else { [middle(r)[0], out] };
-            return Wire([at(a, a[i] + a[i + 2] + AWAY), at(a, past), at(b, past), at(b, b[i] + b[i + 2] + AWAY)]);
-        }
+        if across.max(down) < ROOM { return Wire::round(a, b, 1.0); }
         let way = if across >= down { [(mb[0] - ma[0]).signum(), 0.0] } else { [0.0, (mb[1] - ma[1]).signum()] };
         let (mut p, mut q) = (side(a, way), side(b, [-way[0], -way[1]]));
         let i = usize::from(way[0] != 0.0);
@@ -135,6 +130,27 @@ impl Wire {
         // Further where it has far to go sideways, so it still arrives straight.
         let out = (across.max(down) * 0.5).max(off.abs() * 0.3).clamp(REACH[0], REACH[1]);
         Wire([p, plus(p, way, out), plus(q, way, -out), q])
+    }
+
+    /// Round two cards that are too close for a line between them: out of the side both have free, and
+    /// back into it, so it never runs through their words. `way`: 1 round the right or the foot, -1 round
+    /// the left or the top.
+    fn round(a: [f32; 4], b: [f32; 4], way: f32) -> Wire {
+        let [across, down] = apart(a, b);
+        let i = usize::from(across > down);
+        let side = |r: [f32; 4]| if way > 0.0 { r[i] + r[i + 2] } else { r[i] };
+        let (ma, mb) = (middle(a), middle(b));
+        let furthest = if way > 0.0 { side(a).max(side(b)) } else { side(a).min(side(b)) };
+        let past = furthest + way * (AWAY + ((ma[1 - i] - mb[1 - i]).abs() * 0.5).clamp(ROUND[0], ROUND[1]));
+        let at = |mid: [f32; 2], out: f32| if i == 0 { [out, mid[1]] } else { [mid[0], out] };
+        Wire([at(ma, side(a) + way * AWAY), at(ma, past), at(mb, past), at(mb, side(b) + way * AWAY)])
+    }
+
+    /// The way round the other side, for a line that goes round two close cards.
+    pub fn other_way(from: Hold, to: Hold) -> Option<Wire> {
+        let (Hold::Card(a) | Hold::Round(a), Hold::Card(b) | Hold::Round(b)) = (from, to) else { return None };
+        let [across, down] = apart(a, b);
+        (across.max(down) < ROOM).then(|| Wire::round(a, b, -1.0))
     }
 
     /// The way along the sides it joins: 0 when it leaves them up or down, 1 when it does sideways.

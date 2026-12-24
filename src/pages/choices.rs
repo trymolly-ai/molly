@@ -193,7 +193,7 @@ pub(crate) fn answered(tool: &str, options: &[ApprovalOption], state: ApprovalSt
 }
 
 /// How wide the arrow on the main button is.
-const ARROW: f32 = 28.0;
+pub(crate) const ARROW: f32 = 28.0;
 
 /// The answers beside each other, the main one last, with an arrow to the ones that last. Up to
 /// three stand under each other where they don't fit in `room` with their words on one line.

@@ -1340,7 +1340,17 @@ impl Wires<'_> {
             End::At(p) => Some(wire::Hold::Point(p)),
             End::Card(id) => self.cards.get(&id).filter(|c| c.kind.takes_room()).map(|c| c.held_at(of(c))),
         };
-        Some(wire::Wire::between(find(from)?, find(to)?))
+        let (first, last) = (find(from)?, find(to)?);
+        let own = wire::Wire::between(first, last);
+        // Round two close cards it goes the way with the fewest others on it.
+        let Some(other) = wire::Wire::other_way(first, last) else { return Some(own) };
+        let over = |wire: &wire::Wire| {
+            let points: Vec<_> = wire.points().collect();
+            self.cards.values().filter(|c| c.kind.takes_room() && !c.kind.is_group() && ![from, to].contains(&End::Card(c.id)))
+                .filter(|c| wire::crosses(&points, of(c))).count()
+        };
+        let here = over(&own);
+        Some(if here > 0 && over(&other) < here { other } else { own })
     }
 }
 
@@ -1945,6 +1955,18 @@ mod tests {
         assert_eq!((runs(&b, on)[0][1], runs(&b, out)[0][0]), (22.0, 120.0));
         assert_eq!([out, down].map(|id| runs(&b, id)[3][0]), [520.0; 2]);
         assert_eq!([0, 3].map(|n| (runs(&b, up)[n][0] - 520.0).abs()), [BESIDE; 2]);
+    }
+
+    #[test]
+    fn an_arrow_round_two_close_cards_keeps_off_the_ones_beside_them() {
+        for (beside, x) in [("right", 260.0), ("left", -260.0)] {
+            let mut b = Board::default();
+            let [one, two, _] = [[0.0, 0.0], [0.0, 60.0], [x, 0.0]].map(|[x, y]| put(&mut b, Kind::note("n"), [x, y, 240.0, 50.0]));
+            put(&mut b, Kind::note("n"), [x, 60.0, 240.0, 50.0]);
+            let arrow = put(&mut b, Kind::Arrow { from: End::Card(one), to: End::Card(two), text: String::new(), heads: Heads::End }, [0.0; 4]);
+            let points: Vec<_> = b.wire(b.get(arrow).unwrap(), Card::rect).unwrap().points().collect();
+            for c in b.cards.iter().filter(|c| c.kind.takes_room()) { assert!(!wire::crosses(&points, c.rect()), "with cards on the {beside}: over {:?}", c.rect()); }
+        }
     }
 
     #[test]

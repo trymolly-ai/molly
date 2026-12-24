@@ -988,8 +988,8 @@ fn reply(s: &Molly, ui: &BoardUi, width: f32, k: &Kit, mc: &theme::MollyColors) 
         };
         let asked = ask.shown.map(|shown| text(shown).font(k.ty.mono).color(mc.text_muted).shrink_by(0.0));
         let id = t.id;
-        return Some(line(Some(dot), ask.headline, asked)
-            .child(choices::line(s, "board-answer", id, &ask.request, &ask.choices, None, f32::INFINITY, Molly::answer_approval, k, mc).w_fit().shrink_by(0.0)));
+        return Some(line(None, ask.headline, asked)
+            .child(choices::line(s, "board-answer", id, &ask.request, &ask.choices, Some(choices::At::Board(id)), f32::INFINITY, Molly::answer_on_board, k, mc).w_fit().shrink_by(0.0)));
     }
     if works {
         return Some(line(Some(rune_kit::Spinner::new().size(theme::ICON_ROW).build(k)), words, None));
@@ -1006,12 +1006,12 @@ pub(crate) struct Ask {
     pub headline: String,
     /// What it's for, when the headline doesn't say it.
     pub shown: Option<String>,
-    /// Not this time, or this once.
+    /// Not this time, or this once, and those that last, which go behind an arrow.
     pub choices: Vec<Choice>,
 }
 
-/// The question a chat waits on, when it's a permission with nothing left to read. Lasting rules,
-/// plans, changes and anything longer than the line are answered in the chat.
+/// The question a chat waits on, when it's a permission with nothing left to read. Plans,
+/// changes and anything longer than the line are answered in the chat.
 pub(crate) fn quick_answer(t: &Thread, room: f32, k: &Kit) -> Option<Ask> {
     let last = t.items.iter().rev().find(|i| matches!(i, Item::Approval { state: ApprovalState::Pending, .. }
         | Item::Form { state: crate::thread::FormState::Pending, .. } | Item::SignIn { done: false, .. }))?;
@@ -1025,9 +1025,10 @@ pub(crate) fn quick_answer(t: &Thread, room: f32, k: &Kit) -> Option<Ask> {
     let mut choices = choices::of(tool, summary, diffs, options);
     let once = |kind| choices.iter().find(|c| c.kind == kind).map(|c| c.id.clone());
     let (deny, allow) = (once(OptionKind::RejectOnce)?, once(OptionKind::AllowOnce)?);
-    choices.retain(|c| c.id == deny || c.id == allow);
+    choices.retain(|c| c.id == deny || c.id == allow || c.more);
     let wide = |words: &str, font| rune::text::advance(words, font).ceil();
-    let keys: f32 = choices.iter().map(|c| wide(&c.label, k.ty.ui_medium) + 24.0 + theme::GUTTER).sum();
+    let keys = choices.iter().filter(|c| !c.more).map(|c| wide(&c.label, k.ty.ui_medium) + 24.0 + theme::GUTTER).sum::<f32>()
+        + if choices.iter().any(|c| c.more) { choices::ARROW + 1.0 } else { 0.0 };
     let words = wide(&headline, k.ty.ui) + shown.as_deref().map_or(0.0, |shown| wide(shown, k.ty.mono) + theme::GUTTER);
     let fits = !shown.as_deref().is_some_and(|shown| shown.contains(['\n', '…']))
         && words + keys + 6.0 + 3.0 * theme::GUTTER <= room;
