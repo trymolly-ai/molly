@@ -192,7 +192,7 @@ fn answer(s: &Molly, key: BoardKey, c: &Card, chat: usize, t: Option<&Thread>, k
         let does = missing.map_or(if running { "Send next" } else { "Send" }, |missing| missing.act());
         Some(round(&format!("board-send-{id}"), does, &icons::SEND_ARROW, true, mc).on_press(move |s: &mut Molly| send(s, key, id)))
     } else if running {
-        Some(round(&format!("board-stop-{id}"), "Stop the agent", &icons::STOP, false, mc).on_press(move |s: &mut Molly| s.stop_turn(chat)))
+        Some(round(&format!("board-stop-{id}"), "Stop the agent", &icons::STOP, false, mc).on_press(move |s: &mut Molly| s.stop_chat(chat)))
     } else { None };
     let send = move |s: &mut Molly, _: &mut Tx| send(s, key, id);
     let nobody = || missing.and_then(|missing| missing.ask(false));

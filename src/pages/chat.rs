@@ -513,7 +513,7 @@ pub(crate) fn compact_composer(
     // The same box as the open chat's, on one line: the words, then its keys.
     let controls = row().key(format!("{prefix}-composer-keys")).h(ONE_LINE).pl(theme::GUTTER).pr(theme::GUTTER - theme::TRAY_INSET + 1.0).gap(4.0).center_y().shrink_by(0.0)
         .children(composer::acts_unasked(s, Some(thread)).map(|may| text(may).key(format!("{prefix}-permission")).font(k.ty.small).color(k.c.text_muted).pr(4.0)))
-        .children(busy.then(|| send_button::covered(tiny_key(format!("{prefix}-stop"), &icons::STOP, "Stop the agent", k, mc, move |s| s.stop_turn(id))
+        .children(busy.then(|| send_button::covered(tiny_key(format!("{prefix}-stop"), &icons::STOP, "Stop the agent", k, mc, move |s| s.stop_chat(id))
             .size(28.0, 28.0).radius(send_button::SIDE / 2.0).fill(mc.composer_pill), says, k)))
         .children((!busy || !empty).then_some(if passive { send.group_opacity(0.0, 1.0) } else { send }));
     // Its words start as far in as the open chat's, so nothing shifts as either is opened.

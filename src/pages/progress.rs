@@ -610,7 +610,7 @@ impl Look<'_> {
                 .children((wide && !unfolded && !h.doing.is_empty()).then(|| one_line(h.doing.clone()).font(k.ty.small).color(mc.text_dim).shrink().min_w(0.0))));
         // Pointing at one at work shows the key that stops it.
         let stop = match h.place {
-            Place::Chat(id) if stops => Some(super::chat::tiny_key(format!("progress-stop-{id}"), &icons::STOP, format!("Stop {}", h.title), k, mc, move |s| s.stop_turn(id))
+            Place::Chat(id) if stops => Some(super::chat::tiny_key(format!("progress-stop-{id}"), &icons::STOP, format!("Stop {}", h.title), k, mc, move |s| s.stop_chat(id))
                 .pin(None, Some((LINE_H - 24.0) / 2.0), Some(GAP + MARK / 2.0 - 12.0), None).group_opacity(0.0, 1.0)),
             _ => None,
         };

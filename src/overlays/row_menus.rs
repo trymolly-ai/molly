@@ -34,7 +34,7 @@ pub fn chat_items(s: &Molly, id: usize, from_header: bool, k: &Kit, mc: &theme::
         let shortcut = (s.active_thread == Some(id)).then(|| s.settings.keys.now("⌘.")).flatten();
         body = body.child(menu_row("chat-menu-stop", &icons::STOP, "Stop agent", shortcut, false, false, k, mc, move |s| {
             s.overlay = None;
-            s.stop_turn(id);
+            s.stop_chat(id);
         }));
     }
     body = body

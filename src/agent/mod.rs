@@ -2846,8 +2846,17 @@ impl Molly {
     /// Stops the active thread's running turn.
     pub fn stop_active_turn(&mut self) {
         if let Some(tid) = self.active_thread {
-            self.stop_turn(tid);
+            self.stop_chat(tid);
         }
+    }
+
+    /// Stop, as a person presses it on a chat: the agents it started in chats of their own stop too.
+    pub fn stop_chat(&mut self, thread_id: usize) {
+        // The chat first, so its agent doesn't go on from the news that they stopped.
+        self.stop_turn(thread_id);
+        let started: Vec<usize> = self.threads.iter()
+            .filter(|t| t.delegated_from == Some(thread_id) && self.turn_running(t.id)).map(|t| t.id).collect();
+        for id in started { self.stop_turn(id); }
     }
 
     /// Asks the thread's agent to stop its turn. Pressed again before the agent stops, or

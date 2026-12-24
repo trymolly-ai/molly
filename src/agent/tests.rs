@@ -1519,6 +1519,22 @@ fn a_dropped_connection_is_waited_out_and_the_work_goes_on_by_itself() {
 }
 
 #[test]
+fn stop_ends_the_chats_a_chat_started_too() {
+    let mut s = crate::tests::hermetic();
+    for id in 1..=4 {
+        let mut t = Thread::new(id, format!("Chat {id}"), None);
+        t.preparing = Some("Getting ready".into());
+        s.threads.push(t);
+    }
+    for (child, parent) in [(2, 1), (3, 1), (4, 3)] { s.threads[child - 1].delegated_from = Some(parent); }
+    s.threads[2].preparing = None;
+    s.active_thread = Some(1);
+    s.stop_active_turn();
+    let stopped = |s: &Molly| s.threads.iter().map(|t| matches!(t.items.last(), Some(Item::Notice { text, .. }) if text == "Stopped")).collect::<Vec<_>>();
+    assert_eq!(stopped(&s), [true, true, false, false], "its own, and not one that rests or another chat's");
+}
+
+#[test]
 fn a_wait_for_a_connection_ends_with_stop_a_quit_or_too_many_tries() {
     let dir = scratch("offline-end");
     let mut s = cut_off_agent(&dir);
