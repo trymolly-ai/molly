@@ -30,7 +30,9 @@ impl Underway {
     pub(super) fn begin(folder: &Path, cancel: Option<&Cancel>, deadline: Instant) -> Result<Underway, String> {
         let note = note_for(folder).ok_or("Its folder’s name has characters Molly can’t use.")?;
         loop {
-            if let Some(mut file) = take(&note).map_err(|e| format!("Molly can’t write in the folder it goes in. {e}"))? {
+            if let Some(mut file) =
+                take(&note).map_err(|e| format!("Molly can’t write in the folder it goes in. {e}"))?
+            {
                 let mut said = String::new();
                 let _ = file.read_to_string(&mut said);
                 return Ok(Underway { note, file, half_removed: said == REMOVING });
@@ -48,7 +50,9 @@ impl Underway {
     }
 
     /// What Git keeps open while it works.
-    pub(super) fn held(&self) -> std::io::Result<File> { self.file.try_clone() }
+    pub(super) fn held(&self) -> std::io::Result<File> {
+        self.file.try_clone()
+    }
 
     pub(super) fn done(self) {
         let Underway { note, file, .. } = self;

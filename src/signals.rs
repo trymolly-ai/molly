@@ -27,7 +27,9 @@ extern "C" fn told(_: libc::c_int) {
 pub fn on_stop(quit: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
     let (mut heard, tell) = UnixStream::pair()?;
     std::thread::Builder::new().name("molly-signals".into()).spawn(move || {
-        if heard.read_exact(&mut [0]).is_ok() { quit(); }
+        if heard.read_exact(&mut [0]).is_ok() {
+            quit();
+        }
     })?;
     tell.set_nonblocking(true)?;
     TOLD.store(tell.into_raw_fd(), Ordering::Relaxed);
@@ -37,7 +39,9 @@ pub fn on_stop(quit: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
         unsafe {
             let mut now: libc::sigaction = std::mem::zeroed();
             // One that was ignored on purpose (`nohup`) stays ignored.
-            if libc::sigaction(signal, std::ptr::null(), &mut now) != 0 || now.sa_sigaction != libc::SIG_DFL { continue; }
+            if libc::sigaction(signal, std::ptr::null(), &mut now) != 0 || now.sa_sigaction != libc::SIG_DFL {
+                continue;
+            }
             now.sa_sigaction = told as *const () as usize;
             now.sa_flags = libc::SA_RESETHAND | libc::SA_RESTART;
             libc::sigemptyset(&mut now.sa_mask);

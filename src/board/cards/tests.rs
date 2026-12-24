@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use rune::{Cx, Env, Ime, Key, KeyEvent, Mods, Runtime};
 
 use super::*;
-use crate::clock;
-use crate::thread::{Thread, ThreadStatus};
 use crate::board::model::{Board, MAX_TEXT};
 use crate::board::widget::Widget;
+use crate::clock;
 use crate::thread::{ApprovalOption, ApprovalState, Attachment, ContextKind, ContextRef, Item, OptionKind};
+use crate::thread::{Thread, ThreadStatus};
 
 thread_local! {
     static SCALE: Cell<f32> = const { Cell::new(1.0) };
@@ -22,10 +22,21 @@ fn page(s: &Molly, cx: &mut Cx<Molly>) -> El {
         streamer::begin(s, cx);
         let dark = cx.system_dark();
         let (k, mc) = (theme::kit(dark, true), theme::colors(dark));
-        let bare = BARE.with_borrow(|all| all.iter().enumerate().map(|(n, c)| {
-            let writing = s.boards.get(&None).and_then(|ui| ui.editing.as_ref()).filter(|(id, _)| *id == c.id).map(|(_, edit)| edit);
-            el().absolute(0.0, 0.0).child(col().key(format!("bare-{n}")).child(note(s, None, c, writing, MAX_H, &k, &mc)))
-        }).collect::<Vec<_>>());
+        let bare = BARE.with_borrow(|all| {
+            all.iter()
+                .enumerate()
+                .map(|(n, c)| {
+                    let writing = s
+                        .boards
+                        .get(&None)
+                        .and_then(|ui| ui.editing.as_ref())
+                        .filter(|(id, _)| *id == c.id)
+                        .map(|(_, edit)| edit);
+                    el().absolute(0.0, 0.0)
+                        .child(col().key(format!("bare-{n}")).child(note(s, None, c, writing, MAX_H, &k, &mc)))
+                })
+                .collect::<Vec<_>>()
+        });
         let selected = |id| s.boards.get(&None).is_some_and(|ui| ui.selected.contains(&id));
         let cards = if bare.is_empty() { s.new_board.cards.as_slice() } else { &[] }.iter().map(|c| {
             let look = Look { selected: selected(c.id), scale: SCALE.get(), ..Default::default() };
@@ -42,7 +53,9 @@ fn tell<R>(rt: &mut Runtime<Molly>, f: impl FnOnce(&mut Molly, &mut rune::Tx) ->
     out.expect("it ran")
 }
 
-fn showing(kinds: Vec<Kind>) -> Runtime<Molly> { with(crate::tests::hermetic(), kinds) }
+fn showing(kinds: Vec<Kind>) -> Runtime<Molly> {
+    with(crate::tests::hermetic(), kinds)
+}
 
 fn with(mut s: Molly, kinds: Vec<Kind>) -> Runtime<Molly> {
     SCALE.set(1.0);
@@ -62,15 +75,27 @@ fn with(mut s: Molly, kinds: Vec<Kind>) -> Runtime<Molly> {
 fn write_in(rt: &mut Runtime<Molly>, id: CardId) {
     rt.update(|s, _| start_editing(s, None, id));
     rt.frame(0.0);
-    rt.update(|s, tx| if let Some(key) = s.pending_focus.take() { tx.focus(key, false) });
+    rt.update(|s, tx| {
+        if let Some(key) = s.pending_focus.take() {
+            tx.focus(key, false)
+        }
+    });
     rt.frame(0.0);
-    assert!(rt.state.boards[&None].editing.as_ref().is_some_and(|(open, edit)| *open == id && edit.focused), "the caret is in {id}");
+    assert!(
+        rt.state.boards[&None].editing.as_ref().is_some_and(|(open, edit)| *open == id && edit.focused),
+        "the caret is in {id}"
+    );
 }
 
 /// Makes a note as a double click does: blank, and ready to write in.
 fn new_note(rt: &mut Runtime<Molly>) -> CardId {
     let id = tell(rt, |s, _| {
-        let id = s.edit_board(None, Author::You, "Add note", |b| b.add(Kind::note(""), [24.0, 400.0, 240.0, 44.0], Author::You)).flatten().unwrap();
+        let id = s
+            .edit_board(None, Author::You, "Add note", |b| {
+                b.add(Kind::note(""), [24.0, 400.0, 240.0, 44.0], Author::You)
+            })
+            .flatten()
+            .unwrap();
         s.boards.get_mut(&None).unwrap().fresh = Some(id);
         id
     });
@@ -83,11 +108,20 @@ fn press(rt: &mut Runtime<Molly>, key: Key, mods: Mods) {
     rt.frame(0.0);
 }
 
-fn type_in(rt: &mut Runtime<Molly>, words: &str) { press(rt, Key::Text(words.into()), Mods::default()); }
+fn type_in(rt: &mut Runtime<Molly>, words: &str) {
+    press(rt, Key::Text(words.into()), Mods::default());
+}
 
 /// Takes out all the words there are, as Select All and Delete do.
 fn empty(rt: &mut Runtime<Molly>) {
-    rt.update(|s, _| if let Some((_, edit)) = &mut s.boards.get_mut(&None).unwrap().editing { { let all = edit.text.len(); edit.set_selection(0, all) } });
+    rt.update(|s, _| {
+        if let Some((_, edit)) = &mut s.boards.get_mut(&None).unwrap().editing {
+            {
+                let all = edit.text.len();
+                edit.set_selection(0, all)
+            }
+        }
+    });
     rt.frame(0.0);
     press(rt, Key::Backspace, Mods::default());
 }
@@ -110,13 +144,23 @@ fn rect(rt: &Runtime<Molly>, key: &str) -> [f32; 4] {
 
 /// Where the text that shows `said` is.
 fn place_of(rt: &Runtime<Molly>, said: &str) -> [f32; 4] {
-    rt.elements().into_iter().find(|e| e.text.as_deref() == Some(said)).unwrap_or_else(|| panic!("{said:?} is drawn")).rect
+    rt.elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some(said))
+        .unwrap_or_else(|| panic!("{said:?} is drawn"))
+        .rect
 }
 
-fn drawn(rt: &Runtime<Molly>) -> Vec<String> { rt.elements().into_iter().filter(|e| !e.exiting).filter_map(|e| e.text).filter(|t| !t.is_empty()).collect() }
+fn drawn(rt: &Runtime<Molly>) -> Vec<String> {
+    rt.elements().into_iter().filter(|e| !e.exiting).filter_map(|e| e.text).filter(|t| !t.is_empty()).collect()
+}
 
 fn label_of(rt: &Runtime<Molly>, id: CardId) -> String {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&format!("board-card-{id}"))).and_then(|e| e.label).unwrap()
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(&format!("board-card-{id}")))
+        .and_then(|e| e.label)
+        .unwrap()
 }
 
 fn said(rt: &Runtime<Molly>, id: CardId) -> String {
@@ -127,18 +171,44 @@ fn said(rt: &Runtime<Molly>, id: CardId) -> String {
     }
 }
 
-fn steps(rt: &Runtime<Molly>) -> Vec<&'static str> { rt.state.boards[&None].history.steps().map(|s| s.what).collect() }
+fn steps(rt: &Runtime<Molly>) -> Vec<&'static str> {
+    rt.state.boards[&None].history.steps().map(|s| s.what).collect()
+}
 
-fn writing(rt: &Runtime<Molly>) -> bool { rt.state.boards[&None].editing.is_some() }
+fn writing(rt: &Runtime<Molly>) -> bool {
+    rt.state.boards[&None].editing.is_some()
+}
 
-fn only(rt: &Runtime<Molly>) -> CardId { rt.state.new_board.cards[0].id }
+fn only(rt: &Runtime<Molly>) -> CardId {
+    rt.state.new_board.cards[0].id
+}
 
-fn file(path: &str) -> Attachment { Attachment { path: path.into(), name: files::name(path).into(), image: None } }
+fn file(path: &str) -> Attachment {
+    Attachment { path: path.into(), name: files::name(path).into(), image: None }
+}
 
-fn about(title: &str) -> ContextRef { ContextRef { kind: ContextKind::Page, title: title.into(), source: "example.com".into(), body: String::new(), note: String::new(), picture: None } }
+fn about(title: &str) -> ContextRef {
+    ContextRef {
+        kind: ContextKind::Page,
+        title: title.into(),
+        source: "example.com".into(),
+        body: String::new(),
+        note: String::new(),
+        picture: None,
+    }
+}
 
 fn waits() -> Item {
-    Item::Approval { request_id: "r".into(), tool: "Bash".into(), summary: String::new(), detail: String::new(), state: ApprovalState::Pending, options: Vec::new(), diffs: Vec::new(), choice: None }
+    Item::Approval {
+        request_id: "r".into(),
+        tool: "Bash".into(),
+        summary: String::new(),
+        detail: String::new(),
+        state: ApprovalState::Pending,
+        options: Vec::new(),
+        diffs: Vec::new(),
+        choice: None,
+    }
 }
 
 /// A folder of its own, gone with the test.
@@ -151,11 +221,15 @@ impl Folder {
         Folder(dir)
     }
 
-    fn at(&self, name: &str) -> String { self.0.join(name).to_string_lossy().into_owned() }
+    fn at(&self, name: &str) -> String {
+        self.0.join(name).to_string_lossy().into_owned()
+    }
 }
 
 impl Drop for Folder {
-    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn awkward() -> Vec<String> {
@@ -187,8 +261,23 @@ fn notes(w: f32) -> Vec<Card> {
         files: (0..files).map(|n| file(&format!("/nowhere/notes {n}.txt"))).collect(),
         context: (0..context).map(|n| about(&format!("Page {n}"))).collect(),
     });
-    awkward().into_iter().map(Kind::note).chain([Kind::note("")]).chain(with).enumerate()
-        .map(|(n, kind)| Card { id: n as CardId + 1, x: 0.0, y: 0.0, w, h: 40.0, by: Author::You, tone: Default::default(), kind }).collect()
+    awkward()
+        .into_iter()
+        .map(Kind::note)
+        .chain([Kind::note("")])
+        .chain(with)
+        .enumerate()
+        .map(|(n, kind)| Card {
+            id: n as CardId + 1,
+            x: 0.0,
+            y: 0.0,
+            w,
+            h: 40.0,
+            by: Author::You,
+            tone: Default::default(),
+            kind,
+        })
+        .collect()
 }
 
 fn whole_height(c: &Card) -> f32 {
@@ -208,14 +297,19 @@ fn a_note_is_as_tall_as_it_says() {
         rt.frame(0.0);
         for (n, c) in all.iter().enumerate() {
             // An empty one draws nothing; its card is still a line tall.
-            if matches!(&c.kind, Kind::Note { text, files, context } if text.is_empty() && files.is_empty() && context.is_empty()) {
+            if matches!(&c.kind, Kind::Note { text, files, context } if text.is_empty() && files.is_empty() && context.is_empty())
+            {
                 assert_eq!(natural_height(&c.kind, w), Some(2.0 * PAD + 20.0));
                 continue;
             }
             let [_, _, wide, tall] = rect(&rt, &format!("bare-{n}"));
             let says = whole_height(c);
             // Past the tallest a card can be, the rest isn't drawn at all.
-            assert!((tall - says).abs() < 0.5 || tall.min(says) >= MAX_H, "note {n}, {w} wide: drawn {tall}, says {says}\n{:?}", c.kind);
+            assert!(
+                (tall - says).abs() < 0.5 || tall.min(says) >= MAX_H,
+                "note {n}, {w} wide: drawn {tall}, says {says}\n{:?}",
+                c.kind
+            );
             assert_eq!(natural_height(&c.kind, w), Some(says.clamp(MIN_H, MAX_H)));
             assert!((wide - w).abs() < 0.5, "note {n} is {wide} wide, not {w}");
         }
@@ -275,7 +369,8 @@ fn a_card_is_drawn_at_the_height_it_has() {
 
 #[test]
 fn words_stay_put_when_writing_starts_and_ends() {
-    let mut rt = showing(vec![Kind::note("Plain words that go on for long enough to wrap onto a second line.\n\nMore")]);
+    let mut rt =
+        showing(vec![Kind::note("Plain words that go on for long enough to wrap onto a second line.\n\nMore")]);
     let id = only(&rt);
     let text = said(&rt, id);
     let (before, card) = (place_of(&rt, &text), rect(&rt, &format!("board-card-{id}")));
@@ -283,7 +378,10 @@ fn words_stay_put_when_writing_starts_and_ends() {
     rt.settle_all();
     let (while_writing, field) = (place_of(&rt, &text), rect(&rt, &format!("board-card-{id}")));
     assert_eq!(before[..2], while_writing[..2]);
-    assert!((before[3] - while_writing[3]).abs() < 0.5 && (before[2] - while_writing[2]).abs() < 0.5, "{before:?} {while_writing:?}");
+    assert!(
+        (before[3] - while_writing[3]).abs() < 0.5 && (before[2] - while_writing[2]).abs() < 0.5,
+        "{before:?} {while_writing:?}"
+    );
     assert_eq!(card, field);
     press(&mut rt, Key::Escape, Mods::default());
     assert_eq!(place_of(&rt, &text), before);
@@ -311,7 +409,10 @@ fn a_card_grows_as_its_words_do() {
     assert_eq!(tall(&rt), 64.0);
     press(&mut rt, Key::Enter, Mods { cmd: true, ..Mods::default() });
     assert!(!writing(&rt));
-    assert_eq!((said(&rt, id).as_str(), rt.state.new_board.cards[0].h, steps(&rt)), ("One\nTwo", 64.0, vec!["Edit note"]));
+    assert_eq!(
+        (said(&rt, id).as_str(), rt.state.new_board.cards[0].h, steps(&rt)),
+        ("One\nTwo", 64.0, vec!["Edit note"])
+    );
 }
 
 #[test]
@@ -340,7 +441,9 @@ fn typing_is_one_step_of_undo() {
     assert!(!writing(&rt) && steps(&rt).is_empty());
 
     write_in(&mut rt, id);
-    for word in [" two", " three", "  \n\n"] { type_in(&mut rt, word); }
+    for word in [" two", " three", "  \n\n"] {
+        type_in(&mut rt, word);
+    }
     press(&mut rt, Key::Escape, Mods::default());
     assert_eq!((said(&rt, id).as_str(), steps(&rt)), ("One two three", vec!["Edit note"]));
     tell(&mut rt, |s, _| s.step_board(None, false));
@@ -407,7 +510,8 @@ fn marks_are_drawn_in_their_place_while_writing() {
         assert_eq!(ticks(&rt), before);
         (rt, id, before[0][0])
     };
-    let (.., right) = writing_in("خطة\n- عنصر أول طويل بما يكفي ليلتف على سطرين\n- [ ] مهمة\n    - [x] مهمة\n\n- [ ] مهمة");
+    let (.., right) =
+        writing_in("خطة\n- عنصر أول طويل بما يكفي ليلتف على سطرين\n- [ ] مهمة\n    - [x] مهمة\n\n- [ ] مهمة");
     let (mut rt, id, left) = writing_in(src);
     assert!(right > left + 150.0, "on the side its words start");
 
@@ -427,10 +531,12 @@ fn the_caret_goes_around_marks() {
     let (bare, shift) = (Mods::default(), Mods { shift: true, ..Mods::default() });
     let x = || (Key::Text("x".into()), bare);
     // On a Mac, Home goes to the start of the whole note, and ⌘← to the start of the line.
-    let line_start = |shift| if cfg!(target_os = "macos") {
-        (Key::Left, Mods { cmd: true, shift, ..Mods::default() })
-    } else {
-        (Key::Home, Mods { shift, ..Mods::default() })
+    let line_start = |shift| {
+        if cfg!(target_os = "macos") {
+            (Key::Left, Mods { cmd: true, shift, ..Mods::default() })
+        } else {
+            (Key::Home, Mods { shift, ..Mods::default() })
+        }
     };
     for (at, keys, then) in [
         (9, vec![line_start(false), x()], "one\n- x|two\n    - [ ] three\n> four"),
@@ -448,7 +554,9 @@ fn the_caret_goes_around_marks() {
         rt.update(|s, _| s.boards.get_mut(&None).unwrap().editing.as_mut().unwrap().1.set_selection(at, at));
         rt.frame(0.0);
         let pressed = format!("{keys:?} at {at}");
-        for (key, mods) in keys { press(&mut rt, key, mods); }
+        for (key, mods) in keys {
+            press(&mut rt, key, mods);
+        }
         let edit = &rt.state.boards[&None].editing.as_ref().unwrap().1;
         let (from, to) = edit.range();
         assert_eq!(format!("{}|{}", &edit.text[..from], &edit.text[to..]), then, "{pressed}");
@@ -492,7 +600,10 @@ fn a_page_pasted_keeps_its_format() {
     assert_eq!(steps(&rt).len(), 1);
     // The same on the board itself makes a note of it.
     tell(&mut rt, |s, tx| crate::board::input::paste(s, None, &copied(), None, tx));
-    assert_eq!(rt.state.new_board.cards.iter().filter_map(|c| c.kind.text()).next_back().map(String::as_str), Some("## Trip\n- Bags"));
+    assert_eq!(
+        rt.state.new_board.cards.iter().filter_map(|c| c.kind.text()).next_back().map(String::as_str),
+        Some("## Trip\n- Bags")
+    );
 }
 
 #[test]
@@ -501,7 +612,9 @@ fn a_new_note_left_empty_never_was() {
         let mut rt = showing(vec![Kind::note("Before")]);
         tell(&mut rt, |s, _| s.edit_board(None, Author::You, "Move", |b| b.cards[0].x += 8.0));
         let id = new_note(&mut rt);
-        if !words.is_empty() { type_in(&mut rt, words); }
+        if !words.is_empty() {
+            type_in(&mut rt, words);
+        }
         press(&mut rt, Key::Escape, Mods::default());
         assert!(rt.state.new_board.get(id).is_none() && !writing(&rt));
         assert_eq!(steps(&rt), ["Move"], "Undo takes back what came before it");
@@ -509,7 +622,11 @@ fn a_new_note_left_empty_never_was() {
     // The same when an agent did something meanwhile.
     let mut rt = showing(vec![]);
     let id = new_note(&mut rt);
-    let theirs = tell(&mut rt, |s, _| s.edit_board(None, Author::Agent, "Agent's changes", |b| b.add(Kind::note("Mine"), [0.0; 4], Author::Agent)).flatten().unwrap());
+    let theirs = tell(&mut rt, |s, _| {
+        s.edit_board(None, Author::Agent, "Agent's changes", |b| b.add(Kind::note("Mine"), [0.0; 4], Author::Agent))
+            .flatten()
+            .unwrap()
+    });
     press(&mut rt, Key::Escape, Mods::default());
     assert!(rt.state.new_board.get(id).is_none() && rt.state.new_board.get(theirs).is_some());
     assert_eq!(steps(&rt), ["Agent's changes"]);
@@ -517,7 +634,10 @@ fn a_new_note_left_empty_never_was() {
 
 #[test]
 fn a_note_emptied_goes_away_and_comes_back() {
-    let mut rt = showing(vec![Kind::note("Old"), Kind::Note { text: "With a file".into(), files: vec![file("/nowhere/a.txt")], context: Vec::new() }]);
+    let mut rt = showing(vec![
+        Kind::note("Old"),
+        Kind::Note { text: "With a file".into(), files: vec![file("/nowhere/a.txt")], context: Vec::new() },
+    ]);
     let ids: Vec<CardId> = rt.state.new_board.cards.iter().map(|c| c.id).collect();
     for &id in &ids {
         write_in(&mut rt, id);
@@ -527,7 +647,10 @@ fn a_note_emptied_goes_away_and_comes_back() {
     assert!(rt.state.new_board.get(ids[0]).is_none());
     assert_eq!(said(&rt, ids[1]), "", "its file still says something");
     assert_eq!(steps(&rt), ["Delete note", "Edit note"]);
-    rt.update(|s, _| { s.step_board(None, false); s.step_board(None, false); });
+    rt.update(|s, _| {
+        s.step_board(None, false);
+        s.step_board(None, false);
+    });
     assert_eq!((said(&rt, ids[0]).as_str(), said(&rt, ids[1]).as_str()), ("Old", "With a file"));
 }
 
@@ -559,9 +682,15 @@ fn a_press_somewhere_else_keeps_the_words() {
 
 #[test]
 fn what_an_agent_does_meanwhile_never_costs_the_persons_words() {
-    let set = |rt: &mut Runtime<Molly>, id, to: &'static str| tell(rt, |s, _| s.edit_board(None, Author::Agent, "Agent's changes", |b| {
-        if let Some(Kind::Note { text, .. }) = b.get_mut(id).map(|c| &mut c.kind) { *text = to.into(); }
-    }));
+    let set = |rt: &mut Runtime<Molly>, id, to: &'static str| {
+        tell(rt, |s, _| {
+            s.edit_board(None, Author::Agent, "Agent's changes", |b| {
+                if let Some(Kind::Note { text, .. }) = b.get_mut(id).map(|c| &mut c.kind) {
+                    *text = to.into();
+                }
+            })
+        })
+    };
     // Typed in: theirs is one Undo away.
     let mut rt = showing(vec![Kind::note("One")]);
     let id = only(&rt);
@@ -581,7 +710,9 @@ fn what_an_agent_does_meanwhile_never_costs_the_persons_words() {
     assert_eq!(said(&rt, id), "Theirs again");
 
     // Taken away: it stays while it's written in, and only it.
-    let remove = |rt: &mut Runtime<Molly>| tell(rt, |s, _| s.edit_board(None, Author::Agent, "Agent's changes", |b| b.cards.clear()));
+    let remove = |rt: &mut Runtime<Molly>| {
+        tell(rt, |s, _| s.edit_board(None, Author::Agent, "Agent's changes", |b| b.cards.clear()))
+    };
     let mut rt = showing(vec![Kind::note("Under"), Kind::note("One"), Kind::note("Over")]);
     let id = rt.state.new_board.cards[1].id;
     write_in(&mut rt, id);
@@ -626,7 +757,9 @@ fn a_note_holds_only_so_much() {
     let mut rt = showing(vec![Kind::note("x".repeat(MAX_TEXT - 2))]);
     let id = only(&rt);
     write_in(&mut rt, id);
-    for _ in 0..4 { type_in(&mut rt, "é"); }
+    for _ in 0..4 {
+        type_in(&mut rt, "é");
+    }
     press(&mut rt, Key::Escape, Mods::default());
     assert_eq!(said(&rt, id).chars().count(), MAX_TEXT);
 }
@@ -654,10 +787,16 @@ fn writing_in_what_isnt_written_does_nothing() {
     let mut rt = showing(vec![Kind::File { path: "/nowhere/a.txt".into() }, Kind::Chat { chat: 9 }]);
     let ids: Vec<CardId> = rt.state.new_board.cards.iter().map(|c| c.id).chain([999]).collect();
     for id in ids {
-        rt.update(|s, _| { start_editing(s, None, id); start_editing(s, Some(404), id); });
+        rt.update(|s, _| {
+            start_editing(s, None, id);
+            start_editing(s, Some(404), id);
+        });
         assert!(!writing(&rt) && rt.state.pending_focus.is_none());
     }
-    rt.update(|s, _| { finish_editing(s, None); finish_editing(s, Some(404)); });
+    rt.update(|s, _| {
+        finish_editing(s, None);
+        finish_editing(s, Some(404));
+    });
 }
 
 #[test]
@@ -668,8 +807,14 @@ fn a_tick_is_ticked_where_it_is() {
     assert!(w >= 24.0 && h >= 24.0 && x > 24.0 && y > 24.0);
     click_on(&mut rt, &format!("board-tick-{id}-1"));
     click_on(&mut rt, &format!("board-tick-{id}-2"));
-    assert_eq!((said(&rt, id).as_str(), steps(&rt)), ("To buy\n- [x] milk\n- [ ] eggs", vec!["Edit note", "Edit note"]));
-    rt.update(|s, _| { s.step_board(None, false); s.step_board(None, false); });
+    assert_eq!(
+        (said(&rt, id).as_str(), steps(&rt)),
+        ("To buy\n- [x] milk\n- [ ] eggs", vec!["Edit note", "Edit note"])
+    );
+    rt.update(|s, _| {
+        s.step_board(None, false);
+        s.step_board(None, false);
+    });
     assert_eq!(said(&rt, id), "To buy\r\n- [ ] milk\r\n- [x] eggs");
 }
 
@@ -694,14 +839,23 @@ fn hidden_addresses_stay_hidden_on_every_card() {
         Kind::File { path: format!("/home/{secret}/{secret}.txt") },
         Kind::Chat { chat: 7 },
         Kind::Group { title: format!("For {secret}") },
-        Kind::Note { text: String::new(), files: vec![file(&format!("/x/{secret}.txt"))], context: vec![about(secret)] },
+        Kind::Note {
+            text: String::new(),
+            files: vec![file(&format!("/x/{secret}.txt"))],
+            context: vec![about(secret)],
+        },
     ];
     let mut rt = with(s, kinds);
     for scale in [1.0, 0.2] {
         SCALE.set(scale);
         rt.update(|_, _| {});
         rt.frame(0.0);
-        let heard: Vec<_> = rt.elements().into_iter().filter(|e| e.role != "mark" && e.label.as_ref().is_some_and(|l| l.contains("@example"))).map(|e| (e.key, e.role, e.label)).collect();
+        let heard: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.role != "mark" && e.label.as_ref().is_some_and(|l| l.contains("@example")))
+            .map(|e| (e.key, e.role, e.label))
+            .collect();
         assert!(heard.is_empty(), "{scale}: {heard:?}");
         let tree = rt.accessibility_json().to_string();
         assert!(!tree.contains("@example"), "{scale}: {tree}");
@@ -710,7 +864,14 @@ fn hidden_addresses_stay_hidden_on_every_card() {
     SCALE.set(1.0);
     rt.update(|_, _| {});
     rt.frame(0.0);
-    let note = rt.state.new_board.cards.iter().find(|c| matches!(&c.kind, Kind::Note { text, .. } if !text.is_empty())).unwrap().id;
+    let note = rt
+        .state
+        .new_board
+        .cards
+        .iter()
+        .find(|c| matches!(&c.kind, Kind::Note { text, .. } if !text.is_empty()))
+        .unwrap()
+        .id;
     let id = streamer::id_of(&format!("board-new-{note}"), secret);
     let [x, y, w, h] = rect(&rt, &id);
     click(&mut rt, x + w / 2.0, y + h / 2.0);
@@ -724,7 +885,12 @@ fn hidden_addresses_stay_hidden_on_every_card() {
 fn a_chat_says_what_it_is_doing() {
     let mut s = crate::tests::hermetic();
     let now = clock::now();
-    let chat = |id, title: &str| { let mut t = Thread::new(id, title.into(), None); t.provider = "claude".into(); t.updated_at = now as u64; t };
+    let chat = |id, title: &str| {
+        let mut t = Thread::new(id, title.into(), None);
+        t.provider = "claude".into();
+        t.updated_at = now as u64;
+        t
+    };
     let mut asks = chat(1, "Asks");
     asks.status = ThreadStatus::Waiting;
     asks.push(waits());
@@ -743,7 +909,11 @@ fn a_chat_says_what_it_is_doing() {
         assert!(texts.iter().any(|t| t == words), "{words} in {texts:?}");
     }
     assert_eq!(rt.elements().iter().filter(|e| e.label.as_deref() == Some(Attention::Input.label())).count(), 1);
-    assert_eq!(rt.state.new_board.cards.iter().map(|c| c.h).collect::<Vec<_>>(), [160.0; 5], "each as tall as it was put there");
+    assert_eq!(
+        rt.state.new_board.cards.iter().map(|c| c.h).collect::<Vec<_>>(),
+        [160.0; 5],
+        "each as tall as it was put there"
+    );
     let ids: Vec<CardId> = rt.state.new_board.cards.iter().map(|c| c.id).collect();
     assert_eq!(label_of(&rt, ids[1]), "Chat: Works. Writing a reply · 3m");
     assert_eq!(label_of(&rt, ids[4]), "Deleted chat");
@@ -756,10 +926,24 @@ fn a_chats_card_asks_its_question_once() {
     chat.status = ThreadStatus::Waiting;
     let Item::Approval { mut summary, mut options, .. } = waits() else { unreachable!() };
     summary.push_str("cargo test");
-    options.extend([ApprovalOption::new("allow", "", OptionKind::AllowOnce), ApprovalOption::new("deny", "", OptionKind::RejectOnce)]);
-    chat.push(Item::Approval { request_id: "r".into(), tool: "Bash".into(), summary, detail: String::new(), state: ApprovalState::Pending, options, diffs: Vec::new(), choice: None });
+    options.extend([
+        ApprovalOption::new("allow", "", OptionKind::AllowOnce),
+        ApprovalOption::new("deny", "", OptionKind::RejectOnce),
+    ]);
+    chat.push(Item::Approval {
+        request_id: "r".into(),
+        tool: "Bash".into(),
+        summary,
+        detail: String::new(),
+        state: ApprovalState::Pending,
+        options,
+        diffs: Vec::new(),
+        choice: None,
+    });
     s.threads = vec![chat];
-    s.edit_board(None, Author::You, "Set up", |b| b.add(Kind::Chat { chat: 1 }, [24.0, 24.0, chat::SIZE[0], chat::SIZE[1]], Author::You));
+    s.edit_board(None, Author::You, "Set up", |b| {
+        b.add(Kind::Chat { chat: 1 }, [24.0, 24.0, chat::SIZE[0], chat::SIZE[1]], Author::You)
+    });
     let rt = with(s, Vec::new());
     let texts = drawn(&rt);
     assert_eq!(texts.iter().filter(|t| *t == "Run this command?").count(), 1, "{texts:?}");
@@ -790,11 +974,14 @@ fn a_file_that_goes_says_so_and_comes_back() {
     std::fs::write(&path, "one").unwrap();
     std::fs::create_dir(&folder).unwrap();
     let mut rt = showing(vec![
-        Kind::File { path: path.clone() }, Kind::File { path: folder.clone() },
+        Kind::File { path: path.clone() },
+        Kind::File { path: folder.clone() },
         Kind::Note { text: String::new(), files: vec![file(&path)], context: Vec::new() },
     ]);
     let says = |rt: &Runtime<Molly>, what: &str| drawn(rt).iter().filter(|t| t.starts_with(what)).count();
-    let places = |rt: &Runtime<Molly>| rt.state.new_board.cards.iter().map(|c| rect(rt, &format!("board-card-{}", c.id))).collect::<Vec<_>>();
+    let places = |rt: &Runtime<Molly>| {
+        rt.state.new_board.cards.iter().map(|c| rect(rt, &format!("board-card-{}", c.id))).collect::<Vec<_>>()
+    };
     look_again(&mut rt, 0.0);
     assert_eq!((says(&rt, "Missing"), says(&rt, "Folder"), says(&rt, "plan.txt")), (0, 1, 2));
     let before = places(&rt);
@@ -844,10 +1031,15 @@ fn a_picture_shows_itself_and_follows_the_file() {
 /// Draws until `done`, while pictures load on their own threads. One that lands after the frame
 /// that asked for it isn't up yet, so it's drawn once more.
 fn until(rt: &mut Runtime<Molly>, done: impl Fn(&Runtime<Molly>) -> bool) {
-    let draw = |rt: &mut Runtime<Molly>| { tell(rt, |s, _| s.sync_pictures()); rt.frame(0.0); };
+    let draw = |rt: &mut Runtime<Molly>| {
+        tell(rt, |s, _| s.sync_pictures());
+        rt.frame(0.0);
+    };
     for _ in 0..300 {
         draw(rt);
-        if done(rt) { return draw(rt); }
+        if done(rt) {
+            return draw(rt);
+        }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     panic!("it never came");
@@ -861,16 +1053,27 @@ fn from_far_away_a_card_is_its_first_line_or_plain_paper() {
     asks.push(waits());
     s.threads = vec![asks, Thread::new(2, "Rests".into(), None)];
     let only_files = Kind::Note { text: String::new(), files: vec![file("/nowhere/a.txt")], context: Vec::new() };
-    let mut rt = with(s, vec![
-        Kind::note("# Launch\n- one\n- two\n- three\n- four"), Kind::note("Hi"), Kind::Group { title: "Ideas".into() },
-        Kind::Chat { chat: 1 }, Kind::Chat { chat: 2 }, only_files, Kind::note(""),
-    ]);
+    let mut rt = with(
+        s,
+        vec![
+            Kind::note("# Launch\n- one\n- two\n- three\n- four"),
+            Kind::note("Hi"),
+            Kind::Group { title: "Ideas".into() },
+            Kind::Chat { chat: 1 },
+            Kind::Chat { chat: 2 },
+            only_files,
+            Kind::note(""),
+        ],
+    );
     for scale in [0.44, 0.3, 0.2, 0.1, 0.02] {
         SCALE.set(scale);
         rt.update(|_, _| {});
         rt.frame(0.0);
         let texts = drawn(&rt);
-        assert!(texts.iter().all(|t| ["Launch", "Hi", "Ideas", "Asks", "Rests", "a.txt"].contains(&t.as_str())), "{scale}: {texts:?}");
+        assert!(
+            texts.iter().all(|t| ["Launch", "Hi", "Ideas", "Asks", "Rests", "a.txt"].contains(&t.as_str())),
+            "{scale}: {texts:?}"
+        );
         // Whole words, or the pointer has them.
         let asked: Vec<String> = rt.elements().into_iter().filter(|e| !e.exiting).filter_map(|e| e.help).collect();
         for said in ["Launch", "Hi", "Asks", "Rests", "a.txt"] {
@@ -878,7 +1081,11 @@ fn from_far_away_a_card_is_its_first_line_or_plain_paper() {
             assert!(whole || asked.iter().any(|t| t.contains(said)), "{scale}: {said} in {texts:?} or {asked:?}");
             assert!(whole || scale < 0.2, "{scale}: {said} in {texts:?}");
         }
-        let dots = rt.elements().into_iter().filter(|e| !e.exiting && e.label.as_deref() == Some(Attention::Input.label())).count();
+        let dots = rt
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.label.as_deref() == Some(Attention::Input.label()))
+            .count();
         assert_eq!(dots, 1, "{scale}: the chat that waits still says so");
         for c in &rt.state.new_board.cards {
             let [_, _, w, h] = rect(&rt, &format!("board-card-{}", c.id));
@@ -893,10 +1100,18 @@ fn from_far_away_a_card_is_its_first_line_or_plain_paper() {
 fn a_card_can_be_named_and_read_aloud() {
     let mut s = crate::tests::hermetic();
     let mut b = Board::default();
-    let mut add = |kind| { let id = b.add(kind, [0.0, 0.0, 240.0, 80.0], Author::You).unwrap(); b.get(id).unwrap().clone() };
+    let mut add = |kind| {
+        let id = b.add(kind, [0.0, 0.0, 240.0, 80.0], Author::You).unwrap();
+        b.get(id).unwrap().clone()
+    };
     let long = add(Kind::note(format!("\n## {}", "word ".repeat(40))));
     let bare = add(Kind::Note { text: " ".into(), files: vec![file("/tmp/a b.txt")], context: vec![] });
-    let all = [add(Kind::note("")), add(Kind::File { path: "/tmp/shots/".into() }), add(Kind::Group { title: "  ".into() }), add(Kind::Widget(Widget::default()))];
+    let all = [
+        add(Kind::note("")),
+        add(Kind::File { path: "/tmp/shots/".into() }),
+        add(Kind::Group { title: "  ".into() }),
+        add(Kind::Widget(Widget::default())),
+    ];
     s.new_board = b;
     let name = title(&s, &long);
     assert!(name.starts_with("word word") && !name.contains('…') && name.chars().count() <= 80 && !name.contains('\n'));

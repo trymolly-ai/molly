@@ -26,7 +26,9 @@ pub(in crate::board) fn there(rt: &mut Runtime<Molly>) {
 pub(in crate::board) fn settle(rt: &mut Runtime<Molly>) {
     for _ in 0..2 {
         rt.update(|s, tx| {
-            if let Some(key) = s.pending_focus.take() { tx.focus(key, false); }
+            if let Some(key) = s.pending_focus.take() {
+                tx.focus(key, false);
+            }
             view::tick(s, tx);
         });
         rt.frame(0.0);
@@ -36,27 +38,48 @@ pub(in crate::board) fn settle(rt: &mut Runtime<Molly>) {
 /// Two chats, the first with `cards` on its open board. The board's 0,0 is well inside the page.
 pub(in crate::board) fn with(cards: Vec<(Kind, [f32; 4])>) -> Runtime<Molly> {
     let mut s = hermetic();
-    for (id, title) in [(1, "Launch"), (2, "Release notes")] { s.threads.push(Thread::new(id, title.into(), None)); }
+    for (id, title) in [(1, "Launch"), (2, "Release notes")] {
+        s.threads.push(Thread::new(id, title.into(), None));
+    }
     s.next_thread_id = 3;
     s.open_chat(1);
     let b = &mut s.threads[0].board;
     b.open = true;
-    for (kind, at) in cards { b.add(kind, at, Author::You).unwrap(); }
+    for (kind, at) in cards {
+        b.add(kind, at, Author::You).unwrap();
+    }
     b.tidy();
     b.view = Some(View { scale: 1.0, x: 400.0, y: 300.0 });
     runtime(s)
 }
 
 pub(in crate::board) fn notes(at: &[[f32; 2]]) -> Runtime<Molly> {
-    with(at.iter().enumerate().map(|(i, [x, y])| (Kind::note(format!("Note {}", i + 1)), [*x, *y, 240.0, 44.0])).collect())
+    with(
+        at.iter()
+            .enumerate()
+            .map(|(i, [x, y])| (Kind::note(format!("Note {}", i + 1)), [*x, *y, 240.0, 44.0]))
+            .collect(),
+    )
 }
 
-pub(in crate::board) fn ui(rt: &Runtime<Molly>) -> &BoardUi { &rt.state.boards[&rt.state.board_key()] }
-fn board(rt: &Runtime<Molly>) -> &Board { rt.state.board(rt.state.board_key()).unwrap() }
-fn place_of(rt: &Runtime<Molly>, id: CardId) -> [f32; 2] { board(rt).get(id).map(|c| [c.x, c.y]).unwrap_or_else(|| panic!("no card {id}")) }
-fn picked(rt: &Runtime<Molly>) -> Vec<CardId> { ui(rt).selected.iter().copied().collect() }
-fn steps(rt: &Runtime<Molly>) -> Vec<&'static str> { ui(rt).history.steps().map(|s| s.what).collect() }
-fn ids(rt: &Runtime<Molly>) -> Vec<CardId> { board(rt).cards.iter().map(|c| c.id).collect() }
+pub(in crate::board) fn ui(rt: &Runtime<Molly>) -> &BoardUi {
+    &rt.state.boards[&rt.state.board_key()]
+}
+fn board(rt: &Runtime<Molly>) -> &Board {
+    rt.state.board(rt.state.board_key()).unwrap()
+}
+fn place_of(rt: &Runtime<Molly>, id: CardId) -> [f32; 2] {
+    board(rt).get(id).map(|c| [c.x, c.y]).unwrap_or_else(|| panic!("no card {id}"))
+}
+fn picked(rt: &Runtime<Molly>) -> Vec<CardId> {
+    ui(rt).selected.iter().copied().collect()
+}
+fn steps(rt: &Runtime<Molly>) -> Vec<&'static str> {
+    ui(rt).history.steps().map(|s| s.what).collect()
+}
+fn ids(rt: &Runtime<Molly>) -> Vec<CardId> {
+    board(rt).cards.iter().map(|c| c.id).collect()
+}
 
 fn said(rt: &Runtime<Molly>, id: CardId) -> String {
     match &board(rt).get(id).unwrap().kind {
@@ -74,13 +97,23 @@ pub(in crate::board) fn at(rt: &Runtime<Molly>, x: f32, y: f32) -> (f32, f32) {
     (mid.0 - w / 2.0 + px, mid.1 - h / 2.0 + py)
 }
 
-fn hold(rt: &mut Runtime<Molly>, mods: Mods) { rt.physical_input(PhysicalInput::Modifiers(mods)); }
-fn shift() -> Mods { Mods { shift: true, ..Mods::default() } }
-fn cmd() -> Mods { Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() } }
-fn cmd_shift() -> Mods { Mods { shift: true, ..cmd() } }
+fn hold(rt: &mut Runtime<Molly>, mods: Mods) {
+    rt.physical_input(PhysicalInput::Modifiers(mods));
+}
+fn shift() -> Mods {
+    Mods { shift: true, ..Mods::default() }
+}
+fn cmd() -> Mods {
+    Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() }
+}
+fn cmd_shift() -> Mods {
+    Mods { shift: true, ..cmd() }
+}
 
 /// Past the time in which a second press makes a double one.
-fn pause(rt: &mut Runtime<Molly>) { rt.frame(1.0); }
+fn pause(rt: &mut Runtime<Molly>) {
+    rt.frame(1.0);
+}
 
 fn down(rt: &mut Runtime<Molly>, (x, y): (f32, f32)) {
     rt.pointer_down(x, y);
@@ -122,8 +155,12 @@ fn tap(rt: &mut Runtime<Molly>, key: Key, mods: Mods) {
     settle(rt);
 }
 
-fn letter(rt: &mut Runtime<Molly>, words: &str) { tap(rt, Key::Text(words.into()), Mods::default()); }
-fn command(rt: &mut Runtime<Molly>, c: char) { tap(rt, Key::Command(c), cmd()); }
+fn letter(rt: &mut Runtime<Molly>, words: &str) {
+    tap(rt, Key::Text(words.into()), Mods::default());
+}
+fn command(rt: &mut Runtime<Molly>, c: char) {
+    tap(rt, Key::Command(c), cmd());
+}
 
 fn focus_board(rt: &mut Runtime<Molly>) {
     rt.update(|_, tx| tx.focus(CANVAS, true));
@@ -151,7 +188,9 @@ pub(in crate::board) fn press_key(rt: &mut Runtime<Molly>, key: &str) {
 }
 
 fn agent(rt: &mut Runtime<Molly>, change: impl FnOnce(&mut Board)) {
-    rt.update(|s, _| { s.edit_board(Some(1), Author::Agent, "Edit", change); });
+    rt.update(|s, _| {
+        s.edit_board(Some(1), Author::Agent, "Edit", change);
+    });
     settle(rt);
 }
 
@@ -202,10 +241,23 @@ fn a_press_finds_the_front_card_and_its_sides() {
 
 #[test]
 fn pulling_a_side_keeps_the_side_across_from_it() {
-    let card = |kind, r: [f32; 4]| Card { id: 1, x: r[0], y: r[1], w: r[2], h: r[3], by: Author::You, tone: Default::default(), kind };
+    let card = |kind, r: [f32; 4]| Card {
+        id: 1,
+        x: r[0],
+        y: r[1],
+        w: r[2],
+        h: r[3],
+        by: Author::You,
+        tone: Default::default(),
+        kind,
+    };
     let note = card(Kind::note("One line"), NOTE);
     let natural = |w| cards::natural_height(&note.kind, w).unwrap();
-    assert_eq!(pulled(&note, [1, 0], [61.0, 500.0], false), [0.0, 0.0, 304.0, natural(304.0)], "on the grid, as tall as its words");
+    assert_eq!(
+        pulled(&note, [1, 0], [61.0, 500.0], false),
+        [0.0, 0.0, 304.0, natural(304.0)],
+        "on the grid, as tall as its words"
+    );
     assert_eq!(pulled(&note, [1, 0], [-900.0, 0.0], false)[2], MIN_W);
     assert_eq!(pulled(&note, [1, 0], [90_000.0, 0.0], false)[2], MAX_W);
     let [x, _, w, _] = pulled(&note, [-1, 0], [40.0, 0.0], false);
@@ -219,15 +271,26 @@ fn pulling_a_side_keeps_the_side_across_from_it() {
     assert_eq!(pulled(&group, [0, 1], [500.0, -900.0], false), [0.0, 0.0, 400.0, GROUP_HEAD + GAP]);
 
     let picture = card(Kind::File { path: "hero.png".into() }, [0.0, 0.0, 300.0, 200.0]);
-    for (side, by) in [([1, 0], [90.0, 0.0]), ([0, 1], [0.0, 90.0]), ([1, 1], [90.0, 10.0]), ([-1, -1], [-90.0, 4.0]), ([1, 1], [-9_000.0, -9_000.0]), ([1, 1], [9_000.0, 9_000.0])] {
+    for (side, by) in [
+        ([1, 0], [90.0, 0.0]),
+        ([0, 1], [0.0, 90.0]),
+        ([1, 1], [90.0, 10.0]),
+        ([-1, -1], [-90.0, 4.0]),
+        ([1, 1], [-9_000.0, -9_000.0]),
+        ([1, 1], [9_000.0, 9_000.0]),
+    ] {
         let [x, y, w, h] = pulled(&picture, side, by, false);
         assert!((w / h - 1.5).abs() < 0.01, "{side:?} {by:?} keeps its shape: {w} by {h}");
         assert!(w >= MIN_W && h >= MIN_H && w <= MAX_W && h <= MAX_H, "{w} by {h}");
-        if side[0] < 0 { assert!((x + w - 300.0).abs() < 0.01 && (y + h - 200.0).abs() < 0.01); }
+        if side[0] < 0 {
+            assert!((x + w - 300.0).abs() < 0.01 && (y + h - 200.0).abs() < 0.01);
+        }
     }
     // A panorama can't be both wide enough and tall enough by the usual limits.
     let strip = card(Kind::File { path: "wide.png".into() }, [0.0, 0.0, 1_600.0, 40.0]);
-    for by in [-3_000.0, 0.0, 3_000.0] { assert!(pulled(&strip, [1, 0], [by, 0.0], false).iter().all(|v| v.is_finite())); }
+    for by in [-3_000.0, 0.0, 3_000.0] {
+        assert!(pulled(&strip, [1, 0], [by, 0.0], false).iter().all(|v| v.is_finite()));
+    }
 }
 
 #[test]
@@ -243,7 +306,11 @@ fn cards_read_in_lines_with_what_a_group_holds_after_it() {
     ]);
     let all: BTreeSet<CardId> = ids(&rt).into_iter().collect();
     assert_eq!(reading_order(board(&rt), &all), [2, 1, 3, 4, 6, 5, 7]);
-    assert_eq!(reading_order(board(&rt), &BTreeSet::from([5, 6])), [6, 5], "without the group they stand by themselves");
+    assert_eq!(
+        reading_order(board(&rt), &BTreeSet::from([5, 6])),
+        [6, 5],
+        "without the group they stand by themselves"
+    );
     assert!(reading_order(board(&rt), &BTreeSet::new()).is_empty());
     assert!(reading_order(board(&rt), &BTreeSet::from([99])).is_empty());
 }
@@ -252,7 +319,10 @@ fn cards_read_in_lines_with_what_a_group_holds_after_it() {
 fn reading_order_names_every_card_once() {
     let mut b = Board::default();
     let mut n = 7u32;
-    let mut some = |most: u32| { n = n.wrapping_mul(1_103_515_245).wrapping_add(12_345); (n >> 16) % most };
+    let mut some = |most: u32| {
+        n = n.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (n >> 16) % most
+    };
     for _ in 0..200 {
         let kind = if some(5) == 0 { Kind::Group { title: String::new() } } else { Kind::note("x") };
         let at = [some(2_000) as f32, some(2_000) as f32, 120.0 + some(600) as f32, 60.0 + some(600) as f32];
@@ -276,7 +346,11 @@ fn everything_fits_above_the_chat_box_and_never_larger_than_life() {
     let [w, h] = ui.size.get();
     let place = |x: f32, y: f32| [w / 2.0 + (x - v.x) * v.scale, h / 2.0 + (y - v.y) * v.scale];
     let ([x0, y0], [x1, y1]) = (place(all[0], all[1]), place(all[0] + all[2], all[1] + all[3]));
-    assert!(x0 >= 24.0 && y0 >= 24.0 && x1 <= w - 24.0 && y1 <= h - ui.dock.get() - 24.0, "{x0} {y0} {x1} {y1} in {w} by {h}, box {}", ui.dock.get());
+    assert!(
+        x0 >= 24.0 && y0 >= 24.0 && x1 <= w - 24.0 && y1 <= h - ui.dock.get() - 24.0,
+        "{x0} {y0} {x1} {y1} in {w} by {h}, box {}",
+        ui.dock.get()
+    );
     assert!((x0 - (w - x1)).abs() < 0.5 && (y0 - (h - ui.dock.get() - y1)).abs() < 0.5, "in the middle of what's free");
 }
 
@@ -288,10 +362,16 @@ fn a_board_of_words_opens_large_enough_to_read() {
         let (ui, v) = (ui(&rt), first_view(&Board { view: None, ..board(&rt).clone() }, ui(&rt)));
         let [w, h] = ui.size.get();
         let (left, top) = (v.x - w / 2.0 / v.scale, v.y - h / 2.0 / v.scale);
-        (v, [left, top + view::TOOLS_FOOT / v.scale, w / v.scale, (h - view::TOOLS_FOOT - ui.dock.get()) / v.scale], fitting_all(board(&rt).cards.iter(), ui, 1.0).unwrap())
+        (
+            v,
+            [left, top + view::TOOLS_FOOT / v.scale, w / v.scale, (h - view::TOOLS_FOOT - ui.dock.get()) / v.scale],
+            fitting_all(board(&rt).cards.iter(), ui, 1.0).unwrap(),
+        )
     };
     let note = |x: f32, y: f32| (Kind::note("Read me"), [x, y, 240.0, 44.0]);
-    let whole = |seen: [f32; 4], [x, y]: [f32; 2]| model::contains(seen, [x, y]) && model::contains(seen, [x + 240.0, y + 44.0]);
+    let whole = |seen: [f32; 4], [x, y]: [f32; 2]| {
+        model::contains(seen, [x, y]) && model::contains(seen, [x + 240.0, y + 44.0])
+    };
 
     let (v, _, all) = opened(vec![note(0.0, 0.0), note(300.0, 0.0)]);
     assert_eq!(v, all, "a small board shows whole");
@@ -300,7 +380,8 @@ fn a_board_of_words_opens_large_enough_to_read() {
     assert!(whole(seen, [0.0, 0.0]) && whole(seen, [0.0, 100.0]), "from its beginning: {seen:?}");
     let (v, seen, _) = opened(vec![note(3_000.0, 0.0), note(2_000.0, 1_500.0), note(0.0, 4_000.0)]);
     assert!(v.scale == READS && whole(seen, [3_000.0, 0.0]), "never on an empty corner: {seen:?}");
-    let design = |x: f32| (Kind::Design { page: None, title: "Shop".into(), was: Vec::new() }, [x, 0.0, 1_280.0, 800.0]);
+    let design =
+        |x: f32| (Kind::Design { page: None, title: "Shop".into(), was: Vec::new() }, [x, 0.0, 1_280.0, 800.0]);
     let (v, _, all) = opened(vec![design(0.0), design(1_400.0), note(0.0, 900.0)]);
     assert_eq!(v, all, "designs are looked at");
 }
@@ -308,7 +389,8 @@ fn a_board_of_words_opens_large_enough_to_read() {
 #[test]
 fn a_designs_name_is_clear_of_the_header_when_everything_fits() {
     let name = crate::board::cards::design::NAME_H;
-    let mut rt = with(vec![(Kind::Design { page: None, title: "Tides".into(), was: Vec::new() }, [0.0, 0.0, 1_280.0, 800.0])]);
+    let mut rt =
+        with(vec![(Kind::Design { page: None, title: "Tides".into(), was: Vec::new() }, [0.0, 0.0, 1_280.0, 800.0])]);
     for size in [[540.0, 460.0], [1_200.0, 700.0], [2_400.0, 700.0]] {
         let ui = ui(&rt);
         ui.size.set(size);
@@ -318,7 +400,9 @@ fn a_designs_name_is_clear_of_the_header_when_everything_fits() {
         assert!(top(800.0) <= size[1] - ui.dock.get(), "{size:?}");
     }
     // Under something else its name takes no room of its own.
-    rt.update(|s, _| { s.edit_board(Some(1), Author::You, "Add", |b| b.add(Kind::note("n"), [0.0, -200.0, 240.0, 44.0], Author::You)); });
+    rt.update(|s, _| {
+        s.edit_board(Some(1), Author::You, "Add", |b| b.add(Kind::note("n"), [0.0, -200.0, 240.0, 44.0], Author::You));
+    });
     let ui = ui(&rt);
     assert_eq!(fitting_all(board(&rt).cards.iter(), ui, 1.0), board(&rt).bounds().map(|all| fitting(all, ui)));
 }
@@ -327,7 +411,10 @@ fn a_designs_name_is_clear_of_the_header_when_everything_fits() {
 fn a_designs_name_is_never_written_over_whats_above_it() {
     let design = |title: &str| Kind::Design { page: None, title: title.into(), was: Vec::new() };
     let mut rt = with(vec![(design("Shop"), [0.0, 0.0, 600.0, 400.0]), (design("Cart"), [0.0, 444.0, 600.0, 400.0])]);
-    let look = |rt: &mut Runtime<Molly>, scale: f32| { rt.update(|s, tx| s.boards.get_mut(&Some(1)).unwrap().look(View { scale, x: 300.0, y: 422.0 }, tx)); settle(rt); };
+    let look = |rt: &mut Runtime<Molly>, scale: f32| {
+        rt.update(|s, tx| s.boards.get_mut(&Some(1)).unwrap().look(View { scale, x: 300.0, y: 422.0 }, tx));
+        settle(rt);
+    };
     let press_name = |rt: &mut Runtime<Molly>, y: f32| {
         focus_board(rt);
         command(rt, 'a');
@@ -351,8 +438,10 @@ fn a_designs_name_is_never_written_over_whats_above_it() {
 
 #[test]
 fn a_count_says_what_it_counts() {
-    let card = |kind| Card { id: 1, x: 0.0, y: 0.0, w: 240.0, h: 40.0, by: Author::You, tone: Default::default(), kind };
-    let (note, file, hero) = (card(Kind::note("a")), card(Kind::File { path: "a.txt".into() }), card(Kind::File { path: "a.JPG".into() }));
+    let card =
+        |kind| Card { id: 1, x: 0.0, y: 0.0, w: 240.0, h: 40.0, by: Author::You, tone: Default::default(), kind };
+    let (note, file, hero) =
+        (card(Kind::note("a")), card(Kind::File { path: "a.txt".into() }), card(Kind::File { path: "a.JPG".into() }));
     assert_eq!(noun([&note]), "note");
     assert_eq!(noun([&note, &note]), "notes");
     assert_eq!(noun([&note, &file]), "things");
@@ -375,7 +464,10 @@ fn a_design_put_down_with_its_letter_hides_nothing() {
     let note = board(&rt).get(1).unwrap().rect();
     assert!(!overlaps(one.rect(), note), "{:?} over {note:?}", one.rect());
     // With room for it, it goes around the pointer.
-    rt.update(|s, tx| { s.step_board(Some(1), false); s.boards.get_mut(&Some(1)).unwrap().look(View { scale: 0.2, x: 0.0, y: 0.0 }, tx) });
+    rt.update(|s, tx| {
+        s.step_board(Some(1), false);
+        s.boards.get_mut(&Some(1)).unwrap().look(View { scale: 0.2, x: 0.0, y: 0.0 }, tx)
+    });
     settle(&mut rt);
     let two = put(&mut rt, 1_200.0, 1_000.0);
     let [x, y] = two.middle();
@@ -496,10 +588,16 @@ fn a_drag_moves_the_selection_once_and_lands_on_the_grid() {
     assert_eq!(ui(&rt).moved.get(), [32.0, 48.0]);
     assert!(rt.find("board-keys").is_none(), "the keys over the selection step aside");
     let built = rt.stats.rebuilds;
-    for i in 0..40 { to(&mut rt, (one.0 + 30.0 + i as f32, one.1 + 50.0)); }
+    for i in 0..40 {
+        to(&mut rt, (one.0 + 30.0 + i as f32, one.1 + 50.0));
+    }
     assert_eq!(rt.stats.rebuilds, built, "only what's in hand moves");
     up(&mut rt, (one.0 + 69.0, one.1 + 50.0));
-    assert_eq!([place_of(&rt, 1), place_of(&rt, 2), place_of(&rt, 3)], [[72.0, 48.0], [372.0, 52.0], [600.0, 0.0]], "the one in hand lands on the grid; the others keep their places to it");
+    assert_eq!(
+        [place_of(&rt, 1), place_of(&rt, 2), place_of(&rt, 3)],
+        [[72.0, 48.0], [372.0, 52.0], [600.0, 0.0]],
+        "the one in hand lands on the grid; the others keep their places to it"
+    );
     assert_eq!(steps(&rt), ["Move"]);
     assert_eq!(ui(&rt).moved.get(), [0.0; 2]);
     assert!(rt.find("board-keys").is_some());
@@ -522,7 +620,8 @@ fn what_is_dragged_goes_over_the_rest_and_lies_on_top_where_it_lands() {
     down(&mut rt, head);
     to(&mut rt, (head.0 + 200.0, head.1));
     to(&mut rt, (head.0 + 400.0, head.1));
-    let drawn: Vec<String> = rt.elements().into_iter().filter_map(|e| e.key).filter(|k| k.starts_with("board-place-")).collect();
+    let drawn: Vec<String> =
+        rt.elements().into_iter().filter_map(|e| e.key).filter(|k| k.starts_with("board-place-")).collect();
     assert_eq!(drawn, ["board-place-3", "board-place-1", "board-place-4", "board-place-2"]);
     up(&mut rt, (head.0 + 400.0, head.1));
     assert_eq!(ids(&rt), [3, 1, 4, 2]);
@@ -535,13 +634,17 @@ fn what_is_dragged_goes_over_the_rest_and_lies_on_top_where_it_lands() {
 
 #[test]
 fn a_drag_stops_at_even_gaps_and_marks_them() {
-    let marked = |rt: &Runtime<Molly>| ui(rt).guides.borrow().iter().filter(|[a, b]| (a[0] - b[0]).hypot(a[1] - b[1]) == EVEN).count() / 2;
+    let marked = |rt: &Runtime<Molly>| {
+        ui(rt).guides.borrow().iter().filter(|[a, b]| (a[0] - b[0]).hypot(a[1] - b[1]) == EVEN).count() / 2
+    };
     let carried = |others: &[[f32; 2]], to_there: [f32; 2]| {
         let mut rt = notes(&[others, &[[500.0, 420.0]]].concat());
         let from = at(&rt, 620.0, 442.0);
         let there = (from.0 + to_there[0] - 500.0, from.1 + to_there[1] - 420.0);
         down(&mut rt, from);
-        for p in [(from.0 - 30.0, from.1 - 30.0), there] { to(&mut rt, p); }
+        for p in [(from.0 - 30.0, from.1 - 30.0), there] {
+            to(&mut rt, p);
+        }
         let marks = marked(&rt);
         up(&mut rt, there);
         assert!(ui(&rt).guides.borrow().is_empty(), "they go with the drag");
@@ -560,14 +663,18 @@ fn dragging_leaves_no_stale_picture() {
     let one = at(&rt, 100.0, 20.0);
     pause(&mut rt);
     down(&mut rt, one);
-    for i in 0..60 { to(&mut rt, (one.0 + 3.0 * i as f32, one.1 + 2.0 * i as f32)); }
+    for i in 0..60 {
+        to(&mut rt, (one.0 + 3.0 * i as f32, one.1 + 2.0 * i as f32));
+    }
     up(&mut rt, (one.0 + 180.0, one.1 + 120.0));
     let (x, y) = at(&rt, 700.0, 400.0);
     for i in 0..60 {
         rt.wheel_xy(x, y, if i % 2 == 0 { 6.0 } else { -4.0 }, 3.0);
         rt.frame(1.0 / 60.0);
     }
-    for _ in 0..40 { rt.frame(1.0 / 60.0); }
+    for _ in 0..40 {
+        rt.frame(1.0 / 60.0);
+    }
     assert!(rt.live_only_warnings().is_empty(), "{:?}", rt.live_only_warnings());
 }
 
@@ -671,7 +778,9 @@ fn the_agent_can_take_away_the_card_in_hand() {
     assert_eq!(ui(&rt).gesture, Gesture::Idle);
 
     // Between the press and the drag.
-    rt.update(|s, _| { s.step_board(Some(1), false); });
+    rt.update(|s, _| {
+        s.step_board(Some(1), false);
+    });
     settle(&mut rt);
     let two = at(&rt, 480.0, 100.0);
     pause(&mut rt);
@@ -686,7 +795,9 @@ fn the_agent_can_take_away_the_card_in_hand() {
 fn what_is_in_hand_stays_there_when_the_agent_moves_it() {
     let mut rt = notes(&[[0.0, 0.0]]);
     let one = at(&rt, 100.0, 20.0);
-    let drawn = |rt: &Runtime<Molly>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("board-place-1")).unwrap().rect;
+    let drawn = |rt: &Runtime<Molly>| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("board-place-1")).unwrap().rect
+    };
     down(&mut rt, one);
     to(&mut rt, (one.0 + 40.0, one.1));
     rt.frame(1.0);
@@ -730,7 +841,13 @@ fn nothing_lines_up_with_what_has_not_come_yet() {
     down(&mut rt, one);
     to(&mut rt, (one.0 + 20.0, one.1));
     // Not `agent`, which lets time pass until they've come.
-    rt.update(|s, _| { s.edit_board(Some(1), Author::Agent, "Edit", |b| for i in 0..9 { b.add(Kind::note("x"), [51.0, 200.0 + 60.0 * i as f32, 240.0, 44.0], Author::Agent); }); });
+    rt.update(|s, _| {
+        s.edit_board(Some(1), Author::Agent, "Edit", |b| {
+            for i in 0..9 {
+                b.add(Kind::note("x"), [51.0, 200.0 + 60.0 * i as f32, 240.0, 44.0], Author::Agent);
+            }
+        });
+    });
     to(&mut rt, (one.0 + 50.0, one.1));
     assert!(ui(&rt).glide.hides(10), "still to come");
     assert_eq!(ui(&rt).moved.get(), [48.0, 0.0], "on the grid, not at 51 with them");
@@ -754,7 +871,10 @@ fn zooming_and_scrolling_keep_a_dragged_card_in_hand() {
     let origin = at(&rt, 0.0, 0.0);
     let [mx, my] = ui(&rt).moved.get();
     let held = [(p.0 - origin.0) / scale - mx, (p.1 - origin.1) / scale - my];
-    assert!((held[0] - 100.0).abs() <= GRID && (held[1] - 20.0).abs() <= GRID, "the same spot of it is under the pointer: {held:?}");
+    assert!(
+        (held[0] - 100.0).abs() <= GRID && (held[1] - 20.0).abs() <= GRID,
+        "the same spot of it is under the pointer: {held:?}"
+    );
     up(&mut rt, p);
     let [x, y] = place_of(&rt, 1);
     assert_eq!([x, y], [mx, my], "and it lands where it was held");
@@ -769,7 +889,9 @@ fn a_drag_near_the_edge_scrolls_the_page() {
     let edge = (mid.0 + w / 2.0 - 6.0, mid.1 - 100.0);
     down(&mut rt, one);
     to(&mut rt, edge);
-    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
     let now = ui(&rt).view();
     assert!(now.x > was.x + 100.0, "held at the right edge, more of the right comes: {} to {}", was.x, now.x);
     assert!((now.y - was.y).abs() < 0.5);
@@ -778,7 +900,9 @@ fn a_drag_near_the_edge_scrolls_the_page() {
     assert!((held - 100.0).abs() <= GRID + 1.0, "the card stays in hand: {held}");
     to(&mut rt, mid);
     let rest = ui(&rt).view();
-    for _ in 0..30 { rt.frame(1.0 / 60.0); }
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
     assert_eq!(ui(&rt).view(), rest, "away from the edge it stops");
     up(&mut rt, mid);
     assert_eq!(steps(&rt), ["Move"]);
@@ -816,7 +940,10 @@ fn leaving_the_board_mid_drag_lets_go() {
     pause(&mut rt);
     down(&mut rt, one);
     to(&mut rt, (one.0 + 80.0, one.1));
-    rt.update(|s, _| { s.threads.remove(0); s.active_thread = None; });
+    rt.update(|s, _| {
+        s.threads.remove(0);
+        s.active_thread = None;
+    });
     settle(&mut rt);
     up(&mut rt, (one.0 + 80.0, one.1));
 }
@@ -927,18 +1054,30 @@ fn escape_puts_the_page_back() {
 fn zoom_stays_under_the_pointer_and_within_its_limits() {
     let mut rt = notes(&[[0.0, 0.0]]);
     let p = at(&rt, 100.0, 20.0);
-    let near = |rt: &Runtime<Molly>| { let now = at(rt, 100.0, 20.0); (now.0 - p.0).abs() < 0.6 && (now.1 - p.1).abs() < 0.6 };
+    let near = |rt: &Runtime<Molly>| {
+        let now = at(rt, 100.0, 20.0);
+        (now.0 - p.0).abs() < 0.6 && (now.1 - p.1).abs() < 0.6
+    };
     rt.magnify_event(MagnifyEvent::new(0.5).at(p.0, p.1));
     rt.frame(0.0);
     assert!((ui(&rt).zoom.scale() - 1.5).abs() < 0.01 && near(&rt));
     rt.wheel_event(WheelEvent::new(0.0, -80.0).at(p.0, p.1).mods(cmd()));
     rt.frame(0.0);
     assert!(ui(&rt).zoom.scale() < 1.5 && near(&rt), "⌘ and the wheel zoom too");
-    for _ in 0..40 { rt.magnify_event(MagnifyEvent::new(-0.4).at(p.0, p.1)); rt.frame(0.0); }
+    for _ in 0..40 {
+        rt.magnify_event(MagnifyEvent::new(-0.4).at(p.0, p.1));
+        rt.frame(0.0);
+    }
     assert_eq!(ui(&rt).zoom.scale(), view::ZOOM[0]);
-    for _ in 0..40 { rt.magnify_event(MagnifyEvent::new(0.6).at(p.0, p.1)); rt.frame(0.0); }
+    for _ in 0..40 {
+        rt.magnify_event(MagnifyEvent::new(0.6).at(p.0, p.1));
+        rt.frame(0.0);
+    }
     assert_eq!(ui(&rt).zoom.scale(), view::ZOOM[1]);
-    for delta in [f32::NAN, f32::INFINITY, -50.0] { rt.magnify_event(MagnifyEvent::new(delta).at(p.0, p.1)); rt.frame(0.0); }
+    for delta in [f32::NAN, f32::INFINITY, -50.0] {
+        rt.magnify_event(MagnifyEvent::new(delta).at(p.0, p.1));
+        rt.frame(0.0);
+    }
     let v = ui(&rt).view();
     assert!(v.scale.is_finite() && v.x.is_finite() && v.y.is_finite(), "{v:?}");
 }
@@ -947,7 +1086,10 @@ fn zoom_stays_under_the_pointer_and_within_its_limits() {
 fn the_page_goes_no_further_than_cards_can() {
     let mut rt = notes(&[[0.0, 0.0]]);
     let page = at(&rt, 300.0, 300.0);
-    for _ in 0..40 { rt.wheel_xy(page.0, page.1, -9_000.0, 9_000.0); rt.frame(0.0); }
+    for _ in 0..40 {
+        rt.wheel_xy(page.0, page.1, -9_000.0, 9_000.0);
+        rt.frame(0.0);
+    }
     let v = ui(&rt).view();
     assert!(v.x <= super::super::model::REACH + 1.0 && v.y >= -super::super::model::REACH - 1.0, "{v:?}");
     focus_board(&mut rt);
@@ -995,9 +1137,14 @@ fn a_double_press_on_the_page_writes_a_note_there_as_one_step() {
 #[test]
 fn tidy_up_leaves_an_arrow_room_to_be_seen() {
     let shape = || Kind::Shape { form: Form::Box, text: String::new() };
-    let arrow = |from, to| Kind::Arrow { from: End::Card(from), to: End::Card(to), text: String::new(), heads: Heads::End };
+    let arrow =
+        |from, to| Kind::Arrow { from: End::Card(from), to: End::Card(to), text: String::new(), heads: Heads::End };
     let tidied = |more: Option<Kind>, chosen: &[CardId]| {
-        let mut cards = vec![(shape(), [0.0, 0.0, 160.0, 80.0]), (shape(), [300.0, 16.0, 160.0, 80.0]), (shape(), [0.0, 400.0, 160.0, 80.0])];
+        let mut cards = vec![
+            (shape(), [0.0, 0.0, 160.0, 80.0]),
+            (shape(), [300.0, 16.0, 160.0, 80.0]),
+            (shape(), [0.0, 400.0, 160.0, 80.0]),
+        ];
         cards.extend(more.map(|kind| (kind, [0.0; 4])));
         let mut rt = with(cards);
         let chosen = BTreeSet::from_iter(chosen.iter().copied());
@@ -1018,19 +1165,26 @@ fn tidy_up_leaves_an_arrow_room_to_be_seen() {
 #[test]
 fn tidy_up_keeps_everything_where_it_is_against_the_rest() {
     let shape = || Kind::Shape { form: Form::Box, text: String::new() };
-    let arrow = |from, to| Kind::Arrow { from: End::Card(from), to: End::Card(to), text: String::new(), heads: Heads::End };
+    let arrow =
+        |from, to| Kind::Arrow { from: End::Card(from), to: End::Card(to), text: String::new(), heads: Heads::End };
     let tidied = |cards| {
         let mut rt = with(cards);
         focus_board(&mut rt);
         command(&mut rt, 'a');
-        rt.update(|s, tx| { let key = s.board_key(); tidy_up(s, key, tx) });
+        rt.update(|s, tx| {
+            let key = s.board_key();
+            tidy_up(s, key, tx)
+        });
         rt
     };
     // A line over a flow of three: a grid as wide would send its first step to the end of the line above.
     let rt = tidied(vec![
         (Kind::Text { text: "Plan".into(), size: TextSize::Large }, [0.0, 0.0, 400.0, 40.0]),
-        (shape(), [10.0, 90.0, 160.0, 80.0]), (shape(), [250.0, 70.0, 160.0, 120.0]), (shape(), [520.0, 96.0, 160.0, 80.0]),
-        (arrow(2, 3), [0.0; 4]), (arrow(3, 4), [0.0; 4]),
+        (shape(), [10.0, 90.0, 160.0, 80.0]),
+        (shape(), [250.0, 70.0, 160.0, 120.0]),
+        (shape(), [520.0, 96.0, 160.0, 80.0]),
+        (arrow(2, 3), [0.0; 4]),
+        (arrow(3, 4), [0.0; 4]),
     ]);
     let [title, a, b, c] = [1, 2, 3, 4].map(|id| place_of(&rt, id));
     assert_eq!((a[0], b[0], c[0]), (title[0], a[0] + 160.0 + ARROW_GAP, b[0] + 160.0 + ARROW_GAP));
@@ -1048,9 +1202,16 @@ fn tidy_up_keeps_everything_where_it_is_against_the_rest() {
 fn escape_from_writing_gives_the_board_its_keys_at_once() {
     let group = Kind::Group { title: "Later".into() };
     let shape = Kind::Shape { form: Form::Box, text: "Home".into() };
-    let mut rt = with(vec![(Kind::note("Ask Ana"), [0.0, 0.0, 240.0, 44.0]), (shape, [0.0, 100.0, 160.0, 80.0]), (group, [300.0, 0.0, 200.0, 160.0])]);
+    let mut rt = with(vec![
+        (Kind::note("Ask Ana"), [0.0, 0.0, 240.0, 44.0]),
+        (shape, [0.0, 100.0, 160.0, 80.0]),
+        (group, [300.0, 0.0, 200.0, 160.0]),
+    ]);
     for id in [1, 2, 3] {
-        rt.update(|s, tx| { let key = s.board_key(); crate::board::input::write(s, key, id, tx) });
+        rt.update(|s, tx| {
+            let key = s.board_key();
+            crate::board::input::write(s, key, id, tx)
+        });
         settle(&mut rt);
         assert!(focused_in(&mut rt, cards::EDITOR), "card {id}");
         press(&mut rt, Key::Escape, Mods::default());
@@ -1133,7 +1294,8 @@ fn a_double_press_opens_what_it_lands_on() {
 fn what_is_under_a_note_moves_down_as_it_is_written_in() {
     let mut rt = with(vec![
         (Kind::Group { title: "Week".into() }, [-16.0, -40.0, 272.0, 224.0]),
-        (Kind::note("Monday"), [0.0, 0.0, 240.0, 44.0]), (Kind::note("Friday"), [0.0, 60.0, 240.0, 44.0]),
+        (Kind::note("Monday"), [0.0, 0.0, 240.0, 44.0]),
+        (Kind::note("Friday"), [0.0, 60.0, 240.0, 44.0]),
         (Kind::note("Beside"), [300.0, 60.0, 240.0, 44.0]),
     ]);
     let drawn = |rt: &Runtime<Molly>, id: CardId| rt.find(&format!("board-card-{id}")).unwrap();
@@ -1141,18 +1303,28 @@ fn what_is_under_a_note_moves_down_as_it_is_written_in() {
     let (x, y) = at(&rt, 120.0, 22.0);
     double(&mut rt, (x, y));
     letter(&mut rt, "\nBake the bread\nOpen the shop\nCount the till\nSweep up");
-    for _ in 0..30 { rt.frame(1.0 / 60.0); }
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
     let now = [1, 2, 3, 4].map(|id| drawn(&rt, id));
-    assert!(now[2].1 >= was[2].1 + 60.0 && now[0].1 > was[0].1, "Friday goes down and the group stretches: {was:?} {now:?}");
+    assert!(
+        now[2].1 >= was[2].1 + 60.0 && now[0].1 > was[0].1,
+        "Friday goes down and the group stretches: {was:?} {now:?}"
+    );
     assert_eq!(now[3], was[3]);
     assert_eq!((place_of(&rt, 3), steps(&rt).len()), ([0.0, 60.0], 0), "nothing's kept yet");
     // A press finds it where it shows, and that's where it stays.
     click(&mut rt, now[2]);
-    for _ in 0..30 { rt.frame(1.0 / 60.0); }
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
     assert_eq!((picked(&rt), steps(&rt)), (vec![3], vec!["Edit note"]));
     assert_eq!(drawn(&rt, 3), now[2]);
     command(&mut rt, 'z');
-    for _ in 0..30 { rt.frame(1.0 / 60.0); settle(&mut rt); }
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+        settle(&mut rt);
+    }
     assert_eq!([1, 2, 3, 4].map(|id| drawn(&rt, id)), was);
 }
 
@@ -1185,7 +1357,10 @@ fn tab_walks_the_cards_and_leaves_at_both_ends() {
     }
     tap(&mut rt, Key::Tab, Mods::default());
     settle(&mut rt);
-    assert!(!on_board(&mut rt) && focused_in(&mut rt, crate::browser::COMPOSER_KEY), "past the last one is the chat box");
+    assert!(
+        !on_board(&mut rt) && focused_in(&mut rt, crate::browser::COMPOSER_KEY),
+        "past the last one is the chat box"
+    );
     focus_board(&mut rt);
     for want in [1, 2] {
         tap(&mut rt, Key::Tab, shift());
@@ -1215,7 +1390,10 @@ fn arrows_nudge_and_a_held_one_is_one_step() {
     assert_eq!(place_of(&rt, 1), [GRID, 1.0]);
     assert_eq!(steps(&rt).len(), 2);
     press(&mut rt, Key::Right, Mods::default());
-    for _ in 0..9 { rt.repeat_key(KeyEvent { key: Key::Right, mods: Mods::default() }); rt.frame(1.0 / 30.0); }
+    for _ in 0..9 {
+        rt.repeat_key(KeyEvent { key: Key::Right, mods: Mods::default() });
+        rt.frame(1.0 / 30.0);
+    }
     assert_eq!(place_of(&rt, 1), [11.0 * GRID, 1.0]);
     assert_eq!(steps(&rt).len(), 3, "held, it's one move");
     command(&mut rt, 'z');
@@ -1229,11 +1407,16 @@ fn arrows_nudge_and_a_held_one_is_one_step() {
     assert_eq!(steps(&rt), ["Move", "Move", "Move", "Edit", "Move"]);
 
     // At the end of the world a held arrow does nothing, and joins nothing.
-    rt.update(|s, _| { s.edit_board(Some(1), Author::You, "Arrange", |b| b.get_mut(1).unwrap().x = -super::super::model::REACH); });
+    rt.update(|s, _| {
+        s.edit_board(Some(1), Author::You, "Arrange", |b| b.get_mut(1).unwrap().x = -super::super::model::REACH);
+    });
     settle(&mut rt);
     let many = steps(&rt).len();
     press(&mut rt, Key::Left, Mods::default());
-    for _ in 0..3 { rt.repeat_key(KeyEvent { key: Key::Left, mods: Mods::default() }); rt.frame(0.0); }
+    for _ in 0..3 {
+        rt.repeat_key(KeyEvent { key: Key::Left, mods: Mods::default() });
+        rt.frame(0.0);
+    }
     assert_eq!(steps(&rt).len(), many);
 
     // With nothing selected they move the page.
@@ -1320,9 +1503,15 @@ fn nothing_typed_elsewhere_reaches_the_board() {
     settle(&mut rt);
     assert!(focused_in(&mut rt, crate::browser::COMPOSER_KEY));
     let (was, view) = (board(&rt).clone(), ui(&rt).view());
-    for words in ["a", "0", "+", "-", " "] { letter(&mut rt, words); }
-    for key in [Key::Backspace, Key::Delete, Key::Left, Key::Right, Key::Up, Key::Down] { tap(&mut rt, key, Mods::default()); }
-    for c in ['a', 'c', 'x', 'd', 'z'] { command(&mut rt, c); }
+    for words in ["a", "0", "+", "-", " "] {
+        letter(&mut rt, words);
+    }
+    for key in [Key::Backspace, Key::Delete, Key::Left, Key::Right, Key::Up, Key::Down] {
+        tap(&mut rt, key, Mods::default());
+    }
+    for c in ['a', 'c', 'x', 'd', 'z'] {
+        command(&mut rt, c);
+    }
     assert_eq!(*board(&rt), Board { view: board(&rt).view, ..was });
     assert_eq!(ui(&rt).view(), view);
     assert_eq!(picked(&rt), [1], "the selection waits");
@@ -1365,7 +1554,14 @@ fn paste_makes_a_card_of_whatever_it_is() {
     assert_eq!(said(&rt, 2), "Two lines\nof words");
     assert_eq!(picked(&rt), [2]);
     paste_in(&mut rt, ClipboardContent::new("notes.md\nplan.txt").with_files([a.clone(), b.clone()]));
-    let files: Vec<String> = board(&rt).cards.iter().filter_map(|c| match &c.kind { Kind::File { path } => Some(path.clone()), _ => None }).collect();
+    let files: Vec<String> = board(&rt)
+        .cards
+        .iter()
+        .filter_map(|c| match &c.kind {
+            Kind::File { path } => Some(path.clone()),
+            _ => None,
+        })
+        .collect();
     assert_eq!(files, [a.to_string_lossy(), b.to_string_lossy()]);
     paste_in(&mut rt, ClipboardContent::new("   \n"));
     assert_eq!(ids(&rt).len(), 4, "blank paper isn't a note");
@@ -1398,7 +1594,9 @@ fn paste_goes_to_the_chat_box_when_that_has_the_keyboard() {
 fn a_picture_of_the_board_or_whats_selected_is_one_key_or_one_choice_away() {
     let mut rt = with(vec![(Kind::note("One"), NOTE), (Kind::note("Two"), [300.0, 0.0, 240.0, 44.0])]);
     // The tests' own program can't draw it, which is said once it was asked for.
-    let asked = |rt: &mut Runtime<Molly>| rt.state.toast.take().is_some_and(|t| t.message.starts_with("Couldn’t copy the picture."));
+    let asked = |rt: &mut Runtime<Molly>| {
+        rt.state.toast.take().is_some_and(|t| t.message.starts_with("Couldn’t copy the picture."))
+    };
     focus_board(&mut rt);
     tap(&mut rt, Key::Command('c'), cmd_shift());
     settle(&mut rt);
@@ -1428,7 +1626,10 @@ fn copied_cards_come_back_as_cards_here_and_on_another_board() {
     paste_in(&mut rt, ClipboardContent::new(words.clone()));
     assert_eq!(ids(&rt).len(), 6);
     assert_eq!([place_of(&rt, 3), place_of(&rt, 5)], [[GAP, GAP], [2.0 * GAP, 2.0 * GAP]], "each copy beyond the last");
-    rt.update(|s, _| { s.open_chat(2); s.show_board(true); });
+    rt.update(|s, _| {
+        s.open_chat(2);
+        s.show_board(true);
+    });
     settle(&mut rt);
     focus_board(&mut rt);
     paste_in(&mut rt, ClipboardContent::new(words));
@@ -1487,8 +1688,10 @@ fn files_land_where_they_are_dropped() {
 fn a_full_board_says_so() {
     let mut rt = with(vec![]);
     rt.update(|s, _| {
-        s.edit_board(Some(1), Author::You, "Fill", |b| for i in 0..MAX_CARDS {
-            b.add(Kind::note("x"), [(i % 20) as f32 * 260.0, (i / 20) as f32 * 60.0, 240.0, 44.0], Author::You);
+        s.edit_board(Some(1), Author::You, "Fill", |b| {
+            for i in 0..MAX_CARDS {
+                b.add(Kind::note("x"), [(i % 20) as f32 * 260.0, (i / 20) as f32 * 60.0, 240.0, 44.0], Author::You);
+            }
         });
     });
     settle(&mut rt);
@@ -1556,7 +1759,12 @@ fn the_right_click_menu_is_about_what_is_under_it() {
 #[test]
 fn add_takes_a_tool_in_hand_for_what_is_drawn() {
     let mut rt = notes(&[[0.0, 0.0]]);
-    for (key, tool, options) in [("text", Tool::Text, true), ("shape", Tool::Shape(Form::Box), true), ("arrow", Tool::Arrow, false), ("pen", Tool::Pen, true)] {
+    for (key, tool, options) in [
+        ("text", Tool::Text, true),
+        ("shape", Tool::Shape(Form::Box), true),
+        ("arrow", Tool::Arrow, false),
+        ("pen", Tool::Pen, true),
+    ] {
         press_key(&mut rt, view::ADD_KEY);
         press_key(&mut rt, &format!("board-add-{key}"));
         assert_eq!((ui(&rt).tool, rt.state.overlay), (tool, None), "{key}");
@@ -1629,30 +1837,48 @@ fn use_in_chat_makes_one_attachment_of_what_is_selected_and_leaves_the_cards() {
         (Kind::note("Second"), [300.0, 0.0, 240.0, 44.0]),
         (Kind::note("First"), [0.0, 0.0, 240.0, 44.0]),
         (Kind::File { path: path.clone() }, [0.0, 100.0, 240.0, 64.0]),
-        (Kind::Arrow { from: End::Card(2), to: End::Card(1), text: "then".into(), heads: Heads::End }, [0.0, 0.0, 40.0, 40.0]),
+        (
+            Kind::Arrow { from: End::Card(2), to: End::Card(1), text: "then".into(), heads: Heads::End },
+            [0.0, 0.0, 40.0, 40.0],
+        ),
     ]);
     rt.update(|s, _| s.composer = TextEdit::new("Build this"));
     focus_board(&mut rt);
     command(&mut rt, 'a');
     tap(&mut rt, Key::ContextMenu, Mods::default());
     press_key(&mut rt, "board-menu-use");
-    assert_eq!((&*rt.state.composer.text, rt.state.draft_place()), ("Build this", (1, 1)), "it goes with what's written");
+    assert_eq!(
+        (&*rt.state.composer.text, rt.state.draft_place()),
+        ("Build this", (1, 1)),
+        "it goes with what's written"
+    );
     assert!(rt.state.composer_files.is_empty() && rt.state.preparing_attachments.is_empty());
     let [about] = &rt.state.composer_context[..] else { panic!("one attachment") };
     assert_eq!((about.kind, &*about.title, &*about.source), (ContextKind::Board, "3 things", "Board"));
-    for said in ["note 2 · 0,0 240×44", ": First", "note 1 · 300,0 240×44", ": Second", &path, " · 2 to 1: then", "board_look"] {
+    for said in
+        ["note 2 · 0,0 240×44", ": First", "note 1 · 300,0 240×44", ": Second", &path, " · 2 to 1: then", "board_look"]
+    {
         assert!(about.body.contains(said), "{said} in {}", about.body);
     }
     assert_eq!(ids(&rt).len(), 4);
     assert!(steps(&rt).is_empty());
     assert!(focused_in(&mut rt, crate::browser::COMPOSER_KEY), "ready to send");
 
-    rt.update(|s, _| { s.boards.get_mut(&Some(1)).unwrap().selected = BTreeSet::from([1]); });
+    rt.update(|s, _| {
+        s.boards.get_mut(&Some(1)).unwrap().selected = BTreeSet::from([1]);
+    });
     rt.update(|s, _| start_chat(s, Some(1)));
     settle(&mut rt);
     assert_eq!(rt.state.active_thread, None);
-    assert_eq!((rt.state.composer.text.trim(), rt.state.composer_context.len()), ("Second", 0), "a note by itself is a message");
-    rt.update(|s, _| { s.boards.get_mut(&Some(1)).unwrap().selected = BTreeSet::from([1, 2]); start_chat(s, Some(1)); });
+    assert_eq!(
+        (rt.state.composer.text.trim(), rt.state.composer_context.len()),
+        ("Second", 0),
+        "a note by itself is a message"
+    );
+    rt.update(|s, _| {
+        s.boards.get_mut(&Some(1)).unwrap().selected = BTreeSet::from([1, 2]);
+        start_chat(s, Some(1));
+    });
     settle(&mut rt);
     let about = &rt.state.composer_context[0];
     assert_eq!(about.title, "2 notes");
@@ -1672,21 +1898,29 @@ fn a_message_is_about_what_is_selected_and_says_so_first() {
     select(&mut rt, &[1]);
     assert_eq!((pill(&rt).as_deref(), ui(&rt).dock.get()), (Some("About Note 1"), dock), "nothing moves for it");
     // A note with nothing in it yet is nothing to ask about.
-    rt.update(|s, _| { s.edit_board(Some(1), Author::You, "Add", |b| b.add(Kind::note(""), [0.0, 300.0, 240.0, 44.0], Author::You)); });
+    rt.update(|s, _| {
+        s.edit_board(Some(1), Author::You, "Add", |b| b.add(Kind::note(""), [0.0, 300.0, 240.0, 44.0], Author::You));
+    });
     select(&mut rt, &[3]);
     assert_eq!(pill(&rt), None);
     select(&mut rt, &[1]);
     // Selected alone it's nothing to send.
     rt.update(|s, _| s.submit_composer());
     assert!(rt.state.threads[0].items.is_empty());
-    rt.update(|s, _| { s.composer = TextEdit::new("Make this shorter"); add_about(s); });
+    rt.update(|s, _| {
+        s.composer = TextEdit::new("Make this shorter");
+        add_about(s);
+    });
     settle(&mut rt);
     let [about] = &rt.state.composer_context[..] else { panic!("one thing") };
     assert_eq!((about.kind, &*about.title), (ContextKind::Board, "Note 1"));
     assert!(about.body.contains("note 1 · 0,0 240×44") && !about.body.contains("note 2"), "{}", about.body);
     assert_eq!(pill(&rt), None, "the box has it now");
     // The cross leaves it out, and so does a command.
-    rt.update(|s, _| { s.composer_context.clear(); s.composer = TextEdit::new("/compact"); });
+    rt.update(|s, _| {
+        s.composer_context.clear();
+        s.composer = TextEdit::new("/compact");
+    });
     settle(&mut rt);
     assert_eq!(pill(&rt), None);
     rt.update(|s, _| s.composer = TextEdit::new("Thanks"));
@@ -1696,7 +1930,10 @@ fn a_message_is_about_what_is_selected_and_says_so_first() {
     assert!(picked(&rt).is_empty() && rt.state.composer_context.is_empty());
     // A message that waits its turn takes it along, and it's still selected for the next.
     select(&mut rt, &[1]);
-    rt.update(|s, _| { s.threads[0].preparing = Some("Working".into()); s.submit_composer_with(FollowupBehavior::Queue); });
+    rt.update(|s, _| {
+        s.threads[0].preparing = Some("Working".into());
+        s.submit_composer_with(FollowupBehavior::Queue);
+    });
     let [waiting] = &rt.state.threads[0].followups[..] else { panic!("one waits") };
     assert_eq!((&*waiting.text, &*waiting.context[0].title), ("Thanks", "Note 1"));
     assert_eq!(picked(&rt), [1]);
@@ -1733,7 +1970,9 @@ fn an_empty_selection_has_nothing_to_send() {
     click(&mut rt, head);
     assert!(rt.find("board-keys").is_some());
     right_click(&mut rt, head);
-    for gone in ["board-menu-use", "board-menu-chat", "board-menu-front", "board-menu-back"] { assert!(rt.find(gone).is_none(), "{gone} would do nothing"); }
+    for gone in ["board-menu-use", "board-menu-chat", "board-menu-front", "board-menu-back"] {
+        assert!(rt.find(gone).is_none(), "{gone} would do nothing");
+    }
     rt.update(|s, _| use_in_chat(s, Some(1)));
     assert!(rt.state.composer.text.is_empty());
     assert!(rt.state.toast.is_some());
@@ -1741,7 +1980,8 @@ fn an_empty_selection_has_nothing_to_send() {
 
 #[test]
 fn front_and_back_are_offered_only_where_something_lies_over_something() {
-    let mut rt = with(vec![note([0.0, 0.0]), note([120.0, 20.0]), note([0.0, 300.0]), group([-24.0, 260.0, 300.0, 120.0])]);
+    let mut rt =
+        with(vec![note([0.0, 0.0]), note([120.0, 20.0]), note([0.0, 300.0]), group([-24.0, 260.0, 300.0, 120.0])]);
     let offered = |rt: &mut Runtime<Molly>, on: [f32; 2]| {
         let p = at(rt, on[0], on[1]);
         click(rt, p);
@@ -1760,28 +2000,43 @@ const INK: &str = "M0 0L60 40";
 /// How long the shown label of what's called `key` is said to be.
 fn label(rt: &Runtime<Molly>, key: &str) -> String {
     fn find(n: &serde_json::Value, key: &str) -> Option<String> {
-        if n.get("key").and_then(|k| k.as_str()) == Some(key) { return n.get("name").and_then(|l| l.as_str()).map(str::to_owned); }
+        if n.get("key").and_then(|k| k.as_str()) == Some(key) {
+            return n.get("name").and_then(|l| l.as_str()).map(str::to_owned);
+        }
         n.get("children")?.as_array()?.iter().find_map(|c| find(c, key))
     }
     find(&rt.accessibility_json(), key).unwrap_or_else(|| panic!("{key} is there with a label"))
 }
 
-fn group(at: [f32; 4]) -> (Kind, [f32; 4]) { (Kind::Group { title: "Week".into() }, at) }
-fn note(at: [f32; 2]) -> (Kind, [f32; 4]) { (Kind::note("A note"), [at[0], at[1], 240.0, 44.0]) }
+fn group(at: [f32; 4]) -> (Kind, [f32; 4]) {
+    (Kind::Group { title: "Week".into() }, at)
+}
+fn note(at: [f32; 2]) -> (Kind, [f32; 4]) {
+    (Kind::note("A note"), [at[0], at[1], 240.0, 44.0])
+}
 
 fn select(rt: &mut Runtime<Molly>, ids: &[CardId]) {
     let ids = ids.iter().copied().collect();
-    rt.update(|s, _| { let key = s.board_key(); s.boards.get_mut(&key).unwrap().selected = ids; });
+    rt.update(|s, _| {
+        let key = s.board_key();
+        s.boards.get_mut(&key).unwrap().selected = ids;
+    });
     focus_board(rt);
 }
 
 #[test]
 fn an_arrow_kept_from_the_last_build_follows_what_it_joins() {
     let arrow = |text: &str| Kind::Arrow { from: End::Card(1), to: End::Card(2), text: text.into(), heads: Heads::End };
-    let mut rt = with(vec![(Kind::note("Milk"), [0.0, 0.0, 240.0, 44.0]), (Kind::note("Eggs"), [400.0, 0.0, 240.0, 44.0]), (arrow(""), [0.0; 4])]);
+    let mut rt = with(vec![
+        (Kind::note("Milk"), [0.0, 0.0, 240.0, 44.0]),
+        (Kind::note("Eggs"), [400.0, 0.0, 240.0, 44.0]),
+        (arrow(""), [0.0; 4]),
+    ]);
     let shown = |rt: &Runtime<Molly>| (label(rt, "board-card-3"), rt.find("board-card-3").unwrap());
     let change = |rt: &mut Runtime<Molly>, with: &dyn Fn(&mut Board)| {
-        rt.update(|s, _| { s.edit_board(Some(1), Author::You, "Edit", |b| with(b)); });
+        rt.update(|s, _| {
+            s.edit_board(Some(1), Author::You, "Edit", |b| with(b));
+        });
         settle(rt);
         pause(rt);
     };
@@ -1862,11 +2117,25 @@ fn escape_in_the_chat_box_gives_the_board_the_keyboard() {
 
 #[test]
 fn letters_are_for_the_agent_until_something_is_on_the_board() {
-    let typed = |rt: &mut Runtime<Molly>, words: &str| for c in words.chars() {
-        tap(rt, Key::Text(c.to_string()), Mods { shift: c.is_uppercase(), ..Mods::default() });
+    let typed = |rt: &mut Runtime<Molly>, words: &str| {
+        for c in words.chars() {
+            tap(rt, Key::Text(c.to_string()), Mods { shift: c.is_uppercase(), ..Mods::default() });
+        }
     };
     // Any sentence, whatever it begins with.
-    for words in ["Plan it", "plan it", "new list", "draw a map", "create one", "make it blue", "über", "3 ideas", "0 to 1", "- milk", "[x] done"] {
+    for words in [
+        "Plan it",
+        "plan it",
+        "new list",
+        "draw a map",
+        "create one",
+        "make it blue",
+        "über",
+        "3 ideas",
+        "0 to 1",
+        "- milk",
+        "[x] done",
+    ] {
         let mut rt = notes(&[]);
         focus_board(&mut rt);
         typed(&mut rt, words);
@@ -1887,7 +2156,10 @@ fn the_add_menu_shows_a_letter_only_while_it_works() {
         press_key(&mut rt, view::ADD_KEY);
         settle(&mut rt);
         let row = crate::tests::rect_of(&rt, "board-add-note");
-        let letter = rt.elements().into_iter().any(|e| e.text.as_deref() == Some("N") && e.rect[1] >= row[1] && e.rect[1] < row[1] + row[3]);
+        let letter = rt
+            .elements()
+            .into_iter()
+            .any(|e| e.text.as_deref() == Some("N") && e.rect[1] >= row[1] && e.rect[1] < row[1] + row[3]);
         assert_eq!(letter, shown);
     }
 }
@@ -1896,7 +2168,8 @@ fn the_add_menu_shows_a_letter_only_while_it_works() {
 fn a_press_anywhere_on_the_chat_box_writes_in_it() {
     let mut rt = notes(&[[0.0, 0.0]]);
     focus_board(&mut rt);
-    let [x, y, w, h] = rt.elements().iter().find(|e| e.key.as_deref() == Some("composer-surface")).map(|e| e.rect).unwrap();
+    let [x, y, w, h] =
+        rt.elements().iter().find(|e| e.key.as_deref() == Some("composer-surface")).map(|e| e.rect).unwrap();
     // Above its words, under them, and between its keys: what's typed next never runs the board's.
     for p in [(x + w / 2.0, y + 4.0), (x + w / 2.0, y + h - 22.0), (x + 6.0, y + h / 2.0)] {
         focus_board(&mut rt);
@@ -1914,7 +2187,10 @@ fn n_writes_a_note_where_the_pointer_is() {
     let p = at(&rt, 400.0, 300.0);
     to(&mut rt, p);
     letter(&mut rt, "n");
-    assert!(focused_in(&mut rt, cards::EDITOR) && ui(&rt).tool == Tool::Select, "ready to write in, with nothing in hand");
+    assert!(
+        focused_in(&mut rt, cards::EDITOR) && ui(&rt).tool == Tool::Select,
+        "ready to write in, with nothing in hand"
+    );
     let new = board(&rt).cards.last().unwrap().clone();
     assert!(contains(new.rect(), [400.0, 300.0]), "{:?}", new.rect());
     // Over something it's beside it, and with the pointer somewhere else in the middle.
@@ -1924,7 +2200,11 @@ fn n_writes_a_note_where_the_pointer_is() {
     to(&mut rt, p);
     letter(&mut rt, "n");
     let new = board(&rt).cards.last().unwrap().clone();
-    assert!(new.id > 2 && !overlaps(new.rect(), board(&rt).get(1).unwrap().rect()) && new.y < 200.0, "{:?}", new.rect());
+    assert!(
+        new.id > 2 && !overlaps(new.rect(), board(&rt).get(1).unwrap().rect()) && new.y < 200.0,
+        "{:?}",
+        new.rect()
+    );
     tap(&mut rt, Key::Escape, Mods::default());
     assert_eq!(ids(&rt), [1, 2], "without words it's gone again");
     to(&mut rt, (4.0, 400.0));
@@ -1953,7 +2233,11 @@ fn return_puts_down_whats_in_hand_for_whoever_has_no_pointer() {
         tap(&mut rt, Key::Text(words.into()), Mods::default());
         tap(&mut rt, Key::Escape, Mods::default());
         let made = board(&rt).cards.last().unwrap();
-        assert!(matches!(&made.kind, Kind::Text { text, .. } | Kind::Shape { text, .. } if text == words), "{:?}", made.kind);
+        assert!(
+            matches!(&made.kind, Kind::Text { text, .. } | Kind::Shape { text, .. } if text == words),
+            "{:?}",
+            made.kind
+        );
         assert!(contains(ui(&rt).seen(), made.middle()));
     }
     let all: Vec<_> = board(&rt).cards.iter().map(Card::rect).collect();
@@ -1984,7 +2268,12 @@ fn the_board_keeps_the_keyboard_when_one_of_its_keys_is_pressed() {
 
 #[test]
 fn a_group_stands_for_what_it_holds_and_only_it_is_taken_apart() {
-    let mut rt = with(vec![group([0.0, 0.0, 500.0, 400.0]), group([16.0, 60.0, 300.0, 200.0]), note([32.0, 110.0]), note([600.0, 0.0])]);
+    let mut rt = with(vec![
+        group([0.0, 0.0, 500.0, 400.0]),
+        group([16.0, 60.0, 300.0, 200.0]),
+        note([32.0, 110.0]),
+        note([600.0, 0.0]),
+    ]);
     focus_board(&mut rt);
     command(&mut rt, 'a');
     assert_eq!(picked(&rt), [1, 4]);
@@ -1995,7 +2284,11 @@ fn a_group_stands_for_what_it_holds_and_only_it_is_taken_apart() {
     let head = at(&rt, 200.0, 20.0);
     right_click(&mut rt, head);
     press_key(&mut rt, "board-menu-ungroup");
-    assert_eq!((ids(&rt).len(), picked(&rt)), (3, vec![2, 4]), "the group in it stays one, and what was picked beside it stays picked");
+    assert_eq!(
+        (ids(&rt).len(), picked(&rt)),
+        (3, vec![2, 4]),
+        "the group in it stays one, and what was picked beside it stays picked"
+    );
 }
 
 #[test]
@@ -2020,7 +2313,11 @@ fn the_menu_key_is_about_the_selection_and_opens_under_it() {
         tap(&mut rt, key, mods);
         assert_eq!((rt.state.overlay, picked(&rt)), (Some(Overlay::BoardMenu), vec![1, 2]));
         let (x, y) = at(&rt, 0.0, board(&rt).get(1).unwrap().h);
-        assert!((rt.state.menu_at.0 - x).abs() < 1.0 && (rt.state.menu_at.1 - y).abs() < 1.0, "{:?} {x} {y}", rt.state.menu_at);
+        assert!(
+            (rt.state.menu_at.0 - x).abs() < 1.0 && (rt.state.menu_at.1 - y).abs() < 1.0,
+            "{:?} {x} {y}",
+            rt.state.menu_at
+        );
         assert!(rt.find("board-menu-group").is_some());
     }
     let mut rt = notes(&[[0.0, 0.0]]);
@@ -2032,7 +2329,10 @@ fn the_menu_key_is_about_the_selection_and_opens_under_it() {
 #[test]
 fn nothing_stands_beside_the_selection_while_its_menu_is_open() {
     let mut rt = notes(&[[0.0, 0.0], [600.0, 0.0]]);
-    let beside = |rt: &Runtime<Molly>| ["board-keys", "board-next-0", "board-next-1"].map(|key| rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key)));
+    let beside = |rt: &Runtime<Molly>| {
+        ["board-keys", "board-next-0", "board-next-1"]
+            .map(|key| rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key)))
+    };
     select(&mut rt, &[1]);
     settle(&mut rt);
     assert_eq!(beside(&rt), [true; 3]);
@@ -2066,7 +2366,9 @@ fn the_page_offers_to_show_everything_only_when_something_is_out_of_sight() {
     right_click(&mut rt, page);
     assert!(rt.find("board-menu-all").is_some() && rt.find("board-menu-fit").is_none());
     tap(&mut rt, Key::Escape, Mods::default());
-    agent(&mut rt, |b| { b.add(Kind::note("Far"), [6_000.0, 0.0, 240.0, 44.0], Author::Agent); });
+    agent(&mut rt, |b| {
+        b.add(Kind::note("Far"), [6_000.0, 0.0, 240.0, 44.0], Author::Agent);
+    });
     right_click(&mut rt, page);
     press_key(&mut rt, "board-menu-fit");
     there(&mut rt);
@@ -2080,7 +2382,13 @@ fn a_picture_pasted_out_of_sight_is_news() {
     focus_board(&mut rt);
     // It takes a moment to come, and by then the page looks elsewhere.
     rt.update(|s, tx| {
-        paste(s, Some(1), &ClipboardContent::new("").with_image(ClipboardImage::from_rgba(40, 20, &[200; 3_200]).unwrap()), None, tx);
+        paste(
+            s,
+            Some(1),
+            &ClipboardContent::new("").with_image(ClipboardImage::from_rgba(40, 20, &[200; 3_200]).unwrap()),
+            None,
+            tx,
+        );
         s.boards.get_mut(&Some(1)).unwrap().look(View { scale: 1.0, x: 9_000.0, y: 9_000.0 }, tx);
     });
     settle(&mut rt);
@@ -2135,7 +2443,10 @@ fn a_drag_shows_the_group_it_would_land_in_and_a_menu_takes_things_out() {
     right_click(&mut rt, inside);
     press_key(&mut rt, "board-menu-out");
     assert_eq!((board(&rt).held_by(1), picked(&rt)), (vec![3], vec![2]));
-    let out = { let [x, y, w, h] = board(&rt).get(2).unwrap().rect(); at(&rt, x + w / 2.0, y + h / 2.0) };
+    let out = {
+        let [x, y, w, h] = board(&rt).get(2).unwrap().rect();
+        at(&rt, x + w / 2.0, y + h / 2.0)
+    };
     right_click(&mut rt, out);
     assert!(rt.find("board-menu-duplicate").is_some() && rt.find("board-menu-out").is_none());
 }
@@ -2143,15 +2454,24 @@ fn a_drag_shows_the_group_it_would_land_in_and_a_menu_takes_things_out() {
 #[test]
 fn the_menu_offers_only_what_works_and_says_what_delete_does() {
     let mut rt = with(vec![
-        (Kind::Chat { chat: 77 }, [0.0, 0.0, 240.0, 120.0]), (Kind::Chat { chat: 2 }, [300.0, 0.0, 240.0, 120.0]),
+        (Kind::Chat { chat: 77 }, [0.0, 0.0, 240.0, 120.0]),
+        (Kind::Chat { chat: 2 }, [300.0, 0.0, 240.0, 120.0]),
         (Kind::File { path: "/nowhere/plan.md".into() }, [0.0, 200.0, 240.0, 64.0]),
-        (Kind::Ink { path: INK.into() }, [300.0, 200.0, 60.0, 40.0]), group([400.0, 200.0, 300.0, 200.0]), note([416.0, 260.0]),
+        (Kind::Ink { path: INK.into() }, [300.0, 200.0, 60.0, 40.0]),
+        group([400.0, 200.0, 300.0, 200.0]),
+        note([416.0, 260.0]),
     ]);
-    rt.update(|s, tx| { s.poll_board_files(0.0, tx); });
+    rt.update(|s, tx| {
+        s.poll_board_files(0.0, tx);
+    });
     let menu = |rt: &mut Runtime<Molly>, ids: &[CardId]| {
         select(rt, ids);
         tap(rt, Key::ContextMenu, Mods::default());
-        let shown = (rt.find("board-menu-open").is_some(), rt.find("board-menu-chat").is_some(), label(rt, "board-menu-delete"));
+        let shown = (
+            rt.find("board-menu-open").is_some(),
+            rt.find("board-menu-chat").is_some(),
+            label(rt, "board-menu-delete"),
+        );
         tap(rt, Key::Escape, Mods::default());
         assert_eq!(label(rt, "board-delete"), shown.2, "the key and the menu say the same");
         shown
@@ -2171,8 +2491,11 @@ fn the_menu_offers_only_what_works_and_says_what_delete_does() {
 fn copied_files_go_to_other_apps_as_files_and_come_back_as_cards() {
     let dir = folder("copy");
     let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
-    for file in [&a, &b] { std::fs::write(file, "x").unwrap(); }
-    let card = |path: &PathBuf, y: f32| (Kind::File { path: path.to_string_lossy().into_owned() }, [0.0, y, 300.0, 64.0]);
+    for file in [&a, &b] {
+        std::fs::write(file, "x").unwrap();
+    }
+    let card =
+        |path: &PathBuf, y: f32| (Kind::File { path: path.to_string_lossy().into_owned() }, [0.0, y, 300.0, 64.0]);
     let mut rt = with(vec![card(&a, 0.0), card(&b, 100.0), note([500.0, 0.0])]);
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
@@ -2181,11 +2504,18 @@ fn copied_files_go_to_other_apps_as_files_and_come_back_as_cards() {
     assert_eq!(clipboard.content().unwrap().files(), [a.clone(), b.clone()]);
     // Windows and Linux keep the files and drop the words.
     paste_in(&mut rt, ClipboardContent::new("").with_files([a.clone(), b.clone()]));
-    assert_eq!((ids(&rt).len(), place_of(&rt, 4), steps(&rt)), (5, [GAP, GAP], vec!["Paste"]), "as they were copied, not as new files");
+    assert_eq!(
+        (ids(&rt).len(), place_of(&rt, 4), steps(&rt)),
+        (5, [GAP, GAP], vec!["Paste"]),
+        "as they were copied, not as new files"
+    );
     rt.use_clipboard(&clipboard);
     select(&mut rt, &[1, 3]);
     command(&mut rt, 'c');
-    assert!(clipboard.content().unwrap().files().is_empty() && clipboard.content().unwrap().text().contains("A note"), "with words among them it's words");
+    assert!(
+        clipboard.content().unwrap().files().is_empty() && clipboard.content().unwrap().text().contains("A note"),
+        "with words among them it's words"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -2193,8 +2523,11 @@ fn copied_files_go_to_other_apps_as_files_and_come_back_as_cards() {
 fn things_selected_together_get_the_width_one_is_pulled_to() {
     let words = "Some words that need another line once there is less room for them";
     let mut rt = with(vec![
-        note([0.0, 0.0]), (Kind::note(words), [40.0, 100.0, 400.0, 44.0]), (Kind::Drawing { svg: "<svg/>".into(), title: String::new() }, [0.0, 200.0, 200.0, 100.0]),
-        group([600.0, 0.0, 300.0, 200.0]), note([0.0, 400.0]),
+        note([0.0, 0.0]),
+        (Kind::note(words), [40.0, 100.0, 400.0, 44.0]),
+        (Kind::Drawing { svg: "<svg/>".into(), title: String::new() }, [0.0, 200.0, 200.0, 100.0]),
+        group([600.0, 0.0, 300.0, 200.0]),
+        note([0.0, 400.0]),
     ]);
     let was: Vec<[f32; 4]> = (1..=5).map(|id| board(&rt).get(id).unwrap().rect()).collect();
     select(&mut rt, &[1, 2, 3, 4]);
@@ -2285,7 +2618,10 @@ fn lines_pasted_alone_on_another_board_come_into_sight() {
     let words = rt.state.board_clip.as_ref().unwrap().0.clone();
     paste_in(&mut rt, ClipboardContent::new(words.clone()));
     assert_eq!(place_of(&rt, 3), [GAP, GAP], "here, beside itself");
-    rt.update(|s, _| { s.open_chat(2); s.show_board(true); });
+    rt.update(|s, _| {
+        s.open_chat(2);
+        s.show_board(true);
+    });
     settle(&mut rt);
     focus_board(&mut rt);
     rt.update(|s, tx| s.boards.get_mut(&Some(2)).unwrap().look(View { scale: 1.0, x: 9_000.0, y: 9_000.0 }, tx));
@@ -2296,7 +2632,8 @@ fn lines_pasted_alone_on_another_board_come_into_sight() {
 #[test]
 fn enter_on_something_to_use_goes_to_what_can_take_the_keys_or_stays() {
     use super::super::widget::{Part, Widget};
-    let words = Widget { title: "Plan".into(), parts: vec![Part::Text { text: "Only words".into() }], ..Default::default() };
+    let words =
+        Widget { title: "Plan".into(), parts: vec![Part::Text { text: "Only words".into() }], ..Default::default() };
     let mut rt = with(vec![(Kind::Widget(words), [0.0, 0.0, 280.0, 100.0])]);
     select(&mut rt, &[1]);
     tap(&mut rt, Key::Enter, Mods::default());
@@ -2311,14 +2648,18 @@ fn a_menu_about_something_the_agent_took_away_lets_the_keys_go() {
         s.open_chat(1);
         let page = s.designs.store.keep("<!doctype html><title>T</title><p>Nine</p>").unwrap();
         s.threads[0].board.open = true;
-        for kind in [Kind::Design { page: Some(page.clone()), title: "T".into(), was: vec![page] }, Kind::note("n")] { s.threads[0].board.add(kind, [0.0, 0.0, 400.0, 300.0], Author::You).unwrap(); }
+        for kind in [Kind::Design { page: Some(page.clone()), title: "T".into(), was: vec![page] }, Kind::note("n")] {
+            s.threads[0].board.add(kind, [0.0, 0.0, 400.0, 300.0], Author::You).unwrap();
+        }
         let mut rt = runtime(s);
         let id = if menu == Overlay::BoardStyle { 2 } else { 1 };
         select(&mut rt, &[id]);
         rt.update(|s, _| s.overlay = Some(menu));
         settle(&mut rt);
         assert_eq!(rt.state.overlay, Some(menu), "it stays while there's something to show");
-        rt.update(|s, _| { s.edit_board(Some(1), Author::Agent, "Edit", |b| b.remove(&BTreeSet::from([id]))); });
+        rt.update(|s, _| {
+            s.edit_board(Some(1), Author::Agent, "Edit", |b| b.remove(&BTreeSet::from([id])));
+        });
         settle(&mut rt);
         assert_eq!(rt.state.overlay, None, "{menu:?}");
         assert!(on_board(&mut rt));
@@ -2328,8 +2669,15 @@ fn a_menu_about_something_the_agent_took_away_lets_the_keys_go() {
 #[test]
 fn a_card_moves_by_its_switch_which_a_plain_press_turns() {
     use super::super::widget::{Part, Widget};
-    let switch = Widget { title: "Plan".into(), parts: vec![Part::Switch { id: "yearly".into(), label: "Billed yearly".into(), on: false }], ..Default::default() };
-    let on = |rt: &Runtime<Molly>| match &board(rt).get(1).unwrap().kind { Kind::Widget(w) => w.value("yearly"), _ => None };
+    let switch = Widget {
+        title: "Plan".into(),
+        parts: vec![Part::Switch { id: "yearly".into(), label: "Billed yearly".into(), on: false }],
+        ..Default::default()
+    };
+    let on = |rt: &Runtime<Molly>| match &board(rt).get(1).unwrap().kind {
+        Kind::Widget(w) => w.value("yearly"),
+        _ => None,
+    };
     for by in [[8.0, 160.0], [160.0, 8.0]] {
         let mut rt = with(vec![(Kind::Widget(switch.clone()), [0.0, 0.0, 280.0, 100.0])]);
         let row = rt.find("widget-1-0").expect("the switch shows");
@@ -2373,7 +2721,10 @@ fn a_photo_lying_on_its_side_in_its_file_stands_up_on_the_board() {
     std::fs::write(&path, &jpeg).unwrap();
     let [w, h] = first_size(&kind);
     assert!(w > h);
-    jpeg.splice(2..2, b"\xff\xe1\x00\x22Exif\0\0II\x2a\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0".iter().copied());
+    jpeg.splice(
+        2..2,
+        b"\xff\xe1\x00\x22Exif\0\0II\x2a\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0".iter().copied(),
+    );
     std::fs::write(&path, &jpeg).unwrap();
     assert_eq!(first_size(&kind), [h, w]);
     let _ = std::fs::remove_dir_all(dir);

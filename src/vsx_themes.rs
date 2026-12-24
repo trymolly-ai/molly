@@ -22,14 +22,36 @@ const MAX_LIBRARY: usize = 64;
 const MAX_DEPTH: usize = 8;
 
 const UI_COLORS: &[&str] = &[
-    "editor.background", "editor.foreground", "sideBar.background", "sideBar.foreground",
-    "descriptionForeground", "textLink.foreground", "focusBorder", "button.background",
-    "button.foreground", "panel.border", "terminal.background", "terminal.foreground",
-    "terminal.selectionBackground", "terminalCursor.foreground",
-    "terminal.ansiBlack", "terminal.ansiRed", "terminal.ansiGreen", "terminal.ansiYellow",
-    "terminal.ansiBlue", "terminal.ansiMagenta", "terminal.ansiCyan", "terminal.ansiWhite",
-    "terminal.ansiBrightBlack", "terminal.ansiBrightRed", "terminal.ansiBrightGreen", "terminal.ansiBrightYellow",
-    "terminal.ansiBrightBlue", "terminal.ansiBrightMagenta", "terminal.ansiBrightCyan", "terminal.ansiBrightWhite",
+    "editor.background",
+    "editor.foreground",
+    "sideBar.background",
+    "sideBar.foreground",
+    "descriptionForeground",
+    "textLink.foreground",
+    "focusBorder",
+    "button.background",
+    "button.foreground",
+    "panel.border",
+    "terminal.background",
+    "terminal.foreground",
+    "terminal.selectionBackground",
+    "terminalCursor.foreground",
+    "terminal.ansiBlack",
+    "terminal.ansiRed",
+    "terminal.ansiGreen",
+    "terminal.ansiYellow",
+    "terminal.ansiBlue",
+    "terminal.ansiMagenta",
+    "terminal.ansiCyan",
+    "terminal.ansiWhite",
+    "terminal.ansiBrightBlack",
+    "terminal.ansiBrightRed",
+    "terminal.ansiBrightGreen",
+    "terminal.ansiBrightYellow",
+    "terminal.ansiBrightBlue",
+    "terminal.ansiBrightMagenta",
+    "terminal.ansiBrightCyan",
+    "terminal.ansiBrightWhite",
 ];
 
 /// Each kind of code Molly colors, its name in a saved theme, and the TextMate scopes a theme
@@ -41,7 +63,11 @@ pub(crate) const CODE: &[(Syntax, &str, &[&str])] = &[
     (Syntax::Comment, "comment", &["comment.line.double-slash", "comment.block"]),
     (Syntax::Type, "type", &["entity.name.type.class", "support.type", "support.class"]),
     (Syntax::Function, "function", &["entity.name.function", "support.function"]),
-    (Syntax::Property, "property", &["variable.other.property", "support.type.property-name", "meta.object-literal.key"]),
+    (
+        Syntax::Property,
+        "property",
+        &["variable.other.property", "support.type.property-name", "meta.object-literal.key"],
+    ),
     (Syntax::Punctuation, "punctuation", &["punctuation.separator", "punctuation.definition.block"]),
     (Syntax::Parameter, "parameter", &["variable.parameter.function"]),
     (Syntax::Heading, "heading", &["markup.heading.markdown", "entity.name.section"]),
@@ -76,9 +102,13 @@ pub(crate) struct Extension {
 
 impl Extension {
     fn valid(&self) -> bool {
-        let valid = |s: &str, version: bool| !s.is_empty() && s.len() <= 96
-            && s.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
-            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || version && matches!(b, b'.' | b'+'));
+        let valid = |s: &str, version: bool| {
+            !s.is_empty()
+                && s.len() <= 96
+                && s.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || version && matches!(b, b'.' | b'+'))
+        };
         valid(&self.namespace, false) && valid(&self.name, false) && valid(&self.version, true)
     }
 
@@ -91,8 +121,16 @@ impl Extension {
     }
 
     fn download_url(&self) -> Option<String> {
-        self.valid().then(|| format!("{REGISTRY}/api/{}/{}/{}/file/{}-{}.vsix",
-            self.namespace, self.name, self.version, self.package(), self.version))
+        self.valid().then(|| {
+            format!(
+                "{REGISTRY}/api/{}/{}/{}/file/{}-{}.vsix",
+                self.namespace,
+                self.name,
+                self.version,
+                self.package(),
+                self.version
+            )
+        })
     }
 }
 
@@ -119,29 +157,54 @@ impl Themes {
 }
 
 fn agent() -> ureq::Agent {
-    safe_download::client(REGISTRY).https_only(true)
-        .max_redirects(3).timeout_global(Some(Duration::from_secs(30))).user_agent("Molly").build().new_agent()
+    safe_download::client(REGISTRY)
+        .https_only(true)
+        .max_redirects(3)
+        .timeout_global(Some(Duration::from_secs(30)))
+        .user_agent("Molly")
+        .build()
+        .new_agent()
 }
 
 fn search(query: &str) -> Result<Vec<Extension>, String> {
     #[derive(Deserialize)]
-    struct Results { extensions: Vec<Extension> }
-    let mut response = agent().get(format!("{REGISTRY}/api/-/search"))
-        .query("category", "Themes").query("query", query).query("size", SEARCH_LIMIT.to_string())
-        .header("Accept", "application/json").call()
+    struct Results {
+        extensions: Vec<Extension>,
+    }
+    let mut response = agent()
+        .get(format!("{REGISTRY}/api/-/search"))
+        .query("category", "Themes")
+        .query("query", query)
+        .query("size", SEARCH_LIMIT.to_string())
+        .header("Accept", "application/json")
+        .call()
         .map_err(|_| "Couldn't reach Open VSX. Try searching again.".to_owned())?;
-    let body = response.body_mut().with_config().limit(MAX_DOCUMENT).read_to_vec()
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_DOCUMENT)
+        .read_to_vec()
         .map_err(|_| "Couldn't read the Open VSX response.".to_owned())?;
-    let result: Results = serde_json::from_slice(&body).map_err(|_| "Open VSX returned an unreadable search result.".to_owned())?;
+    let result: Results =
+        serde_json::from_slice(&body).map_err(|_| "Open VSX returned an unreadable search result.".to_owned())?;
     let mut seen = HashSet::new();
-    Ok(result.extensions.into_iter().filter(|ext| ext.valid() && seen.insert(ext.package())).take(SEARCH_LIMIT).collect())
+    Ok(result
+        .extensions
+        .into_iter()
+        .filter(|ext| ext.valid() && seen.insert(ext.package()))
+        .take(SEARCH_LIMIT)
+        .collect())
 }
 
 fn download(ext: &Extension) -> Result<Vec<InstalledTheme>, String> {
     let url = ext.download_url().ok_or("This theme can’t be downloaded from Open VSX. Try another one.")?;
-    let mut response = agent().get(url).call()
-        .map_err(|_| "Couldn't download the theme from Open VSX. Try installing it again.")?;
-    let bytes = response.body_mut().with_config().limit(MAX_PACKAGE).read_to_vec()
+    let mut response =
+        agent().get(url).call().map_err(|_| "Couldn't download the theme from Open VSX. Try installing it again.")?;
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_PACKAGE)
+        .read_to_vec()
         .map_err(|_| "Couldn't read the theme package (24 MiB maximum).")?;
     parse_package(&bytes, &ext.package())
 }
@@ -158,23 +221,39 @@ fn jsonc<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T, String> {
             if ch == b'\\' && i + 1 < bytes.len() {
                 i += 1;
                 out.push(bytes[i]);
-            } else if ch == b'"' { quoted = false; }
+            } else if ch == b'"' {
+                quoted = false;
+            }
         } else if bytes[i..].starts_with(b"//") {
             i += 2;
-            while i < bytes.len() && !matches!(bytes[i], b'\n' | b'\r') { i += 1; }
+            while i < bytes.len() && !matches!(bytes[i], b'\n' | b'\r') {
+                i += 1;
+            }
             out.push(b' ');
             continue;
         } else if bytes[i..].starts_with(b"/*") {
             i += 2;
-            while i + 1 < bytes.len() && !bytes[i..].starts_with(b"*/") { i += 1; }
-            if i + 1 >= bytes.len() { return Err("The theme has an unfinished JSON comment.".into()); }
+            while i + 1 < bytes.len() && !bytes[i..].starts_with(b"*/") {
+                i += 1;
+            }
+            if i + 1 >= bytes.len() {
+                return Err("The theme has an unfinished JSON comment.".into());
+            }
             i += 2;
             out.push(b' ');
             continue;
         } else {
-            if matches!(ch, b'}' | b']') && let Some(at) = comma { out[at] = b' '; }
-            if !ch.is_ascii_whitespace() { comma = (ch == b',').then_some(out.len()); }
-            if ch == b'"' { quoted = true; }
+            if matches!(ch, b'}' | b']')
+                && let Some(at) = comma
+            {
+                out[at] = b' ';
+            }
+            if !ch.is_ascii_whitespace() {
+                comma = (ch == b',').then_some(out.len());
+            }
+            if ch == b'"' {
+                quoted = true;
+            }
             out.push(ch);
         }
         i += 1;
@@ -184,24 +263,34 @@ fn jsonc<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T, String> {
 
 /// Resolve a relative reference inside the extension's archive root, never the filesystem.
 fn reference(from: &str, to: &str) -> Option<String> {
-    if to.is_empty() || to.len() > 512 || to.starts_with('/') || to.contains(['\\', ':', '\0']) { return None; }
+    if to.is_empty() || to.len() > 512 || to.starts_with('/') || to.contains(['\\', ':', '\0']) {
+        return None;
+    }
     let mut parts: Vec<_> = from.rsplit_once('/')?.0.split('/').collect();
     for part in to.split('/') {
         match part {
             "" | "." => {}
-            ".." if parts.len() > 1 => { parts.pop(); }
+            ".." if parts.len() > 1 => {
+                parts.pop();
+            }
             ".." => return None,
             name => parts.push(name),
         }
     }
     let path = parts.join("/");
-    path.to_ascii_lowercase().ends_with(".json").then_some(path.clone())
+    path.to_ascii_lowercase()
+        .ends_with(".json")
+        .then_some(path.clone())
         .or_else(|| path.to_ascii_lowercase().ends_with(".jsonc").then_some(path))
 }
 
 type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 
-fn document<T: for<'de> Deserialize<'de>>(archive: &mut Archive<'_>, path: &str, remaining: &mut u64) -> Result<T, String> {
+fn document<T: for<'de> Deserialize<'de>>(
+    archive: &mut Archive<'_>,
+    path: &str,
+    remaining: &mut u64,
+) -> Result<T, String> {
     let file = archive.by_name(path).map_err(|_| "A declared theme file is missing from the package.")?;
     let limit = MAX_DOCUMENT.min(*remaining);
     if !file.is_file() || file.size() > limit {
@@ -209,7 +298,9 @@ fn document<T: for<'de> Deserialize<'de>>(archive: &mut Archive<'_>, path: &str,
     }
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes).map_err(|_| "Couldn't read a theme file.")?;
-    if bytes.len() as u64 > limit { return Err("The theme data exceeds the import limit.".into()); }
+    if bytes.len() as u64 > limit {
+        return Err("The theme data exceeds the import limit.".into());
+    }
     *remaining -= bytes.len() as u64;
     jsonc(&bytes)
 }
@@ -219,28 +310,50 @@ type FileColors = (BTreeMap<String, String>, Vec<(String, String)>);
 
 /// The scopes and color of each of a theme's code rules.
 fn code_rules(rules: &serde_json::Value) -> impl Iterator<Item = (String, String)> + '_ {
-    rules.as_array().into_iter().flatten().filter_map(|rule| {
-        let color = rule["settings"]["foreground"].as_str().filter(|c| crate::theme::parse_color(c).is_some())?;
-        let scopes: Vec<&str> = match &rule["scope"] {
-            serde_json::Value::String(scope) => vec![scope],
-            serde_json::Value::Array(scopes) => scopes.iter().filter_map(|s| s.as_str()).collect(),
-            _ => return None,
-        };
-        // A rule for one place inside another ("meta.jsx string") says nothing about the kind as a whole.
-        let plain = scopes.into_iter().flat_map(|s| s.split(',')).map(str::trim).filter(|s| !s.is_empty() && !s.contains(' '));
-        Some(plain.map(|scope| (scope.to_owned(), color.to_owned())).collect::<Vec<_>>())
-    }).flatten()
+    rules
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|rule| {
+            let color = rule["settings"]["foreground"].as_str().filter(|c| crate::theme::parse_color(c).is_some())?;
+            let scopes: Vec<&str> = match &rule["scope"] {
+                serde_json::Value::String(scope) => vec![scope],
+                serde_json::Value::Array(scopes) => scopes.iter().filter_map(|s| s.as_str()).collect(),
+                _ => return None,
+            };
+            // A rule for one place inside another ("meta.jsx string") says nothing about the kind as a whole.
+            let plain = scopes
+                .into_iter()
+                .flat_map(|s| s.split(','))
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.contains(' '));
+            Some(plain.map(|scope| (scope.to_owned(), color.to_owned())).collect::<Vec<_>>())
+        })
+        .flatten()
 }
 
 /// The color of each kind of code: the closest rule wins, and of two as close the later one.
 fn code_colors(rules: &[(String, String)]) -> BTreeMap<String, String> {
-    let of = |scope: &str| rules.iter()
-        .filter(|(rule, _)| scope.strip_prefix(rule.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
-        .max_by_key(|(rule, _)| rule.len()).map(|(_, color)| color.clone());
-    CODE.iter().filter_map(|(_, name, scopes)| Some(((*name).to_owned(), scopes.iter().find_map(|scope| of(scope))?))).collect()
+    let of = |scope: &str| {
+        rules
+            .iter()
+            .filter(|(rule, _)| {
+                scope.strip_prefix(rule.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            })
+            .max_by_key(|(rule, _)| rule.len())
+            .map(|(_, color)| color.clone())
+    };
+    CODE.iter()
+        .filter_map(|(_, name, scopes)| Some(((*name).to_owned(), scopes.iter().find_map(|scope| of(scope))?)))
+        .collect()
 }
 
-fn theme_colors(archive: &mut Archive<'_>, path: &str, stack: &mut Vec<String>, remaining: &mut u64) -> Result<FileColors, String> {
+fn theme_colors(
+    archive: &mut Archive<'_>,
+    path: &str,
+    stack: &mut Vec<String>,
+    remaining: &mut u64,
+) -> Result<FileColors, String> {
     #[derive(Deserialize)]
     struct ThemeFile {
         include: Option<String>,
@@ -257,10 +370,13 @@ fn theme_colors(archive: &mut Archive<'_>, path: &str, stack: &mut Vec<String>, 
     let (mut colors, mut rules) = if let Some(include) = file.include {
         let included = reference(path, &include).ok_or("The theme references a file outside its package.")?;
         theme_colors(archive, &included, stack, remaining)?
-    } else { FileColors::default() };
+    } else {
+        FileColors::default()
+    };
     rules.extend(code_rules(&file.code));
     for (key, value) in file.colors {
-        if UI_COLORS.contains(&key.as_str()) && let Some(value) = value.as_str()
+        if UI_COLORS.contains(&key.as_str())
+            && let Some(value) = value.as_str()
             && crate::theme::parse_color(value).is_some()
         {
             colors.insert(key, value.to_owned());
@@ -272,33 +388,66 @@ fn theme_colors(archive: &mut Archive<'_>, path: &str, stack: &mut Vec<String>, 
 
 fn parse_package(data: &[u8], package: &str) -> Result<Vec<InstalledTheme>, String> {
     #[derive(Deserialize)]
-    struct Manifest { contributes: Contributions }
+    struct Manifest {
+        contributes: Contributions,
+    }
     #[derive(Deserialize)]
-    struct Contributions { themes: Vec<Contribution> }
+    struct Contributions {
+        themes: Vec<Contribution>,
+    }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
-    struct Contribution { id: Option<String>, label: String, ui_theme: String, path: String }
+    struct Contribution {
+        id: Option<String>,
+        label: String,
+        ui_theme: String,
+        path: String,
+    }
 
-    if data.len() as u64 > MAX_PACKAGE { return Err("The theme package exceeds 24 MiB.".into()); }
+    if data.len() as u64 > MAX_PACKAGE {
+        return Err("The theme package exceeds 24 MiB.".into());
+    }
     let mut archive = ZipArchive::new(Cursor::new(data)).map_err(|_| "Couldn't open the Open VSX theme package.")?;
-    if archive.len() > MAX_ENTRIES { return Err("The theme package contains too many entries.".into()); }
+    if archive.len() > MAX_ENTRIES {
+        return Err("The theme package contains too many entries.".into());
+    }
     let mut remaining = MAX_THEME_DATA;
     let manifest: Manifest = document(&mut archive, "extension/package.json", &mut remaining)?;
-    if manifest.contributes.themes.len() > MAX_PACKAGE_THEMES { return Err("This package declares too many themes.".into()); }
+    if manifest.contributes.themes.len() > MAX_PACKAGE_THEMES {
+        return Err("This package declares too many themes.".into());
+    }
     let mut ids = HashSet::new();
     let mut result = Vec::new();
     for entry in manifest.contributes.themes {
-        let dark = match entry.ui_theme.as_str() { "vs-dark" | "hc-black" => true, "vs" | "hc-light" => false, _ => continue };
-        if !valid_label(&entry.label) { continue; }
+        let dark = match entry.ui_theme.as_str() {
+            "vs-dark" | "hc-black" => true,
+            "vs" | "hc-light" => false,
+            _ => continue,
+        };
+        if !valid_label(&entry.label) {
+            continue;
+        }
         let id = format!("{package}/{}", entry.id.as_deref().filter(|id| valid_label(id)).unwrap_or(&entry.label));
-        if !ids.insert(id.clone()) { continue; }
-        let path = reference("extension/package.json", &entry.path).ok_or("The theme references a file outside its package.")?;
+        if !ids.insert(id.clone()) {
+            continue;
+        }
+        let path = reference("extension/package.json", &entry.path)
+            .ok_or("The theme references a file outside its package.")?;
         let (colors, rules) = theme_colors(&mut archive, &path, &mut Vec::new(), &mut remaining)?;
         if !colors.is_empty() {
-            result.push(InstalledTheme { id, package: package.to_owned(), label: entry.label, dark, colors, code: code_colors(&rules) });
+            result.push(InstalledTheme {
+                id,
+                package: package.to_owned(),
+                label: entry.label,
+                dark,
+                colors,
+                code: code_colors(&rules),
+            });
         }
     }
-    if result.is_empty() { return Err("This package doesn't contain supported color theme data.".into()); }
+    if result.is_empty() {
+        return Err("This package doesn't contain supported color theme data.".into());
+    }
     Ok(result)
 }
 
@@ -307,16 +456,42 @@ pub(crate) fn scene_themes() -> Vec<InstalledTheme> {
     let theme = |label: &str, dark, colors: &[(&str, &str)], code: [&str; 6]| {
         let of = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         let kinds = ["keyword", "function", "string", "type", "number", "comment"];
-        InstalledTheme { id: format!("sample.colors/{label}"), package: "sample.colors".into(), label: label.into(), dark,
-            colors: of(colors), code: of(&kinds.into_iter().zip(code).collect::<Vec<_>>()) }
+        InstalledTheme {
+            id: format!("sample.colors/{label}"),
+            package: "sample.colors".into(),
+            label: label.into(),
+            dark,
+            colors: of(colors),
+            code: of(&kinds.into_iter().zip(code).collect::<Vec<_>>()),
+        }
     };
     vec![
-        theme("Harbour", true, &[("editor.background", "#1A2233"), ("editor.foreground", "#D5DEF0"), ("sideBar.background", "#131927"),
-            ("button.background", "#7FB2F0"), ("button.foreground", "#10182A"), ("textLink.foreground", "#8FC0FF")],
-            ["#C7A0F5", "#7FB2F0", "#9ED9A5", "#F0C987", "#F2A67E", "#7787A6"]),
-        theme("Paper", false, &[("editor.background", "#FBF6EA"), ("editor.foreground", "#3B3428"), ("sideBar.background", "#F1EADA"),
-            ("button.background", "#8A4B12"), ("button.foreground", "#FFF9EC"), ("textLink.foreground", "#1F6F8B")],
-            ["#A03B63", "#1F6F8B", "#5D7A1E", "#8A5A00", "#B0491A", "#9A8F78"]),
+        theme(
+            "Harbour",
+            true,
+            &[
+                ("editor.background", "#1A2233"),
+                ("editor.foreground", "#D5DEF0"),
+                ("sideBar.background", "#131927"),
+                ("button.background", "#7FB2F0"),
+                ("button.foreground", "#10182A"),
+                ("textLink.foreground", "#8FC0FF"),
+            ],
+            ["#C7A0F5", "#7FB2F0", "#9ED9A5", "#F0C987", "#F2A67E", "#7787A6"],
+        ),
+        theme(
+            "Paper",
+            false,
+            &[
+                ("editor.background", "#FBF6EA"),
+                ("editor.foreground", "#3B3428"),
+                ("sideBar.background", "#F1EADA"),
+                ("button.background", "#8A4B12"),
+                ("button.foreground", "#FFF9EC"),
+                ("textLink.foreground", "#1F6F8B"),
+            ],
+            ["#A03B63", "#1F6F8B", "#5D7A1E", "#8A5A00", "#B0491A", "#9A8F78"],
+        ),
     ]
 }
 
@@ -336,20 +511,33 @@ pub(crate) fn load(path: &Path) -> Result<Vec<InstalledTheme>, String> {
     };
     let mut bytes = Vec::new();
     file.take(MAX_DOCUMENT + 1).read_to_end(&mut bytes).map_err(|_| "Couldn't read installed themes.")?;
-    if bytes.len() as u64 > MAX_DOCUMENT { return Err("The installed theme library is too large.".into()); }
-    let items: Vec<InstalledTheme> = serde_json::from_slice(&bytes).map_err(|_| "The installed theme library is unreadable.")?;
-    if items.len() > MAX_LIBRARY { return Err("The installed theme library is too large.".into()); }
+    if bytes.len() as u64 > MAX_DOCUMENT {
+        return Err("The installed theme library is too large.".into());
+    }
+    let items: Vec<InstalledTheme> =
+        serde_json::from_slice(&bytes).map_err(|_| "The installed theme library is unreadable.")?;
+    if items.len() > MAX_LIBRARY {
+        return Err("The installed theme library is too large.".into());
+    }
     Ok(items)
 }
 
 fn save(path: &Path, items: &[InstalledTheme]) -> Result<(), String> {
-    if items.len() > MAX_LIBRARY { return Err("Remove an installed theme before adding more (64 themes maximum).".into()); }
+    if items.len() > MAX_LIBRARY {
+        return Err("Remove an installed theme before adding more (64 themes maximum).".into());
+    }
     let data = serde_json::to_vec(items).map_err(|_| "Couldn't encode installed themes.")?;
-    if data.len() as u64 > MAX_DOCUMENT { return Err("The installed theme library is too large.".into()); }
+    if data.len() as u64 > MAX_DOCUMENT {
+        return Err("The installed theme library is too large.".into());
+    }
     crate::store::write_atomic(path, &data).map_err(|_| "Couldn't save installed themes.".to_owned())
 }
 
-fn install(path: &Path, mut items: Vec<InstalledTheme>, mut imported: Vec<InstalledTheme>) -> Result<Vec<InstalledTheme>, String> {
+fn install(
+    path: &Path,
+    mut items: Vec<InstalledTheme>,
+    mut imported: Vec<InstalledTheme>,
+) -> Result<Vec<InstalledTheme>, String> {
     items.retain(|item| !imported.iter().any(|theme| theme.package == item.package));
     items.append(&mut imported);
     items.sort_by(|a, b| (&a.label, &a.id).cmp(&(&b.label, &b.id)));
@@ -365,7 +553,9 @@ fn remove(path: &Path, mut items: Vec<InstalledTheme>, id: &str) -> Result<Vec<I
 
 impl Molly {
     pub(crate) fn search_vsx_themes(&mut self) {
-        if self.vsx_themes.searching { return; }
+        if self.vsx_themes.searching {
+            return;
+        }
         let query = self.vsx_themes.query.text.trim().to_owned();
         self.vsx_themes.results.clear();
         self.vsx_themes.search_error = None;
@@ -392,14 +582,18 @@ impl Molly {
 
     /// Light and dark each keep a theme of their own, or Molly's where there's none.
     pub(crate) fn themes_in_use(&self) -> [Option<&InstalledTheme>; 2] {
-        [false, true].map(|dark| self.vsx_themes.active(self.settings.themes[usize::from(dark)].as_deref()).filter(|t| t.dark == dark))
+        [false, true].map(|dark| {
+            self.vsx_themes.active(self.settings.themes[usize::from(dark)].as_deref()).filter(|t| t.dark == dark)
+        })
     }
 
     /// Draws the light or the dark mode in a theme, or in Molly's own colors, and shows it unless
     /// the computer decides which mode is on.
     pub(crate) fn use_theme(&mut self, dark: bool, id: Option<String>) {
         use crate::state::ColorMode;
-        if id.is_some() && self.vsx_themes.active(id.as_deref()).is_none_or(|theme| theme.dark != dark) { return; }
+        if id.is_some() && self.vsx_themes.active(id.as_deref()).is_none_or(|theme| theme.dark != dark) {
+            return;
+        }
         self.settings.themes[usize::from(dark)] = id;
         if self.settings.color_mode != ColorMode::System {
             self.settings.color_mode = if dark { ColorMode::Dark } else { ColorMode::Light };
@@ -411,7 +605,9 @@ impl Molly {
     pub(crate) fn adopt_single_theme(&mut self) {
         use crate::state::ColorMode;
         // An unreadable library may be back next time.
-        if self.vsx_themes.library_error.is_some() { return; }
+        if self.vsx_themes.library_error.is_some() {
+            return;
+        }
         let Some(id) = self.settings.active_theme.take() else { return };
         let Some(dark) = self.vsx_themes.active(Some(&id)).map(|theme| theme.dark) else { return };
         self.settings.themes[usize::from(dark)] = Some(id);
@@ -428,19 +624,27 @@ impl Molly {
         self.change_vsx_themes(move |path, items| remove(path, items, &id));
     }
 
-    fn change_vsx_themes(&mut self, change: impl FnOnce(&Path, Vec<InstalledTheme>) -> Result<Vec<InstalledTheme>, String> + Send + 'static) {
-        if self.vsx_themes.changing { return; }
+    fn change_vsx_themes(
+        &mut self,
+        change: impl FnOnce(&Path, Vec<InstalledTheme>) -> Result<Vec<InstalledTheme>, String> + Send + 'static,
+    ) {
+        if self.vsx_themes.changing {
+            return;
+        }
         self.vsx_themes.library_error = None;
         self.vsx_themes.changing = true;
         if !self.try_spawn_job(move || {
-            let result = path().ok_or("Couldn't locate the theme library.".into()).and_then(|path| change(&path, load(&path)?));
+            let result =
+                path().ok_or("Couldn't locate the theme library.".into()).and_then(|path| change(&path, load(&path)?));
             Box::new(move |s| {
                 s.vsx_themes.changing = false;
                 match result {
                     Ok(installed) => {
                         s.vsx_themes.installed = installed;
                         for slot in &mut s.settings.themes {
-                            if s.vsx_themes.active(slot.as_deref()).is_none() { *slot = None; }
+                            if s.vsx_themes.active(slot.as_deref()).is_none() {
+                                *slot = None;
+                            }
                         }
                     }
                     Err(error) => s.vsx_themes.library_error = Some(error),
@@ -478,7 +682,9 @@ mod tests {
     fn sample() -> Vec<InstalledTheme> {
         let zip = archive(&[
             ("extension/package.json", MANIFEST),
-            ("extension/themes/dark.jsonc", r##"{
+            (
+                "extension/themes/dark.jsonc",
+                r##"{
                   /* base */ "include": "../base.json",
                   "colors": {
                     "editor.foreground": "#EEE", // overrides base
@@ -486,7 +692,8 @@ mod tests {
                     "button.foreground": "not a color",
                     "not.a.molly.token": "#fc0",
                   },
-                }"##),
+                }"##,
+            ),
             ("extension/base.json", r##"{"colors":{"editor.background":"#18171D","editor.foreground":"#AAA"}}"##),
             ("extension/never-run.js", "not read at all"),
         ]);
@@ -511,7 +718,9 @@ mod tests {
     fn code_takes_the_closest_rule_and_an_including_file_wins() {
         let zip = archive(&[
             ("extension/package.json", MANIFEST),
-            ("extension/themes/dark.jsonc", r##"{"include": "../base.json", "colors": {"editor.background": "#18171D"}, "tokenColors": [
+            (
+                "extension/themes/dark.jsonc",
+                r##"{"include": "../base.json", "colors": {"editor.background": "#18171D"}, "tokenColors": [
                 {"settings": {"foreground": "#FFFFFF"}},
                 {"scope": ["comment", "string"], "settings": {"foreground": "#111111"}},
                 {"scope": "keyword, keyword.operator", "settings": {"foreground": "#222222"}},
@@ -519,9 +728,13 @@ mod tests {
                 {"scope": "meta.tag entity.name.function", "settings": {"foreground": "#444444"}},
                 {"scope": "variable", "settings": {"foreground": "red"}},
                 {"scope": "constant.numeric", "settings": {"fontStyle": "bold"}},
-                "nonsense"]}"##),
-            ("extension/base.json", r##"{"tokenColors": [{"scope": "comment", "settings": {"foreground": "#999999"}},
-                {"scope": "entity.name", "settings": {"foreground": "#555555"}}]}"##),
+                "nonsense"]}"##,
+            ),
+            (
+                "extension/base.json",
+                r##"{"tokenColors": [{"scope": "comment", "settings": {"foreground": "#999999"}},
+                {"scope": "entity.name", "settings": {"foreground": "#555555"}}]}"##,
+            ),
         ]);
         let theme = parse_package(&zip, "quiet.night").unwrap().remove(0);
         let code = |name: &str| theme.code.get(name).map(String::as_str);
@@ -561,10 +774,12 @@ mod tests {
 
     #[test]
     fn ignores_unsupported_data_and_rejects_unsafe_or_oversized_archives() {
-        let broken = |contents| parse_package(&archive(&[
-            ("extension/package.json", MANIFEST),
-            ("extension/themes/dark.jsonc", contents),
-        ]), "quiet.night");
+        let broken = |contents| {
+            parse_package(
+                &archive(&[("extension/package.json", MANIFEST), ("extension/themes/dark.jsonc", contents)]),
+                "quiet.night",
+            )
+        };
         assert!(broken(r##"{"include":"../../outside.json"}"##).unwrap_err().contains("outside"));
         assert!(broken(r##"{"include":"./dark.jsonc"}"##).unwrap_err().contains("cycle"));
         assert!(broken(r##"{"colors":{"button.background":"invalid"}}"##).unwrap_err().contains("supported"));
@@ -592,4 +807,3 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
-

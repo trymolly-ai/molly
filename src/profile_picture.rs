@@ -62,14 +62,19 @@ pub fn saved<'de, D: Deserializer<'de>>(d: D) -> Result<Picture, D::Error> {
 /// Where Molly keeps the photo's copy. Scenes and tests have a place of their own.
 fn dir() -> Option<PathBuf> {
     if cfg!(test) || rune::is_headless() {
-        return Some(std::env::temp_dir().join(format!("molly-pictures-{}-{:?}", std::process::id(), std::thread::current().id())));
+        return Some(std::env::temp_dir().join(format!(
+            "molly-pictures-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        )));
     }
     rune::dirs::AppDirs::new(crate::store::APP_ID).map(|d| d.data().join("profile"))
 }
 
 /// Whether `file` is a name `save` gives. No other file is ever read or removed by its saved name.
 fn ours(file: &str) -> bool {
-    file.strip_prefix("picture-").and_then(|name| name.strip_suffix(".png"))
+    file.strip_prefix("picture-")
+        .and_then(|name| name.strip_suffix(".png"))
         .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
 }
 
@@ -132,7 +137,9 @@ pub fn shown(file: &str, px: u32) -> Option<Pixels> {
         let sized = imageops::resize(copy, px, px, imageops::FilterType::Lanczos3);
         let pixels = Pixels::from_rgba(px, px, sized.into_raw());
         // Every scale a window has been shown at adds three; a dozen is more than one screen needs.
-        if sizes.len() == 12 { sizes.remove(0); }
+        if sizes.len() == 12 {
+            sizes.remove(0);
+        }
         sizes.push((px, pixels.clone()));
         Some(pixels)
     })
@@ -172,7 +179,9 @@ impl View {
 
     fn moved(mut self, by: [f32; 2]) -> Self {
         let side = self.side();
-        for (at, by) in self.middle.iter_mut().zip(by) { *at -= by * side; }
+        for (at, by) in self.middle.iter_mut().zip(by) {
+            *at -= by * side;
+        }
         self.kept()
     }
 
@@ -181,7 +190,9 @@ impl View {
         let before = self.side();
         self.zoom = if zoom.is_finite() { zoom.clamp(1.0, CLOSEST) } else { 1.0 };
         let after = self.side();
-        for (middle, at) in self.middle.iter_mut().zip(at) { *middle += at * (before - after); }
+        for (middle, at) in self.middle.iter_mut().zip(at) {
+            *middle += at * (before - after);
+        }
         self.kept()
     }
 
@@ -228,22 +239,43 @@ fn end(jpeg: &[u8]) -> End {
             Some([0xff, 0xd9]) => return End::Marked,
             Some([0xff, 1..=0xfe]) => {}
             // A marker can come after filling, or after a few stray bytes.
-            Some(_) => { at += 1; continue; }
+            Some(_) => {
+                at += 1;
+                continue;
+            }
             None => break,
         }
         let length = jpeg.get(at + 2..at + 4).map_or(2, |l| usize::from(u16::from_be_bytes([l[0], l[1]]))).max(2);
         let (marker, Some(part)) = (jpeg[at + 1], jpeg.get(at + 4..at + 2 + length)) else { return End::Short };
         at += 2 + length;
         match marker {
-            0xc0..=0xc2 => missing = part.get(6..).unwrap_or_default().as_chunks::<3>().0.iter().map(|colour| (colour[0], [u8::MAX; 64])).collect(),
+            0xc0..=0xc2 => {
+                missing = part
+                    .get(6..)
+                    .unwrap_or_default()
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|colour| (colour[0], [u8::MAX; 64]))
+                    .collect()
+            }
             0xda => {
                 let colours = 2 * usize::from(part.first().copied().unwrap_or_default());
-                let (Some(which), Some(&[from, to, bits])) = (part.get(1..1 + colours), part.get(1 + colours..4 + colours)) else { return End::Short };
+                let (Some(which), Some(&[from, to, bits])) =
+                    (part.get(1..1 + colours), part.get(1 + colours..4 + colours))
+                else {
+                    return End::Short;
+                };
                 for (_, left) in missing.iter_mut().filter(|(id, _)| which.iter().step_by(2).any(|w| w == id)) {
-                    for left in left.iter_mut().take(usize::from(to) + 1).skip(from.into()) { *left = bits & 0xf; }
+                    for left in left.iter_mut().take(usize::from(to) + 1).skip(from.into()) {
+                        *left = bits & 0xf;
+                    }
                 }
                 let data = &jpeg[at..];
-                at += data.windows(2).position(|pair| pair[0] == 0xff && !matches!(pair[1], 0 | 0xd0..=0xd7)).unwrap_or(data.len());
+                at += data
+                    .windows(2)
+                    .position(|pair| pair[0] == 0xff && !matches!(pair[1], 0 | 0xd0..=0xd7))
+                    .unwrap_or(data.len());
             }
             _ => {}
         }
@@ -265,7 +297,9 @@ fn ended(jpeg: &[u8], look: fn(DynamicImage) -> DynamicImage) -> Option<DynamicI
 
 /// Lays what is clear on a mat.
 fn matted(image: DynamicImage) -> DynamicImage {
-    if !image.color().has_alpha() { return image; }
+    if !image.color().has_alpha() {
+        return image;
+    }
     let mut image = image.into_rgba8();
     for pixel in image.pixels_mut().filter(|pixel| pixel[3] < 255) {
         let alpha = u16::from(pixel[3]);
@@ -280,7 +314,9 @@ fn matted(image: DynamicImage) -> DynamicImage {
 fn shrunk(image: DynamicImage) -> DynamicImage {
     let (w, h) = (image.width() as f32, image.height() as f32);
     let fit = (SHORT / w.min(h)).min(LONG / w.max(h));
-    if fit >= 1.0 { return image; }
+    if fit >= 1.0 {
+        return image;
+    }
     let [w, h] = [w, h].map(|side| ((side * fit).round() as u32).max(1));
     image.resize_exact(w, h, imageops::FilterType::CatmullRom)
 }
@@ -291,8 +327,13 @@ fn read(path: &Path) -> Result<Photo, String> {
     let (mut image, bytes) = crate::backdrop::decode(path, look)?;
     if bytes.starts_with(&[0xff, 0xd8]) {
         let end = end(&bytes);
-        if end == End::Unmarked && let Some(whole) = ended(&bytes, look) { image = whole; }
-        else if end != End::Marked { return Err(crate::backdrop::DAMAGED.into()); }
+        if end == End::Unmarked
+            && let Some(whole) = ended(&bytes, look)
+        {
+            image = whole;
+        } else if end != End::Marked {
+            return Err(crate::backdrop::DAMAGED.into());
+        }
     }
     let image = image.into_rgba8();
     Ok(Photo { size: [image.width(), image.height()], rgba: image.into_raw().into() })
@@ -340,26 +381,42 @@ impl Crop {
         self.view.place().map(|v| v * CIRCLE)
     }
 
-    pub fn hold(&mut self) { self.held = self.view; }
+    pub fn hold(&mut self) {
+        self.held = self.view;
+    }
 
     /// Follows a drag `by` points from where it was held.
-    pub fn drag(&mut self, by: [f32; 2]) { self.set(self.held.moved(by.map(|v| v / CIRCLE))); }
+    pub fn drag(&mut self, by: [f32; 2]) {
+        self.set(self.held.moved(by.map(|v| v / CIRCLE)));
+    }
 
-    pub fn let_go(&mut self, cancelled: bool) { if cancelled { self.set(self.held); } }
+    pub fn let_go(&mut self, cancelled: bool) {
+        if cancelled {
+            self.set(self.held);
+        }
+    }
 
-    pub fn nudge(&mut self, by: [f32; 2]) { self.set(self.view.moved(by.map(|v| v / CIRCLE))); }
+    pub fn nudge(&mut self, by: [f32; 2]) {
+        self.set(self.view.moved(by.map(|v| v / CIRCLE)));
+    }
 
     /// Zooms by `factor` about a point given from the circle's middle.
     pub fn zoom_by(&mut self, factor: f32, at: [f32; 2]) {
         self.set(self.view.zoomed(self.view.zoom * factor, at.map(|v| v / CIRCLE)));
     }
 
-    pub fn zoom(&self) -> f32 { self.view.zoom }
+    pub fn zoom(&self) -> f32 {
+        self.view.zoom
+    }
 
     /// The zoom as the slider has it, 0 to 1: every step of it magnifies by as much.
-    pub fn slide(&self) -> f32 { self.view.zoom.ln() / CLOSEST.ln() }
+    pub fn slide(&self) -> f32 {
+        self.view.zoom.ln() / CLOSEST.ln()
+    }
 
-    pub fn slide_to(&mut self, at: f32) { self.set(self.view.zoomed(CLOSEST.powf(at), [0.0; 2])); }
+    pub fn slide_to(&mut self, at: f32) {
+        self.set(self.view.zoomed(CLOSEST.powf(at), [0.0; 2]));
+    }
 }
 
 // ── The picker ──
@@ -390,13 +447,18 @@ pub struct Picker {
 }
 
 impl Molly {
-    fn picture_open(&self) -> bool { matches!(self.overlay, Some(Overlay::ProfilePicture(_))) }
+    fn picture_open(&self) -> bool {
+        matches!(self.overlay, Some(Overlay::ProfilePicture(_)))
+    }
 
     /// Asks for a photo to use.
     pub fn choose_photo(&mut self, tx: &mut Tx) {
         tx.open_file(crate::backdrop::dialog("Choose a photo"), |s: &mut Molly, picked, tx| match picked {
             // The picker closed behind the dialog: there's nowhere left to place it.
-            Ok(Some(path)) if s.picture_open() => { tx.animated(); s.open_photo(path); }
+            Ok(Some(path)) if s.picture_open() => {
+                tx.animated();
+                s.open_photo(path);
+            }
             Ok(_) => {}
             Err(e) => s.picture_failed(format!("Couldn’t open the file picker. {e}")),
         });
@@ -411,15 +473,20 @@ impl Molly {
         let turn = asked.fetch_add(1, Ordering::Relaxed) + 1;
         self.spawn_job(move || {
             let _one = READING.lock().unwrap_or_else(|e| e.into_inner());
-            if asked.load(Ordering::Relaxed) != turn { return Box::new(|_| {}); }
+            if asked.load(Ordering::Relaxed) != turn {
+                return Box::new(|_| {});
+            }
             // A decoder that gives up on a damaged file is an answer too.
-            let photo = std::panic::catch_unwind(|| read(&path)).unwrap_or_else(|_| Err(crate::backdrop::DAMAGED.into()));
+            let photo =
+                std::panic::catch_unwind(|| read(&path)).unwrap_or_else(|_| Err(crate::backdrop::DAMAGED.into()));
             Box::new(move |s: &mut Molly| s.photo_opened(turn, photo))
         });
     }
 
     fn photo_opened(&mut self, turn: u64, photo: Result<Photo, String>) {
-        if turn != self.picture.turn.load(Ordering::Relaxed) || !self.picture_open() { return; }
+        if turn != self.picture.turn.load(Ordering::Relaxed) || !self.picture_open() {
+            return;
+        }
         self.picture.opening = false;
         match photo {
             Ok(photo) => {
@@ -436,7 +503,9 @@ impl Molly {
 
     /// Back to the pictures, with nothing changed.
     pub fn leave_photo(&mut self, by_key: bool) {
-        if self.picture.saving { return; }
+        if self.picture.saving {
+            return;
+        }
         (self.picture.crop, self.picture.error) = (None, None);
         self.picture.focus = Some((CHOOSE_KEY, by_key));
     }
@@ -457,7 +526,9 @@ impl Molly {
         match file {
             Ok(file) => {
                 self.set_picture(Picture { drawn: self.settings.profile_picture.drawn, photo: Some(file) });
-                if self.picture_open() { self.overlay = None; }
+                if self.picture_open() {
+                    self.overlay = None;
+                }
                 self.say("Your picture has changed.");
             }
             Err(why) if self.picture_open() => self.picture_failed(why),
@@ -476,7 +547,9 @@ impl Molly {
     }
 
     fn set_picture(&mut self, next: Picture) {
-        if next == self.settings.profile_picture { return; }
+        if next == self.settings.profile_picture {
+            return;
+        }
         self.picture.changed = true;
         self.picture.over = self.picture.over.wrapping_add(1);
         let kept = next.photo.clone();
@@ -485,7 +558,9 @@ impl Molly {
         // never leaves them naming a file that's gone.
         let saved = self.persist_turn_intent();
         self.spawn_job(move || {
-            if saved.recv() == Ok(true) { clear(&old, kept.as_deref()); }
+            if saved.recv() == Ok(true) {
+                clear(&old, kept.as_deref());
+            }
             Box::new(|_| {})
         });
     }
@@ -497,11 +572,17 @@ impl Molly {
         // Drawn once more when it's over, without what only came for the change (`avatar.rs`).
         let grown = std::mem::replace(&mut p.growing, changed);
         // Nothing moves for a job unless it is asked to.
-        if changed || grown { tx.animated(); }
+        if changed || grown {
+            tx.animated();
+        }
         let failed = std::mem::take(&mut p.failed);
-        if failed { tx.scroll_into_view(ERROR_KEY); }
+        if failed {
+            tx.scroll_into_view(ERROR_KEY);
+        }
         let focus = p.focus.take();
-        if let Some((key, ring)) = focus { tx.focus_when_shown(key, ring); }
+        if let Some((key, ring)) = focus {
+            tx.focus_when_shown(key, ring);
+        }
         let stale = !self.picture_open() && {
             let p = &self.picture;
             p.crop.is_some() || p.opening || p.saving || p.error.is_some()
@@ -523,23 +604,36 @@ pub mod scenes {
 
     /// A made-up photo, portrait like a phone's: a lighthouse at dusk, drawn here.
     pub fn photo(w: u32, h: u32) -> RgbaImage {
-        let mix = |a: [f32; 3], b: [f32; 3], t: f32| std::array::from_fn::<f32, 3, _>(|i| a[i] + (b[i] - a[i]) * t.clamp(0.0, 1.0));
+        let mix = |a: [f32; 3], b: [f32; 3], t: f32| {
+            std::array::from_fn::<f32, 3, _>(|i| a[i] + (b[i] - a[i]) * t.clamp(0.0, 1.0))
+        };
         RgbaImage::from_fn(w, h, |px, py| {
-            let (x, y) = ((px as f32 - w as f32 / 2.0) / w.min(h) as f32, (py as f32 - h as f32 / 2.0) / w.min(h) as f32);
+            let (x, y) =
+                ((px as f32 - w as f32 / 2.0) / w.min(h) as f32, (py as f32 - h as f32 / 2.0) / w.min(h) as f32);
             let mut c = mix([40.0, 52.0, 104.0], [255.0, 176.0, 128.0], (y + 0.62) * 1.05);
             let sun = (x + 0.22).hypot(y - 0.1);
             c = mix(c, [255.0, 236.0, 190.0], (0.13 - sun) * 90.0);
             c = mix(c, [255.0, 208.0, 150.0], (0.4 - sun) * 1.1);
-            for (far, base, swell, ink) in [(5.0, 0.2, 0.05, [142.0, 98.0, 128.0]), (9.0, 0.3, 0.035, [86.0, 66.0, 110.0])] {
+            for (far, base, swell, ink) in
+                [(5.0, 0.2, 0.05, [142.0, 98.0, 128.0]), (9.0, 0.3, 0.035, [86.0, 66.0, 110.0])]
+            {
                 c = mix(c, ink, (y - base + swell * (x * far + base * 9.0).sin()) * 260.0);
             }
             let lean = 0.055 + (y + 0.2) * 0.05;
             if (-0.24..0.36).contains(&y) && (x - 0.16).abs() < lean {
                 let band = ((y + 0.24) / 0.12) as i32 % 2 == 0;
-                c = mix(if band { [226.0, 78.0, 66.0] } else { [246.0, 238.0, 228.0] }, [60.0, 40.0, 70.0], (x - 0.16) / lean * 0.45);
+                c = mix(
+                    if band { [226.0, 78.0, 66.0] } else { [246.0, 238.0, 228.0] },
+                    [60.0, 40.0, 70.0],
+                    (x - 0.16) / lean * 0.45,
+                );
             }
-            if (-0.33..-0.24).contains(&y) && (x - 0.16).abs() < 0.04 { c = [255.0, 232.0, 150.0]; }
-            if (-0.38..-0.33).contains(&y) && (x - 0.16).abs() < 0.05 + (y + 0.33) { c = [52.0, 40.0, 74.0]; }
+            if (-0.33..-0.24).contains(&y) && (x - 0.16).abs() < 0.04 {
+                c = [255.0, 232.0, 150.0];
+            }
+            if (-0.38..-0.33).contains(&y) && (x - 0.16).abs() < 0.05 + (y + 0.33) {
+                c = [52.0, 40.0, 74.0];
+            }
             Rgba([c[0] as u8, c[1] as u8, c[2] as u8, 255])
         })
     }

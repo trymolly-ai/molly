@@ -53,16 +53,23 @@ impl Record<'_> {
     /// Written by Claude Code for the model, not said by anyone in this chat.
     fn hidden(&self) -> bool {
         let on = |flag: Option<bool>| flag == Some(true);
-        on(self.is_sidechain) || on(self.is_meta) || on(self.is_compact_summary) || on(self.is_visible_in_transcript_only)
+        on(self.is_sidechain)
+            || on(self.is_meta)
+            || on(self.is_compact_summary)
+            || on(self.is_visible_in_transcript_only)
             || on(self.is_api_error_message)
             || self.origin.as_ref().and_then(|o| o["kind"].as_str()).is_some_and(|kind| kind != "human")
     }
 
-    fn at(&self) -> Option<i64> { self.timestamp.as_deref().and_then(parse_time) }
+    fn at(&self) -> Option<i64> {
+        self.timestamp.as_deref().and_then(parse_time)
+    }
 
     /// What the person said in this record.
     fn asked(&self) -> Option<String> {
-        if self.hidden() { return None; }
+        if self.hidden() {
+            return None;
+        }
         match self.kind.as_str() {
             "user" => {
                 let message: Value = serde_json::from_str(self.message?.get()).ok()?;
@@ -71,8 +78,10 @@ impl Record<'_> {
             // Written while Claude was still working.
             "attachment" => {
                 let queued: Value = serde_json::from_str(self.attachment?.get()).ok()?;
-                let theirs = queued["type"] == "queued_command" && queued["commandMode"].as_str().is_none_or(|mode| mode == "prompt")
-                    && queued["origin"]["kind"].as_str().is_none_or(|kind| kind == "human") && queued["isMeta"] != true;
+                let theirs = queued["type"] == "queued_command"
+                    && queued["commandMode"].as_str().is_none_or(|mode| mode == "prompt")
+                    && queued["origin"]["kind"].as_str().is_none_or(|kind| kind == "human")
+                    && queued["isMeta"] != true;
                 if theirs { said(&queued["prompt"]) } else { None }
             }
             _ => None,
@@ -86,18 +95,22 @@ fn said(content: &Value) -> Option<String> {
     let mut picture = false;
     match content {
         Value::String(text) => parts.extend(words(text)),
-        Value::Array(blocks) => for block in blocks {
-            match block["type"].as_str() {
-                Some("text") => parts.extend(block["text"].as_str().and_then(words)),
-                Some("image") => picture = true,
-                // A tool's answer goes with the tool.
-                Some("tool_result") => return None,
-                _ => {}
+        Value::Array(blocks) => {
+            for block in blocks {
+                match block["type"].as_str() {
+                    Some("text") => parts.extend(block["text"].as_str().and_then(words)),
+                    Some("image") => picture = true,
+                    // A tool's answer goes with the tool.
+                    Some("tool_result") => return None,
+                    _ => {}
+                }
             }
-        },
+        }
         _ => {}
     }
-    if parts.is_empty() { return picture.then(|| "(A picture)".to_owned()); }
+    if parts.is_empty() {
+        return picture.then(|| "(A picture)".to_owned());
+    }
     Some(parts.join("\n\n"))
 }
 
@@ -117,8 +130,15 @@ fn words(text: &str) -> Option<String> {
             _ => name,
         });
     }
-    if start.starts_with("<bash-input>") { return inside(start, "bash-input").map(|cmd| format!("!{cmd}")); }
-    if ["<local-command-", "<bash-stdout>", "<bash-stderr>", "<task-notification>"].iter().any(|tag| start.starts_with(tag)) { return None; }
+    if start.starts_with("<bash-input>") {
+        return inside(start, "bash-input").map(|cmd| format!("!{cmd}"));
+    }
+    if ["<local-command-", "<bash-stdout>", "<bash-stderr>", "<task-notification>"]
+        .iter()
+        .any(|tag| start.starts_with(tag))
+    {
+        return None;
+    }
     let mut out = text.to_owned();
     for tag in ["system-reminder", "ide_opened_file", "ide_selection", "ide_diagnostics"] {
         let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
@@ -131,13 +151,17 @@ fn words(text: &str) -> Option<String> {
     (!out.is_empty()).then(|| out.to_owned())
 }
 
-fn stopped(text: &str) -> bool { text.starts_with("[Request interrupted by user") }
+fn stopped(text: &str) -> bool {
+    text.starts_with("[Request interrupted by user")
+}
 
 /// Every chat file in Claude Code's folder. Its helpers' own files sit deeper.
 pub fn files(home: &Path) -> Vec<PathBuf> {
     let folders = std::fs::read_dir(home.join("projects")).into_iter().flatten().flatten().map(|e| e.path());
-    folders.flat_map(|folder| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|e| e == "jsonl")).collect()
+    folders
+        .flat_map(|folder| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+        .collect()
 }
 
 /// What the list says about a chat, from its first and last few records.
@@ -152,14 +176,22 @@ pub fn glance(path: &Path) -> Glance {
         let Ok(r) = serde_json::from_slice::<Record>(line) else { continue };
         read |= !r.kind.is_empty();
         // `claude -p`, run by a script or another app. Claude Code leaves these out of its own list too.
-        if r.entrypoint.as_deref() == Some("sdk-cli") { return Glance::Nothing; }
+        if r.entrypoint.as_deref() == Some("sdk-cli") {
+            return Glance::Nothing;
+        }
         named = r.custom_title.clone().or(named);
         title = r.ai_title.clone().or_else(|| r.summary.clone().filter(|_| r.kind == "summary")).or(title);
-        if r.is_sidechain != Some(true) { cwd = cwd.or(r.cwd.clone()); }
+        if r.is_sidechain != Some(true) {
+            cwd = cwd.or(r.cwd.clone());
+        }
         first = r.asked().filter(|text| !stopped(text));
-        if first.is_some() { break; }
+        if first.is_some() {
+            break;
+        }
     }
-    if !read { return if any { Glance::Unreadable } else { Glance::Nothing }; }
+    if !read {
+        return if any { Glance::Unreadable } else { Glance::Nothing };
+    }
     let Some(first) = first else { return Glance::Nothing };
     let mut last = None;
     for line in tail(path, TAIL).unwrap_or_default().split(|b| *b == b'\n') {
@@ -170,7 +202,12 @@ pub fn glance(path: &Path) -> Glance {
     }
     let Some(id) = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned) else { return Glance::Unreadable };
     let filled = |t: &String| !t.trim().is_empty();
-    Glance::Chat { id, title: named.filter(filled).or(title.filter(filled)).unwrap_or(first), cwd: cwd.unwrap_or_default(), last }
+    Glance::Chat {
+        id,
+        title: named.filter(filled).or(title.filter(filled)).unwrap_or(first),
+        cwd: cwd.unwrap_or_default(),
+        last,
+    }
 }
 
 /// The whole chat, as Molly shows one.
@@ -189,8 +226,12 @@ pub fn read(chat: &Chat) -> Option<Timeline> {
         let n = follows.len();
         follows.push(r.parent_uuid.as_ref().or(r.logical_parent_uuid.as_ref()).and_then(|p| places.get(p)).copied());
         places.insert(uuid, n);
-        if r.is_sidechain == Some(true) { continue; }
-        if matches!(r.kind.as_str(), "user" | "assistant") { end = Some(n); }
+        if r.is_sidechain == Some(true) {
+            continue;
+        }
+        if matches!(r.kind.as_str(), "user" | "assistant") {
+            end = Some(n);
+        }
         if let Some(text) = r.asked() {
             t.at(r.at());
             if stopped(&text) {
@@ -207,13 +248,19 @@ pub fn read(chat: &Chat) -> Option<Timeline> {
         match r.kind.as_str() {
             "assistant" if message["model"] != "<synthetic>" => {
                 t.at(r.at());
-                if let Some(text) = message["content"].as_str() { t.assistant(n, text); }
+                if let Some(text) = message["content"].as_str() {
+                    t.assistant(n, text);
+                }
                 for block in blocks {
                     match block["type"].as_str() {
                         Some("text") => t.assistant(n, block["text"].as_str().unwrap_or("")),
                         Some("thinking") => t.thought(n, block["thinking"].as_str().unwrap_or("")),
                         Some("tool_use") => {
-                            let (id, name, input) = (block["id"].as_str().unwrap_or(""), block["name"].as_str().unwrap_or("Tool"), &block["input"]);
+                            let (id, name, input) = (
+                                block["id"].as_str().unwrap_or(""),
+                                block["name"].as_str().unwrap_or("Tool"),
+                                &block["input"],
+                            );
                             if name == "TodoWrite" {
                                 hidden.insert(id.to_owned());
                                 t.plan(n, todos(input));
@@ -226,15 +273,21 @@ pub fn read(chat: &Chat) -> Option<Timeline> {
                     }
                 }
             }
-            "user" => for block in blocks.iter().filter(|b| b["type"] == "tool_result") {
-                let id = block["tool_use_id"].as_str().unwrap_or("");
-                if !hidden.contains(id) { t.tool_done(id, block["is_error"] != true, Some(tool_result_text(&block["content"]))); }
-            },
+            "user" => {
+                for block in blocks.iter().filter(|b| b["type"] == "tool_result") {
+                    let id = block["tool_use_id"].as_str().unwrap_or("");
+                    if !hidden.contains(id) {
+                        t.tool_done(id, block["is_error"] != true, Some(tool_result_text(&block["content"])));
+                    }
+                }
+            }
             _ => {}
         }
     }
     let gone = left_behind(&follows, &asked, end);
-    if gone.iter().any(|g| *g) { t.retain(|record| !gone[record]); }
+    if gone.iter().any(|g| *g) {
+        t.retain(|record| !gone[record]);
+    }
     Some(t.finish())
 }
 
@@ -252,9 +305,13 @@ fn left_behind(follows: &[Option<usize>], asked: &[usize], end: Option<usize>) -
         // Records only follow earlier ones, so this ends.
         at = follows[n].filter(|&before| before < n);
     }
-    for &n in asked { gone[n] = n > first && !way.contains(&n); }
+    for &n in asked {
+        gone[n] = n > first && !way.contains(&n);
+    }
     for n in 0..follows.len() {
-        if let Some(before) = follows[n].filter(|&before| before < n) { gone[n] |= gone[before] && !way.contains(&n); }
+        if let Some(before) = follows[n].filter(|&before| before < n) {
+            gone[n] |= gone[before] && !way.contains(&n);
+        }
     }
     gone
 }

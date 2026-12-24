@@ -31,13 +31,21 @@ pub fn view(s: &Molly, cx: &mut Cx<Molly>) -> El {
     let dark = s.is_dark(cx.system_dark());
     let k = theme::kit(dark, true);
     let mc = theme::colors(dark);
-    let cell = |glyph: Glyph, name: String| col().w(CELL).gap(8.0).items_center()
-        .child(effort_glyph(glyph, LARGE, mc.text_muted))
-        .child(row().gap(4.0).center_y().child(effort_glyph(glyph, theme::ICON_ROW, mc.text_muted))
-            .child(text(name).font(k.ty.ui_compact).color(mc.text_muted)));
+    let cell = |glyph: Glyph, name: String| {
+        col().w(CELL).gap(8.0).items_center().child(effort_glyph(glyph, LARGE, mc.text_muted)).child(
+            row()
+                .gap(4.0)
+                .center_y()
+                .child(effort_glyph(glyph, theme::ICON_ROW, mc.text_muted))
+                .child(text(name).font(k.ty.ui_compact).color(mc.text_muted)),
+        )
+    };
     let line = |(id, levels): (&'static str, &'static [&'static str])| {
         let list: Vec<(&str, &str)> = levels.iter().map(|l| (*l, *l)).collect();
-        let mut line = row().key(format!("icons-{id}")).gap(0.0).center_y()
+        let mut line = row()
+            .key(format!("icons-{id}"))
+            .gap(0.0)
+            .center_y()
             .child(text(crate::agent::provider_name(id)).font(k.ty.ui).color(mc.text).w(120.0))
             .children(levels.iter().map(|l| cell(Glyph::new(&list, l), effort_label(l))));
         if id == "claude" {
@@ -45,6 +53,5 @@ pub fn view(s: &Molly, cx: &mut Cx<Molly>) -> El {
         }
         line
     };
-    col().key("reasoning-icons").w_full().h_full().fill(mc.page_card).padding(24.0).gap(24.0)
-        .children(LISTS.map(line))
+    col().key("reasoning-icons").w_full().h_full().fill(mc.page_card).padding(24.0).gap(24.0).children(LISTS.map(line))
 }

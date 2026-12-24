@@ -51,13 +51,23 @@ fn one_limit_for_an_agents_models_becomes_each_models_own() {
     let root = workspace_v1();
     let path = root.join(WORKSPACE_FILE);
     let mut ws: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let model = |id: &str, provider| serde_json::to_value(crate::agent::models::ModelOption { id: id.into(), name: id.into(), provider, ..Default::default() }).unwrap();
+    let model = |id: &str, provider| {
+        serde_json::to_value(crate::agent::models::ModelOption {
+            id: id.into(),
+            name: id.into(),
+            provider,
+            ..Default::default()
+        })
+        .unwrap()
+    };
     ws["settings"]["codex_auto_compact"] = 300_000.into();
     ws["ui"]["auto_compact"] = 200_000.into();
     ws["ui"]["agent_models"] = vec![model("opus", "claude"), model("sol", "codex"), model("other", "cursor")].into();
     write_atomic(&path, &serde_json::to_vec(&ws).unwrap()).unwrap();
     // "Default model" is one of an agent's models too; the test looks at the named ones.
-    let limits = |s: &Molly| s.settings.context_limits.clone().into_iter().filter(|(key, _)| !key.ends_with(":default")).collect::<Vec<_>>();
+    let limits = |s: &Molly| {
+        s.settings.context_limits.clone().into_iter().filter(|(key, _)| !key.ends_with(":default")).collect::<Vec<_>>()
+    };
     let (mut store, loaded) = Store::open_at(root.clone());
     let mut s = hermetic();
     s.apply_workspace(loaded);
@@ -79,7 +89,9 @@ fn the_tools_come_back_beside_the_chat_and_never_over_it() {
         let (mut store, loaded) = Store::open_at(root.clone());
         let mut s = hermetic();
         s.apply_workspace(loaded);
-        if !s.rail.is_open() { s.rail.toggle(); }
+        if !s.rail.is_open() {
+            s.rail.toggle();
+        }
         tools(&mut s);
         store.sync(&s);
         assert!(store.saved());
@@ -108,7 +120,11 @@ fn the_tools_come_back_beside_the_chat_and_never_over_it() {
     for (width, beside) in [(700.0, false), (1240.0, true), (700.0, false)] {
         resized.set_viewport((width, 700.0), 1.0);
         resized.frame(0.1);
-        assert_eq!(resized.find("back-right-page").is_some(), beside && resized.state.rail.is_open(), "never over the chat at {width}");
+        assert_eq!(
+            resized.find("back-right-page").is_some(),
+            beside && resized.state.rail.is_open(),
+            "never over the chat at {width}"
+        );
         resized.settle_all();
         resized.frame(0.1);
         assert_eq!(resized.find("back-right-page").is_some(), beside, "at {width}");
@@ -166,7 +182,8 @@ fn extreme_ids_and_unindexed_history_survive_new_projects_and_forks() {
 
 #[test]
 fn newer_and_ambiguous_workspaces_never_lose_their_original_bytes() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!("../fixtures/workspace-v1/workspace.json")).unwrap();
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../fixtures/workspace-v1/workspace.json")).unwrap();
     let mut newer = fixture.clone();
     newer["version"] = (VERSION + 1).into();
     newer["future_draft"] = "Only the newer app understands this".into();
@@ -199,7 +216,10 @@ fn newer_and_ambiguous_workspaces_never_lose_their_original_bytes() {
             drop(store);
             assert_eq!(std::fs::read(root.join(file)).unwrap(), bytes);
             assert_eq!(read_optional(&root.join(WORKSPACE_FILE)).unwrap(), primary);
-            assert_eq!(std::fs::read(timeline_path(&root, 7)).unwrap(), include_bytes!("../fixtures/workspace-v1/threads/7.json"));
+            assert_eq!(
+                std::fs::read(timeline_path(&root, 7)).unwrap(),
+                include_bytes!("../fixtures/workspace-v1/threads/7.json")
+            );
             std::fs::remove_dir_all(root).unwrap();
         }
     }
@@ -214,7 +234,9 @@ fn a_rollback_keeps_a_newer_backup_even_with_a_readable_primary() {
         write_atomic(&backup, newer).unwrap();
         let primary = std::fs::read(root.join(WORKSPACE_FILE)).unwrap();
         let staged = root.join("pending-save").join(WORKSPACE_FILE);
-        if pending { write_atomic(&staged, br#"{"profile_name":"Pending"}"#).unwrap(); }
+        if pending {
+            write_atomic(&staged, br#"{"profile_name":"Pending"}"#).unwrap();
+        }
         let (mut store, loaded) = Store::open_at(root.clone());
         let mut s = hermetic();
         s.apply_workspace(loaded);
@@ -286,7 +308,9 @@ fn conflicts_identify_both_names_and_never_bind_the_same_chat_twice() {
         assert!(alert.contains(first) && alert.contains(second), "{alert}");
         assert!(store.write_protected());
         assert_eq!(s.threads.len() + s.projects.len(), 1);
-        if let Some(t) = s.threads.first() { assert_eq!(t.items.len(), 3); }
+        if let Some(t) = s.threads.first() {
+            assert_eq!(t.items.len(), 3);
+        }
         assert_eq!(std::fs::read_to_string(path).unwrap(), input);
     }
     std::fs::remove_dir_all(root).unwrap();
@@ -381,7 +405,13 @@ fn reopening_a_removed_project_recovers_its_chats_after_reload() {
 
     let workspace = serde_json::from_str(&workspace_json(&s)).unwrap();
     let mut restored = hermetic();
-    restored.apply_workspace(Loaded { workspace, timelines: HashMap::new(), backfilled: false, recovery: Default::default(), themes: Ok(Vec::new()) });
+    restored.apply_workspace(Loaded {
+        workspace,
+        timelines: HashMap::new(),
+        backfilled: false,
+        recovery: Default::default(),
+        themes: Ok(Vec::new()),
+    });
     assert!(restored.projects.is_empty(), "removed projects stay hidden on reload");
     assert!(restored.sidebar_order().is_empty());
 
@@ -412,14 +442,21 @@ fn a_project_that_left_with_its_folder_is_told_from_one_removed_by_hand_after_re
 #[test]
 fn saved_catalog_preserves_provider_defaults_and_reads_older_models() {
     let mut s = hermetic();
-    let mut ui: UiPrefs = serde_json::from_str(r#"{"agent_models":[{"provider":"codex","id":"a","name":"A"}]}"#).unwrap();
+    let mut ui: UiPrefs =
+        serde_json::from_str(r#"{"agent_models":[{"provider":"codex","id":"a","name":"A"}]}"#).unwrap();
     let mut model = ui.agent_models.pop().unwrap();
     assert_eq!(model.default_effort, None);
     model.default_effort = Some("medium".into());
     s.set_agent_models("codex", vec![model.clone()]);
     let workspace = serde_json::from_str(&workspace_json(&s)).unwrap();
     let mut restored = hermetic();
-    restored.apply_workspace(Loaded { workspace, timelines: HashMap::new(), backfilled: false, recovery: Default::default(), themes: Ok(Vec::new()) });
+    restored.apply_workspace(Loaded {
+        workspace,
+        timelines: HashMap::new(),
+        backfilled: false,
+        recovery: Default::default(),
+        themes: Ok(Vec::new()),
+    });
     assert_eq!(restored.find_model("a"), Some(&model));
 }
 
@@ -442,7 +479,11 @@ fn a_workspace_round_trips_through_disk() {
         name: "Model".into(),
         kind: crate::thread::ControlKind::Model,
         current: "gemini-4".into(),
-        choices: vec![crate::thread::Choice { value: "gemini-4".into(), name: "Gemini 4".into(), description: String::new() }],
+        choices: vec![crate::thread::Choice {
+            value: "gemini-4".into(),
+            name: "Gemini 4".into(),
+            description: String::new(),
+        }],
         boolean: false,
     }];
     t.push(Item::User { text: "hello".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
@@ -468,14 +509,22 @@ fn a_workspace_round_trips_through_disk() {
     assert_eq!(ws.threads.len(), 1);
     assert_eq!(ws.threads[0].title, "Port Molly");
     assert_eq!(ws.threads[0].session_id.as_deref(), Some("sess-9"));
-    assert_eq!(ws.threads[0].controls, vec![crate::thread::Control {
-        id: "model".into(),
-        name: "Model".into(),
-        kind: crate::thread::ControlKind::Model,
-        current: "gemini-4".into(),
-        choices: vec![crate::thread::Choice { value: "gemini-4".into(), name: "Gemini 4".into(), description: String::new() }],
-        boolean: false,
-    }], "the agent's last model list comes back with the chat");
+    assert_eq!(
+        ws.threads[0].controls,
+        vec![crate::thread::Control {
+            id: "model".into(),
+            name: "Model".into(),
+            kind: crate::thread::ControlKind::Model,
+            current: "gemini-4".into(),
+            choices: vec![crate::thread::Choice {
+                value: "gemini-4".into(),
+                name: "Gemini 4".into(),
+                description: String::new()
+            }],
+            boolean: false,
+        }],
+        "the agent's last model list comes back with the chat"
+    );
     assert_eq!(ws.active_thread, Some(7));
     assert_eq!(ws.ui.permission, crate::state::Permission::AcceptEdits);
     assert_eq!(ws.host_id, Some(host_id), "this Mac keeps its identity");
@@ -535,12 +584,18 @@ fn a_corrupt_workspace_recovers_its_backup_without_replacing_earlier_damage() {
 fn a_workspace_damaged_past_its_backup_gets_back_every_chat_there_is() {
     let whole = std::fs::read(workspace_v1().join(WORKSPACE_FILE)).unwrap();
     // Cut short part way, wiped by a power cut, and gone.
-    for (left, titles) in [(Some(whole[..whole.len() / 2].to_vec()), None), (Some(vec![0; 4096]), Some("Review the import.")), (None, Some("Review the import."))] {
+    for (left, titles) in [
+        (Some(whole[..whole.len() / 2].to_vec()), None),
+        (Some(vec![0; 4096]), Some("Review the import.")),
+        (None, Some("Review the import.")),
+    ] {
         let root = workspace_v1();
         for file in [WORKSPACE_FILE, WORKSPACE_BACKUP] {
             match &left {
                 Some(bytes) => write_atomic(&root.join(file), bytes).unwrap(),
-                None => { let _ = std::fs::remove_file(root.join(file)); }
+                None => {
+                    let _ = std::fs::remove_file(root.join(file));
+                }
             }
         }
         let (mut store, loaded) = Store::open_at(root.clone());
@@ -554,7 +609,9 @@ fn a_workspace_damaged_past_its_backup_gets_back_every_chat_there_is() {
         store.sync(&s);
         assert!(store.saved());
         drop(store);
-        if let Some(bytes) = &left { assert_eq!(&std::fs::read(root.join("workspace.json.bad")).unwrap(), bytes); }
+        if let Some(bytes) = &left {
+            assert_eq!(&std::fs::read(root.join("workspace.json.bad")).unwrap(), bytes);
+        }
         let (store, loaded) = Store::open_at(root.clone());
         assert!(store.alert().is_none(), "said once");
         assert!(loaded.workspace.threads.iter().any(|t| t.id == 7));
@@ -620,7 +677,10 @@ fn a_damaged_backup_beside_a_good_workspace_never_stops_saving() {
     store.sync(&s);
     assert!(store.saved());
     for file in [WORKSPACE_FILE, WORKSPACE_BACKUP] {
-        assert_eq!(Workspace::decode(&std::fs::read(root.join(file)).unwrap()).ok().unwrap().profile_name.as_deref(), Some("Still saved"));
+        assert_eq!(
+            Workspace::decode(&std::fs::read(root.join(file)).unwrap()).ok().unwrap().profile_name.as_deref(),
+            Some("Still saved")
+        );
     }
     assert_eq!(std::fs::read(root.join("workspace.json.bad")).unwrap(), b"damaged backup");
     drop(store);
@@ -789,7 +849,13 @@ fn new_chat_can_resume_text_only_drafts_from_a_restored_grid() {
     let layout = s.live_tree().unwrap();
     let workspace = serde_json::from_str(&workspace_json(&s)).unwrap();
     let mut restored = hermetic();
-    restored.apply_workspace(Loaded { workspace, timelines: Default::default(), backfilled: false, recovery: Default::default(), themes: Ok(Vec::new()) });
+    restored.apply_workspace(Loaded {
+        workspace,
+        timelines: Default::default(),
+        backfilled: false,
+        recovery: Default::default(),
+        themes: Ok(Vec::new()),
+    });
     assert_eq!(restored.live_tree().as_ref(), Some(&layout));
     restored.start_new_chat();
     restored.sync_draft();
@@ -907,7 +973,9 @@ fn workflow_recovery_preserves_review_and_never_replays_an_interrupted_step() {
         let t = s.threads.last_mut().unwrap();
         let w = t.workflow.as_mut().unwrap();
         w.phase = phase;
-        if id == 1 { w.cursor = 1; }
+        if id == 1 {
+            w.cursor = 1;
+        }
         if id == 2 {
             let mut p = crate::thread::Prompt::new("Review", vec![]);
             p.workflow = true;
@@ -965,7 +1033,10 @@ fn an_interrupted_stream_and_two_window_drafts_recover_once() {
         let t = &s.threads[0];
         assert_eq!(t.items.len(), 3);
         assert!(matches!(&t.items[1], Item::Assistant { text } if text == "partial"));
-        assert!(matches!(&t.items[2], Item::Notice { text, error: true, .. } if text.contains("look in bakery before")), "it names the project, not its path");
+        assert!(
+            matches!(&t.items[2], Item::Notice { text, error: true, .. } if text.contains("look in bakery before")),
+            "it names the project, not its path"
+        );
         assert_eq!(t.followups.len(), 1);
     }
     let _ = std::fs::remove_dir_all(root);
@@ -994,7 +1065,10 @@ fn measure_transcript_save() {
     }
     ui.sort_unstable();
     total.sort_unstable();
-    eprintln!("save microseconds UI median {} p95 {}, committed median {} p95 {}", ui[10], ui[19], total[10], total[19]);
+    eprintln!(
+        "save microseconds UI median {} p95 {}, committed median {} p95 {}",
+        ui[10], ui[19], total[10], total[19]
+    );
     assert_eq!(load(&root).timelines[&7].len(), 6021);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -1031,8 +1105,14 @@ fn one_bad_staged_change_preserves_the_whole_last_save_on_launch_and_retry() {
             assert_eq!(std::fs::read(root.join(WORKSPACE_BACKUP)).unwrap(), original);
             assert_eq!(std::fs::read(pending.join(WORKSPACE_FILE)).unwrap(), marker);
             assert_eq!(std::fs::read(timeline_path(&pending, 7)).unwrap(), b"[]");
-            assert_eq!(std::fs::read(timeline_path(&root, 7)).unwrap(), include_bytes!("../fixtures/workspace-v1/threads/7.json"));
-            assert_eq!(std::fs::read(timeline_path(&root, 8)).unwrap(), include_bytes!("../fixtures/workspace-v1/threads/8.json"));
+            assert_eq!(
+                std::fs::read(timeline_path(&root, 7)).unwrap(),
+                include_bytes!("../fixtures/workspace-v1/threads/7.json")
+            );
+            assert_eq!(
+                std::fs::read(timeline_path(&root, 8)).unwrap(),
+                include_bytes!("../fixtures/workspace-v1/threads/8.json")
+            );
         }
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -1069,7 +1149,9 @@ fn restart_reads_one_generation_before_during_and_after_promotion() {
     std::fs::remove_file(timeline_path(&root, 2)).unwrap();
     std::fs::create_dir(timeline_path(&root, 2)).unwrap();
     for blocked in [true, false] {
-        if !blocked { std::fs::remove_dir(timeline_path(&root, 2)).unwrap(); }
+        if !blocked {
+            std::fs::remove_dir(timeline_path(&root, 2)).unwrap();
+        }
         let loaded = load(&root);
         assert_eq!(loaded.workspace.threads.len(), 2);
         for t in loaded.workspace.threads {
@@ -1143,13 +1225,17 @@ fn every_save_of_a_chat_at_work_holds_the_whole_chat() {
     let mut s = hermetic();
     let say = |text: &str| Item::Assistant { text: text.into() };
     let mut t = Thread::new(1, "Long".into(), None);
-    for n in 0..50 { t.push(say(&n.to_string())); }
+    for n in 0..50 {
+        t.push(say(&n.to_string()));
+    }
     s.threads.push(t);
     let steps: [(ThreadStatus, &dyn Fn(&mut Vec<Item>)); 11] = [
         (ThreadStatus::Working, &|_| {}),
         (ThreadStatus::Working, &|items| items.push(say("new"))),
         (ThreadStatus::Working, &|items| items[3] = say("changed in the middle")),
-        (ThreadStatus::Waiting, &|items| { items.remove(0); }),
+        (ThreadStatus::Waiting, &|items| {
+            items.remove(0);
+        }),
         (ThreadStatus::Working, &|items| items.insert(20, say("put in"))),
         (ThreadStatus::Working, &|items| items.swap(5, 30)),
         (ThreadStatus::Working, &|items| items.truncate(7)),
@@ -1165,8 +1251,16 @@ fn every_save_of_a_chat_at_work_holds_the_whole_chat() {
         t.touch();
         store.sync(&s);
         assert!(store.barrier().recv().unwrap());
-        assert_eq!(std::fs::read(timeline_path(&root, 1)).unwrap(), serde_json::to_vec(&s.threads[0].items).unwrap(), "after step {n}");
-        assert_eq!(store.handed.contains_key(&1), status != ThreadStatus::Idle, "a copy is kept only for a chat at work");
+        assert_eq!(
+            std::fs::read(timeline_path(&root, 1)).unwrap(),
+            serde_json::to_vec(&s.threads[0].items).unwrap(),
+            "after step {n}"
+        );
+        assert_eq!(
+            store.handed.contains_key(&1),
+            status != ThreadStatus::Idle,
+            "a copy is kept only for a chat at work"
+        );
     }
     s.threads.clear();
     store.sync(&s);

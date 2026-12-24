@@ -101,7 +101,9 @@ fn cue(part: Part, nth: usize) -> (f64, f64, [f32; 2]) {
 }
 
 /// When the heading's `nth` word starts, and how long it takes.
-fn word_cue(nth: usize) -> (f64, f64) { (0.56 + 0.065 * nth as f64, 0.62) }
+fn word_cue(nth: usize) -> (f64, f64) {
+    (0.56 + 0.065 * nth as f64, 0.62)
+}
 
 const HEADING: usize = 8;
 
@@ -118,7 +120,9 @@ fn glide(p: f64) -> f32 {
     (u * u * (3.0 - 2.0 * u)) as f32
 }
 
-fn part_of(now: f64, [start, secs]: [f64; 2]) -> f64 { ((now - start) / secs).clamp(0.0, 1.0) }
+fn part_of(now: f64, [start, secs]: [f64; 2]) -> f64 {
+    ((now - start) / secs).clamp(0.0, 1.0)
+}
 
 /// What the poll should do about a step of the clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,19 +178,39 @@ struct Home {
 impl Arrival {
     fn new(plain: bool, ink: Color) -> Self {
         Arrival {
-            plain, words: 0.0, wave: None, hurried: false, ready: false, last: None,
-            shore: Live::new([0.0; 4]), letters: Live::new([0.0; 4]), faded: Live::new(0.0), under: Live::new(1.0), spent: Cell::new(1.0),
-            flying: Live::new(0.0), flight: Live::new([0.0; 2]), size: Live::new(1.0), ink: Live::new(ink), home: Cell::new(None),
-            edge: Live::new(Color::TRANSPARENT), outline: Cell::new(Color::TRANSPARENT),
-            heading: std::array::from_fn(|_| Live::new([0.0; 4])), slots: RefCell::default(), counted: Cell::default(),
+            plain,
+            words: 0.0,
+            wave: None,
+            hurried: false,
+            ready: false,
+            last: None,
+            shore: Live::new([0.0; 4]),
+            letters: Live::new([0.0; 4]),
+            faded: Live::new(0.0),
+            under: Live::new(1.0),
+            spent: Cell::new(1.0),
+            flying: Live::new(0.0),
+            flight: Live::new([0.0; 2]),
+            size: Live::new(1.0),
+            ink: Live::new(ink),
+            home: Cell::new(None),
+            edge: Live::new(Color::TRANSPARENT),
+            outline: Cell::new(Color::TRANSPARENT),
+            heading: std::array::from_fn(|_| Live::new([0.0; 4])),
+            slots: RefCell::default(),
+            counted: Cell::default(),
         }
     }
 
     /// It takes the keyboard and the pointer: a press asks for the app and does nothing else.
-    fn holds_input(&self) -> bool { !self.hurried }
+    fn holds_input(&self) -> bool {
+        !self.hurried
+    }
 
     fn hurry(&mut self) {
-        if self.words < DEAF { return; }
+        if self.words < DEAF {
+            return;
+        }
         self.hurried = true;
         self.wave.get_or_insert(0.0);
     }
@@ -197,12 +221,16 @@ impl Arrival {
         let (wave_at, over, ready) = if self.plain {
             let whole = WORDS_IN[0] + WORDS_IN[1];
             (whole + HOLD, APP_IN[0] + APP_IN[1], whole + HOLD * 0.5)
-        } else { (WAVE, OVER, READY) };
+        } else {
+            (WAVE, OVER, READY)
+        };
         match &mut self.wave {
             Some(wave) => *wave += dt * if self.hurried { HURRY } else { 1.0 },
             None => {
                 self.words += dt;
-                if self.words >= wave_at { self.wave = Some(0.0); }
+                if self.words >= wave_at {
+                    self.wave = Some(0.0);
+                }
             }
         }
         self.show();
@@ -221,7 +249,9 @@ impl Arrival {
             let app = part_of(wave, APP_IN) as f32;
             self.faded.set((part_of(words, WORDS_IN) * (1.0 - part_of(wave, WORDS_OUT))) as f32);
             self.under.set(1.0 - app);
-            for slot in self.slots.borrow().iter() { slot.shown.set(if slot.part == Part::Pane { app } else { 1.0 }); }
+            for slot in self.slots.borrow().iter() {
+                slot.shown.set(if slot.part == Part::Pane { app } else { 1.0 });
+            }
             return;
         }
         let front = part_of(wave, [0.0, FRONT]).powf(1.25) as f32;
@@ -229,12 +259,22 @@ impl Arrival {
         // The shore goes on opening when a press cut the words short.
         let since = words + wave;
         let settle = part_of(since, [WAVE - 0.25, 0.85]).max(part_of(wave, [0.0, 0.65]));
-        self.shore.set([(open * open * (3.0 - 2.0 * open)) as f32, (settle * settle * (3.0 - 2.0 * settle)) as f32, front, since as f32]);
+        self.shore.set([
+            (open * open * (3.0 - 2.0 * open)) as f32,
+            (settle * settle * (3.0 - 2.0 * settle)) as f32,
+            front,
+            since as f32,
+        ]);
         self.under.set(if front < self.spent.get() { 1.0 } else { 0.0 });
         self.faded.set(if wave < LEAVE { 1.0 } else { 0.0 });
         let home = self.home.get();
         let gone = self.wave.is_some() && home.is_some() && words >= MARK[0] + MARK[1];
-        self.letters.set([part_of(words, LINE) as f32, part_of(words, MARK) as f32, part_of(wave, [0.0, LEAVE]) as f32, if gone { 1.0 } else { 0.0 }]);
+        self.letters.set([
+            part_of(words, LINE) as f32,
+            part_of(words, MARK) as f32,
+            part_of(wave, [0.0, LEAVE]) as f32,
+            if gone { 1.0 } else { 0.0 },
+        ]);
         if let Some(home) = home {
             let landed = wave >= FLY;
             self.flying.set(if gone && !landed { 1.0 } else { 0.0 });
@@ -245,7 +285,12 @@ impl Arrival {
             self.size.set(1.0 + (home.scale - 1.0) * x);
             let [from, to] = home.inks;
             let mix = |a: f32, b: f32| a + (b - a) * x;
-            self.ink.set(Color { r: mix(from.r, to.r), g: mix(from.g, to.g), b: mix(from.b, to.b), a: mix(from.a, to.a) });
+            self.ink.set(Color {
+                r: mix(from.r, to.r),
+                g: mix(from.g, to.g),
+                b: mix(from.b, to.b),
+                a: mix(from.a, to.a),
+            });
         }
         for (k, four) in self.heading.iter().enumerate() {
             four.set(std::array::from_fn(|i| {
@@ -255,14 +300,18 @@ impl Arrival {
         }
         let outline = self.outline.get();
         self.edge.set(outline.alpha(outline.a * part_of(wave, EDGE) as f32));
-        for slot in self.slots.borrow().iter() { slot.set(wave, gone); }
+        for slot in self.slots.borrow().iter() {
+            slot.set(wave, gone);
+        }
     }
 
     fn slot(&self, part: Part, nth: usize) -> (Live<f32>, Live<[f32; 2]>) {
         let mut slots = self.slots.borrow_mut();
         let at = slots.iter().position(|slot| slot.part == part && slot.nth == nth).unwrap_or_else(|| {
             let slot = Slot { part, nth, shown: Live::new(0.0), offset: Live::new([0.0; 2]) };
-            if !self.plain { slot.set(self.wave.unwrap_or(0.0), false); }
+            if !self.plain {
+                slot.set(self.wave.unwrap_or(0.0), false);
+            }
             slots.push(slot);
             slots.len() - 1
         });
@@ -280,7 +329,8 @@ impl Arrival {
 impl Slot {
     /// `flown`: the large wordmark is on its way to the small one, which waits for it.
     fn set(&self, wave: f64, flown: bool) {
-        let (start, secs, by) = if self.part == Part::Mark && !flown { (FLY - 0.2, 0.4, [0.0; 2]) } else { cue(self.part, self.nth) };
+        let (start, secs, by) =
+            if self.part == Part::Mark && !flown { (FLY - 0.2, 0.4, [0.0; 2]) } else { cue(self.part, self.nth) };
         let p = if secs == 0.0 { if wave >= start { 1.0 } else { 0.0 } } else { part_of(wave, [start, secs]) };
         let at = if self.part == Part::Pane { 1.0 } else { land(p) };
         // It's clear a little before it has landed.
@@ -292,7 +342,9 @@ impl Slot {
 /// `el` as it comes in with the app, and just `el` at any other time.
 pub fn come(s: &Molly, part: Part, el: El) -> El {
     let Some(a) = s.arrival() else { return el };
-    if a.plain != (part == Part::Pane) { return el; }
+    if a.plain != (part == Part::Pane) {
+        return el;
+    }
     let nth = match part {
         Part::Row => a.count(0),
         Part::Control => a.count(1),
@@ -310,7 +362,9 @@ thread_local! {
     };
 }
 
-fn shader(nth: usize) -> ElementShader { SPECS.with(|specs| ElementShader::new(&specs[nth])) }
+fn shader(nth: usize) -> ElementShader {
+    SPECS.with(|specs| ElementShader::new(&specs[nth]))
+}
 
 /// Where the words are, for a window this large.
 struct Place {
@@ -332,8 +386,12 @@ const TOP: f32 = GUTTER + theme::PANE_HEADER_H;
 fn place((width, height): (f32, f32)) -> Place {
     let tall = shell::WORDMARK_H / shell::WORDMARK_W;
     // A whole number of small wordmarks across, so it lands on that one exactly.
-    let times = (width * 0.29 / shell::WORDMARK_W).round().clamp(4.0, 10.0)
-        .min(((width - 6.0 * GUTTER) / shell::WORDMARK_W).floor()).min((height * 0.7 / shell::WORDMARK_W).floor()).max(2.0);
+    let times = (width * 0.29 / shell::WORDMARK_W)
+        .round()
+        .clamp(4.0, 10.0)
+        .min(((width - 6.0 * GUTTER) / shell::WORDMARK_W).floor())
+        .min((height * 0.7 / shell::WORDMARK_W).floor())
+        .max(2.0);
     let mark = [times * shell::WORDMARK_W, times * shell::WORDMARK_W * tall];
     let font = theme::arrival_title(mark[0]);
     let line = [rune::text::advance(WORDS, font).ceil() + 2.0, font.line_px()];
@@ -365,69 +423,130 @@ fn spent(middle: [f32; 2], (width, height): (f32, f32)) -> f32 {
 /// The shore, under everything. `card` is where New chat's card is.
 fn shore(s: &Molly, a: &Arrival, dark: bool, mc: &MollyColors, window: (f32, f32), card: [f32; 4]) -> Option<El> {
     if a.plain {
-        return s.onboarding.art.layer(dark, mc.tray, super::view::card_left(window.0), true).map(|el| el.live_opacity(&a.under));
+        return s
+            .onboarding
+            .art
+            .layer(dark, mc.tray, super::view::card_left(window.0), true)
+            .map(|el| el.live_opacity(&a.under));
     }
     let art = &s.onboarding.art;
     let (picture, shape) = art.picture(dark)?;
     let [mx, my] = place(window).middle;
     a.spent.set(spent([mx, my], window));
-    Some(el().key("onboarding-art").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
-        .child(picture).live_opacity(&a.under)
-        .shader(shader(0).live_vec4(art.live()).live_vec4(&a.shore)                                       // 0..7
-            .uniform_vec4([mc.tray.r, mc.tray.g, mc.tray.b, super::view::card_left(window.0)])            // 8..11
-            .uniform_vec4([FOCUS[usize::from(dark)], DOT_PITCH, if dark { 1.0 } else { 0.0 }, shape])     // 12..15
-            .uniform_vec4(card).uniform_vec2([mx, my])))                                                  // 16..21
+    Some(
+        el().key("onboarding-art")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .a11y_hidden()
+            .child(picture)
+            .live_opacity(&a.under)
+            .shader(
+                shader(0)
+                    .live_vec4(art.live())
+                    .live_vec4(&a.shore) // 0..7
+                    .uniform_vec4([mc.tray.r, mc.tray.g, mc.tray.b, super::view::card_left(window.0)]) // 8..11
+                    .uniform_vec4([FOCUS[usize::from(dark)], DOT_PITCH, if dark { 1.0 } else { 0.0 }, shape]) // 12..15
+                    .uniform_vec4(card)
+                    .uniform_vec2([mx, my]),
+            ),
+    ) // 16..21
 }
 
 /// The words themselves, and over everything the window's one press.
 fn words(a: &Arrival, mc: &MollyColors, window: (f32, f32)) -> Vec<El> {
     let place = place(window);
     let [left, top, wide, high] = place.around;
-    let line = text(WORDS).font(place.font).color(mc.text)
-        .pin(Some(place.line[2] - left), Some(place.line[3] - top), None, None);
-    let both = el().key("arrival-words").a11y_hidden().paint_order(shell::OVERLAY)
-        .pin(Some(left), Some(top), None, None).size(wide, high)
-        .child(line).child(shell::wordmark("arrival-wordmark", place.mark[0], mc.text)
-            .pin(Some(place.mark[2] - left), Some(place.mark[3] - top), None, None));
+    let line = text(WORDS).font(place.font).color(mc.text).pin(
+        Some(place.line[2] - left),
+        Some(place.line[3] - top),
+        None,
+        None,
+    );
+    let both = el()
+        .key("arrival-words")
+        .a11y_hidden()
+        .paint_order(shell::OVERLAY)
+        .pin(Some(left), Some(top), None, None)
+        .size(wide, high)
+        .child(line)
+        .child(shell::wordmark("arrival-wordmark", place.mark[0], mc.text).pin(
+            Some(place.mark[2] - left),
+            Some(place.mark[3] - top),
+            None,
+            None,
+        ));
     let mut layers = Vec::with_capacity(3);
     if a.plain {
         layers.push(both.live_opacity(&a.faded));
     } else {
-        layers.push(both.live_opacity(&a.faded).shader(shader(2).live_vec4(&a.letters)                    // 0..3
-            .uniform_vec4([place.middle[0] - left, place.middle[1] - top, place.mark[0] * 0.5, 0.0])      // 4..7
-            .uniform_vec4([DOT_PITCH, (place.line[3] + place.line[1] + place.mark[3]) * 0.5 - top, 0.0, 0.0]) // 8..11
-            .uniform_vec4([place.line[2] - left, place.line[2] + place.line[0] - left,
-                place.mark[2] - left, place.mark[2] + place.mark[0] - left])));                           // 12..15
+        layers.push(
+            both.live_opacity(&a.faded).shader(
+                shader(2)
+                    .live_vec4(&a.letters) // 0..3
+                    .uniform_vec4([place.middle[0] - left, place.middle[1] - top, place.mark[0] * 0.5, 0.0]) // 4..7
+                    .uniform_vec4([DOT_PITCH, (place.line[3] + place.line[1] + place.mark[3]) * 0.5 - top, 0.0, 0.0]) // 8..11
+                    .uniform_vec4([
+                        place.line[2] - left,
+                        place.line[2] + place.line[0] - left,
+                        place.mark[2] - left,
+                        place.mark[2] + place.mark[0] - left,
+                    ]),
+            ),
+        ); // 12..15
         if a.home.get().is_some() {
-            layers.push(el().key("arrival-mark").a11y_hidden().paint_order(shell::OVERLAY)
-                .pin(Some(place.mark[2]), Some(place.mark[3]), None, None)
-                .size(place.mark[0], place.mark[1]).clip_soft(0.0).origin(0.0, 0.0)
-                .live_opacity(&a.flying).live_offset(&a.flight).live_scale(&a.size)
-                .child(rune::row().size(place.mark[0], place.mark[1]).center_y()
-                    .child(icon(&crate::wordmark::MOLLY_WORDMARK, place.mark[0]).live_text_color(&a.ink))));
+            layers.push(
+                el().key("arrival-mark")
+                    .a11y_hidden()
+                    .paint_order(shell::OVERLAY)
+                    .pin(Some(place.mark[2]), Some(place.mark[3]), None, None)
+                    .size(place.mark[0], place.mark[1])
+                    .clip_soft(0.0)
+                    .origin(0.0, 0.0)
+                    .live_opacity(&a.flying)
+                    .live_offset(&a.flight)
+                    .live_scale(&a.size)
+                    .child(
+                        rune::row()
+                            .size(place.mark[0], place.mark[1])
+                            .center_y()
+                            .child(icon(&crate::wordmark::MOLLY_WORDMARK, place.mark[0]).live_text_color(&a.ink)),
+                    ),
+            );
         }
     }
     if a.holds_input() {
         // It hears every button, and keeps the press from what's coming in under it.
-        layers.push(el().key("arrival-press").a11y_hidden().paint_order(shell::REVEAL)
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .hit().on_press(|_: &mut Molly| {})
-            .on_any_press(|s: &mut Molly, button, p, _| {
-                if button != rune::PointerButton::Primary || p.y >= TOP { s.hurry_arrival(); }
-            }));
+        layers.push(
+            el().key("arrival-press")
+                .a11y_hidden()
+                .paint_order(shell::REVEAL)
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .hit()
+                .on_press(|_: &mut Molly| {})
+                .on_any_press(|s: &mut Molly, button, p, _| {
+                    if button != rune::PointerButton::Primary || p.y >= TOP {
+                        s.hurry_arrival();
+                    }
+                }),
+        );
         // The window is still moved by its top. There a press asks for the app as it's let go, once
         // it's known that it moved nothing.
-        layers.push(el().key("arrival-drag").a11y_hidden().paint_order(shell::REVEAL)
-            .pin(Some(0.0), Some(0.0), Some(0.0), None).h(TOP)
-            .hit().on_drag(|s: &mut Molly, d: &mut Drag, tx| match d.phase {
-                Phase::Move if d.dx.hypot(d.dy) >= 0.5 * GUTTER => {
-                    // The system takes the pointer from here, and says nothing of its release.
-                    tx.cancel_pointer();
-                    tx.drag_window();
-                }
-                Phase::Up if !d.cancelled() => s.hurry_arrival(),
-                _ => {}
-            }));
+        layers.push(
+            el().key("arrival-drag")
+                .a11y_hidden()
+                .paint_order(shell::REVEAL)
+                .pin(Some(0.0), Some(0.0), Some(0.0), None)
+                .h(TOP)
+                .hit()
+                .on_drag(|s: &mut Molly, d: &mut Drag, tx| match d.phase {
+                    Phase::Move if d.dx.hypot(d.dy) >= 0.5 * GUTTER => {
+                        // The system takes the pointer from here, and says nothing of its release.
+                        tx.cancel_pointer();
+                        tx.drag_window();
+                    }
+                    Phase::Up if !d.cancelled() => s.hurry_arrival(),
+                    _ => {}
+                }),
+        );
     }
     layers
 }
@@ -441,14 +560,22 @@ pub fn build(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
     s.viewport.set(size);
     s.reduced_motion_seen.set(reduced);
     s.theme_reveal.seen.set(Some(crate::theme_reveal::Seen {
-        system_dark: cx.system_dark(), still: reduced || cx.renderer_kind().is_cpu(), ground: mc.tray, zoom,
+        system_dark: cx.system_dark(),
+        still: reduced || cx.renderer_kind().is_cpu(),
+        ground: mc.tray,
+        zoom,
     }));
     shell::top_line(s, cx, zoom);
     let glass = crate::glass::look(s, cx);
-    let root = el().key(shell::ROOT).w_full().h_full().fill(crate::glass::ground(glass, &mc))
+    let root = el()
+        .key(shell::ROOT)
+        .w_full()
+        .h_full()
+        .fill(crate::glass::ground(glass, &mc))
         .children(crate::glass::underlay(glass, &mc));
     let Some(a) = s.arrival() else { return root };
-    let picture = if cx.renderer_kind().is_cpu() { None } else { shore(s, a, dark, &mc, size, [0.0, 0.0, size.0, size.1]) };
+    let picture =
+        if cx.renderer_kind().is_cpu() { None } else { shore(s, a, dark, &mc, size, [0.0, 0.0, size.0, size.1]) };
     root.children(picture)
         .child(el().key("onboarding-drag").pin(Some(0.0), Some(0.0), Some(0.0), None).h(TOP).window_drag())
         .children(words(a, &mc, size))
@@ -459,9 +586,11 @@ pub fn build(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
 /// compiled, and that must not cost the first frame of the wave.
 pub fn warm() -> El {
     let all = (0..4).map(shader).chain(crate::backdrop::specs().map(|spec| ElementShader::new(&spec)));
-    el().key("arrival-warm").a11y_hidden().absolute(4.0 * GUTTER, 0.0).children(all.enumerate().map(|(nth, shader)| {
-        el().absolute(nth as f32, 0.0).size(1.0, 1.0).child(el().size(1.0, 1.0)).shader(shader)
-    }))
+    el().key("arrival-warm").a11y_hidden().absolute(4.0 * GUTTER, 0.0).children(
+        all.enumerate().map(|(nth, shader)| {
+            el().absolute(nth as f32, 0.0).size(1.0, 1.0).child(el().size(1.0, 1.0)).shader(shader)
+        }),
+    )
 }
 
 /// What the shell adds while the app comes in.
@@ -492,7 +621,15 @@ impl Veil {
 
 /// The arrival over the app, `None` at any other time. `card` is where the chat's card is, and
 /// `mark` where the small wordmark is, if the window has one.
-pub fn stage(s: &Molly, window: (f32, f32), card: [f32; 4], mark: Option<f32>, cpu: bool, dark: bool, mc: &MollyColors) -> Option<Stage> {
+pub fn stage(
+    s: &Molly,
+    window: (f32, f32),
+    card: [f32; 4],
+    mark: Option<f32>,
+    cpu: bool,
+    dark: bool,
+    mc: &MollyColors,
+) -> Option<Stage> {
     let a = s.arrival()?;
     a.counted.set([0; 2]);
     let at = place(window);
@@ -514,17 +651,27 @@ pub fn stage(s: &Molly, window: (f32, f32), card: [f32; 4], mark: Option<f32>, c
 /// `shaded` draws both itself, in the one pass.
 pub fn veiled(veil: Option<Veil>, backdrop: Option<El>, shaded: bool, mc: &MollyColors) -> Option<El> {
     let Some(veil) = veil else { return backdrop };
-    if shaded && backdrop.is_some() { return backdrop; }
+    if shaded && backdrop.is_some() {
+        return backdrop;
+    }
     let bare = || el().key("backdrop").a11y_hidden().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-    Some(backdrop.unwrap_or_else(bare).fill(mc.page_card).shader(shader(1).live_vec4(&veil.shore)         // 0..3
-        .uniform_vec4(veil.place)                                                                         // 4..7
-        .uniform_vec4([veil.middle[0], veil.middle[1], DOT_PITCH, if veil.dark { 1.0 } else { 0.0 }])     // 8..11
-        .uniform_color(mc.page_card)))                                                                    // 12..15
+    Some(
+        backdrop.unwrap_or_else(bare).fill(mc.page_card).shader(
+            shader(1)
+                .live_vec4(&veil.shore) // 0..3
+                .uniform_vec4(veil.place) // 4..7
+                .uniform_vec4([veil.middle[0], veil.middle[1], DOT_PITCH, if veil.dark { 1.0 } else { 0.0 }]) // 8..11
+                .uniform_color(mc.page_card),
+        ),
+    ) // 12..15
 }
 
 /// The card with its hairline still to come: before its dots meet it would outline nothing.
 pub fn edged(s: &Molly, sheet: El) -> El {
-    match s.arrival().filter(|a| !a.plain) { Some(a) => sheet.live_shadow(&a.edge), None => sheet }
+    match s.arrival().filter(|a| !a.plain) {
+        Some(a) => sheet.live_shadow(&a.edge),
+        None => sheet,
+    }
 }
 
 /// New chat's heading, on these lines. While it comes in, each of its words lands by itself.
@@ -533,8 +680,13 @@ pub fn heading(s: &Molly, heading: El, lines: &[&str], font: rune::TextStyle) ->
     let ends = word_ends(lines, font);
     // Room for a word to rise through, with the heading where it was.
     const RISE: f32 = 2.0 * GUTTER;
-    heading.py(RISE).my(-RISE).shader(shader(3).live_vec4(&a.heading[0]).live_vec4(&a.heading[1])         // 0..7
-        .uniform_vec4([ends[0], ends[1], ends[2], ends[3]]).uniform_vec4([ends[4], ends[5], ends[6], ends[7]])) // 8..15
+    heading.py(RISE).my(-RISE).shader(
+        shader(3)
+            .live_vec4(&a.heading[0])
+            .live_vec4(&a.heading[1]) // 0..7
+            .uniform_vec4([ends[0], ends[1], ends[2], ends[3]])
+            .uniform_vec4([ends[4], ends[5], ends[6], ends[7]]),
+    ) // 8..15
 }
 
 /// Where each of a centred heading's words ends, in the middle of the space after it, as the shader
@@ -549,9 +701,13 @@ fn word_ends(lines: &[&str], font: rune::TextStyle) -> [f32; HEADING] {
     let words = lines.iter().enumerate().flat_map(|(nth, line)| {
         let start = nth as f32 * LINE_W;
         let inset = (longest - long(line)) * 0.5;
-        line.match_indices(' ').map(move |(at, _)| start + inset + long(&line[..at]) + half_space).chain([start + LINE_W - 1.0])
+        line.match_indices(' ')
+            .map(move |(at, _)| start + inset + long(&line[..at]) + half_space)
+            .chain([start + LINE_W - 1.0])
     });
-    for (end, at) in ends[..HEADING - 1].iter_mut().zip(words) { *end = at; }
+    for (end, at) in ends[..HEADING - 1].iter_mut().zip(words) {
+        *end = at;
+    }
     ends
 }
 
@@ -568,35 +724,53 @@ impl Molly {
     }
 
     /// Setup has just been finished, and the app is still on its way.
-    pub(crate) fn arriving(&self) -> bool { self.arrival().is_some() }
+    pub(crate) fn arriving(&self) -> bool {
+        self.arrival().is_some()
+    }
 
     /// The app is in the view by now, under the words or coming in.
-    pub(crate) fn arrival_under_way(&self) -> bool { self.arrival().is_some_and(|a| a.ready) }
+    pub(crate) fn arrival_under_way(&self) -> bool {
+        self.arrival().is_some_and(|a| a.ready)
+    }
 
     /// What the view draws of it. Once something else is opened that's nothing, so what was opened
     /// is whole from its first frame, before the next tick ends this.
-    fn arrival(&self) -> Option<&Arrival> { self.onboarding.arrival.as_ref().filter(|_| !self.elsewhere()) }
+    fn arrival(&self) -> Option<&Arrival> {
+        self.onboarding.arrival.as_ref().filter(|_| !self.elsewhere())
+    }
 
     /// Something else was opened meanwhile, from the menu or a notification.
-    fn elsewhere(&self) -> bool { self.route != Route::Chat || self.active_thread.is_some() || self.overlay.is_some() }
+    fn elsewhere(&self) -> bool {
+        self.route != Route::Chat || self.active_thread.is_some() || self.overlay.is_some()
+    }
 
     fn hurry_arrival(&mut self) {
         let Some(a) = self.onboarding.arrival.as_mut().filter(|a| a.holds_input()) else { return };
         a.hurry();
         // What's typed next is for the chat.
-        if a.hurried { self.focus_composer_soon(); }
+        if a.hurried {
+            self.focus_composer_soon();
+        }
     }
 
     /// A chat in a window of its own goes on as it was.
-    fn in_its_own_window(&self, tx: &Tx) -> bool { tx.window_key().is_some_and(|key| self.detached.contains_key(key)) }
+    fn in_its_own_window(&self, tx: &Tx) -> bool {
+        tx.window_key().is_some_and(|key| self.detached.contains_key(key))
+    }
 
     /// Any key goes to the app, and does nothing else on its way.
     pub(crate) fn arrival_key(&mut self, tx: &mut Tx) -> bool {
         let Some(a) = self.onboarding.arrival.as_ref() else { return false };
-        if self.in_its_own_window(tx) { return false; }
+        if self.in_its_own_window(tx) {
+            return false;
+        }
         // Return, still held from the last step, or the key that asked for the app.
-        if tx.key_repeat() { return true; }
-        if !a.holds_input() { return false; }
+        if tx.key_repeat() {
+            return true;
+        }
+        if !a.holds_input() {
+            return false;
+        }
         self.hurry_arrival();
         tx.instant();
         true
@@ -604,7 +778,9 @@ impl Molly {
 
     /// Run on every poll while it lasts. Nothing is scheduled after.
     pub(super) fn tick_arrival(&mut self, t: f64, tx: &mut Tx) -> bool {
-        if self.in_its_own_window(tx) { return false; }
+        if self.in_its_own_window(tx) {
+            return false;
+        }
         let dark = self.theme_reveal.seen.get().is_some_and(|seen| self.is_dark(seen.system_dark));
         // New chat's background stays decoded until that draws it.
         self.onboarding.ahead = crate::backdrop::ahead(self, dark).or(self.onboarding.ahead.take());
@@ -627,7 +803,9 @@ impl Molly {
                 tx.cancel_wake(CLOCK);
                 self.onboarding.arrival = None;
                 self.onboarding.art = Art::default();
-                if !hurried && !elsewhere { self.focus_composer_soon(); }
+                if !hurried && !elsewhere {
+                    self.focus_composer_soon();
+                }
                 tx.instant();
                 true
             }
@@ -653,7 +831,10 @@ mod tests {
         assert!(two[..5].windows(2).all(|pair| pair[0] < pair[1]), "{two:?}");
         let inset = (long("Molly work on?") - long("What should")) * 0.5;
         assert!(two[0] > inset + long("What") && two[0] < inset + long("What s"), "the shorter line is centred");
-        assert!(two[1] > inset + long("What should") && two[1] < two[2] - long("Molly"), "a line's last word takes the rest of it");
+        assert!(
+            two[1] > inset + long("What should") && two[1] < two[2] - long("Molly"),
+            "a line's last word takes the rest of it"
+        );
     }
 
     /// Hidden sooner, the shore would blink out where the wave hadn't been.
@@ -663,7 +844,9 @@ mod tests {
         for said in [format!("const EDGE: f32 = {AHEAD:?};"), format!("const TRAIL: f32 = {TRAIL:?};")] {
             assert!(source.contains(&said), "{said}");
         }
-        for window in [(560.0, 480.0), (840.0, 600.0), (1240.0, 780.0), (1512.0, 945.0), (3440.0, 1440.0), (900.0, 2000.0)] {
+        for window in
+            [(560.0, 480.0), (840.0, 600.0), (1240.0, 780.0), (1512.0, 945.0), (3440.0, 1440.0), (900.0, 2000.0)]
+        {
             let spent = spent(place(window).middle, window);
             assert!((0.4..1.0).contains(&spent), "{spent} in {window:?}");
         }

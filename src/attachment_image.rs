@@ -12,8 +12,11 @@ const ORIGINAL_BYTES: u64 = 10_000_000;
 const RESIZE_INPUT_BYTES: u64 = 32_000_000;
 
 fn oversize(resize: bool) -> &'static str {
-    if resize { "This image is too large to resize (32 MB maximum)." }
-    else { "This picture is over 10 MB. Turn on Shrink pictures before sending in Settings › Chats, or choose a smaller one." }
+    if resize {
+        "This image is too large to resize (32 MB maximum)."
+    } else {
+        "This picture is over 10 MB. Turn on Shrink pictures before sending in Settings › Chats, or choose a smaller one."
+    }
 }
 
 fn check_bytes(size: u64, resize: bool) -> Result<(), &'static str> {
@@ -27,7 +30,9 @@ fn resized(bytes: &[u8], format: ImageFormat) -> Result<Option<(Vec<u8>, ImageFo
     let unreadable = "Molly couldn't read this image.";
     let reader = || ImageReader::with_format(Cursor::new(bytes), format);
     let (w, h) = reader().into_dimensions().map_err(|_| unreadable)?;
-    if w.max(h) <= LONGEST_EDGE { return Ok(None); }
+    if w.max(h) <= LONGEST_EDGE {
+        return Ok(None);
+    }
     if u64::from(w) * u64::from(h) > 80_000_000 {
         return Err("This image has too many pixels to resize. Choose a smaller image.");
     }
@@ -67,9 +72,13 @@ pub(crate) fn prepare_file(mut attachment: Attachment, resize: bool, dir: &Path)
     }
     let file = options.open(path).map_err(|_| error)?;
     let meta = file.metadata().map_err(|_| error)?;
-    if !meta.is_file() { return Err(error); }
+    if !meta.is_file() {
+        return Err(error);
+    }
     check_bytes(meta.len(), resize)?;
-    if !resize { return Ok(attachment); }
+    if !resize {
+        return Ok(attachment);
+    }
     let format = ImageFormat::from_path(path).map_err(|_| error)?;
     let mut bytes = Vec::new();
     file.take(RESIZE_INPUT_BYTES + 1).read_to_end(&mut bytes).map_err(|_| error)?;
@@ -85,7 +94,8 @@ pub(crate) fn prepare_file(mut attachment: Attachment, resize: bool, dir: &Path)
 pub(crate) fn prepare_paste(png: &[u8], resize: bool, dir: &Path) -> Result<Attachment, &'static str> {
     check_bytes(png.len() as u64, resize)?;
     let scaled = if resize { resized(png, ImageFormat::Png)? } else { None };
-    let (bytes, format) = scaled.as_ref().map_or((png, ImageFormat::Png), |(bytes, format)| (bytes.as_slice(), *format));
+    let (bytes, format) =
+        scaled.as_ref().map_or((png, ImageFormat::Png), |(bytes, format)| (bytes.as_slice(), *format));
     save(bytes, format, "pasted", dir)
 }
 
@@ -101,7 +111,8 @@ mod tests {
         let mut jpeg = Cursor::new(Vec::new());
         image.write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();
         let mut jpeg = jpeg.into_inner();
-        let exif_rotate_90 = b"\xff\xe1\x00\x22Exif\0\0II\x2a\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+        let exif_rotate_90 =
+            b"\xff\xe1\x00\x22Exif\0\0II\x2a\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
         jpeg.splice(2..2, exif_rotate_90.iter().copied());
         let (bytes, format) = resized(&jpeg, ImageFormat::Jpeg).unwrap().unwrap();
         assert_eq!(format, ImageFormat::Jpeg);

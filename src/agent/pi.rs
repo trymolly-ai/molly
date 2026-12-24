@@ -39,7 +39,8 @@ fn thinking_levels(m: &Value) -> Vec<&'static str> {
     if m["reasoning"] != true {
         return vec!["off"];
     }
-    ["off", "minimal", "low", "medium", "high", "xhigh", "max"].into_iter()
+    ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        .into_iter()
         .filter(|level| match m["thinkingLevelMap"].get(*level) {
             Some(mapped) => !mapped.is_null(),
             None => !matches!(*level, "xhigh" | "max"),
@@ -104,10 +105,7 @@ impl Pi {
             return;
         }
         self.active = false;
-        io.emit(Event::TurnDone {
-            error: self.error.take(),
-            stopped: aborted || self.stopping,
-        });
+        io.emit(Event::TurnDone { error: self.error.take(), stopped: aborted || self.stopping });
         self.stopping = false;
         io.emit(Event::Idle { through: self.seq });
     }
@@ -132,14 +130,10 @@ impl Pi {
             "get_available_models" => io.emit(Event::Models { models: catalog(v) }),
             "get_state" => {
                 let Some(id) = data["sessionId"].as_str() else {
-                    return io.emit(Event::StartFailed {
-                        why: "it didn’t open a conversation".into(),
-                    });
+                    return io.emit(Event::StartFailed { why: "it didn’t open a conversation".into() });
                 };
                 if self.resume.as_deref().is_some_and(|expected| expected != id) {
-                    return io.emit(Event::StartFailed {
-                        why: "it didn’t reopen this chat’s conversation".into(),
-                    });
+                    return io.emit(Event::StartFailed { why: "it didn’t reopen this chat’s conversation".into() });
                 }
                 let model = &data["model"];
                 if model["id"].as_str().is_none() {
@@ -148,11 +142,12 @@ impl Pi {
                     });
                 }
                 if let Some(wanted) = &self.model
-                    && split_id(wanted) != model["provider"].as_str().zip(model["id"].as_str()) {
-                        return io.emit(Event::StartFailed {
-                            why: "Pi selected a different model. Refresh the model list before sending.".into(),
-                        });
-                    }
+                    && split_id(wanted) != model["provider"].as_str().zip(model["id"].as_str())
+                {
+                    return io.emit(Event::StartFailed {
+                        why: "Pi selected a different model. Refresh the model list before sending.".into(),
+                    });
+                }
                 self.ready = true;
                 io.emit(Event::Session(id.into()));
                 for req in self.waiting.drain(..) {
@@ -221,11 +216,7 @@ impl Driver for Pi {
             }
             "tool_execution_end" => {
                 let mut patch = ToolPatch::id(tool.into());
-                patch.state = Some(if v["isError"] == true {
-                    ToolState::Failed
-                } else {
-                    ToolState::Done
-                });
+                patch.state = Some(if v["isError"] == true { ToolState::Failed } else { ToolState::Done });
                 patch.output = Some(content(&v["result"], "text"));
                 io.emit(Event::Tool(patch));
             }

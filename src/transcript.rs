@@ -47,10 +47,12 @@ fn match_offset(body: &str, at: usize) -> usize {
         at
     } else {
         let mut bytes = 0;
-        body.chars().take_while(|c| {
-            bytes += c.to_lowercase().map(char::len_utf8).sum::<usize>();
-            bytes <= at
-        }).count()
+        body.chars()
+            .take_while(|c| {
+                bytes += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+                bytes <= at
+            })
+            .count()
     }
 }
 
@@ -58,7 +60,8 @@ fn match_offset(body: &str, at: usize) -> usize {
 fn excerpt(body: &str, at: usize) -> String {
     let at = match_offset(body, at);
     let back = at.saturating_sub(28);
-    let offset = back + if back == 0 { 0 } else { body.chars().take(at).skip(back - 1).position(char::is_whitespace).unwrap_or(0) };
+    let offset = back
+        + if back == 0 { 0 } else { body.chars().take(at).skip(back - 1).position(char::is_whitespace).unwrap_or(0) };
     let mut out = String::new();
     if body.is_ascii() {
         let window = &body.as_bytes()[offset..body.len().min(offset + 110)];
@@ -74,9 +77,12 @@ fn excerpt(body: &str, at: usize) -> String {
 fn find_message(body: &str, needle: &str, preview: bool) -> Option<String> {
     use crate::activity::{PLAIN_MARKDOWN_OPTIONS, push_plain_event};
     let raw = body.to_lowercase().find(needle);
-    if raw.is_some() && !preview { return Some(String::new()); }
-    if raw.is_none() && body.bytes().all(|b| b.is_ascii_alphanumeric() || b == b' ')
-        && !body.contains("  ") { return None; }
+    if raw.is_some() && !preview {
+        return Some(String::new());
+    }
+    if raw.is_none() && body.bytes().all(|b| b.is_ascii_alphanumeric() || b == b' ') && !body.contains("  ") {
+        return None;
+    }
     let source = raw.map(|at| body.chars().take(match_offset(body, at)).map(char::len_utf8).sum::<usize>());
     let mut text = String::new();
     let mut position = None;
@@ -84,7 +90,8 @@ fn find_message(body: &str, needle: &str, preview: bool) -> Option<String> {
         let start = text.len();
         push_plain_event(&mut text, event);
         if let Some(source) = source.filter(|&source| position.is_none() && range.end > source && text.len() > start) {
-            position = Some(start + if body[range.clone()] == text[start..] { source.saturating_sub(range.start) } else { 0 });
+            position =
+                Some(start + if body[range.clone()] == text[start..] { source.saturating_sub(range.start) } else { 0 });
         }
     }
     let plain = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -100,13 +107,17 @@ fn find_message(body: &str, needle: &str, preview: bool) -> Option<String> {
 }
 
 /// Where `body` says `needle` (in lowercase), in plain words with some of what's around it.
-pub(crate) fn find(body: &str, needle: &str) -> Option<String> { find_message(body, needle, true) }
+pub(crate) fn find(body: &str, needle: &str) -> Option<String> {
+    find_message(body, needle, true)
+}
 
 impl Search {
     fn update(&mut self, threads: &[Thread], query: &str) {
         let previous = std::mem::take(self);
         self.query = query.trim().into();
-        if self.query.is_empty() { return; }
+        if self.query.is_empty() {
+            return;
+        }
         let needle = self.query.to_lowercase();
         // Compare after folding. A raw prefix need not stay a prefix in lowercase
         // (Greek final sigma).
@@ -120,15 +131,14 @@ impl Search {
                 let Some(excerpt) = find_message(body, &needle, preview) else { return };
                 self.hits.push(Hit { chat: t.id, item });
                 if preview {
-                    self.previews.push(Preview {
-                        title: format!("{who} · {}", t.title),
-                        excerpt,
-                    });
+                    self.previews.push(Preview { title: format!("{who} · {}", t.title), excerpt });
                 }
             };
             match previous.ranges.get(index) {
                 Some(batch) if narrow && batch.chat == t.id && batch.revision == t.rev => {
-                    for hit in &previous.hits[batch.hits.clone()] { check(hit.item); }
+                    for hit in &previous.hits[batch.hits.clone()] {
+                        check(hit.item);
+                    }
                 }
                 _ => (0..t.items.len()).rev().for_each(check),
             }
@@ -152,8 +162,12 @@ impl Molly {
     pub fn jump_match(&mut self, index: usize, tx: &mut rune::Tx) {
         let Some(hit) = self.search.hits.get(index) else { return };
         let (id, item) = (hit.chat, hit.item);
-        let valid = self.threads.iter().find(|t| t.id == id && !t.archived)
-            .and_then(|t| t.items.get(item)).and_then(message)
+        let valid = self
+            .threads
+            .iter()
+            .find(|t| t.id == id && !t.archived)
+            .and_then(|t| t.items.get(item))
+            .and_then(message)
             .is_some_and(|(_, text)| find_message(text, &self.search.query.to_lowercase(), false).is_some());
         if !valid {
             self.search_messages();
@@ -169,7 +183,9 @@ impl Molly {
     }
 
     pub fn step_match(&mut self, back: bool, tx: &mut rune::Tx) {
-        let Some(index) = crate::navigation::adjacent(self.search.selected, self.search.hits.len(), !back) else { return };
+        let Some(index) = crate::navigation::adjacent(self.search.selected, self.search.hits.len(), !back) else {
+            return;
+        };
         self.jump_match(index, tx);
     }
 }
@@ -194,7 +210,10 @@ mod tests {
     #[test]
     fn a_match_deep_in_a_message_is_shown_from_the_start_of_a_word() {
         let body = "It tries again straight up, so a short network drop fails the whole sync.";
-        assert_eq!(excerpt(body, body.find("network").unwrap()), "straight up, so a short network drop fails the whole sync.");
+        assert_eq!(
+            excerpt(body, body.find("network").unwrap()),
+            "straight up, so a short network drop fails the whole sync."
+        );
         // One long word is cut where it has to be.
         let long = "x".repeat(60) + "needle";
         assert_eq!(excerpt(&long, 60), format!("{}needle", "x".repeat(28)));
@@ -259,15 +278,19 @@ mod tests {
         for id in 1..=80 {
             let mut t = crate::thread::Thread::new(id, format!("Chat {id}"), None);
             for i in 0..300 {
-                let body = if i == 17 && id % 4 == 0 { "Review parser migration v2" } else { "Review changes to workspace settings" };
+                let body = if i == 17 && id % 4 == 0 {
+                    "Review parser migration v2"
+                } else {
+                    "Review changes to workspace settings"
+                };
                 t.push(Item::Assistant { text: format!("{body} {i} {}", "context ".repeat(64)) });
             }
             s.threads.push(t);
         }
-        let mut times = [Vec::new(),Vec::new(),Vec::new()];
+        let mut times = [Vec::new(), Vec::new(), Vec::new()];
         for _ in 0..21 {
             s.search = Search::default();
-            for (n, query) in ["parser","parser migration","parser migration v2"].iter().enumerate() {
+            for (n, query) in ["parser", "parser migration", "parser migration v2"].iter().enumerate() {
                 s.palette_query.replace_text(*query);
                 let at = Instant::now();
                 s.search_messages();
@@ -275,7 +298,9 @@ mod tests {
                 assert_eq!(s.search.hits.len(), 20);
             }
         }
-        for sample in &mut times { sample.sort_unstable(); }
-        eprintln!("query microseconds (median, p95) {:?}", times.map(|s| (s[10],s[19])));
+        for sample in &mut times {
+            sample.sort_unstable();
+        }
+        eprintln!("query microseconds (median, p95) {:?}", times.map(|s| (s[10], s[19])));
     }
 }

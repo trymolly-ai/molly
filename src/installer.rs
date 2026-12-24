@@ -29,10 +29,12 @@ pub fn command(id: &str, windows: bool) -> Option<&'static str> {
         ("codex", true) => "irm https://chatgpt.com/codex/install.ps1 | iex",
         ("opencode", false) => "curl -fsSL https://opencode.ai/v2/install | bash",
         // No double quotes: they would have to survive the way to PowerShell.
-        ("opencode", true) => "$zip = Join-Path $env:TEMP 'opencode.zip'; \
+        ("opencode", true) => {
+            "$zip = Join-Path $env:TEMP 'opencode.zip'; \
             irm ('https://opencode.ai/update/api/latest/cli/opencode/opencode-windows-' + \
             $(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64-baseline' }) + '.zip') -OutFile $zip; \
-            Expand-Archive $zip (Join-Path $HOME '.opencode\\bin') -Force; del $zip",
+            Expand-Archive $zip (Join-Path $HOME '.opencode\\bin') -Force; del $zip"
+        }
         _ => return None,
     })
 }
@@ -50,18 +52,33 @@ pub fn needs(id: &str) -> Option<&'static str> {
 }
 
 /// It answers without an account or a plan.
-pub fn starts_free(id: &str) -> bool { id == "opencode" }
+pub fn starts_free(id: &str) -> bool {
+    id == "opencode"
+}
 
 /// What to do about an install that came to nothing, from what its installer wrote.
 pub fn why(said: &str) -> &'static str {
     let said = said.to_lowercase();
     let says = |words: &[&str]| words.iter().any(|word| said.contains(word));
     match () {
-        _ if says(&["no space left on device", "not enough space on the disk"]) => "This computer’s disk is full. Make some room, then try again.",
+        _ if says(&["no space left on device", "not enough space on the disk"]) => {
+            "This computer’s disk is full. Make some room, then try again."
+        }
         // Both downloaders name themselves before what went wrong.
-        _ if says(&["curl: (", "invoke-restmethod", "irm :", "could not resolve host", "network is unreachable", "timed out"]) =>
-            "Molly couldn’t download it. Check your internet connection, then try again.",
-        _ if says(&["permission denied", "access is denied", "operation not permitted"]) => "This computer didn’t allow it. Its guide may say what to do.",
+        _ if says(&[
+            "curl: (",
+            "invoke-restmethod",
+            "irm :",
+            "could not resolve host",
+            "network is unreachable",
+            "timed out",
+        ]) =>
+        {
+            "Molly couldn’t download it. Check your internet connection, then try again."
+        }
+        _ if says(&["permission denied", "access is denied", "operation not permitted"]) => {
+            "This computer didn’t allow it. Its guide may say what to do."
+        }
         _ => "Its installer stopped early. Try again, or choose another agent.",
     }
 }
@@ -91,7 +108,10 @@ fn run(line: &str, path: Option<String>, windows: bool) -> (String, Vec<String>)
         // `|` and `;` are PowerShell's own here: no other shell reads the line before it.
         // Windows PowerShell draws a download's progress so often that a large one takes minutes more.
         let line = format!("$env:CODEX_NON_INTERACTIVE='1'; $ProgressPreference='SilentlyContinue'; {line}");
-        return ("powershell.exe".to_owned(), ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &line].map(str::to_owned).into());
+        return (
+            "powershell.exe".to_owned(),
+            ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &line].map(str::to_owned).into(),
+        );
     }
     let mut args: Vec<String> = path.map(|path| format!("PATH={path}")).into_iter().collect();
     // Its questions, such as starting Codex now, would wait in a terminal nobody has open.
@@ -123,7 +143,9 @@ mod tests {
         let free: Vec<_> = crate::agent::PROVIDERS.iter().filter(|p| starts_free(p.id)).collect();
         assert!(!free.is_empty());
         for p in free {
-            for windows in [false, true] { assert!(command(p.id, windows).is_some(), "{}, windows: {windows}", p.id); }
+            for windows in [false, true] {
+                assert!(command(p.id, windows).is_some(), "{}, windows: {windows}", p.id);
+            }
         }
     }
 
@@ -143,9 +165,15 @@ mod tests {
     #[test]
     fn a_failed_install_says_what_to_do_about_it() {
         for (said, start) in [
-            ("$ curl -fsSL https://a.example/i.sh | sh\n\ncurl: (6) Could not resolve host: a.example", "Molly couldn’t download it."),
+            (
+                "$ curl -fsSL https://a.example/i.sh | sh\n\ncurl: (6) Could not resolve host: a.example",
+                "Molly couldn’t download it.",
+            ),
             ("irm : The remote name could not be resolved: 'a.example'", "Molly couldn’t download it."),
-            ("curl: (23) Failure writing output\nwrite error: No space left on device", "This computer’s disk is full."),
+            (
+                "curl: (23) Failure writing output\nwrite error: No space left on device",
+                "This computer’s disk is full.",
+            ),
             ("mkdir: cannot create directory '/opt/a': Permission denied", "This computer didn’t allow it."),
             ("Unsupported architecture: riscv64", "Its installer stopped early."),
             ("", "Its installer stopped early."),
@@ -164,9 +192,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_command_is_shown_then_run_with_the_tools_path() {
-        let (program, args) = run("echo \"it's $PATH\" | cat; echo $CODEX_NON_INTERACTIVE", Some("/usr/bin:/bin".into()), false);
+        let (program, args) =
+            run("echo \"it's $PATH\" | cat; echo $CODEX_NON_INTERACTIVE", Some("/usr/bin:/bin".into()), false);
         let out = std::process::Command::new(program).args(args).output().unwrap();
-        assert_eq!(String::from_utf8(out.stdout).unwrap(),
-            "$ echo \"it's $PATH\" | cat; echo $CODEX_NON_INTERACTIVE\n\nit's /usr/bin:/bin\n1\n");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            "$ echo \"it's $PATH\" | cat; echo $CODEX_NON_INTERACTIVE\n\nit's /usr/bin:/bin\n1\n"
+        );
     }
 }

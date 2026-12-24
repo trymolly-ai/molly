@@ -60,8 +60,11 @@ pub fn sync(s: &mut Molly, tx: &mut Tx) {
 /// The look for this frame: solid until the window is transparent, while the person asks for
 /// less transparency, and wherever the system turned the backdrop down.
 pub fn look(s: &Molly, cx: &Cx<Molly>) -> Look {
-    if !s.settings.glass || s.settings.glass_opacity == GlassOpacity::Opaque
-        || !s.glass_applied || cx.system_reduced_transparency() {
+    if !s.settings.glass
+        || s.settings.glass_opacity == GlassOpacity::Opaque
+        || !s.glass_applied
+        || cx.system_reduced_transparency()
+    {
         return Look::Solid;
     }
     if cfg!(target_os = "macos") {

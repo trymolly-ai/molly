@@ -27,7 +27,10 @@ pub fn parse(url: &str) -> Option<(String, u64, LinkKind)> {
     let mut parts = rest.unwrap_or(url).split('/');
     let host = parts.next()?.to_ascii_lowercase();
     let host = host.strip_prefix("www.").unwrap_or(&host);
-    if host.is_empty() || (typed_without_scheme && !host.contains('.')) || host.split('.').any(|part| NOT_GITHUB.contains(&part)) {
+    if host.is_empty()
+        || (typed_without_scheme && !host.contains('.'))
+        || host.split('.').any(|part| NOT_GITHUB.contains(&part))
+    {
         return None;
     }
     let owner = parts.next().filter(|p| !p.is_empty())?;
@@ -66,12 +69,19 @@ pub fn checks_word(reply: &str) -> Option<String> {
         return None;
     }
     let buckets: Vec<_> = list.iter().map(|c| c["bucket"].as_str().unwrap_or("")).collect();
-    let state = if buckets.contains(&"fail") { "fail" }
-        else if buckets.contains(&"cancel") { "cancel" }
-        else if buckets.contains(&"pending") { "pending" }
-        else if buckets.iter().all(|b| *b == "skipping") { "skipped" }
-        else if buckets.iter().all(|b| matches!(*b, "pass" | "skipping")) { "pass" }
-        else { "unknown" };
+    let state = if buckets.contains(&"fail") {
+        "fail"
+    } else if buckets.contains(&"cancel") {
+        "cancel"
+    } else if buckets.contains(&"pending") {
+        "pending"
+    } else if buckets.iter().all(|b| *b == "skipping") {
+        "skipped"
+    } else if buckets.iter().all(|b| matches!(*b, "pass" | "skipping")) {
+        "pass"
+    } else {
+        "unknown"
+    };
     Some(state.to_owned())
 }
 
@@ -139,7 +149,14 @@ pub fn rerun_key(url: &str) -> String {
 
 /// `gh` arguments that re-run only the failed jobs of `run`.
 pub fn rerun_args(run: u64, repo: &str) -> Vec<String> {
-    vec!["run".to_owned(), "rerun".to_owned(), run.to_string(), "--failed".to_owned(), "--repo".to_owned(), repo.to_owned()]
+    vec![
+        "run".to_owned(),
+        "rerun".to_owned(),
+        run.to_string(),
+        "--failed".to_owned(),
+        "--repo".to_owned(),
+        repo.to_owned(),
+    ]
 }
 
 /// Runs gh with `args` and returns its stdout when it did the work (a pending checks exit code
@@ -162,24 +179,32 @@ fn is_remote(remote: &str, repo: &str) -> bool {
     };
     let remote = remote.trim().trim_end_matches('/').to_ascii_lowercase();
     let remote = remote.strip_suffix(".git").unwrap_or(&remote);
-    let Some(host) = remote.strip_suffix(&name.to_ascii_lowercase()).and_then(|r| r.strip_suffix(['/', ':'])) else { return false };
+    let Some(host) = remote.strip_suffix(&name.to_ascii_lowercase()).and_then(|r| r.strip_suffix(['/', ':'])) else {
+        return false;
+    };
     // Over SSH there may be a port behind the server.
     let host = host.rsplit(['/', '@']).next().unwrap_or(host);
     host.split(':').next() == Some(server.to_ascii_lowercase().as_str())
 }
 
 fn read_link(link: &mut ThreadLink, gh: &Path, dir: &str) -> Refresh {
-    link.own = crate::git_actions::git(dir, &["remote", "get-url", "origin"]).is_some_and(|remote| is_remote(&remote, &link.repo));
+    link.own = crate::git_actions::git(dir, &["remote", "get-url", "origin"])
+        .is_some_and(|remote| is_remote(&remote, &link.repo));
     let args = view_args(&link.url, link.kind);
     let refs: Vec<_> = args.iter().map(String::as_str).collect();
     let out = match crate::pull_requests::run_gh(gh, &refs, dir) {
         Ok((Some(0), out, _)) => out,
-        Ok((code, _, why)) if crate::pull_requests::classify(code, &why) == crate::pull_requests::PrError::SignedOut =>
-            return Refresh::Failed(SIGNED_OUT),
+        Ok((code, _, why))
+            if crate::pull_requests::classify(code, &why) == crate::pull_requests::PrError::SignedOut =>
+        {
+            return Refresh::Failed(SIGNED_OUT);
+        }
         _ => return Refresh::Failed("GitHub unavailable"),
     };
     let Ok(v) = serde_json::from_str::<Value>(&out) else { return Refresh::Failed("Unreadable GitHub response") };
-    let (Some(title), Some(state)) = (v["title"].as_str(), v["state"].as_str()) else { return Refresh::Failed("Incomplete response") };
+    let (Some(title), Some(state)) = (v["title"].as_str(), v["state"].as_str()) else {
+        return Refresh::Failed("Incomplete response");
+    };
     link.title = title.to_owned();
     link.state = state.to_owned();
     if link.kind == LinkKind::PullRequest {
@@ -241,10 +266,11 @@ impl Molly {
     /// Unlinks one of the chat's links.
     pub fn unlink_item(&mut self, at: usize) {
         if let Some(t) = self.active_thread.and_then(|id| self.threads.iter_mut().find(|t| t.id == id))
-            && at < t.links.len() {
-                t.links.remove(at);
-                t.touch();
-            }
+            && at < t.links.len()
+        {
+            t.links.remove(at);
+            t.touch();
+        }
     }
 
     /// Reads every linked item's state (and each pull request's checks) with gh, off the UI
@@ -274,7 +300,10 @@ impl Molly {
                     Some(gh) => read_link(&mut link, &gh, &dir),
                 };
                 Box::new(move |s: &mut Molly| {
-                    if let Some(slot) = s.threads.iter_mut().find(|t| t.id == tid)
+                    if let Some(slot) = s
+                        .threads
+                        .iter_mut()
+                        .find(|t| t.id == tid)
                         .and_then(|t| t.links.iter_mut().find(|l| l.url == link.url && l.refresh == pending))
                     {
                         *slot = link;
@@ -283,11 +312,14 @@ impl Molly {
             });
             // Left as reading, it would never be read again.
             if !started
-                && let Some(slot) = self.threads.iter_mut().find(|t| t.id == tid)
+                && let Some(slot) = self
+                    .threads
+                    .iter_mut()
+                    .find(|t| t.id == tid)
                     .and_then(|t| t.links.iter_mut().find(|l| l.url == url && l.refresh == pending))
-                {
-                    slot.refresh = Refresh::Failed("Couldn’t start GitHub CLI");
-                }
+            {
+                slot.refresh = Refresh::Failed("Couldn’t start GitHub CLI");
+            }
         }
     }
 
@@ -305,7 +337,9 @@ impl Molly {
             self.notify("Only a pull request has checks.");
             return;
         }
-        if self.rerunning.is_some() { return; }
+        if self.rerunning.is_some() {
+            return;
+        }
         let dir = self.link_dir();
         let gh = if cfg!(test) { None } else { crate::pull_requests::gh_binary() };
         let url = link.url.clone();
@@ -327,7 +361,15 @@ impl Molly {
                             let refs: Vec<&str> = refs.iter().map(String::as_str).collect();
                             match crate::pull_requests::run_gh(&gh, &refs, &dir) {
                                 Ok((Some(0), _, _)) => {}
-                                Ok((_, _, err)) => error = Some(err.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("gh stopped").to_owned()),
+                                Ok((_, _, err)) => {
+                                    error = Some(
+                                        err.lines()
+                                            .map(str::trim)
+                                            .find(|l| !l.is_empty())
+                                            .unwrap_or("gh stopped")
+                                            .to_owned(),
+                                    )
+                                }
                                 Err(e) => error = Some(e.to_string()),
                             }
                         }
@@ -394,10 +436,21 @@ mod tests {
 
     #[test]
     fn a_link_knows_the_repository_its_chat_works_in() {
-        for remote in ["https://github.com/Sam/garden.git", "git@github.com:sam/garden.git\n", "ssh://git@github.com:22/sam/garden", "https://token@github.com/sam/garden/"] {
+        for remote in [
+            "https://github.com/Sam/garden.git",
+            "git@github.com:sam/garden.git\n",
+            "ssh://git@github.com:22/sam/garden",
+            "https://token@github.com/sam/garden/",
+        ] {
             assert!(is_remote(remote, "sam/garden"), "{remote}");
         }
-        for remote in ["https://github.com/ana/garden.git", "https://github.com/ana-sam/garden", "https://gitlab.com/sam/garden.git", "/home/sam/garden", ""] {
+        for remote in [
+            "https://github.com/ana/garden.git",
+            "https://github.com/ana-sam/garden",
+            "https://gitlab.com/sam/garden.git",
+            "/home/sam/garden",
+            "",
+        ] {
             assert!(!is_remote(remote, "sam/garden"), "{remote}");
         }
         assert!(is_remote("git@git.acme.dev:sam/garden.git", "git.acme.dev/sam/garden"));
@@ -406,22 +459,36 @@ mod tests {
 
     #[test]
     fn github_links_read_as_what_they_are() {
-        assert_eq!(parse("https://github.com/cli/cli/pull/15306"), Some(("cli/cli".to_owned(), 15306, LinkKind::PullRequest)));
+        assert_eq!(
+            parse("https://github.com/cli/cli/pull/15306"),
+            Some(("cli/cli".to_owned(), 15306, LinkKind::PullRequest))
+        );
         assert_eq!(parse("https://github.com/o/r/issues/7/"), Some(("o/r".to_owned(), 7, LinkKind::Issue)));
         assert_eq!(parse("github.com/o/r/pull/1"), Some(("o/r".to_owned(), 1, LinkKind::PullRequest)));
         assert_eq!(parse("https://github.com/o/r/tree/main"), None, "not a pull request or issue");
         assert_eq!(parse("https://gitlab.com/o/r/pull/1"), None, "GitHub only");
         assert_eq!(parse("https://github.com/o/r/pull/x"), None, "the number is a number");
-        assert_eq!(parse("https://www.github.com/o/r/pull/3/files#diff-1"), Some(("o/r".to_owned(), 3, LinkKind::PullRequest)));
+        assert_eq!(
+            parse("https://www.github.com/o/r/pull/3/files#diff-1"),
+            Some(("o/r".to_owned(), 3, LinkKind::PullRequest))
+        );
         assert_eq!(parse("https://github.com/o/r/pull/3?w=1"), Some(("o/r".to_owned(), 3, LinkKind::PullRequest)));
     }
 
     #[test]
     fn github_enterprise_links_keep_their_server() {
-        assert_eq!(parse("https://git.acme.dev/team/rocket/pull/7"), Some(("git.acme.dev/team/rocket".to_owned(), 7, LinkKind::PullRequest)));
-        assert_eq!(parse("github.acme.com/team/rocket/issues/9"), Some(("github.acme.com/team/rocket".to_owned(), 9, LinkKind::Issue)));
+        assert_eq!(
+            parse("https://git.acme.dev/team/rocket/pull/7"),
+            Some(("git.acme.dev/team/rocket".to_owned(), 7, LinkKind::PullRequest))
+        );
+        assert_eq!(
+            parse("github.acme.com/team/rocket/issues/9"),
+            Some(("github.acme.com/team/rocket".to_owned(), 9, LinkKind::Issue))
+        );
         assert_eq!(parse("team/rocket/pull/7"), None, "no server named");
-        for other in ["https://gitlab.acme.dev/o/r/issues/1", "https://codeberg.org/o/r/issues/1", "https:///o/r/pull/1"] {
+        for other in
+            ["https://gitlab.acme.dev/o/r/issues/1", "https://codeberg.org/o/r/issues/1", "https:///o/r/pull/1"]
+        {
             assert_eq!(parse(other), None, "{other}");
         }
         assert_eq!(run_id("https://git.acme.dev/o/r/actions/runs/42/job/9"), Some(42));

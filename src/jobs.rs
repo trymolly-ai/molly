@@ -50,10 +50,9 @@ impl Jobs {
 /// Sends one result to the UI and wakes it.
 pub fn deliver(tx: &Sender<Apply>, waker: &Option<Waker>, apply: Apply) -> bool {
     let sent = tx.send(apply).is_ok();
-    if sent
-        && let Some(w) = waker {
-            w();
-        }
+    if sent && let Some(w) = waker {
+        w();
+    }
     sent
 }
 
@@ -86,7 +85,8 @@ impl Molly {
             .name("molly-job".into())
             .spawn(move || {
                 deliver(&tx, &waker, work());
-            }).is_ok()
+            })
+            .is_ok()
     }
 
     /// Applies finished background work. Returns whether anything changed.

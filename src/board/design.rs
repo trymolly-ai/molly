@@ -60,7 +60,10 @@ pub(crate) enum Colored {
 /// The design `id` with the page it shows.
 pub(crate) fn shown(s: &Molly, key: BoardKey, id: CardId) -> Option<(&Card, &PageId)> {
     let card = s.board(key)?.get(id)?;
-    match &card.kind { Kind::Design { page: Some(page), .. } => Some((card, page)), _ => None }
+    match &card.kind {
+        Kind::Design { page: Some(page), .. } => Some((card, page)),
+        _ => None,
+    }
 }
 
 /// The design someone is inside, and the element picked in it.
@@ -85,51 +88,88 @@ fn at_work(s: &Molly, key: BoardKey) -> bool {
 /// until there's a page, in case none comes.
 pub(crate) fn wish(s: &mut Molly, key: BoardKey, id: CardId) {
     let said = s.window_text.get(&wish_key(key, id)).map(|edit| edit.text.trim().to_owned()).unwrap_or_default();
-    let Some([w, h]) = s.board(key).and_then(|b| b.get(id)).map(|c| [c.w, c.h]).filter(|_| !said.is_empty()) else { return };
+    let Some([w, h]) = s.board(key).and_then(|b| b.get(id)).map(|c| [c.w, c.h]).filter(|_| !said.is_empty()) else {
+        return;
+    };
     s.use_design();
-    let words = format!("/{} {said}\n\nPut it in design {id} on the board, {w:.0} × {h:.0}.", crate::skills::DESIGN.name);
+    let words =
+        format!("/{} {said}\n\nPut it in design {id} on the board, {w:.0} × {h:.0}.", crate::skills::DESIGN.name);
     let Some(chat) = s.tell_chat(key, words, Vec::new()) else { return };
-    if key != Some(chat) && let Some(edit) = s.window_text.remove(&wish_key(key, id)) { s.window_text.insert(wish_key(Some(chat), id), edit); }
+    if key != Some(chat)
+        && let Some(edit) = s.window_text.remove(&wish_key(key, id))
+    {
+        s.window_text.insert(wish_key(Some(chat), id), edit);
+    }
     s.boards.entry(Some(chat)).or_default().asked.insert(id);
     s.pending_focus = Some(CANVAS);
 }
 
 /// What's written in the designs still to be made, by where it's kept.
 pub(crate) fn wishes(s: &Molly) -> BTreeMap<&str, &str> {
-    s.window_text.iter().filter(|(name, edit)| !edit.text.trim().is_empty() && wish_of(name)
-        .and_then(|(key, id)| s.board(key)?.get(id)).is_some_and(|c| matches!(c.kind, Kind::Design { page: None, .. })))
-        .map(|(name, edit)| (name.as_str(), edit.text.as_str())).collect()
+    s.window_text
+        .iter()
+        .filter(|(name, edit)| {
+            !edit.text.trim().is_empty()
+                && wish_of(name)
+                    .and_then(|(key, id)| s.board(key)?.get(id))
+                    .is_some_and(|c| matches!(c.kind, Kind::Design { page: None, .. }))
+        })
+        .map(|(name, edit)| (name.as_str(), edit.text.as_str()))
+        .collect()
 }
 
 /// Puts one of Molly's own pages in the empty design `id` and goes inside it, to make it one's own.
 pub(crate) fn start_from(s: &mut Molly, key: BoardKey, id: CardId, starter: usize, tx: &mut Tx) {
     let Some((name, html)) = STARTERS.get(starter) else { return };
-    let page = match s.designs.store.keep(html) { Ok(page) => page, Err(why) => return s.notify(format!("Couldn’t start this page: {why}")) };
+    let page = match s.designs.store.keep(html) {
+        Ok(page) => page,
+        Err(why) => return s.notify(format!("Couldn’t start this page: {why}")),
+    };
     s.edit_board(key, Author::You, "Start design", |b| {
         let Some(Kind::Design { page: now @ None, title, .. }) = b.get_mut(id).map(|c| &mut c.kind) else { return };
         (*now, *title) = (Some(page), (*name).to_owned());
     });
     s.window_text.remove(&wish_key(key, id));
     // Without the engine there's nothing to go into yet, and the design says so itself.
-    if crate::browser_view::unready(&s.browser).is_none() { enter(s, key, id, Inside::Edit, tx) } else { tx.focus(CANVAS, false) }
+    if crate::browser_view::unready(&s.browser).is_none() {
+        enter(s, key, id, Inside::Edit, tx)
+    } else {
+        tx.focus(CANVAS, false)
+    }
 }
 
 /// Lets go of what's no longer waited for. Called while the board shows.
 pub(crate) fn settle(s: &mut Molly, key: BoardKey) -> bool {
     let Some(ui) = s.boards.get(&key) else { return false };
     // Someone is inside only while the design is what's selected, with no tool in hand.
-    let gone = ui.inside.is_some_and(|(id, _)| ui.tool != Tool::Select || ui.selected != BTreeSet::from([id]) || shown(s, key, id).is_none());
-    let done: Vec<CardId> = ui.asked.iter().copied().filter(|&id| !at_work(s, key) || shown(s, key, id).is_some()).collect();
-    if gone { step_out(s, key); }
+    let gone = ui.inside.is_some_and(|(id, _)| {
+        ui.tool != Tool::Select || ui.selected != BTreeSet::from([id]) || shown(s, key, id).is_none()
+    });
+    let done: Vec<CardId> =
+        ui.asked.iter().copied().filter(|&id| !at_work(s, key) || shown(s, key, id).is_some()).collect();
+    if gone {
+        step_out(s, key);
+    }
     for id in &done {
-        if shown(s, key, *id).is_some() { s.window_text.remove(&wish_key(key, *id)); }
-        if let Some(ui) = s.boards.get_mut(&key) { ui.asked.remove(id); }
+        if shown(s, key, *id).is_some() {
+            s.window_text.remove(&wish_key(key, *id));
+        }
+        if let Some(ui) = s.boards.get_mut(&key) {
+            ui.asked.remove(id);
+        }
     }
     gone || !done.is_empty()
 }
 
 /// Puts HTML on the board as a design. Its id, or what's wrong with it, for a person.
-pub(crate) fn add_page(s: &mut Molly, key: BoardKey, html: &str, name: Option<String>, near: Option<[f32; 2]>, tx: &mut Tx) -> Result<CardId, String> {
+pub(crate) fn add_page(
+    s: &mut Molly,
+    key: BoardKey,
+    html: &str,
+    name: Option<String>,
+    near: Option<[f32; 2]>,
+    tx: &mut Tx,
+) -> Result<CardId, String> {
     // `whole` gives a page without a title one from its first heading. A file's name goes before that.
     let own = html;
     let html = source::whole(own);
@@ -157,10 +197,18 @@ pub(crate) fn is_page_file(path: &Path) -> bool {
 }
 
 /// An HTML file as a page, named after the file when it has no title.
-pub(crate) fn add_page_file(s: &mut Molly, key: BoardKey, path: &Path, near: Option<[f32; 2]>, tx: &mut Tx) -> Result<CardId, String> {
+pub(crate) fn add_page_file(
+    s: &mut Molly,
+    key: BoardKey,
+    path: &Path,
+    near: Option<[f32; 2]>,
+    tx: &mut Tx,
+) -> Result<CardId, String> {
     let name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
     let long = path.metadata().map_err(|_| "That file isn’t there any more.")?.len();
-    if long > store::MAX_PAGE as u64 { return Err(format!("This page is {} KB. A design holds {} KB.", long / 1000, store::MAX_PAGE / 1000)); }
+    if long > store::MAX_PAGE as u64 {
+        return Err(format!("This page is {} KB. A design holds {} KB.", long / 1000, store::MAX_PAGE / 1000));
+    }
     let html = file_page(path, |_| true).map_err(|e| format!("Couldn’t read that file. {e}"))?;
     add_page(s, key, &html, name, near, tx)
 }
@@ -177,11 +225,19 @@ pub(super) fn file_page(path: &Path, may: impl Fn(&Path) -> bool) -> std::io::Re
 /// What a page's own address stands for: a file in its folder, or in one below it.
 fn own_file(folder: &Path, url: &str, may: &impl Fn(&Path) -> bool) -> Option<Vec<u8>> {
     let url = url.split(['?', '#']).next()?.trim();
-    if url.is_empty() || url.starts_with("//") || url.split('/').next()?.contains(':') { return None; }
+    if url.is_empty() || url.starts_with("//") || url.split('/').next()?.contains(':') {
+        return None;
+    }
     let name = url.trim_start_matches('/').replace("%20", " ");
     let folder = folder.canonicalize().ok()?;
-    let file = folder.join(name).canonicalize().ok().filter(|file| file.starts_with(&folder) && file.is_file() && may(file))?;
-    if file.metadata().ok()?.len() > store::MAX_PAGE as u64 { return None; }
+    let file = folder
+        .join(name)
+        .canonicalize()
+        .ok()
+        .filter(|file| file.starts_with(&folder) && file.is_file() && may(file))?;
+    if file.metadata().ok()?.len() > store::MAX_PAGE as u64 {
+        return None;
+    }
     std::fs::read(file).ok()
 }
 
@@ -196,20 +252,36 @@ pub(crate) fn enter(s: &mut Molly, key: BoardKey, id: CardId, how: Inside, tx: &
         return if how == Inside::Try { open_outside(s, key, id, tx) } else { s.notify(why) };
     }
     cards::finish_editing(s, key);
-    if s.boards.get(&key).and_then(|ui| ui.inside).is_some_and(|now| now != (id, how)) { step_out(s, key); }
+    if s.boards.get(&key).and_then(|ui| ui.inside).is_some_and(|now| now != (id, how)) {
+        step_out(s, key);
+    }
     let Some(ui) = s.boards.get_mut(&key) else { return };
     (ui.selected, ui.inside, ui.tool) = (BTreeSet::from([id]), Some((id, how)), Tool::Select);
     let seen = ui.seen();
-    let all = [[rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]]].into_iter().all(|p| super::model::contains(seen, p));
+    let all = [[rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]]]
+        .into_iter()
+        .all(|p| super::model::contains(seen, p));
     if (!all && rect[2].min(rect[3]) * ui.zoom.scale() < NEAR || !super::model::overlaps(seen, rect))
-        && let Some(v) = input::fitting_all(std::iter::once(&card), ui, 1.0) { ui.look(v, tx); }
+        && let Some(v) = input::fitting_all(std::iter::once(&card), ui, 1.0)
+    {
+        ui.look(v, tx);
+    }
     tx.focus(live::focus_key((key, id)), false);
-    s.say(if how == Inside::Edit { "Editing. The arrow keys go through the page’s parts, Return changes words, Escape comes out." } else { "Trying it. Escape comes out." });
+    s.say(if how == Inside::Edit {
+        "Editing. The arrow keys go through the page’s parts, Return changes words, Escape comes out."
+    } else {
+        "Trying it. Escape comes out."
+    });
 }
 
 /// Leaves the design someone is inside; the board has the keys again.
 pub(crate) fn step_out(s: &mut Molly, key: BoardKey) {
-    let Some((id, _)) = s.boards.get_mut(&key).and_then(|ui| { ui.color = None; ui.inside.take() }) else { return };
+    let Some((id, _)) = s.boards.get_mut(&key).and_then(|ui| {
+        ui.color = None;
+        ui.inside.take()
+    }) else {
+        return;
+    };
     s.designs.live.unpick(&mut s.browser.host, (key, id));
     close_element(s);
 }
@@ -245,7 +317,9 @@ fn spoken(p: &Picked) -> String {
 
 /// Closes the menus of a picked element, which is another one now or gone.
 fn close_element(s: &mut Molly) {
-    if matches!(s.overlay, Some(Overlay::BoardColor | Overlay::BoardLook | Overlay::BoardPart)) { s.overlay = None; }
+    if matches!(s.overlay, Some(Overlay::BoardColor | Overlay::BoardLook | Overlay::BoardPart)) {
+        s.overlay = None;
+    }
 }
 
 /// Shows another page in design `id`. Pages made by hand follow each other as one: the last of
@@ -258,7 +332,9 @@ fn turn_to(s: &mut Molly, key: BoardKey, id: CardId, page: PageId, what: &'stati
         was.retain(|p| *p != now);
         was.extend(page.replace(now).filter(|_| !ours));
     });
-    if let Some(ui) = s.boards.get_mut(&key) { ui.by_hand.insert(page); }
+    if let Some(ui) = s.boards.get_mut(&key) {
+        ui.by_hand.insert(page);
+    }
 }
 
 /// The page design `id` shows, as it's written.
@@ -269,10 +345,18 @@ fn written(s: &mut Molly, key: BoardKey, id: CardId) -> Result<(PageId, std::syn
 }
 
 /// Keeps a page changed by hand that already runs as it is now.
-fn change(s: &mut Molly, key: BoardKey, id: CardId, what: &'static str, with: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
+fn change(
+    s: &mut Molly,
+    key: BoardKey,
+    id: CardId,
+    what: &'static str,
+    with: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<(), String> {
     let (page, html) = written(s, key, id)?;
     let made = s.designs.store.keep(&with(&html)?)?;
-    if made == page { return Ok(()); }
+    if made == page {
+        return Ok(());
+    }
     s.designs.live.became((key, id), made.clone());
     turn_to(s, key, id, made, what);
     Ok(())
@@ -280,13 +364,21 @@ fn change(s: &mut Molly, key: BoardKey, id: CardId, what: &'static str, with: im
 
 /// Shows an earlier page again. The one it takes over from is kept in its place.
 pub(crate) fn go_back(s: &mut Molly, key: BoardKey, id: CardId, page: PageId) {
-    if let Some(ui) = s.boards.get_mut(&key) { ui.by_hand.clear(); }
+    if let Some(ui) = s.boards.get_mut(&key) {
+        ui.by_hand.clear();
+    }
     turn_to(s, key, id, page, "Earlier version");
-    if let Some(ui) = s.boards.get_mut(&key) { ui.by_hand.clear(); }
+    if let Some(ui) = s.boards.get_mut(&key) {
+        ui.by_hand.clear();
+    }
 }
 
 pub(crate) fn resize(s: &mut Molly, key: BoardKey, id: CardId, [w, h]: [f32; 2], tx: &mut Tx) {
-    s.edit_board(key, Author::You, "Resize", |b| if let Some(c) = b.get_mut(id) { (c.w, c.h) = (w, h); });
+    s.edit_board(key, Author::You, "Resize", |b| {
+        if let Some(c) = b.get_mut(id) {
+            (c.w, c.h) = (w, h);
+        }
+    });
     tx.instant();
 }
 
@@ -295,15 +387,21 @@ pub(crate) fn tune(s: &mut Molly, key: BoardKey, id: CardId, name: &str, value: 
     s.designs.live.set_token(&mut s.browser.host, (key, id), name, &value);
     let Some(ui) = s.boards.get_mut(&key) else { return };
     ui.tuning = (!done).then(|| (name.to_owned(), value.clone()));
-    if !done { return; }
-    if let Err(why) = change(s, key, id, "Adjust design", |html| source::set_token(html, name, &value)) { s.notify(why); }
+    if !done {
+        return;
+    }
+    if let Err(why) = change(s, key, id, "Adjust design", |html| source::set_token(html, name, &value)) {
+        s.notify(why);
+    }
 }
 
 /// How the picked element looks, as it's chosen and, `done`, for good.
 pub(crate) fn restyle(s: &mut Molly, key: BoardKey, prop: &str, value: String, done: bool) {
     let Some((id, n)) = picked(s, key).and_then(|(id, p)| Some((id, p.n?))) else { return };
     s.designs.live.set_style(&mut s.browser.host, (key, id), n, prop, Some(&value));
-    if !done { return; }
+    if !done {
+        return;
+    }
     if let Err(why) = change(s, key, id, "Restyle", |html| source::set_style(html, n, prop, Some(&value))) {
         s.designs.live.set_style(&mut s.browser.host, (key, id), n, prop, None);
         s.notify(why);
@@ -322,7 +420,11 @@ const LENGTHS: [f32; 16] = [0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 20.0, 24.0, 32.
 
 /// The next length up or down from `now`, if there is one.
 pub(crate) fn step(now: f32, up: bool) -> Option<f32> {
-    if up { LENGTHS.into_iter().find(|to| *to > now + 0.5) } else { LENGTHS.into_iter().rev().find(|to| *to < now - 0.5) }
+    if up {
+        LENGTHS.into_iter().find(|to| *to > now + 0.5)
+    } else {
+        LENGTHS.into_iter().rev().find(|to| *to < now - 0.5)
+    }
 }
 
 /// How round the next corners are: past half of `least`, the element's shorter side, they can't
@@ -330,8 +432,12 @@ pub(crate) fn step(now: f32, up: bool) -> Option<f32> {
 pub(crate) fn rounder(now: Option<f32>, least: f32, up: bool) -> Option<f32> {
     let full = least / 2.0;
     let now = now.unwrap_or(0.0);
-    if !up { return step(now.min(full), false); }
-    if now >= full { return None; }
+    if !up {
+        return step(now.min(full), false);
+    }
+    if now >= full {
+        return None;
+    }
     Some(step(now, true).filter(|to| *to < full).unwrap_or(ROUND))
 }
 
@@ -362,25 +468,49 @@ pub(crate) fn sides([top, right, foot, left]: [f32; 4]) -> String {
 /// it trade places with the one before or after it. The page then loads as it's written now.
 pub(crate) fn rearrange(s: &mut Molly, key: BoardKey, part: Part) {
     let Some((id, p)) = picked(s, key) else { return };
-    let (Some(n), tag, beside) = (p.n, p.tag.clone(), if part == Part::Before { p.before } else { p.after }) else { return };
+    let (Some(n), tag, beside) = (p.n, p.tag.clone(), if part == Part::Before { p.before } else { p.after }) else {
+        return;
+    };
     let made = written(s, key, id).and_then(|(_, html)| match part {
         Part::Remove => source::remove(&html, n).map(|html| (html, None)),
         Part::Copy => source::copy(&html, n).map(|(html, at)| (html, Some(at))),
-        Part::Before | Part::After => source::swap(&html, n, beside.ok_or("There’s nothing there to trade places with.")?).map(|(html, at)| (html, Some(at))),
+        Part::Before | Part::After => {
+            source::swap(&html, n, beside.ok_or("There’s nothing there to trade places with.")?)
+                .map(|(html, at)| (html, Some(at)))
+        }
     });
     let page = made.and_then(|(html, at)| Ok((s.designs.store.keep(&html)?, at)));
-    let (page, at) = match page { Ok(made) => made, Err(why) => return s.notify(why) };
+    let (page, at) = match page {
+        Ok(made) => made,
+        Err(why) => return s.notify(why),
+    };
     // It goes at once, not when the page has loaded.
-    if part == Part::Remove { s.designs.live.set_style(&mut s.browser.host, (key, id), n, "display", Some("none")); }
+    if part == Part::Remove {
+        s.designs.live.set_style(&mut s.browser.host, (key, id), n, "display", Some("none"));
+    }
     s.designs.live.unpick(&mut s.browser.host, (key, id));
-    if let Some(at) = at { s.designs.live.pick_next((key, id), at, &tag); }
+    if let Some(at) = at {
+        s.designs.live.pick_next((key, id), at, &tag);
+    }
     close_element(s);
-    turn_to(s, key, id, page, match part { Part::Remove => "Remove element", Part::Copy => "Duplicate element", _ => "Move element" });
+    turn_to(
+        s,
+        key,
+        id,
+        page,
+        match part {
+            Part::Remove => "Remove element",
+            Part::Copy => "Duplicate element",
+            _ => "Move element",
+        },
+    );
 }
 
 /// Picks what the picked element is in.
 pub(crate) fn pick_around(s: &mut Molly, key: BoardKey) {
-    if let Some((id, _)) = picked(s, key) { s.designs.live.pick_around(&mut s.browser.host, (key, id)); }
+    if let Some((id, _)) = picked(s, key) {
+        s.designs.live.pick_around(&mut s.browser.host, (key, id));
+    }
 }
 
 // ── Colours ──
@@ -389,7 +519,9 @@ pub(crate) fn start_color(s: &mut Molly, key: BoardKey, what: Colored, value: &s
     let hsv = Hsv::from_srgb8(source::color(value).unwrap_or([128; 3]));
     let Some(ui) = s.boards.get_mut(&key) else { return };
     let open = ui.color.take().is_some_and(|c| c.what == what);
-    if !open { ui.color = Some(Coloring { what, hsv, fields: ColorInputState::new(hsv) }); }
+    if !open {
+        ui.color = Some(Coloring { what, hsv, fields: ColorInputState::new(hsv) });
+    }
 }
 
 pub(crate) fn set_color(s: &mut Molly, key: BoardKey, id: CardId, hsv: Hsv, done: bool) {
@@ -408,14 +540,20 @@ pub(crate) fn set_color(s: &mut Molly, key: BoardKey, id: CardId, hsv: Hsv, done
 /// The colours the page itself names.
 pub(crate) fn palette(s: &Molly, key: BoardKey, id: CardId) -> Vec<(String, Hsv)> {
     let html = shown(s, key, id).and_then(|(_, page)| s.designs.store.html(page));
-    html.map(|html| source::tokens(&html)).unwrap_or_default().into_iter()
-        .filter(|t| t.kind == source::TokenKind::Color).filter_map(|t| Some((t.name, Hsv::from_srgb8(source::color(&t.value)?)))).collect()
+    html.map(|html| source::tokens(&html))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|t| t.kind == source::TokenKind::Color)
+        .filter_map(|t| Some((t.name, Hsv::from_srgb8(source::color(&t.value)?))))
+        .collect()
 }
 
 // ── Telling an agent ──
 
 /// Where the request about a picked element is kept while it's written.
-pub(crate) fn change_key(key: BoardKey) -> String { format!("board-change-{}", key.unwrap_or(0)) }
+pub(crate) fn change_key(key: BoardKey) -> String {
+    format!("board-change-{}", key.unwrap_or(0))
+}
 
 /// A design, or one element of it, as something to tell the agent whose board it's on.
 pub(crate) fn about(s: &Molly, key: BoardKey, id: CardId, element: Option<&Picked>) -> Option<ContextRef> {
@@ -429,9 +567,13 @@ pub(crate) fn about(s: &Molly, key: BoardKey, id: CardId, element: Option<&Picke
     let short: String = text.chars().take(40).collect();
     let title = if text.is_empty() { p.tag.clone() } else { format!("{} “{}”", p.tag, short.trim_end()) };
     body.push_str(&format!("\nElement: {} (`{}`)", p.tag, p.selector));
-    if !text.is_empty() { body.push_str(&format!("\nText: “{text}”")); }
+    if !text.is_empty() {
+        body.push_str(&format!("\nText: “{text}”"));
+    }
     let html = s.designs.store.html(page).and_then(|html| source::snippet(&html, p.n?, SNIPPET));
-    if let Some(html) = html { body.push_str(&format!("\nIts HTML:\n{html}")); }
+    if let Some(html) = html {
+        body.push_str(&format!("\nIts HTML:\n{html}"));
+    }
     Some(ContextRef::new(ContextKind::Element, title, name, body))
 }
 
@@ -439,7 +581,9 @@ pub(crate) fn about(s: &Molly, key: BoardKey, id: CardId, element: Option<&Picke
 pub(crate) fn ask(s: &mut Molly, key: BoardKey, to_box: bool) {
     let Some(about) = picked(s, key).and_then(|(id, p)| about(s, key, id, Some(p))) else { return };
     let said = s.window_text.get(&change_key(key)).map(|edit| edit.text.trim().to_owned()).unwrap_or_default();
-    if said.is_empty() && !to_box { return; }
+    if said.is_empty() && !to_box {
+        return;
+    }
     if to_box {
         s.keep_context(about, &said);
         s.say("Added to the chat box");
@@ -447,68 +591,100 @@ pub(crate) fn ask(s: &mut Molly, key: BoardKey, to_box: bool) {
         return;
     }
     s.window_text.remove(&change_key(key));
-    if let Some((id, _)) = s.boards.get(&key).and_then(|ui| ui.inside) { s.designs.live.unpick(&mut s.browser.host, (key, id)); }
+    if let Some((id, _)) = s.boards.get(&key).and_then(|ui| ui.inside) {
+        s.designs.live.unpick(&mut s.browser.host, (key, id));
+    }
 }
 
 /// Whether something went wrong when a design's page ran.
-pub(crate) fn broken(s: &Molly, c: &Card) -> bool { matches!(&c.kind, Kind::Design { page: Some(page), .. } if s.designs.trouble.contains_key(page)) }
+pub(crate) fn broken(s: &Molly, c: &Card) -> bool {
+    matches!(&c.kind, Kind::Design { page: Some(page), .. } if s.designs.trouble.contains_key(page))
+}
 
 /// Puts the caret in a design's name, over it.
 pub(crate) fn rename(s: &mut Molly, key: BoardKey, id: CardId, tx: &mut Tx) {
     step_out(s, key);
     input::write(s, key, id, tx);
     // A new name takes the place of the old one, which most often came from the page.
-    if let Some((_, edit)) = s.boards.get_mut(&key).and_then(|ui| ui.editing.as_mut()) { edit.set_selection(0, edit.text.len()); }
+    if let Some((_, edit)) = s.boards.get_mut(&key).and_then(|ui| ui.editing.as_mut()) {
+        edit.set_selection(0, edit.text.len());
+    }
 }
 
 /// Asks the agent to put right what went wrong when the page ran.
 pub(crate) fn ask_to_fix(s: &mut Molly, key: BoardKey, id: CardId) {
-    let lines = shown(s, key, id).and_then(|(_, page)| s.designs.trouble.get(page)).map(|trouble| trouble.lines().join("\n"));
+    let lines =
+        shown(s, key, id).and_then(|(_, page)| s.designs.trouble.get(page)).map(|trouble| trouble.lines().join("\n"));
     let Some((lines, about)) = lines.zip(about(s, key, id, None)) else { return };
     s.tell_chat(key, format!("Fix what goes wrong when this page runs:\n{lines}"), vec![about]);
 }
 
 // ── Taking it along ──
 
-fn file_name(s: &Molly, c: &Card, kind: &str) -> String { as_file(&cards::title(s, c), kind) }
+fn file_name(s: &Molly, c: &Card, kind: &str) -> String {
+    as_file(&cards::title(s, c), kind)
+}
 
 /// A name as a file's, on any system.
 pub(super) fn as_file(name: &str, kind: &str) -> String {
-    let name: String = name.chars().map(|c| if r#"/\:*?"<>|"#.contains(c) || c.is_control() { '-' } else { c }).take(80).collect();
+    let name: String =
+        name.chars().map(|c| if r#"/\:*?"<>|"#.contains(c) || c.is_control() { '-' } else { c }).take(80).collect();
     format!("{}.{kind}", name.trim_matches(['.', ' ']))
 }
 
 pub(crate) fn save(s: &mut Molly, key: BoardKey, id: CardId, tx: &mut Tx) {
-    let Some((name, html)) = shown(s, key, id).and_then(|(c, page)| Some((file_name(s, c, "html"), s.designs.store.html(page)?))) else { return };
+    let Some((name, html)) =
+        shown(s, key, id).and_then(|(c, page)| Some((file_name(s, c, "html"), s.designs.store.html(page)?)))
+    else {
+        return;
+    };
     Molly::ask_where_to_save("Save as HTML", name, tx, move |s, path| {
         let Some(path) = path else { return };
-        if let Err(e) = crate::whole_file::write(&path, html.as_bytes()) { s.notify(format!("Couldn’t save the page. {e}")); }
+        if let Err(e) = crate::whole_file::write(&path, html.as_bytes()) {
+            s.notify(format!("Couldn’t save the page. {e}"));
+        }
     });
 }
 
 /// Whether there can be a browser to take a page's picture with.
-pub(crate) fn can_picture(s: &Molly) -> bool { !s.designs.live.held && s.browser.host.status() != EngineStatus::Unsupported }
+pub(crate) fn can_picture(s: &Molly) -> bool {
+    !s.designs.live.held && s.browser.host.status() != EngineStatus::Unsupported
+}
 
 /// Saves all of the page as a picture. It's taken while the person says where to.
 pub(crate) fn save_picture(s: &mut Molly, key: BoardKey, id: CardId, tx: &mut Tx) {
-    let Some((name, page, size)) = shown(s, key, id).map(|(c, page)| (file_name(s, c, "png"), page.clone(), [c.w, c.h])) else { return };
+    let Some((name, page, size)) =
+        shown(s, key, id).map(|(c, page)| (file_name(s, c, "png"), page.clone(), [c.w, c.h]))
+    else {
+        return;
+    };
     s.designs.live.whole_picture_of(page.clone(), size);
     s.designs.saving = Some(Saving { page: page.clone(), screens: None, to: None });
     Molly::ask_where_to_save("Save as picture", name, tx, move |s, path| {
         let Some(saving) = s.designs.saving.as_mut().filter(|saving| saving.page == page) else { return };
         saving.to = path;
-        if saving.to.is_some() { s.keep_saved(); } else { s.designs.saving = None; }
+        if saving.to.is_some() {
+            s.keep_saved();
+        } else {
+            s.designs.saving = None;
+        }
     });
 }
 
 /// The whole page out of its screenfuls. The last one lies partly over the one before.
 fn joined(screens: &[live::Screen]) -> Result<Vec<u8>, String> {
-    if let [one] = screens { return Ok(one.png.clone()); }
-    let read = |screen: &live::Screen| image::load_from_memory(&screen.png).map(|picture| picture.into_rgb8()).map_err(|e| e.to_string());
+    if let [one] = screens {
+        return Ok(one.png.clone());
+    }
+    let read = |screen: &live::Screen| {
+        image::load_from_memory(&screen.png).map(|picture| picture.into_rgb8()).map_err(|e| e.to_string())
+    };
     let last = screens.last().ok_or("There was nothing to see.")?;
     let end = read(last)?;
     let mut page = image::RgbImage::new(end.width(), last.top + end.height());
-    for screen in &screens[..screens.len() - 1] { image::imageops::replace(&mut page, &read(screen)?, 0, screen.top.into()); }
+    for screen in &screens[..screens.len() - 1] {
+        image::imageops::replace(&mut page, &read(screen)?, 0, screen.top.into());
+    }
     image::imageops::replace(&mut page, &end, 0, last.top.into());
     let mut png = Vec::new();
     page.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| e.to_string())?;
@@ -518,7 +694,9 @@ fn joined(screens: &[live::Screen]) -> Result<Vec<u8>, String> {
 /// Opens the page in the person's own browser.
 pub(crate) fn open_outside(s: &mut Molly, key: BoardKey, id: CardId, tx: &mut Tx) {
     let Some(path) = shown(s, key, id).and_then(|(_, page)| s.designs.store.file(page)) else { return };
-    if tx.open_path(path).is_err() { s.notify("Couldn’t open your browser."); }
+    if tx.open_path(path).is_err() {
+        s.notify("Couldn’t open your browser.");
+    }
 }
 
 /// Takes pictures of the earlier pages that have none, for the list of them.
@@ -527,17 +705,28 @@ pub(crate) fn picture_versions(s: &mut Molly, key: BoardKey, id: CardId) {
     let Kind::Design { was, .. } = &card.kind else { return };
     let (size, was) = ([card.w, card.h], was.clone());
     for page in was.into_iter().rev().take(view::VERSIONS) {
-        if s.designs.store.pictured(&page, size).is_none() { s.designs.live.picture_of(page, size); }
+        if s.designs.store.pictured(&page, size).is_none() {
+            s.designs.live.picture_of(page, size);
+        }
     }
 }
 
 impl Molly {
     /// Writes the picture of a page once it's taken and has somewhere to go.
     fn keep_saved(&mut self) {
-        let Some(Saving { screens: Some(screens), to: Some(path), .. }) = self.designs.saving.take_if(|saving| saving.screens.is_some() && saving.to.is_some()) else { return };
+        let Some(Saving { screens: Some(screens), to: Some(path), .. }) =
+            self.designs.saving.take_if(|saving| saving.screens.is_some() && saving.to.is_some())
+        else {
+            return;
+        };
         self.spawn_job(move || {
-            let kept = joined(&screens).and_then(|png| crate::whole_file::write(&path, &png).map_err(|e| e.to_string()));
-            Box::new(move |s: &mut Molly| if let Err(e) = kept { s.notify(format!("Couldn’t save the picture. {e}")) })
+            let kept =
+                joined(&screens).and_then(|png| crate::whole_file::write(&path, &png).map_err(|e| e.to_string()));
+            Box::new(move |s: &mut Molly| {
+                if let Err(e) = kept {
+                    s.notify(format!("Couldn’t save the picture. {e}"))
+                }
+            })
         });
     }
 
@@ -548,25 +737,43 @@ impl Molly {
                 Event::Pictured { page, size, png } => {
                     let Some(path) = self.designs.store.picture(&page, size) else { continue };
                     self.spawn_job(move || {
-                        let kept = path.parent().is_some_and(|dir| std::fs::create_dir_all(dir).is_ok()) && store::write(&path, &png).is_ok();
-                        Box::new(move |s: &mut Molly| if kept { s.designs.store.have_picture(&page, size) })
+                        let kept = path.parent().is_some_and(|dir| std::fs::create_dir_all(dir).is_ok())
+                            && store::write(&path, &png).is_ok();
+                        Box::new(move |s: &mut Molly| {
+                            if kept {
+                                s.designs.store.have_picture(&page, size)
+                            }
+                        })
                     });
                 }
                 Event::NoPicture { .. } => {}
                 Event::Whole { page, screens } => {
-                    let Some(saving) = self.designs.saving.as_mut().filter(|saving| saving.page == page) else { continue };
+                    let Some(saving) = self.designs.saving.as_mut().filter(|saving| saving.page == page) else {
+                        continue;
+                    };
                     match screens {
-                        Ok(screens) => { saving.screens = Some(screens); self.keep_saved(); }
-                        Err(why) => { self.designs.saving = None; self.notify(format!("Couldn’t save the picture. {why}")); }
+                        Ok(screens) => {
+                            saving.screens = Some(screens);
+                            self.keep_saved();
+                        }
+                        Err(why) => {
+                            self.designs.saving = None;
+                            self.notify(format!("Couldn’t save the picture. {why}"));
+                        }
                     }
                 }
                 Event::Picked { at: (key, _), picked } => {
-                    if let Some(picked) = picked { self.say(spoken(&picked)); }
-                    if let Some(ui) = self.boards.get_mut(&key) { ui.color = None; }
+                    if let Some(picked) = picked {
+                        self.say(spoken(&picked));
+                    }
+                    if let Some(ui) = self.boards.get_mut(&key) {
+                        ui.color = None;
+                    }
                     close_element(self);
                 }
                 Event::Typed { at: (key, id), n, was, text } => {
-                    if let Err(why) = change(self, key, id, "Edit text", |html| source::set_words(html, n, &was, &text)) {
+                    if let Err(why) = change(self, key, id, "Edit text", |html| source::set_words(html, n, &was, &text))
+                    {
                         self.designs.live.reload((key, id));
                         self.notify(why);
                     }
@@ -575,7 +782,9 @@ impl Molly {
                     self.trouble_in(page, |trouble| trouble.loading = lines);
                 }
                 Event::Wrong { page, line } => self.trouble_in(page, |trouble| {
-                    if trouble.later.len() < LATER && !trouble.lines().contains(&line.as_str()) { trouble.later.push(line); }
+                    if trouble.later.len() < LATER && !trouble.lines().contains(&line.as_str()) {
+                        trouble.later.push(line);
+                    }
                 }),
             }
         }
@@ -583,27 +792,36 @@ impl Molly {
 
     fn trouble_in(&mut self, page: PageId, change: impl FnOnce(&mut Trouble)) {
         let all = &mut self.designs.trouble;
-        if all.len() >= TROUBLED && !all.contains_key(&page) { all.clear(); }
+        if all.len() >= TROUBLED && !all.contains_key(&page) {
+            all.clear();
+        }
         let mut trouble = all.remove(&page).unwrap_or_default();
         change(&mut trouble);
-        if trouble != Trouble::default() { all.insert(page, trouble); }
+        if trouble != Trouble::default() {
+            all.insert(page, trouble);
+        }
     }
 
     /// Puts an HTML file of chat `thread` on its board, and turns to it.
     pub(crate) fn add_design_file(&mut self, thread: usize, path: &str, tx: &mut Tx) -> Result<(), String> {
         let key = Some(thread);
-        if self.board(key).is_none() { return Err("That chat isn’t here any more.".into()); }
+        if self.board(key).is_none() {
+            return Err("That chat isn’t here any more.".into());
+        }
         add_page_file(self, key, Path::new(path), None, tx)?;
-        if self.board_key() == key { self.show_board(true); }
+        if self.board_key() == key {
+            self.show_board(true);
+        }
         Ok(())
     }
 }
 
-
 /// Puts an empty design near a spot, or in the middle of what's in sight, to say what it should be.
 pub(crate) fn add(s: &mut Molly, key: BoardKey, near: Option<[f32; 2]>, tx: &mut Tx) {
     let kind = Kind::Design { page: None, title: String::new(), was: Vec::new() };
-    if let Some(&id) = input::put(s, key, vec![kind], near, "Add design", tx).first() { begin(s, key, id, tx); }
+    if let Some(&id) = input::put(s, key, vec![kind], near, "Add design", tx).first() {
+        begin(s, key, id, tx);
+    }
 }
 
 /// Readies a design just put down: all of it in sight, or as much as leaves room to write in it,

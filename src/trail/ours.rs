@@ -63,7 +63,11 @@ pub fn of(call: &Call<'_>) -> Option<Ours> {
 /// Of the tools one script ran, as `(server, tool)`, the one that says what it was for: the last that
 /// did something, before those that only looked.
 pub fn news<'a>(ran: &[(&'a str, &'a str)]) -> Option<(&'a str, &'a str)> {
-    let looked = |tool: &str| TOOLS.iter().any(|t| t.0 == tool && matches!(t.2, "Read" | "Looked at" | "Checked" | "Checked on" | "Took a picture of"));
+    let looked = |tool: &str| {
+        TOOLS.iter().any(|t| {
+            t.0 == tool && matches!(t.2, "Read" | "Looked at" | "Checked" | "Checked on" | "Took a picture of")
+        })
+    };
     ran.iter().rev().find(|(server, tool)| *server != "molly" || !looked(tool)).or(ran.last()).copied()
 }
 

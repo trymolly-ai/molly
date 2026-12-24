@@ -17,7 +17,9 @@ type Rgb = [f32; 3];
 /// `picture` worked in `effect`.
 pub fn draw(picture: &RgbaImage, effect: Effect, dark: bool) -> RgbaImage {
     let (w, h) = picture.dimensions();
-    if w == 0 || h == 0 { return picture.clone(); }
+    if w == 0 || h == 0 {
+        return picture.clone();
+    }
     let sheet = Sheet { picture, dark, pt: (w.max(h) as f32 / 1440.0).max(1.0) };
     match effect {
         // Dots are drawn live, over the plain picture (`backdrop.wgsl`).
@@ -45,7 +47,12 @@ impl Sheet<'_> {
         let small = |side: u32| ((side as f32 / by).round() as u32).clamp(1, side);
         let small = imageops::thumbnail(self.picture, small(w), small(h));
         let step = [small.width() as f32 / w as f32, small.height() as f32 / h as f32];
-        Soft { cells: small.pixels().map(rgb).collect(), across: small.width() as usize, down: small.height() as usize, step }
+        Soft {
+            cells: small.pixels().map(rgb).collect(),
+            across: small.width() as usize,
+            down: small.height() as usize,
+            step,
+        }
     }
 
     /// The bare sheet: the theme's paper, washed with the picture's broad colours.
@@ -63,9 +70,11 @@ impl Sheet<'_> {
         std::thread::scope(|scope| {
             for (band, pixels) in out.chunks_mut(rows * w as usize * 4).enumerate() {
                 let at = &at;
-                scope.spawn(move || for (i, px) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                    let c = at((i % w as usize) as u32, (band * rows + i / w as usize) as u32);
-                    px.copy_from_slice(&solid(c).0);
+                scope.spawn(move || {
+                    for (i, px) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                        let c = at((i % w as usize) as u32, (band * rows + i / w as usize) as u32);
+                        px.copy_from_slice(&solid(c).0);
+                    }
                 });
             }
         });
@@ -97,12 +106,16 @@ impl Sheet<'_> {
             for across in 0..=(w as f32 / patch) as u32 {
                 for (rank, at) in points.iter().enumerate() {
                     let (x, y) = ((across as f32 + at[0]) * patch, (down as f32 + at[1]) * patch);
-                    if x >= w as f32 || y >= h as f32 { continue; }
+                    if x >= w as f32 || y >= h as f32 {
+                        continue;
+                    }
                     let c = tone.at(x as u32, y as u32);
                     let amount = self.amount(c);
                     // Points are in the order they'd be added, each as far from the rest as it can
                     // be, so the first of them are evenly spread however many are wanted.
-                    if (rank as f32 + 0.5) / points.len() as f32 > amount { continue; }
+                    if (rank as f32 + 0.5) / points.len() as f32 > amount {
+                        continue;
+                    }
                     self.dot(&mut out, (x, y), (0.72 + 0.4 * amount) * self.pt, self.ink(c));
                 }
             }
@@ -163,17 +176,19 @@ impl Sheet<'_> {
         // tile along; and how much lighter or darker than its neighbours it was fired.
         let columns = (w as f32 / side) as i32 + 4;
         let rows = (h as f32 / side) as i32 + 4;
-        let tiles: Vec<([f32; 2], Rgb)> = (0..rows * columns).map(|i| {
-            let (column, row) = (i % columns - 1, i / columns - 1);
-            let chance = shuffled(i as u64);
-            let nudge = |bits: u64| ((bits & 0xffff) as f32 / 65535.0 - 0.5) * 0.52;
-            let half = if row.rem_euclid(2) == 1 { 0.5 } else { 0.0 };
-            let x = (column as f32 + 0.5 + half + nudge(chance)) * side;
-            let y = (row as f32 + 0.5 + nudge(chance >> 16)) * side;
-            let c = tone.at((x.max(0.0) as u32).min(w - 1), (y.max(0.0) as u32).min(h - 1));
-            let fired = nudge(chance >> 32) * 0.22;
-            ([x, y], if fired > 0.0 { blend(c, [255.0; 3], fired) } else { blend(c, [0.0; 3], -fired) })
-        }).collect();
+        let tiles: Vec<([f32; 2], Rgb)> = (0..rows * columns)
+            .map(|i| {
+                let (column, row) = (i % columns - 1, i / columns - 1);
+                let chance = shuffled(i as u64);
+                let nudge = |bits: u64| ((bits & 0xffff) as f32 / 65535.0 - 0.5) * 0.52;
+                let half = if row.rem_euclid(2) == 1 { 0.5 } else { 0.0 };
+                let x = (column as f32 + 0.5 + half + nudge(chance)) * side;
+                let y = (row as f32 + 0.5 + nudge(chance >> 16)) * side;
+                let c = tone.at((x.max(0.0) as u32).min(w - 1), (y.max(0.0) as u32).min(h - 1));
+                let fired = nudge(chance >> 32) * 0.22;
+                ([x, y], if fired > 0.0 { blend(c, [255.0; 3], fired) } else { blend(c, [0.0; 3], -fired) })
+            })
+            .collect();
         self.worked(|x, y| {
             let grout = paper.at(x, y);
             let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -182,11 +197,17 @@ impl Sheet<'_> {
             let mut near = [(f32::MAX, 0usize); 2];
             for r in row - 1..=row + 1 {
                 for c in column - 2..=column + 1 {
-                    if r < 0 || c < 0 || r >= rows || c >= columns { continue; }
+                    if r < 0 || c < 0 || r >= rows || c >= columns {
+                        continue;
+                    }
                     let i = (r * columns + c) as usize;
                     let [tx, ty] = tiles[i].0;
                     let far = (x - tx) * (x - tx) + (y - ty) * (y - ty);
-                    if far < near[0].0 { near = [(far, i), near[0]]; } else if far < near[1].0 { near[1] = (far, i); }
+                    if far < near[0].0 {
+                        near = [(far, i), near[0]];
+                    } else if far < near[1].0 {
+                        near[1] = (far, i);
+                    }
                 }
             }
             let ([ax, ay], c) = tiles[near[0].1];
@@ -225,7 +246,8 @@ impl Sheet<'_> {
             // A thread `off` to its side and `along` its length: how much it covers, and its light,
             // which falls away toward its sides and where it goes into the cloth.
             let thread = |off: f32, along: f32| {
-                let cover = ((HALF - off.abs()) * soft + 0.5).clamp(0.0, 1.0) * ((1.24 - along.abs()) * soft + 0.5).clamp(0.0, 1.0);
+                let cover = ((HALF - off.abs()) * soft + 0.5).clamp(0.0, 1.0)
+                    * ((1.24 - along.abs()) * soft + 0.5).clamp(0.0, 1.0);
                 let round = off / HALF;
                 (cover * worked, 1.06 - 0.26 * round * round - 0.16 * along * along)
             };
@@ -268,7 +290,9 @@ struct Paper {
 }
 
 impl Paper {
-    fn at(&self, x: u32, y: u32) -> Rgb { blend(self.bare, self.wash.at(x, y), 0.28) }
+    fn at(&self, x: u32, y: u32) -> Rgb {
+        blend(self.bare, self.wash.at(x, y), 0.28)
+    }
 }
 
 /// The side of `scatter`'s patch, in points.
@@ -290,11 +314,19 @@ fn scatter() -> &'static [[f32; 2]] {
                 turn += 1;
                 let chance = shuffled(turn);
                 let at = [chance as u32 as f32 / 4_294_967_296.0, (chance >> 32) as f32 / 4_294_967_296.0];
-                let room = points.iter().map(|p| {
-                    let gap = |i: usize| { let d = (p[i] - at[i]).abs(); d.min(1.0 - d) };
-                    gap(0) * gap(0) + gap(1) * gap(1)
-                }).fold(f32::MAX, f32::min);
-                if room > best.1 { best = (at, room); }
+                let room = points
+                    .iter()
+                    .map(|p| {
+                        let gap = |i: usize| {
+                            let d = (p[i] - at[i]).abs();
+                            d.min(1.0 - d)
+                        };
+                        gap(0) * gap(0) + gap(1) * gap(1)
+                    })
+                    .fold(f32::MAX, f32::min);
+                if room > best.1 {
+                    best = (at, room);
+                }
             }
             points.push(best.0);
         }
@@ -310,7 +342,9 @@ fn shuffled(n: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-fn rgb(px: &Rgba<u8>) -> Rgb { [px[0], px[1], px[2]].map(f32::from) }
+fn rgb(px: &Rgba<u8>) -> Rgb {
+    [px[0], px[1], px[2]].map(f32::from)
+}
 
 fn solid(c: Rgb) -> Rgba<u8> {
     let [r, g, b] = c.map(|v| v.round().clamp(0.0, 255.0) as u8);
@@ -318,7 +352,9 @@ fn solid(c: Rgb) -> Rgba<u8> {
 }
 
 /// From `a` to `b`, by `t`.
-fn blend(a: Rgb, b: Rgb, t: f32) -> Rgb { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) }
+fn blend(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
 
 #[cfg(test)]
 mod tests {
@@ -326,7 +362,9 @@ mod tests {
 
     const WORKED: [Effect; 4] = [Effect::Stipple, Effect::Engraving, Effect::Mosaic, Effect::Stitch];
 
-    fn grey(l: u8) -> RgbaImage { RgbaImage::from_pixel(200, 160, Rgba([l, l, l, 255])) }
+    fn grey(l: u8) -> RgbaImage {
+        RgbaImage::from_pixel(200, 160, Rgba([l, l, l, 255]))
+    }
 
     fn light(p: &RgbaImage) -> f32 {
         p.pixels().map(|p| f32::from(p[1])).sum::<f32>() / (p.width() * p.height()) as f32
@@ -334,8 +372,11 @@ mod tests {
 
     /// The most two neighbouring pixels differ by.
     fn steepest(p: &RgbaImage) -> u8 {
-        (1..p.width()).flat_map(|x| (0..p.height()).map(move |y| (x, y)))
-            .map(|(x, y)| p.get_pixel(x, y)[1].abs_diff(p.get_pixel(x - 1, y)[1])).max().unwrap()
+        (1..p.width())
+            .flat_map(|x| (0..p.height()).map(move |y| (x, y)))
+            .map(|(x, y)| p.get_pixel(x, y)[1].abs_diff(p.get_pixel(x - 1, y)[1]))
+            .max()
+            .unwrap()
     }
 
     #[test]
@@ -377,7 +418,10 @@ mod tests {
             let even = (1.0 / count as f32).sqrt();
             for (i, a) in points.iter().enumerate() {
                 for b in &points[..i] {
-                    let gap = |i: usize| { let d = (a[i] - b[i]).abs(); d.min(1.0 - d) };
+                    let gap = |i: usize| {
+                        let d = (a[i] - b[i]).abs();
+                        d.min(1.0 - d)
+                    };
                     assert!(gap(0).hypot(gap(1)) > even * 0.3, "{count}: {a:?} {b:?}");
                 }
             }

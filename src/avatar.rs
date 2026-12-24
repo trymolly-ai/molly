@@ -36,7 +36,8 @@ pub enum Drawn {
 }
 
 impl Drawn {
-    pub const ALL: [Drawn; 8] = [Self::Name, Self::Tide, Self::Fern, Self::Dusk, Self::Bloom, Self::Ripple, Self::Moon, Self::Honey];
+    pub const ALL: [Drawn; 8] =
+        [Self::Name, Self::Tide, Self::Fern, Self::Dusk, Self::Bloom, Self::Ripple, Self::Moon, Self::Honey];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -74,16 +75,25 @@ impl Drawn {
             Self::Fern => ((y + 0.5 - x.abs() * 0.95) * 1.9 + 0.35).rem_euclid(1.0) * 0.96,
             // A low sun, and its light on the water.
             Self::Dusk if y < 0.12 => (0.3 + (y + 0.5) * 0.75) * smooth(0.2, 0.42, from(0.0, 0.06)),
-            Self::Dusk => 0.98 - 0.55 * (1.0 - x.abs() / (0.12 + (y - 0.12) * 0.5)).max(0.0) - 0.1 * (y * TAU * 8.0).cos(),
+            Self::Dusk => {
+                0.98 - 0.55 * (1.0 - x.abs() / (0.12 + (y - 0.12) * 0.5)).max(0.0) - 0.1 * (y * TAU * 8.0).cos()
+            }
             // Five petals.
-            Self::Bloom => 0.04 + from(0.0, 0.0) * 1.35 - 0.34 * smooth(0.05, 0.3, from(0.0, 0.0)) * (5.0 * (round + FRAC_PI_2)).cos(),
+            Self::Bloom => {
+                0.04 + from(0.0, 0.0) * 1.35
+                    - 0.34 * smooth(0.05, 0.3, from(0.0, 0.0)) * (5.0 * (round + FRAC_PI_2)).cos()
+            }
             // Rings from a drop, off centre.
             Self::Ripple => 0.5 - 0.48 * (from(-0.22, -0.2) * TAU * 2.3 + 0.3).cos(),
             // A crescent: one disc less another.
-            Self::Moon if from(-0.03, 0.03) < 0.355 && from(0.13, -0.1) > 0.3 => 0.02 + 0.25 * smooth(0.42, 0.3, from(0.13, -0.1)),
+            Self::Moon if from(-0.03, 0.03) < 0.355 && from(0.13, -0.1) > 0.3 => {
+                0.02 + 0.25 * smooth(0.42, 0.3, from(0.13, -0.1))
+            }
             Self::Moon => 0.66 + 0.32 * smooth(-0.5, 0.4, y),
             // A spoonful turning.
-            Self::Honey => 0.5 + 0.5 * (round + from(0.0, 0.0) * TAU * 1.5 + 0.6).sin() * smooth(-0.05, 0.2, from(0.0, 0.0)),
+            Self::Honey => {
+                0.5 + 0.5 * (round + from(0.0, 0.0) * TAU * 1.5 + 0.6).sin() * smooth(-0.05, 0.2, from(0.0, 0.0))
+            }
         }
     }
 
@@ -92,13 +102,18 @@ impl Drawn {
     fn steps_across(self, name: &str, side: usize) -> Vec<usize> {
         let middle = (side - 1) as f32 / 2.0;
         let last = theme::avatar_ramp(self).len() - 1;
-        (0..side * side).map(|i| {
-            let (x, y) = (i % side, i / side);
-            let level = self.level(name, (x as f32 - middle) / side as f32, (y as f32 - middle) / side as f32).clamp(0.0, 1.0) * last as f32;
-            let step = level.floor();
-            let threshold = (f32::from(BAYER[y % 4][x % 4]) + 0.5) / 16.0;
-            (step as usize + usize::from(level - step > threshold)).min(last)
-        }).collect()
+        (0..side * side)
+            .map(|i| {
+                let (x, y) = (i % side, i / side);
+                let level = self
+                    .level(name, (x as f32 - middle) / side as f32, (y as f32 - middle) / side as f32)
+                    .clamp(0.0, 1.0)
+                    * last as f32;
+                let step = level.floor();
+                let threshold = (f32::from(BAYER[y % 4][x % 4]) + 0.5) / 16.0;
+                (step as usize + usize::from(level - step > threshold)).min(last)
+            })
+            .collect()
     }
 
     /// The picture, a pixel to a cell: `Nearest` keeps the cells sharp at every size.
@@ -119,24 +134,41 @@ impl Drawn {
     }
 
     /// The picture filling a circle `size` points across.
-    pub fn build(self, name: &str, size: f32) -> El { framed(&self.pixels(name), size, theme::RADIUS_FULL) }
+    pub fn build(self, name: &str, size: f32) -> El {
+        framed(&self.pixels(name), size, theme::RADIUS_FULL)
+    }
 
     fn paint(self, name: &str, side: usize, ramp: [[u8; 3]; 4]) -> Pixels {
-        let rgba = self.steps_across(name, side).into_iter().flat_map(|step| { let [r, g, b] = ramp[step]; [r, g, b, 255] }).collect();
+        let rgba = self
+            .steps_across(name, side)
+            .into_iter()
+            .flat_map(|step| {
+                let [r, g, b] = ramp[step];
+                [r, g, b, 255]
+            })
+            .collect();
         Pixels::from_rgba(side as u32, side as u32, rgba)
     }
 }
 
 fn framed(pixels: &Pixels, size: f32, radius: f32) -> El {
-    el().size(size, size).radius(radius).a11y_hidden().pixels_fit(pixels, SurfaceFit::Fill).image_filter(ImageFilter::Nearest)
+    el().size(size, size)
+        .radius(radius)
+        .a11y_hidden()
+        .pixels_fit(pixels, SurfaceFit::Fill)
+        .image_filter(ImageFilter::Nearest)
 }
 
 /// Someone else's picture: the gradient their name makes, in a colour the name picks too, so
 /// people tell apart down a list.
-pub fn person(name: &str, size: f32) -> El { framed(&named(name, Drawn::Name.cells()), size, theme::RADIUS_FULL) }
+pub fn person(name: &str, size: f32) -> El {
+    framed(&named(name, Drawn::Name.cells()), size, theme::RADIUS_FULL)
+}
 
 /// A project's picture when it has no logo of its own: a person's, square, in fewer cells.
-pub fn project(name: &str) -> El { framed(&named(name, (theme::BADGE / 2.0) as usize), theme::BADGE, theme::RADIUS_BADGE) }
+pub fn project(name: &str) -> El {
+    framed(&named(name, (theme::BADGE / 2.0) as usize), theme::BADGE, theme::RADIUS_BADGE)
+}
 
 /// The gradient `name` makes in its own colour, `side` cells across.
 fn named(name: &str, side: usize) -> Pixels {
@@ -147,8 +179,12 @@ fn named(name: &str, side: usize) -> Pixels {
     }
     NAMED.with_borrow_mut(|known| {
         let key = (side, name.to_owned());
-        if let Some(pixels) = known.get(&key) { return pixels.clone(); }
-        if known.len() >= KEPT { known.clear(); }
+        if let Some(pixels) = known.get(&key) {
+            return pixels.clone();
+        }
+        if known.len() >= KEPT {
+            known.clear();
+        }
         let pixels = Drawn::Name.paint(name, side, theme::person_ramp(stirred(hashed(name))));
         known.insert(key, pixels.clone());
         pixels
@@ -181,13 +217,21 @@ pub fn build(s: &Molly, size: f32) -> El {
     // A picture is told from the next by its key. The one from the name keeps its own while the
     // name is typed, so letters change it in place.
     let (key, picture) = match &photo {
-        Some((file, pixels)) => (file.clone(), el().size(size, size).radius(theme::RADIUS_FULL).pixels_fit(pixels, SurfaceFit::Fill)
-            // On top: an image covers its own element's border.
-            .child(el().size(size, size).radius(theme::RADIUS_FULL).border(1.0, theme::photo_edge()))),
+        Some((file, pixels)) => (
+            file.clone(),
+            el().size(size, size)
+                .radius(theme::RADIUS_FULL)
+                .pixels_fit(pixels, SurfaceFit::Fill)
+                // On top: an image covers its own element's border.
+                .child(el().size(size, size).radius(theme::RADIUS_FULL).border(1.0, theme::photo_edge())),
+        ),
         None => (format!("{:?}", chosen.drawn), chosen.drawn.build(&s.profile_display_name(), size)),
     };
-    let grow = if s.reduced_motion_seen.get() { Transition::none() } else {
-        let mut small = if s.picture.growing { Transition::scale(0.5).allow_small_scale() } else { Transition::identity() };
+    let grow = if s.reduced_motion_seen.get() {
+        Transition::none()
+    } else {
+        let mut small =
+            if s.picture.growing { Transition::scale(0.5).allow_small_scale() } else { Transition::identity() };
         // Whole early on, so it is seen to grow rather than to fade.
         small.insertion.opacity_window = (0.0, 0.35);
         Transition::asymmetric(small, Transition::identity().fade_last(0.05)).springs(SpringPair::new(GROW, COVERED))
@@ -200,12 +244,20 @@ pub fn build(s: &Molly, size: f32) -> El {
             Some((_, pixels)) => el().size(size, size).radius(theme::RADIUS_FULL).pixels_fit(pixels, SurfaceFit::Fill),
             None => chosen.drawn.build(&s.profile_display_name(), size),
         };
-        whole.key(format!("beneath-{}", s.picture.over)).pin(Some(0.0), Some(0.0), None, None).paint_order(i16::MIN + s.picture.over.rem_euclid(1024))
+        whole
+            .key(format!("beneath-{}", s.picture.over))
+            .pin(Some(0.0), Some(0.0), None, None)
+            .paint_order(i16::MIN + s.picture.over.rem_euclid(1024))
             .transition(Transition::identity().fade_last(0.05).springs(SpringPair::new(Spring::NONE, OUTLAST)))
     });
     // Only the change moves, in a popover too: the picture itself comes with what it's in.
-    el().size(size, size).radius(theme::RADIUS_FULL).a11y_hidden().animated_changes().transition(Transition::none())
-        .children(beneath).child(picture.key(key).pin(Some(0.0), Some(0.0), None, None).paint_order(s.picture.over).transition(grow))
+    el().size(size, size)
+        .radius(theme::RADIUS_FULL)
+        .a11y_hidden()
+        .animated_changes()
+        .transition(Transition::none())
+        .children(beneath)
+        .child(picture.key(key).pin(Some(0.0), Some(0.0), None, None).paint_order(s.picture.over).transition(grow))
 }
 
 #[cfg(test)]
@@ -213,7 +265,9 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    fn steps(of: Drawn, name: &str) -> Vec<usize> { of.steps_across(name, of.cells()) }
+    fn steps(of: Drawn, name: &str) -> Vec<usize> {
+        of.steps_across(name, of.cells())
+    }
 
     #[test]
     fn a_name_keeps_its_picture_and_other_names_get_their_own() {

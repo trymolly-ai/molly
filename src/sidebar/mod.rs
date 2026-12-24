@@ -6,7 +6,7 @@ pub(crate) mod settings_nav;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use chat_facts::{place as chat_place, failed_scene, scene as chats_scene, time_changes};
+pub(crate) use chat_facts::{failed_scene, place as chat_place, scene as chats_scene, time_changes};
 pub(crate) use main_nav::{SIDE_PAD_L, SIDE_PAD_R, in_sight, list_key, nav_row, out_of_sight, status_mark};
 
 use rune::El;

@@ -16,19 +16,25 @@ use super::conn::{Cmd, Driver, Io};
 use super::models::ModelOption;
 use super::{AgentEvent, SpawnConfig, ToolPatch, TurnConfig, diff};
 use crate::state::Permission;
-use crate::thread::{ApprovalOption, FieldKind, FieldOption, FileDiff, FormField, OptionKind, PlanEntry, PlanStatus, Prompt, ToolState, Usage};
+use crate::thread::{
+    ApprovalOption, FieldKind, FieldOption, FileDiff, FormField, OptionKind, PlanEntry, PlanStatus, Prompt, ToolState,
+    Usage,
+};
 
 pub fn command(bin: &Path, cfg: &SpawnConfig) -> Command {
     let mut cmd = crate::desktop::command(bin);
     cmd.arg("app-server").current_dir(&cfg.cwd);
     // Molly's own tool server (browser and delegation) reaches Codex as config overrides.
-    let ours: Vec<crate::mcp::McpServer> = cfg.mcp.iter().filter(|s| s.name == crate::browser_agent::SERVER).cloned().collect();
+    let ours: Vec<crate::mcp::McpServer> =
+        cfg.mcp.iter().filter(|s| s.name == crate::browser_agent::SERVER).cloned().collect();
     for (key, value) in crate::mcp::codex_overrides(&ours) {
         let setting = format!("{key}={value}");
         cmd.args(["-c", &setting]);
     }
     // Codex drops a call after five minutes, and a child chat can work for hours.
-    for server in &ours { cmd.args(["-c", &format!("mcp_servers.{}.tool_timeout_sec=86400", server.name)]); }
+    for server in &ours {
+        cmd.args(["-c", &format!("mcp_servers.{}.tool_timeout_sec=86400", server.name)]);
+    }
     cmd
 }
 
@@ -60,8 +66,12 @@ pub(super) fn model_option(m: &Value) -> Option<ModelOption> {
         name: m["displayName"].as_str().unwrap_or(id).to_owned(),
         provider: "codex",
         provider_default: m["isDefault"] == true,
-        efforts: m["supportedReasoningEfforts"].as_array().into_iter().flatten()
-            .filter_map(|e| e["reasoningEffort"].as_str().or_else(|| e.as_str()).map(str::to_owned)).collect(),
+        efforts: m["supportedReasoningEfforts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e["reasoningEffort"].as_str().or_else(|| e.as_str()).map(str::to_owned))
+            .collect(),
         default_effort: m["defaultReasoningEffort"].as_str().map(str::to_owned),
         fast_tier: tiers.iter().find(|t| t.name.eq_ignore_ascii_case("fast")).map(|t| t.id.clone()),
         default_tier: m["defaultServiceTier"].as_str().map(str::to_owned),
@@ -73,7 +83,11 @@ pub(super) fn model_option(m: &Value) -> Option<ModelOption> {
 /// Codex's app-server names no slash commands; these are the ones Molly runs through its
 /// own requests (`thread/compact/start`).
 pub fn builtin_commands() -> Vec<crate::thread::SlashCommand> {
-    let cmd = |name: &str, description: &str, hint: &str| crate::thread::SlashCommand { name: name.into(), description: description.into(), hint: hint.into() };
+    let cmd = |name: &str, description: &str, hint: &str| crate::thread::SlashCommand {
+        name: name.into(),
+        description: description.into(),
+        hint: hint.into(),
+    };
     vec![
         cmd("goal", "Set a goal Codex keeps working toward until it is met", "<objective> · pause · resume · clear"),
         cmd("review", "Review the uncommitted changes, or what you describe", "[what to review]"),
@@ -84,13 +98,18 @@ pub fn builtin_commands() -> Vec<crate::thread::SlashCommand> {
 /// The skills in a `skills/list` answer, each as a command and the file it lives in.
 pub(crate) fn skill_list(result: &Value) -> Vec<(crate::thread::SlashCommand, String)> {
     let mut out: Vec<(crate::thread::SlashCommand, String)> = Vec::new();
-    for skill in result["data"].as_array().into_iter().flatten().flat_map(|e| e["skills"].as_array().into_iter().flatten()) {
+    for skill in
+        result["data"].as_array().into_iter().flatten().flat_map(|e| e["skills"].as_array().into_iter().flatten())
+    {
         let (Some(name), Some(path)) = (skill["name"].as_str(), skill["path"].as_str()) else { continue };
         if skill["enabled"] == false || out.iter().any(|(c, _)| c.name == name) {
             continue;
         }
         let description = skill["description"].as_str().unwrap_or("").to_owned();
-        out.push((crate::thread::SlashCommand { name: name.to_owned(), description, hint: String::new() }, path.to_owned()));
+        out.push((
+            crate::thread::SlashCommand { name: name.to_owned(), description, hint: String::new() },
+            path.to_owned(),
+        ));
     }
     out
 }
@@ -154,7 +173,8 @@ fn goal_line(goal: &Value) -> String {
     let tokens = goal["tokensUsed"].as_u64().unwrap_or(0);
     let secs = goal["timeUsedSeconds"].as_u64().unwrap_or(0);
     if tokens > 0 || secs > 0 {
-        let used = if tokens >= 1000 { format!("{:.1}k tokens", tokens as f64 / 1000.0) } else { format!("{tokens} tokens") };
+        let used =
+            if tokens >= 1000 { format!("{:.1}k tokens", tokens as f64 / 1000.0) } else { format!("{tokens} tokens") };
         let time = if secs >= 60 { format!("{}m {}s", secs / 60, secs % 60) } else { format!("{secs}s") };
         line.push_str(&format!(" ({used}, {time})"));
     }
@@ -233,19 +253,28 @@ pub fn clean_command(cmd: &str) -> String {
 #[derive(Debug)]
 enum Pending {
     Initialize,
-    OpenThread { resumed: bool },
+    OpenThread {
+        resumed: bool,
+    },
     /// The thread was let go so it can open again with other settings.
     Reopen,
     TurnStart,
     /// A follow-up sent into the running turn; it runs as its own turn if steering fails.
-    Steer { seq: u64, prompt: Prompt, cfg: TurnConfig },
+    Steer {
+        seq: u64,
+        prompt: Prompt,
+        cfg: TurnConfig,
+    },
     Models,
     /// `turn/interrupt`: an error means the turn may still be running.
     Interrupt,
     /// `skills/list`: the skills Codex itself knows, offered as its commands.
     Skills,
     /// A `/goal` request. `runs` when the goal, once set, sends Codex off to work.
-    Goal { runs: bool, show: bool },
+    Goal {
+        runs: bool,
+        show: bool,
+    },
     Other,
 }
 
@@ -302,23 +331,42 @@ enum Waiting {
 
 /// Codex's `requestUserInput` questions as a form's.
 fn questions(p: &Value) -> Vec<FormField> {
-    p["questions"].as_array().into_iter().flatten().filter_map(|q| {
-        let options: Vec<_> = q["options"].as_array().into_iter().flatten().filter_map(|o| {
-            let label = o["label"].as_str()?.to_owned();
-            Some(FieldOption { value: label.clone(), label, description: o["description"].as_str().unwrap_or("").to_owned(), ..FieldOption::default() })
-        }).collect();
-        let free = options.is_empty();
-        Some(FormField {
-            key: q["id"].as_str()?.to_owned(),
-            title: q["question"].as_str()?.to_owned(),
-            description: String::new(),
-            kind: if free { FieldKind::Text { format: None, min_len: None, max_len: None } } else { FieldKind::Choice { options } },
-            required: true,
-            default: None,
-            secret: q["isSecret"] == true,
-            open: free || q["isOther"] == true,
+    p["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|q| {
+            let options: Vec<_> = q["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|o| {
+                    let label = o["label"].as_str()?.to_owned();
+                    Some(FieldOption {
+                        value: label.clone(),
+                        label,
+                        description: o["description"].as_str().unwrap_or("").to_owned(),
+                        ..FieldOption::default()
+                    })
+                })
+                .collect();
+            let free = options.is_empty();
+            Some(FormField {
+                key: q["id"].as_str()?.to_owned(),
+                title: q["question"].as_str()?.to_owned(),
+                description: String::new(),
+                kind: if free {
+                    FieldKind::Text { format: None, min_len: None, max_len: None }
+                } else {
+                    FieldKind::Choice { options }
+                },
+                required: true,
+                default: None,
+                secret: q["isSecret"] == true,
+                open: free || q["isOther"] == true,
+            })
         })
-    }).collect()
+        .collect()
 }
 
 pub struct Codex {
@@ -527,8 +575,18 @@ impl Codex {
             self.turn = None;
             self.compacted = false;
             let (method, params, runs, show) = match goal {
-                Goal::Set(objective) => ("thread/goal/set", json!({ "threadId": thread, "objective": objective, "status": "active", "origin": "user" }), true, false),
-                Goal::Status(status) => ("thread/goal/set", json!({ "threadId": thread, "status": status, "origin": "user" }), status == "active", false),
+                Goal::Set(objective) => (
+                    "thread/goal/set",
+                    json!({ "threadId": thread, "objective": objective, "status": "active", "origin": "user" }),
+                    true,
+                    false,
+                ),
+                Goal::Status(status) => (
+                    "thread/goal/set",
+                    json!({ "threadId": thread, "status": status, "origin": "user" }),
+                    status == "active",
+                    false,
+                ),
                 Goal::Clear => ("thread/goal/clear", json!({ "threadId": thread, "origin": "user" }), false, false),
                 Goal::Show => ("thread/goal/get", json!({ "threadId": thread }), false, true),
             };
@@ -542,7 +600,12 @@ impl Codex {
             self.turn = None;
             self.compacted = false;
             self.used = true;
-            self.request(io, "review/start", json!({ "threadId": thread, "target": target, "delivery": "inline" }), Pending::TurnStart);
+            self.request(
+                io,
+                "review/start",
+                json!({ "threadId": thread, "target": target, "delivery": "inline" }),
+                Pending::TurnStart,
+            );
             return;
         }
         let mut params = json!({
@@ -597,10 +660,7 @@ impl Codex {
         self.turn = None;
         self.changes.clear();
         let stopped = interrupted || self.stopping;
-        io.emit(AgentEvent::TurnDone {
-            error: if stopped { None } else { error },
-            stopped,
-        });
+        io.emit(AgentEvent::TurnDone { error: if stopped { None } else { error }, stopped });
         self.next_or_idle(io);
     }
 
@@ -614,7 +674,8 @@ impl Codex {
 
     fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
         let what = self.pending.remove(&id).unwrap_or(Pending::Other);
-        let error = v.get("error").map(|e| e["message"].as_str().unwrap_or("Codex didn’t say what went wrong.").to_owned());
+        let error =
+            v.get("error").map(|e| e["message"].as_str().unwrap_or("Codex didn’t say what went wrong.").to_owned());
         let result = &v["result"];
         match what {
             Pending::Initialize => {
@@ -642,7 +703,9 @@ impl Codex {
                         // Too old for this Codex, gone, or from another machine: Molly starts again
                         // with what it has of it.
                         self.opening = false;
-                        io.emit(AgentEvent::ResumeLost { prompts: self.queue.drain(..).map(|(_, prompt, _)| prompt).collect() });
+                        io.emit(AgentEvent::ResumeLost {
+                            prompts: self.queue.drain(..).map(|(_, prompt, _)| prompt).collect(),
+                        });
                         return;
                     }
                     // The next prompt tries again.
@@ -693,7 +756,11 @@ impl Codex {
                 // The notification may have said it first; asking to see the goal always shows.
                 if show || status != self.goal_status {
                     io.emit(AgentEvent::Notice {
-                        text: if goal.is_null() { "No goal is set. Start one with /goal and what you want done.".into() } else { goal_line(goal) },
+                        text: if goal.is_null() {
+                            "No goal is set. Start one with /goal and what you want done.".into()
+                        } else {
+                            goal_line(goal)
+                        },
                         error: false,
                     });
                 }
@@ -792,7 +859,10 @@ impl Codex {
                     request_id: key.clone(),
                     tool: "Edit".into(),
                     summary,
-                    detail: with_reason(p["grantRoot"].as_str().map(|r| format!("Also allows writing in {r}")).unwrap_or_default(), p),
+                    detail: with_reason(
+                        p["grantRoot"].as_str().map(|r| format!("Also allows writing in {r}")).unwrap_or_default(),
+                        p,
+                    ),
                     diffs,
                     options: vec![
                         ApprovalOption::new("accept", "", OptionKind::AllowOnce),
@@ -833,7 +903,9 @@ impl Codex {
             }
             "item/tool/requestUserInput" => {
                 let fields = questions(p);
-                if fields.is_empty() { return Self::reply(io, id, json!({ "answers": {} })); }
+                if fields.is_empty() {
+                    return Self::reply(io, id, json!({ "answers": {} }));
+                }
                 io.emit(AgentEvent::Form {
                     request_id: key.clone(),
                     source: "Codex".into(),
@@ -850,9 +922,10 @@ impl Codex {
     fn on_notification(&mut self, method: &str, p: &Value, io: &Io) {
         // Sub-agent threads report on their own ids; only this chat's thread drives the UI.
         if let (Some(ours), Some(theirs)) = (&self.thread, p["threadId"].as_str())
-            && ours != theirs {
-                return;
-            }
+            && ours != theirs
+        {
+            return;
+        }
         match method {
             "thread/name/updated" => {
                 if let Some(name) = p["threadName"].as_str().filter(|n| !n.trim().is_empty()) {
@@ -920,10 +993,7 @@ impl Codex {
             "item/completed" => self.on_item(&p["item"], true, io),
             "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
                 if let (Some(id), Some(d)) = (p["itemId"].as_str(), p["delta"].as_str()) {
-                    io.emit(AgentEvent::Tool(ToolPatch {
-                        append: Some(d.to_owned()),
-                        ..ToolPatch::id(id.to_owned())
-                    }));
+                    io.emit(AgentEvent::Tool(ToolPatch { append: Some(d.to_owned()), ..ToolPatch::id(id.to_owned()) }));
                 }
             }
             "turn/plan/updated" => {
@@ -1058,7 +1128,11 @@ impl Codex {
                 io.emit(AgentEvent::Tool(patch));
             }
             "mcpToolCall" => {
-                let name = format!("{} · {}", item["server"].as_str().unwrap_or("MCP"), item["tool"].as_str().unwrap_or("tool"));
+                let name = format!(
+                    "{} · {}",
+                    item["server"].as_str().unwrap_or("MCP"),
+                    item["tool"].as_str().unwrap_or("tool")
+                );
                 let args = &item["arguments"];
                 let summary = args
                     .as_object()
@@ -1078,7 +1152,8 @@ impl Codex {
                 io.emit(AgentEvent::Tool(patch));
             }
             "webSearch" => {
-                let mut patch = ToolPatch::start(id, "Web search".into(), item["query"].as_str().unwrap_or("").to_owned());
+                let mut patch =
+                    ToolPatch::start(id, "Web search".into(), item["query"].as_str().unwrap_or("").to_owned());
                 if done {
                     patch.state = finished(true);
                 }
@@ -1133,7 +1208,9 @@ impl Codex {
                 }
                 io.emit(AgentEvent::Tool(patch));
             }
-            "enteredReviewMode" if done => io.emit(AgentEvent::Notice { text: "Codex started a review.".into(), error: false }),
+            "enteredReviewMode" if done => {
+                io.emit(AgentEvent::Notice { text: "Codex started a review.".into(), error: false })
+            }
             "exitedReviewMode" if done => {
                 if let Some(review) = item["review"].as_str().filter(|r| !r.trim().is_empty()) {
                     io.emit(AgentEvent::Text(review.to_owned()));
@@ -1169,13 +1246,7 @@ fn input(prompt: &Prompt, plan: bool, skills: &[(String, String)]) -> Value {
 }
 
 fn mcp_text(result: &Value) -> String {
-    result["content"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|c| c["text"].as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
+    result["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n")
 }
 
 impl Driver for Codex {
@@ -1205,7 +1276,9 @@ impl Driver for Codex {
                 }
                 // Codex takes follow-ups into the running turn.
                 let steer = match (&self.thread, &self.turn) {
-                    (Some(thread), Some(turn)) if self.turn_open && !self.stopping && !is_compact(&prompt) => Some((thread.clone(), turn.clone())),
+                    (Some(thread), Some(turn)) if self.turn_open && !self.stopping && !is_compact(&prompt) => {
+                        Some((thread.clone(), turn.clone()))
+                    }
                     _ => None,
                 };
                 if let Some((thread, turn)) = steer {
@@ -1219,7 +1292,10 @@ impl Driver for Codex {
                     self.start_turn(io, prompt, cfg);
                 } else {
                     self.queue.push_back((seq, prompt, cfg));
-                    if self.thread.is_none() && !self.opening && !self.pending.values().any(|p| matches!(p, Pending::Initialize)) {
+                    if self.thread.is_none()
+                        && !self.opening
+                        && !self.pending.values().any(|p| matches!(p, Pending::Initialize))
+                    {
                         // An earlier thread/start failed: try again for this prompt.
                         let resume = self.resume.clone();
                         self.open_thread(io, resume);
@@ -1251,11 +1327,17 @@ impl Driver for Codex {
                 Some(Waiting::Form(id)) => Self::reply(io, &id, reply),
                 Some(Waiting::Questions(id)) => {
                     // Skipped questions go back without an answer.
-                    let answers: serde_json::Map<_, _> = reply["content"].as_object().into_iter().flatten()
-                        .map(|(question, answer)| (question.clone(), json!({ "answers": [answer] }))).collect();
+                    let answers: serde_json::Map<_, _> = reply["content"]
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .map(|(question, answer)| (question.clone(), json!({ "answers": [answer] })))
+                        .collect();
                     Self::reply(io, &id, json!({ "answers": answers }));
                 }
-                Some(other) => { self.approvals.insert(request_id, other); }
+                Some(other) => {
+                    self.approvals.insert(request_id, other);
+                }
                 None => {}
             },
             Cmd::Answer { request_id, option_id } => match self.approvals.remove(&request_id) {
@@ -1273,7 +1355,12 @@ impl Driver for Codex {
                 }
                 None => {}
             },
-            Cmd::Context | Cmd::SetControl { .. } | Cmd::Authenticate { .. } | Cmd::AwaitLogin { .. } | Cmd::CancelSignIn | Cmd::Close => {}
+            Cmd::Context
+            | Cmd::SetControl { .. }
+            | Cmd::Authenticate { .. }
+            | Cmd::AwaitLogin { .. }
+            | Cmd::CancelSignIn
+            | Cmd::Close => {}
         }
     }
 
@@ -1307,7 +1394,15 @@ mod tests {
 
     #[test]
     fn a_thread_without_an_id_fails_the_queued_prompt() {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Codex::new(&cfg);
         let (mut io, events) = Io::for_test();
         driver.start(&mut io);
@@ -1321,42 +1416,85 @@ mod tests {
     }
 
     fn card(method: &str, params: Value) -> (String, String) {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Codex::new(&cfg);
         let (mut io, events) = Io::for_test();
         driver.line(&json!({ "id": 7, "method": method, "params": params }).to_string(), &mut io);
-        events.try_iter().find_map(|m| match m.event {
-            AgentEvent::Approval { summary, detail, .. } => Some((summary, detail)),
-            _ => None,
-        }).expect("a card")
+        events
+            .try_iter()
+            .find_map(|m| match m.event {
+                AgentEvent::Approval { summary, detail, .. } => Some((summary, detail)),
+                _ => None,
+            })
+            .expect("a card")
     }
 
     #[test]
     fn always_says_what_codex_remembers() {
         let rule = |params: Value| {
-            let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+            let cfg = SpawnConfig {
+                turn: TurnConfig::default(),
+                cwd: String::new(),
+                resume: None,
+                copy: false,
+                mcp: Vec::new(),
+                codex: Default::default(),
+                saved_controls: Vec::new(),
+            };
             let mut driver = Codex::new(&cfg);
             let (mut io, events) = Io::for_test();
-            driver.line(&json!({ "id": 7, "method": "item/commandExecution/requestApproval", "params": params }).to_string(), &mut io);
-            events.try_iter().find_map(|m| match m.event { AgentEvent::Approval { options, .. } => options[1].rule.clone(), _ => None }).expect("a card")
+            driver.line(
+                &json!({ "id": 7, "method": "item/commandExecution/requestApproval", "params": params }).to_string(),
+                &mut io,
+            );
+            events
+                .try_iter()
+                .find_map(|m| match m.event {
+                    AgentEvent::Approval { options, .. } => options[1].rule.clone(),
+                    _ => None,
+                })
+                .expect("a card")
         };
         assert_eq!(rule(json!({ "command": "rm -rf dist && npm test" })), "this exact command, in this chat");
-        assert_eq!(rule(json!({ "command": "curl x", "networkApprovalContext": { "host": "example.test", "protocol": "https" } })), "connecting to example.test, in this chat");
+        assert_eq!(
+            rule(
+                json!({ "command": "curl x", "networkApprovalContext": { "host": "example.test", "protocol": "https" } })
+            ),
+            "connecting to example.test, in this chat"
+        );
     }
 
     #[test]
     fn a_permissions_card_names_everything_it_would_grant() {
-        let (summary, detail) = card("item/permissions/requestApproval", json!({
-            "reason": "To install a package",
-            "permissions": { "network": { "enabled": true }, "fileSystem": { "entries": [
-                { "access": "read", "path": { "type": "path", "path": "/etc" } },
-                { "access": "write", "path": { "type": "special", "value": { "kind": "root" } } },
-                { "access": "write", "path": { "type": "special", "value": { "kind": "project_roots", "subpath": ".git" } } },
-                { "access": "write", "path": { "type": "special", "value": { "kind": "unknown", "path": "$NEW" } } },
-                { "access": "write", "path": { "type": "future", "where": "/somewhere" } },
-            ] } },
-        }));
-        for want in ["network access", "read /etc", "write the whole disk", "write the project folder (.git)", "write $NEW", "/somewhere"] {
+        let (summary, detail) = card(
+            "item/permissions/requestApproval",
+            json!({
+                "reason": "To install a package",
+                "permissions": { "network": { "enabled": true }, "fileSystem": { "entries": [
+                    { "access": "read", "path": { "type": "path", "path": "/etc" } },
+                    { "access": "write", "path": { "type": "special", "value": { "kind": "root" } } },
+                    { "access": "write", "path": { "type": "special", "value": { "kind": "project_roots", "subpath": ".git" } } },
+                    { "access": "write", "path": { "type": "special", "value": { "kind": "unknown", "path": "$NEW" } } },
+                    { "access": "write", "path": { "type": "future", "where": "/somewhere" } },
+                ] } },
+            }),
+        );
+        for want in [
+            "network access",
+            "read /etc",
+            "write the whole disk",
+            "write the project folder (.git)",
+            "write $NEW",
+            "/somewhere",
+        ] {
             assert!(detail.contains(want), "{want}: {detail}");
         }
         assert!(detail.contains("To install a package"), "{detail}");
@@ -1365,9 +1503,12 @@ mod tests {
 
     #[test]
     fn command_and_edit_cards_name_the_host_and_folder_they_open() {
-        let (_, detail) = card("item/commandExecution/requestApproval", json!({
-            "command": "curl x", "networkApprovalContext": { "host": "example.test", "protocol": "https" },
-        }));
+        let (_, detail) = card(
+            "item/commandExecution/requestApproval",
+            json!({
+                "command": "curl x", "networkApprovalContext": { "host": "example.test", "protocol": "https" },
+            }),
+        );
         assert!(detail.contains("curl x") && detail.contains("example.test"), "{detail}");
         let (_, detail) = card("item/fileChange/requestApproval", json!({ "itemId": "i", "grantRoot": "/shared" }));
         assert!(detail.contains("/shared"), "{detail}");
@@ -1375,9 +1516,20 @@ mod tests {
 
     #[test]
     fn codex_hears_the_answers_to_its_questions() {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         for (reply, answers) in [
-            (json!({ "action": "accept", "content": { "db": "Postgres", "why": "It's there" } }), json!({ "db": { "answers": ["Postgres"] }, "why": { "answers": ["It's there"] } })),
+            (
+                json!({ "action": "accept", "content": { "db": "Postgres", "why": "It's there" } }),
+                json!({ "db": { "answers": ["Postgres"] }, "why": { "answers": ["It's there"] } }),
+            ),
             (json!({ "action": "decline" }), json!({})),
         ] {
             let mut driver = Codex::new(&cfg);
@@ -1386,8 +1538,13 @@ mod tests {
                 { "id": "db", "header": "Data", "question": "Which database?", "isOther": true, "isSecret": false, "options": [{ "label": "Postgres", "description": "Already here" }] },
                 { "id": "why", "header": "Why", "question": "Why?", "isOther": false, "isSecret": false, "options": null },
             ] } }).to_string(), &mut io);
-            let Some(AgentEvent::Form { request_id, fields, .. }) = events.try_iter().next().map(|m| m.event) else { panic!("no questions") };
-            assert!(fields.iter().all(|f| f.open) && matches!(&fields[0].kind, FieldKind::Choice { options } if options[0].description == "Already here"));
+            let Some(AgentEvent::Form { request_id, fields, .. }) = events.try_iter().next().map(|m| m.event) else {
+                panic!("no questions")
+            };
+            assert!(
+                fields.iter().all(|f| f.open)
+                    && matches!(&fields[0].kind, FieldKind::Choice { options } if options[0].description == "Already here")
+            );
             driver.command(Cmd::Form { request_id, reply }, &mut io);
             let wire: Value = serde_json::from_str(&sent.try_iter().last().unwrap()).unwrap();
             assert_eq!((&wire["id"], &wire["result"]["answers"]), (&json!(7), &answers));

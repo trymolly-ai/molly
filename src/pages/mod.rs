@@ -9,24 +9,24 @@ pub(crate) mod chat;
 pub(crate) mod choices;
 mod code;
 pub(crate) mod composer;
+pub(crate) mod composer_scenes;
+#[cfg(test)]
+mod composer_tests;
 pub(crate) mod empty;
 pub(crate) mod find;
 mod form_card;
 pub(crate) mod launch;
-pub(crate) mod pr_detail;
-mod pull_requests;
+pub(crate) mod model_scenes;
 pub(crate) mod place;
-pub(crate) mod resume;
+pub(crate) mod pr_detail;
 pub(crate) mod progress;
+mod pull_requests;
+pub(crate) mod resume;
 pub(crate) mod run_panel;
 pub(crate) mod send_button;
-pub(crate) mod composer_scenes;
-pub(crate) mod model_scenes;
-#[cfg(test)]
-mod composer_tests;
+pub(crate) mod settings;
 pub(crate) mod split;
 pub(crate) mod storage_line;
-pub(crate) mod settings;
 pub(crate) mod timeline;
 pub(crate) mod trail;
 mod trouble;
@@ -41,13 +41,31 @@ use rune_kit::Kit;
 
 use crate::state::{Molly, Route};
 
-pub fn build(s: &Molly, k: &Kit, dark: bool, layout: Option<&crate::panes::Node>, size: (f32, f32), show_toast: bool) -> El {
+pub fn build(
+    s: &Molly,
+    k: &Kit,
+    dark: bool,
+    layout: Option<&crate::panes::Node>,
+    size: (f32, f32),
+    show_toast: bool,
+) -> El {
     let page = route(s, k, dark, layout, size, show_toast);
     // The box of a chat just begun is seen all the way to its place, so only what's new fades in.
-    if s.active_thread.is_some_and(|id| s.just_begun(id)) { crate::motion::leaves(page) } else { crate::motion::page(page) }
+    if s.active_thread.is_some_and(|id| s.just_begun(id)) {
+        crate::motion::leaves(page)
+    } else {
+        crate::motion::page(page)
+    }
 }
 
-fn route(s: &Molly, k: &Kit, dark: bool, layout: Option<&crate::panes::Node>, size: (f32, f32), show_toast: bool) -> El {
+fn route(
+    s: &Molly,
+    k: &Kit,
+    dark: bool,
+    layout: Option<&crate::panes::Node>,
+    size: (f32, f32),
+    show_toast: bool,
+) -> El {
     let (width, _) = size;
     // Customizing the background: its sample chat stands in for the page.
     if let (Route::Chat, Some(p)) = (s.route, s.backdrop_preview.as_ref()) {

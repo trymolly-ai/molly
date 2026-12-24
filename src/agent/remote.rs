@@ -18,17 +18,28 @@ pub struct Run {
 // Stop and the first host acknowledgement race on separate threads. The
 // follower owns Stop until the host can identify this run by its journal.
 #[derive(Clone, Copy, PartialEq)]
-enum Admission { Saving, Submitting, Cancelled, Live }
+enum Admission {
+    Saving,
+    Submitting,
+    Cancelled,
+    Live,
+}
 
 impl Admission {
     fn begin(&mut self) -> bool {
-        if *self == Self::Cancelled { return false; }
-        if *self == Self::Saving { *self = Self::Submitting; }
+        if *self == Self::Cancelled {
+            return false;
+        }
+        if *self == Self::Saving {
+            *self = Self::Submitting;
+        }
         true
     }
 
     fn stop_locally(&mut self) -> bool {
-        if *self == Self::Live { return false; }
+        if *self == Self::Live {
+            return false;
+        }
         *self = Self::Cancelled;
         true
     }
@@ -54,16 +65,15 @@ impl Link {
         Ok(conn)
     }
 
-    fn write(&self, conn: &mut local_link::Conn, start: Option<Start>, control: Option<Control>, cursor: u64) -> Result<(), String> {
-        let req = Request {
-            key: self.key.clone(),
-            run: self.run.clone(),
-            start,
-            control,
-            cursor,
-        };
-        conn.reply(&serde_json::to_string(&req).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())
+    fn write(
+        &self,
+        conn: &mut local_link::Conn,
+        start: Option<Start>,
+        control: Option<Control>,
+        cursor: u64,
+    ) -> Result<(), String> {
+        let req = Request { key: self.key.clone(), run: self.run.clone(), start, control, cursor };
+        conn.reply(&serde_json::to_string(&req).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 
     pub(super) fn command(&self, cmd: Cmd, wiring: Wiring) -> bool {
@@ -90,7 +100,9 @@ impl Link {
     fn send_control(&self, control: Control) -> Result<(), String> {
         let mut conn = self.open()?;
         self.write(&mut conn, None, Some(control), 0)?;
-        if frame(&mut conn)?["accepted"] == true { return Ok(()); }
+        if frame(&mut conn)?["accepted"] == true {
+            return Ok(());
+        }
         Err("Couldn’t confirm your response. Reconnect to check the turn.".into())
     }
 
@@ -106,7 +118,10 @@ impl Link {
             }
             let mut conn = match self.open() {
                 Ok(conn) => conn,
-                Err(why) => { failure = why; continue; }
+                Err(why) => {
+                    failure = why;
+                    continue;
+                }
             };
             if !self.admission.lock().unwrap().begin() {
                 if !attempted {
@@ -128,7 +143,9 @@ impl Link {
                     Ok(line) => line,
                     Err(_) => {
                         failure = "Check the SSH tunnel and reconnect.".into();
-                        if following && !resumable { return Err(failure); }
+                        if following && !resumable {
+                            return Err(failure);
+                        }
                         break;
                     }
                 };
@@ -140,19 +157,27 @@ impl Link {
                     return Ok(());
                 }
                 if handshake && following && v["cursor"].as_u64() != Some(cursor) {
-                    return Err("The host couldn’t pick up where this left off. Reconnect to see the whole turn.".into());
+                    return Err(
+                        "The host couldn’t pick up where this left off. Reconnect to see the whole turn.".into()
+                    );
                 }
                 handshake = false;
                 if let Some(at) = v["cursor"].as_u64() {
-                    if cursor != 0 && at != cursor { return Err("The host lost its place. Reconnect to see the whole turn.".into()); }
+                    if cursor != 0 && at != cursor {
+                        return Err("The host lost its place. Reconnect to see the whole turn.".into());
+                    }
                     cursor = at;
                     resumable = true;
                 }
                 if !following {
                     start = None;
                     let stop = self.admission.lock().unwrap().admitted();
-                    if stop { self.send_control(Control::Stop)?; }
-                    if !wiring.emit(AgentEvent::Following) { return Ok(()); }
+                    if stop {
+                        self.send_control(Control::Stop)?;
+                    }
+                    if !wiring.emit(AgentEvent::Following) {
+                        return Ok(());
+                    }
                     following = true;
                 }
                 if v["end"] == true {
@@ -163,9 +188,12 @@ impl Link {
                     return Ok(());
                 }
                 if let Some(value) = v.get_mut("event") {
-                    let event: AgentEvent = serde_json::from_value(value.take()).map_err(|_| "Update Molly on both machines.")?;
+                    let event: AgentEvent =
+                        serde_json::from_value(value.take()).map_err(|_| "Update Molly on both machines.")?;
                     let done = event.ends_remote_run();
-                    if !wiring.emit(event) || done { return Ok(()); }
+                    if !wiring.emit(event) || done {
+                        return Ok(());
+                    }
                     cursor += line.len() as u64;
                 }
             }
@@ -189,7 +217,9 @@ fn frame(conn: &mut local_link::Conn) -> Result<Value, String> {
 
 fn decode(line: &str) -> Result<Value, String> {
     let v: Value = serde_json::from_str(line).map_err(|_| "Unexpected response from the host.")?;
-    if let Some(reason) = v["refused"].as_str() { return Err(reason.to_owned()); }
+    if let Some(reason) = v["refused"].as_str() {
+        return Err(reason.to_owned());
+    }
     Ok(v)
 }
 
@@ -248,17 +278,12 @@ impl Molly {
             );
             return;
         };
-        let Some(endpoint) = host
-            .endpoint
-            .as_ref()
-            .filter(|ep| ep.provider == t.provider && host.access != HostAccess::ReadOnly)
+        let Some(endpoint) =
+            host.endpoint.as_ref().filter(|ep| ep.provider == t.provider && host.access != HostAccess::ReadOnly)
         else {
             self.push_notice(
                 id,
-                format!(
-                    "{} can’t run this chat. Check its agent and pair again in Settings › Agents.",
-                    host.name
-                ),
+                format!("{} can’t run this chat. Check its agent and pair again in Settings › Agents.", host.name),
                 Some(NoticeAction::OpenProviders),
             );
             return;
@@ -278,11 +303,7 @@ impl Molly {
             if t.items.len() == 1 {
                 t.title = title_from_prompt(&prompt.text);
             }
-            t.remote = Some(Run {
-                id: crate::host::random_id(),
-                boundary: t.items.len(),
-                forms: Default::default(),
-            });
+            t.remote = Some(Run { id: crate::host::random_id(), boundary: t.items.len(), forms: Default::default() });
             let mut text = prompt.text;
             if let Some(from) = t.handoff_from.take() {
                 text = format!("{}\n\n{text}", crate::handoff::seed(t, &from, false));
@@ -323,10 +344,13 @@ impl Molly {
         let barrier = self.store.as_ref().map(|store| store.barrier());
         let result = std::thread::Builder::new().name("molly-host-follow".into()).spawn(move || {
             if let Some(saved) = barrier
-                && !matches!(saved.recv_timeout(Duration::from_secs(10)), Ok(true)) {
-                    wiring.emit(AgentEvent::Offline("Couldn’t save the turn. Check available disk space and reconnect.".into()));
-                    return;
-                }
+                && !matches!(saved.recv_timeout(Duration::from_secs(10)), Ok(true))
+            {
+                wiring.emit(AgentEvent::Offline(
+                    "Couldn’t save the turn. Check available disk space and reconnect.".into(),
+                ));
+                return;
+            }
             if let Err(why) = link.follow(start, &wiring) {
                 wiring.emit(AgentEvent::Offline(format!("Couldn’t confirm the turn on {name}. {why}")));
             }

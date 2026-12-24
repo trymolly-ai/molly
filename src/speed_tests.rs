@@ -25,15 +25,29 @@ thread_local! {
 #[inline(never)]
 fn count(bytes: usize) {
     // Gone while a thread ends.
-    let _ = ALLOCS.try_with(|n| { let (times, all) = n.get(); n.set((times + 1, all + bytes as u64)); });
+    let _ = ALLOCS.try_with(|n| {
+        let (times, all) = n.get();
+        n.set((times + 1, all + bytes as u64));
+    });
 }
 
 // SAFETY: every call goes on to the system's allocator as it came.
 unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 { count(layout.size()); unsafe { System.alloc(layout) } }
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 { count(layout.size()); unsafe { System.alloc_zeroed(layout) } }
-    unsafe fn realloc(&self, p: *mut u8, layout: Layout, size: usize) -> *mut u8 { count(size); unsafe { System.realloc(p, layout, size) } }
-    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) { unsafe { System.dealloc(p, layout) } }
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        count(layout.size());
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        count(layout.size());
+        unsafe { System.alloc_zeroed(layout) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        count(size);
+        unsafe { System.realloc(p, layout, size) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(p, layout) }
+    }
 }
 
 #[global_allocator]
@@ -50,12 +64,22 @@ fn chat(id: usize, turns: usize, output: usize) -> Thread {
     t.provider = "codex".into();
     t.updated_at = 1_790_000_000 - id as u64 * 60;
     for n in 0..turns {
-        t.items.push(Item::User { text: format!("What about part {n}?"), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.items.push(Item::User {
+            text: format!("What about part {n}?"),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         t.items.push(Item::Thought { text: format!("Part {n} needs a look at the index first.") });
         for step in 0..3 {
             t.items.push(Item::Tool {
-                id: format!("{n}-{step}"), name: "Read".into(), summary: format!("src/part_{n}/{step}.rs"), state: ToolState::Done,
-                output: "a line of a file\n".repeat(output / 17), diffs: Vec::new(), steps: Vec::new(),
+                id: format!("{n}-{step}"),
+                name: "Read".into(),
+                summary: format!("src/part_{n}/{step}.rs"),
+                state: ToolState::Done,
+                output: "a line of a file\n".repeat(output / 17),
+                diffs: Vec::new(),
+                steps: Vec::new(),
             });
         }
         t.items.push(Item::Assistant { text: format!("Part {n}. {PROSE}") });
@@ -83,7 +107,12 @@ fn workspace(chats: usize, turns: usize) -> Molly {
 /// What one step took: thousandths of a second in the middle of the runs, the slowest twentieth,
 /// and what it asked the allocator for.
 #[derive(Clone, Copy)]
-struct Cost { ms: f64, slow: f64, allocs: u64, bytes: u64 }
+struct Cost {
+    ms: f64,
+    slow: f64,
+    allocs: u64,
+    bytes: u64,
+}
 
 fn cost(times: usize, mut step: impl FnMut(usize)) -> Cost {
     let mut ms = Vec::with_capacity(times);
@@ -95,7 +124,12 @@ fn cost(times: usize, mut step: impl FnMut(usize)) -> Cost {
     }
     let to = ALLOCS.get();
     ms.sort_by(f64::total_cmp);
-    Cost { ms: ms[times / 2], slow: ms[times * 19 / 20], allocs: (to.0 - from.0) / times as u64, bytes: (to.1 - from.1) / times as u64 }
+    Cost {
+        ms: ms[times / 2],
+        slow: ms[times * 19 / 20],
+        allocs: (to.0 - from.0) / times as u64,
+        bytes: (to.1 - from.1) / times as u64,
+    }
 }
 
 fn open(s: Molly) -> Runtime<Molly> {
@@ -105,11 +139,17 @@ fn open(s: Molly) -> Runtime<Molly> {
     rt
 }
 
-fn settle(rt: &mut Runtime<Molly>) { for _ in 0..60 { rt.frame(1.0 / 60.0); } }
+fn settle(rt: &mut Runtime<Molly>) {
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+}
 
 /// What `main.rs` does before every frame, then the frame.
 fn frame(rt: &mut Runtime<Molly>, n: usize) {
-    rt.update(|s, tx| { crate::poll(s, n as f64 / 60.0, tx); });
+    rt.update(|s, tx| {
+        crate::poll(s, n as f64 / 60.0, tx);
+    });
     rt.frame(1.0 / 60.0);
 }
 
@@ -128,7 +168,12 @@ fn typing(s: Molly) -> Cost {
 fn arriving(mut s: Molly, already: usize) -> Cost {
     s.settings.assistant_streaming = true;
     s.threads[0].status = ThreadStatus::Working;
-    s.threads[0].items.push(Item::User { text: "And now?".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+    s.threads[0].items.push(Item::User {
+        text: "And now?".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
     s.threads[0].touch();
     s.threads[0].streaming = format!("{PROSE}\n\n").repeat(already);
     let mut rt = open(s);
@@ -178,11 +223,20 @@ fn opening(make: impl Fn() -> Molly) -> Cost {
 
 fn board(mut s: Molly, cards: usize) -> Molly {
     use crate::board::model::{Card, Kind};
-    let cards: Vec<Card> = (0..cards).map(|n| Card {
-        id: n as u32 + 1, x: (n % 25) as f32 * 272.0, y: (n / 25) as f32 * 168.0, w: 240.0, h: 144.0,
-        by: Default::default(), tone: Default::default(),
-        kind: Kind::note(format!("**Note {n}**\n\nWhat the index does with part {n}, and why it matters.\n\n- one\n- two")),
-    }).collect();
+    let cards: Vec<Card> = (0..cards)
+        .map(|n| Card {
+            id: n as u32 + 1,
+            x: (n % 25) as f32 * 272.0,
+            y: (n / 25) as f32 * 168.0,
+            w: 240.0,
+            h: 144.0,
+            by: Default::default(),
+            tone: Default::default(),
+            kind: Kind::note(format!(
+                "**Note {n}**\n\nWhat the index does with part {n}, and why it matters.\n\n- one\n- two"
+            )),
+        })
+        .collect();
     s.threads[0].board.cards = cards;
     s.show_board(true);
     s
@@ -191,18 +245,36 @@ fn board(mut s: Molly, cards: usize) -> Molly {
 /// A board of everything there is, a third of it notes: groups, words, shapes, arrows and pictures.
 fn mixed(mut s: Molly, cards: usize) -> Molly {
     use crate::board::model::{Author, Board, End, Form, Kind, TextSize};
-    let picture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/backgrounds/bradford-coast-of-labrador.jpg").to_string_lossy().into_owned();
+    let picture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("packaging/backgrounds/bradford-coast-of-labrador.jpg")
+        .to_string_lossy()
+        .into_owned();
     let mut b = Board::default();
     for n in 0..cards.div_ceil(10) {
         let [x, y] = [(n % 10) as f32 * 640.0, (n / 10) as f32 * 520.0];
-        let mut put = |kind, [dx, dy, w, h]: [f32; 4]| b.add(kind, [x + dx, y + dy, w, h], Author::You).expect("there's room");
+        let mut put =
+            |kind, [dx, dy, w, h]: [f32; 4]| b.add(kind, [x + dx, y + dy, w, h], Author::You).expect("there's room");
         put(Kind::Group { title: format!("Part {n}") }, [0.0, 0.0, 600.0, 480.0]);
-        let [one, two, three] = [0.0, 1.0, 2.0].map(|row| put(Kind::note(format!("**Note {n}.{row}**\n\nWhat it does, and why it matters.\n\n- one\n- two")), [16.0, 40.0 + row * 148.0, 240.0, 132.0]));
+        let [one, two, three] = [0.0, 1.0, 2.0].map(|row| {
+            put(
+                Kind::note(format!("**Note {n}.{row}**\n\nWhat it does, and why it matters.\n\n- one\n- two")),
+                [16.0, 40.0 + row * 148.0, 240.0, 132.0],
+            )
+        });
         put(Kind::File { path: picture.clone() }, [320.0, 40.0, 240.0, 150.0]);
         let shape = put(Kind::Shape { form: Form::Diamond, text: "Ready?".into() }, [320.0, 208.0, 160.0, 96.0]);
-        let words = put(Kind::Text { text: "What comes next".into(), size: TextSize::Large }, [320.0, 330.0, 220.0, 32.0]);
+        let words =
+            put(Kind::Text { text: "What comes next".into(), size: TextSize::Large }, [320.0, 330.0, 220.0, 32.0]);
         for (from, to) in [(one, shape), (two, words), (three, words)] {
-            put(Kind::Arrow { from: End::Card(from), to: End::Card(to), text: String::new(), heads: Default::default() }, [0.0; 4]);
+            put(
+                Kind::Arrow {
+                    from: End::Card(from),
+                    to: End::Card(to),
+                    text: String::new(),
+                    heads: Default::default(),
+                },
+                [0.0; 4],
+            );
         }
     }
     b.tidy();
@@ -217,8 +289,13 @@ fn agents_note(s: Molly) -> Cost {
     let mut rt = open(s);
     cost(40, |n| {
         rt.update(|s, _| {
-            if n % 2 == 1 { s.step_board(Some(1), false); return; }
-            s.edit_board(Some(1), Author::Agent, "Agent's changes", |b| b.add(Kind::note("One more"), [-300.0, 0.0, 240.0, 44.0], Author::Agent));
+            if n % 2 == 1 {
+                s.step_board(Some(1), false);
+                return;
+            }
+            s.edit_board(Some(1), Author::Agent, "Agent's changes", |b| {
+                b.add(Kind::note("One more"), [-300.0, 0.0, 240.0, 44.0], Author::Agent)
+            });
         });
         frame(&mut rt, n);
     })
@@ -242,22 +319,29 @@ fn zooming(s: Molly) -> Cost {
 }
 
 fn change(files: usize, lines: usize) -> Vec<rune_kit::diff::FileDiff> {
-    (0..files).map(|f| {
-        let old: String = (0..lines).map(|n| format!("    let value_{n} = compute(input, {n}); // line {n} of file {f}\n")).collect();
-        let new = old.lines().enumerate().fold(String::new(), |mut out, (n, line)| {
-            out.push_str(line);
-            if n % 5 == 0 { out.push_str(" changed"); }
-            out.push('\n');
-            out
-        });
-        rune_kit::diff::FileDiff::from_texts(format!("src/file_{f}.rs"), &old, &new)
-    }).collect()
+    (0..files)
+        .map(|f| {
+            let old: String = (0..lines)
+                .map(|n| format!("    let value_{n} = compute(input, {n}); // line {n} of file {f}\n"))
+                .collect();
+            let new = old.lines().enumerate().fold(String::new(), |mut out, (n, line)| {
+                out.push_str(line);
+                if n % 5 == 0 {
+                    out.push_str(" changed");
+                }
+                out.push('\n');
+                out
+            });
+            rune_kit::diff::FileDiff::from_texts(format!("src/file_{f}.rs"), &old, &new)
+        })
+        .collect()
 }
 
 fn changes(mut s: Molly, files: usize) -> Molly {
     // A folder that's there, and reads of it that never land: either would clear the made-up files.
     let here = std::env::temp_dir().to_string_lossy().into_owned();
-    s.projects.iter_mut().find(|p| p.path == "/nonexistent/project-2").expect("the open chat's project").path = here.clone();
+    s.projects.iter_mut().find(|p| p.path == "/nonexistent/project-2").expect("the open chat's project").path =
+        here.clone();
     s.defer_jobs();
     s.rail.toggle();
     s.rail_tab = RailTab::Changes;
@@ -309,7 +393,9 @@ fn press(rt: &mut Runtime<Molly>, key: Key, mods: Mods) {
     let taken = std::rc::Rc::new(Cell::new(false));
     let (took, first) = (taken.clone(), ev.clone());
     rt.update(move |s, tx| took.set(crate::shell::on_key_capture(s, &first, tx)));
-    if !taken.get() { rt.key(ev); }
+    if !taken.get() {
+        rt.key(ev);
+    }
 }
 
 /// Goes back and forth between two things: only the way there is counted.
@@ -318,7 +404,10 @@ fn between(s: Molly, there: impl Fn(&mut Runtime<Molly>), back: impl Fn(&mut Run
     let mut all = Cost { ms: 0.0, slow: 0.0, allocs: 0, bytes: 0 };
     let mut ms = Vec::new();
     for n in 0..20 {
-        let one = cost(1, |_| { there(&mut rt); frame(&mut rt, n); });
+        let one = cost(1, |_| {
+            there(&mut rt);
+            frame(&mut rt, n);
+        });
         ms.push(one.ms);
         (all.allocs, all.bytes) = (all.allocs + one.allocs / 20, all.bytes + one.bytes / 20);
         settle(&mut rt);
@@ -345,16 +434,34 @@ fn searching(s: Molly, words: &str) -> Cost {
 fn huge(mut s: Molly, lines: usize) -> Molly {
     let code: String = (0..lines).map(|n| format!("    let value_{n} = compute(input, {n}); // line {n}\n")).collect();
     let t = &mut s.threads[1];
-    t.items.push(Item::User { text: "Show me all of it.".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
-    t.items.push(Item::Assistant { text: format!("All of it:\n\n```rust\n{code}```\n\n{}", format!("{PROSE}\n\n").repeat(lines / 20)) });
+    t.items.push(Item::User {
+        text: "Show me all of it.".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
+    t.items.push(Item::Assistant {
+        text: format!("All of it:\n\n```rust\n{code}```\n\n{}", format!("{PROSE}\n\n").repeat(lines / 20)),
+    });
     t.touch();
     s
 }
 
-fn second(mut s: Molly) -> Molly { s.open_chat(2); s }
+fn second(mut s: Molly) -> Molly {
+    s.open_chat(2);
+    s
+}
 
 fn opening_second(s: Molly) -> Cost {
-    between(s, |rt| { rt.update(|s, _| s.open_chat(2)); }, |rt| { rt.update(|s, _| s.open_chat(1)); })
+    between(
+        s,
+        |rt| {
+            rt.update(|s, _| s.open_chat(2));
+        },
+        |rt| {
+            rt.update(|s, _| s.open_chat(1));
+        },
+    )
 }
 
 /// An answer arriving inside a long block of code.
@@ -362,9 +469,17 @@ fn coding(mut s: Molly, lines: usize) -> Cost {
     s.settings.assistant_streaming = true;
     let t = &mut s.threads[0];
     t.status = ThreadStatus::Working;
-    t.items.push(Item::User { text: "Write it.".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+    t.items.push(Item::User {
+        text: "Write it.".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
     t.touch();
-    t.streaming = format!("Here:\n\n```rust\n{}", (0..lines).map(|n| format!("    let value_{n} = compute(input, {n}); // line {n}\n")).collect::<String>());
+    t.streaming = format!(
+        "Here:\n\n```rust\n{}",
+        (0..lines).map(|n| format!("    let value_{n} = compute(input, {n}); // line {n}\n")).collect::<String>()
+    );
     let mut rt = open(s);
     let words = ["    let ", "next ", "= compute", "(input, ", "7); ", "// again\n"];
     cost(120, |n| {
@@ -386,7 +501,9 @@ fn visiting(s: Molly) -> Cost {
 fn folding(s: Molly) -> Cost {
     let mut rt = open(s);
     cost(120, |n| {
-        if n % 30 == 0 { rt.update(|s, _| s.toggle_sidebar()); }
+        if n % 30 == 0 {
+            rt.update(|s, _| s.toggle_sidebar());
+        }
         frame(&mut rt, n);
     })
 }
@@ -402,11 +519,33 @@ fn resizing(s: Molly) -> Cost {
 /// A turn that did a great deal, still going.
 fn busy(mut s: Molly, steps: usize) -> Molly {
     let t = &mut s.threads[0];
-    t.items.push(Item::User { text: "Go through all of it.".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+    t.items.push(Item::User {
+        text: "Go through all of it.".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
     for n in 0..steps {
-        let diffs = if n % 2 == 0 { vec![crate::thread::FileDiff { path: format!("src/part_{}.rs", n % 40), patch: "@@ -1,2 +1,2 @@\n one\n-two\n+2\n".into() }] } else { Vec::new() };
-        t.items.push(Item::Tool { id: format!("busy-{n}"), name: "Edit".into(), summary: format!("src/part_{}.rs", n % 40), state: ToolState::Done, output: "done\n".into(), diffs, steps: Vec::new() });
-        if n % 10 == 9 { t.items.push(Item::Assistant { text: format!("Part {n} is done.") }); }
+        let diffs = if n % 2 == 0 {
+            vec![crate::thread::FileDiff {
+                path: format!("src/part_{}.rs", n % 40),
+                patch: "@@ -1,2 +1,2 @@\n one\n-two\n+2\n".into(),
+            }]
+        } else {
+            Vec::new()
+        };
+        t.items.push(Item::Tool {
+            id: format!("busy-{n}"),
+            name: "Edit".into(),
+            summary: format!("src/part_{}.rs", n % 40),
+            state: ToolState::Done,
+            output: "done\n".into(),
+            diffs,
+            steps: Vec::new(),
+        });
+        if n % 10 == 9 {
+            t.items.push(Item::Assistant { text: format!("Part {n} is done.") });
+        }
     }
     t.status = ThreadStatus::Working;
     t.touch();
@@ -414,14 +553,22 @@ fn busy(mut s: Molly, steps: usize) -> Molly {
 }
 
 fn split(mut s: Molly, panes: usize) -> Molly {
-    s.panes.tree = Some(crate::panes::Node::Split(crate::panes::Axis::Row, (1..=panes).map(crate::panes::Node::Pane).collect(), Vec::new()));
+    s.panes.tree = Some(crate::panes::Node::Split(
+        crate::panes::Axis::Row,
+        (1..=panes).map(crate::panes::Node::Pane).collect(),
+        Vec::new(),
+    ));
     s
 }
 
 /// A file of `lines` beside the chat.
 fn file(mut s: Molly, lines: usize) -> (Molly, std::path::PathBuf) {
     let path = std::env::temp_dir().join(format!("molly-speed-{}.rs", std::process::id()));
-    std::fs::write(&path, (0..lines).map(|n| format!("    let value_{n} = compute(input, {n}); // line {n}\n")).collect::<String>()).unwrap();
+    std::fs::write(
+        &path,
+        (0..lines).map(|n| format!("    let value_{n} = compute(input, {n}); // line {n}\n")).collect::<String>(),
+    )
+    .unwrap();
     s.rail.toggle();
     s.rail_tab = RailTab::Files;
     s.open_rail_file(&path.to_string_lossy());
@@ -449,7 +596,15 @@ fn dragging_card(s: Molly) -> Cost {
 
 fn settings(s: Molly, page: crate::state::SettingsSection) -> Cost {
     use crate::state::Route;
-    between(s, move |rt| { rt.update(move |s, _| s.route = Route::Settings(page)); }, |rt| { rt.update(|s, _| s.route = Route::Chat); })
+    between(
+        s,
+        move |rt| {
+            rt.update(move |s, _| s.route = Route::Settings(page));
+        },
+        |rt| {
+            rt.update(|s, _| s.route = Route::Chat);
+        },
+    )
 }
 
 #[test]
@@ -457,9 +612,17 @@ fn settings(s: Molly, page: crate::state::SettingsSection) -> Cost {
 fn timings() {
     let only = std::env::var("MOLLY_SPEED").unwrap_or_default();
     let show = |name: &str, run: &dyn Fn() -> Cost| {
-        if !name.contains(&only) { return; }
+        if !name.contains(&only) {
+            return;
+        }
         let c = run();
-        println!("{name:<44} {:>8.2} ms  slowest {:>8.2} ms  {:>8} allocations  {:>9} KB", c.ms, c.slow, c.allocs, c.bytes / 1024);
+        println!(
+            "{name:<44} {:>8.2} ms  slowest {:>8.2} ms  {:>8} allocations  {:>9} KB",
+            c.ms,
+            c.slow,
+            c.allocs,
+            c.bytes / 1024
+        );
     };
     show("first frame, 10 chats", &|| opening(|| workspace(10, 10)));
     show("first frame, 1000 chats", &|| opening(|| workspace(1_000, 1_000)));
@@ -494,11 +657,29 @@ fn timings() {
     show("scroll 60 closed files", &|| scrolling_changes(sixty(false)));
     show("scroll 60 open files, one of 4000 lines", &|| scrolling_changes(sixty(true)));
     show("type beside a change of 200 files", &|| typing(changes(workspace(10, 10), 200)));
-    show("open a change of 200 files", &|| between(changes(workspace(10, 10), 200), |rt| { rt.update(|s, _| s.rail.toggle()); }, |rt| { rt.update(|s, _| s.rail.toggle()); }));
+    show("open a change of 200 files", &|| {
+        between(
+            changes(workspace(10, 10), 200),
+            |rt| {
+                rt.update(|s, _| s.rail.toggle());
+            },
+            |rt| {
+                rt.update(|s, _| s.rail.toggle());
+            },
+        )
+    });
     show("open a board of 1000", &|| {
         let mut s = board(workspace(10, 10), 1_000);
         s.show_board(false);
-        between(s, |rt| { rt.update(|s, _| s.show_board(true)); }, |rt| { rt.update(|s, _| s.show_board(false)); })
+        between(
+            s,
+            |rt| {
+                rt.update(|s, _| s.show_board(true));
+            },
+            |rt| {
+                rt.update(|s, _| s.show_board(false));
+            },
+        )
     });
     show("drag a card on a board of 1000", &|| dragging_card(board(workspace(10, 10), 1_000)));
     for cards in [300, 1_000] {
@@ -508,12 +689,26 @@ fn timings() {
         show(&format!("open a mixed board of {cards}"), &|| {
             let mut s = full();
             s.show_board(false);
-            between(s, |rt| { rt.update(|s, _| s.show_board(true)); }, |rt| { rt.update(|s, _| s.show_board(false)); })
+            between(
+                s,
+                |rt| {
+                    rt.update(|s, _| s.show_board(true));
+                },
+                |rt| {
+                    rt.update(|s, _| s.show_board(false));
+                },
+            )
         });
         show(&format!("drag a card on a mixed board of {cards}"), &|| dragging_card(full()));
         show(&format!("change a mixed board of {cards}"), &|| agents_note(full()));
     }
-    show("open search, 1000 chats", &|| between(workspace(1_000, 10), |rt| press(rt, Key::Command('k'), CMD), |rt| press(rt, Key::Escape, Mods::default())));
+    show("open search, 1000 chats", &|| {
+        between(
+            workspace(1_000, 10),
+            |rt| press(rt, Key::Command('k'), CMD),
+            |rt| press(rt, Key::Escape, Mods::default()),
+        )
+    });
     show("search 1000 chats", &|| searching(workspace(1_000, 10), "search index"));
     show("search, long chat", &|| searching(workspace(10, 1_000), "first wait"));
     show("fold the sidebar, 1000 chats", &|| folding(workspace(1_000, 10)));
@@ -544,9 +739,12 @@ fn timings() {
 /// that starts to look at everything there is shows up here long before anyone can feel it.
 #[track_caller]
 fn stays(what: &str, few: Cost, many: Cost) {
-    assert!(many.allocs * 4 <= few.allocs * 5,
+    assert!(
+        many.allocs * 4 <= few.allocs * 5,
         "{what} asks for memory {} times with a little there and {} times with a lot. It should do the same work for both: build only what shows, or keep what didn't change.",
-        few.allocs, many.allocs);
+        few.allocs,
+        many.allocs
+    );
 }
 
 #[test]
@@ -571,21 +769,30 @@ fn cards_that_only_stand_there_cost_next_to_nothing() {
     // Every card is in sight, so each is placed again, but what's on it is kept.
     let [few, many] = [100, 1_000].map(|cards| typing(board(workspace(4, 2), cards)).allocs);
     let each = many.saturating_sub(few) / 900;
-    assert!(each <= 24, "a key press asks for memory {each} times for each card on the board: keep the ones that didn't change (`cards::kept`)");
+    assert!(
+        each <= 24,
+        "a key press asks for memory {each} times for each card on the board: keep the ones that didn't change (`cards::kept`)"
+    );
 }
 
 #[test]
 fn zooming_keeps_what_the_cards_show() {
     let [few, many] = [50, 300].map(|cards| zooming(board(workspace(4, 2), cards)).allocs);
     let each = many.saturating_sub(few) / 250;
-    assert!(each <= 24, "a step of a zoom asks for memory {each} times for each card on the board: build one again only when its lines would look wrong (`cards::kept`)");
+    assert!(
+        each <= 24,
+        "a step of a zoom asks for memory {each} times for each card on the board: build one again only when its lines would look wrong (`cards::kept`)"
+    );
 }
 
 #[test]
 fn arrows_and_all_else_that_only_stand_there_cost_next_to_nothing() {
     let [few, many] = [100, 1_000].map(|cards| typing(mixed(workspace(4, 2), cards)).allocs);
     let each = many.saturating_sub(few) / 900;
-    assert!(each <= 32, "a key press asks for memory {each} times for each thing on the board: keep the ones that didn't change (`cards::kept_arrow`)");
+    assert!(
+        each <= 32,
+        "a key press asks for memory {each} times for each thing on the board: keep the ones that didn't change (`cards::kept_arrow`)"
+    );
 }
 
 #[test]
@@ -593,7 +800,10 @@ fn a_card_seen_from_far_away_is_only_its_words() {
     // All of them are painted again on every frame while the board is at any size but its own.
     let [few, many] = [100, 1_000].map(|cards| open(board(workspace(4, 2), cards)).elements().len());
     let each = (many - few) as f32 / 900.0;
-    assert!(each <= 3.0, "{each} things are painted for each card: from far away it's one line on its own ground (`cards::line_on`)");
+    assert!(
+        each <= 3.0,
+        "{each} things are painted for each card: from far away it's one line on its own ground (`cards::line_on`)"
+    );
 }
 
 #[test]
@@ -611,6 +821,11 @@ fn a_large_change_costs_no_more_than_a_small_one() {
 fn saving_a_very_long_chat_copies_only_what_is_new() {
     let [few, many] = [20, 400].map(|turns| saving(workspace(4, turns)));
     // A place in a list for each item, not the item.
-    assert!(many.bytes < few.bytes + 200 * 1024, "a save copies {} KB of a long chat and {} KB of a short one", many.bytes / 1024, few.bytes / 1024);
+    assert!(
+        many.bytes < few.bytes + 200 * 1024,
+        "a save copies {} KB of a long chat and {} KB of a short one",
+        many.bytes / 1024,
+        few.bytes / 1024
+    );
     stays("Saving", few, many);
 }

@@ -3,18 +3,18 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{Current, El, GrowthSpec, Icon, ScrollSpec, Spring, col, el, icon, row};
 use crate::streamer::{self, one_line, text};
+use rune::{Current, El, GrowthSpec, Icon, ScrollSpec, Spring, col, el, icon, row};
 use rune_kit::{Kit, Spinner, TextInput};
 
+use super::chat_facts::{self, Facts};
 use crate::onboarding::arrival::{self, Part};
 use crate::panes::ChatDrag;
+use crate::row_actions::{PROJECT_RENAME_FIELD, RowTarget};
 use crate::state::{Molly, Overlay, Route};
 use crate::theme::MollyColors;
 use crate::thread::Thread;
-use crate::row_actions::{PROJECT_RENAME_FIELD, RowTarget};
 use crate::{icons, project_folders, pull_requests, shell, theme, tips};
-use super::chat_facts::{self, Facts};
 
 const NAV_ROW_H: f32 = 28.0;
 /// Give project boundaries more air than the chats within them.
@@ -43,7 +43,14 @@ pub(super) fn current(button: El, mc: &MollyColors) -> El {
 
 /// A sidebar row: a 16pt glyph and a 13pt label in the ground's secondary ink, bright and
 /// filled when selected. Hover and press are translucent layers.
-pub(crate) fn nav_row(key: impl Into<String>, glyph: &'static Icon, label: &'static str, selected: bool, k: &Kit, mc: &MollyColors) -> El {
+pub(crate) fn nav_row(
+    key: impl Into<String>,
+    glyph: &'static Icon,
+    label: &'static str,
+    selected: bool,
+    k: &Kit,
+    mc: &MollyColors,
+) -> El {
     let ink = if selected { mc.text } else { mc.text_muted };
     let mut r = row()
         .key(key)
@@ -87,7 +94,14 @@ fn section_label(title: &'static str, actions: Option<El>, k: &Kit, mc: &MollyCo
 }
 
 /// A 24pt icon action on a section label.
-fn label_action(key: &'static str, glyph: &'static Icon, label: &'static str, active: bool, k: &Kit, mc: &MollyColors) -> El {
+fn label_action(
+    key: &'static str,
+    glyph: &'static Icon,
+    label: &'static str,
+    active: bool,
+    k: &Kit,
+    mc: &MollyColors,
+) -> El {
     let b = row()
         .key(key)
         .role("button")
@@ -109,13 +123,18 @@ pub(crate) fn status_mark(t: &Thread, k: &Kit, mc: &MollyColors) -> Option<El> {
     match t.attention() {
         Some(Attention::Running) => Some(Spinner::new().size(12.0).color(mc.text_muted).build(k).key("status-working")),
         Some(Attention::Input) => Some(
-            el().key("status-waiting").size(6.0, 6.0).radius(theme::RADIUS_FULL).fill(mc.attention).label("Waiting on you"),
+            el().key("status-waiting")
+                .size(6.0, 6.0)
+                .radius(theme::RADIUS_FULL)
+                .fill(mc.attention)
+                .label("Waiting on you"),
         ),
-        Some(Attention::Unread) => Some(el().key("status-unread").size(6.0, 6.0).radius(theme::RADIUS_FULL).fill(mc.text).label("Unread")),
+        Some(Attention::Unread) => {
+            Some(el().key("status-unread").size(6.0, 6.0).radius(theme::RADIUS_FULL).fill(mc.text).label("Unread"))
+        }
         None => None,
     }
 }
-
 
 /// A chat's mark. While its agents' rows are shut it stands for them too: that one waits on the
 /// person, else that one is at work.
@@ -136,7 +155,9 @@ fn subagent_chip(id: usize, kids: &[&Thread], open: bool, ink: rune::Color, k: &
     if kids.is_empty() {
         return None;
     }
-    let state = [Attention::Input, Attention::Running, Attention::Unread].into_iter().find(|a| kids.iter().any(|c| c.attention() == Some(*a)));
+    let state = [Attention::Input, Attention::Running, Attention::Unread]
+        .into_iter()
+        .find(|a| kids.iter().any(|c| c.attention() == Some(*a)));
     let what = match state {
         Some(Attention::Running) => ", working",
         Some(Attention::Input) => ", waiting on you",
@@ -147,29 +168,31 @@ fn subagent_chip(id: usize, kids: &[&Thread], open: bool, ink: rune::Color, k: &
     let count = format!("{} chat{}", kids.len(), if kids.len() == 1 { "" } else { "s" });
     let label = format!("{count} it started{what}");
     // The rows that open under it say it is open.
-    Some(row()
-        .key(format!("subagents-{id}"))
-        .role("button")
-        .label(streamer::plain(&label))
-        .help(if open { "Hide the chats it started" } else { "Show the chats it started" })
-        .expanded(open)
-        .focusable(true)
-        .h(24.0)
-        .px(6.0)
-        // Its box hangs outside the line, which keeps its height and its words in place.
-        .mx(-6.0)
-        .my(-6.0)
-        .shrink_by(0.0)
-        .center_y()
-        .radius(theme::RADIUS_ROW)
-        .hover(mc.hover)
-        .press(mc.press)
-        .on_press(move |s: &mut Molly| {
-            if !s.expanded_chats.remove(&id) {
-                s.expanded_chats.insert(id);
-            }
-        })
-        .child(text(count).font(k.ty.small).color(if state == Some(Attention::Unread) { mc.text } else { ink })))
+    Some(
+        row()
+            .key(format!("subagents-{id}"))
+            .role("button")
+            .label(streamer::plain(&label))
+            .help(if open { "Hide the chats it started" } else { "Show the chats it started" })
+            .expanded(open)
+            .focusable(true)
+            .h(24.0)
+            .px(6.0)
+            // Its box hangs outside the line, which keeps its height and its words in place.
+            .mx(-6.0)
+            .my(-6.0)
+            .shrink_by(0.0)
+            .center_y()
+            .radius(theme::RADIUS_ROW)
+            .hover(mc.hover)
+            .press(mc.press)
+            .on_press(move |s: &mut Molly| {
+                if !s.expanded_chats.remove(&id) {
+                    s.expanded_chats.insert(id);
+                }
+            })
+            .child(text(count).font(k.ty.small).color(if state == Some(Attention::Unread) { mc.text } else { ink })),
+    )
 }
 
 /// Share the child list between the tooltip, count, and expanded rows. Most chats
@@ -194,12 +217,16 @@ impl<'a> ChatRows<'a> {
                 children.entry(parent).or_default().push(t);
             }
         }
-        for kids in children.values_mut() { kids.sort_by_key(|t| t.id); }
+        for kids in children.values_mut() {
+            kids.sort_by_key(|t| t.id);
+        }
         // The same drag preview applies to every selected row. Resolve the visible
         // selection once, not once per selected chat while typing or streaming.
         let drag_count = if s.selected_chats.len() > 1 {
             s.selected_chats.iter().next().map_or(0, |&id| s.dragged_chats(id).len())
-        } else { 0 };
+        } else {
+            0
+        };
         Self { now: pull_requests::now(), children, drag_count, total, numbers: crate::chat_numbers::shown(s) }
     }
 
@@ -213,7 +240,8 @@ impl<'a> ChatRows<'a> {
 }
 
 fn chat_tree(s: &Molly, t: &Thread, rows: &ChatRows, k: &Kit, mc: &MollyColors, nested: bool) -> El {
-    let children = rows.children.get(&t.id).filter(|_| t.delegated_from.is_none()).map(Vec::as_slice).unwrap_or_default();
+    let children =
+        rows.children.get(&t.id).filter(|_| t.delegated_from.is_none()).map(Vec::as_slice).unwrap_or_default();
     let open = !children.is_empty() && s.subagents_open(t.id);
     let head = chat_row(s, t, rows, k, mc, nested, false, children, open);
     if children.is_empty() {
@@ -221,16 +249,35 @@ fn chat_tree(s: &Molly, t: &Thread, rows: &ChatRows, k: &Kit, mc: &MollyColors, 
     }
     let kids = open.then(|| {
         let kids = children.iter().map(|c| chat_row(s, c, rows, k, mc, false, true, &[], false));
-        row().key(format!("subagents-of-{}", t.id)).w_full().pt(1.0).pl(ROW_PAD).child(el().w(1.0).fill(mc.card_edge))
+        row()
+            .key(format!("subagents-of-{}", t.id))
+            .w_full()
+            .pt(1.0)
+            .pl(ROW_PAD)
+            .child(el().w(1.0).fill(mc.card_edge))
             .child(col().grow(1.0).min_w(0.0).gap(1.0).children(kids))
     });
-    col().key(format!("chat-tree-{}", t.id)).w_full().child(head).child(crate::motion::fold(format!("subagents-under-{}", t.id)).children(kids))
+    col()
+        .key(format!("chat-tree-{}", t.id))
+        .w_full()
+        .child(head)
+        .child(crate::motion::fold(format!("subagents-under-{}", t.id)).children(kids))
 }
 
 /// A chat: its agent's logo and title, over one quiet line of facts (`chat_facts.rs`). A
 /// subagent chat inside its parent's tree stays one line: the parent above it already says
 /// where it runs, and five of them shouldn't push the rest of the list off the screen.
-fn chat_row(s: &Molly, t: &Thread, rows: &ChatRows, k: &Kit, mc: &MollyColors, nested: bool, in_tree: bool, kids: &[&Thread], open: bool) -> El {
+fn chat_row(
+    s: &Molly,
+    t: &Thread,
+    rows: &ChatRows,
+    k: &Kit,
+    mc: &MollyColors,
+    nested: bool,
+    in_tree: bool,
+    kids: &[&Thread],
+    open: bool,
+) -> El {
     let id = t.id;
     let selected = s.route == Route::Chat && s.active_thread == Some(id);
     let project = t.project.and_then(|pid| s.projects.iter().find(|p| p.id == pid)).map(|p| p.name.as_str());
@@ -245,7 +292,11 @@ fn chat_row(s: &Molly, t: &Thread, rows: &ChatRows, k: &Kit, mc: &MollyColors, n
     // The agent alone is its logo's to say. A tooltip on every chat would only be in the way.
     // A chat in a tree has no line for its time, so the tooltip has it.
     let time = facts.timed().filter(|_| in_tree);
-    let adds = if more.len() > 1 || time.is_some() { more.iter().cloned().chain(time).collect::<Vec<_>>().join("\n") } else { String::new() };
+    let adds = if more.len() > 1 || time.is_some() {
+        more.iter().cloned().chain(time).collect::<Vec<_>>().join("\n")
+    } else {
+        String::new()
+    };
     let more = more.join("\n");
     let marked = selected || s.selected_chats.contains(&id);
     let secondary = if marked { mc.text_muted } else { mc.text_quiet };
@@ -262,20 +313,28 @@ fn chat_row(s: &Molly, t: &Thread, rows: &ChatRows, k: &Kit, mc: &MollyColors, n
         .h(title.line_px())
         .gap(theme::GUTTER)
         .center_y()
-        .child(row().size(MARK_SLOT, MARK_SLOT).center()
-            .child(match rows.numbers.get(&id) {
-                Some(n) => text(n.to_string()).key(format!("chat-number-{id}")).font(k.ty.small_medium).color(mc.text).a11y_hidden(),
-                None => logo.key(format!("chat-agent-{id}")).color(secondary).a11y_hidden(),
-            }))
         .child(
-            streamer::fade(text(t.title.clone())
-                .font(title)
-                .color(if marked || attention.is_some() { mc.text } else { mc.text_muted })
-                .group_color(mc.text)
-                .self_baseline(), &t.title)
-                .key("title")
-                .grow(1.0)
-                .min_w(0.0),
+            row().size(MARK_SLOT, MARK_SLOT).center().child(match rows.numbers.get(&id) {
+                Some(n) => text(n.to_string())
+                    .key(format!("chat-number-{id}"))
+                    .font(k.ty.small_medium)
+                    .color(mc.text)
+                    .a11y_hidden(),
+                None => logo.key(format!("chat-agent-{id}")).color(secondary).a11y_hidden(),
+            }),
+        )
+        .child(
+            streamer::fade(
+                text(t.title.clone())
+                    .font(title)
+                    .color(if marked || attention.is_some() { mc.text } else { mc.text_muted })
+                    .group_color(mc.text)
+                    .self_baseline(),
+                &t.title,
+            )
+            .key("title")
+            .grow(1.0)
+            .min_w(0.0),
         );
     if t.pinned {
         title_line = title_line.child(icon(&icons::PIN, theme::ICON_DETAIL).color(mc.text_quiet).label("Pinned"));
@@ -293,59 +352,88 @@ fn chat_row(s: &Molly, t: &Thread, rows: &ChatRows, k: &Kit, mc: &MollyColors, n
         // The mark says it works and the tooltip says for how long, so the name has the line.
         title_line
     } else {
-        col().key("words").w_full().gap(theme::ITEM_GAP).child(title_line)
+        col()
+            .key("words")
+            .w_full()
+            .gap(theme::ITEM_GAP)
+            .child(title_line)
             // News has the line to itself until it's read. By then the agents have mostly done their part.
-            .child(row().w_full().pl(MARK_SLOT + theme::GUTTER).child(facts.line(subagent_chip(id, kids, open, secondary, k, mc).filter(|_| open || !facts.news), secondary, k, mc)))
+            .child(row().w_full().pl(MARK_SLOT + theme::GUTTER).child(facts.line(
+                subagent_chip(id, kids, open, secondary, k, mc).filter(|_| open || !facts.news),
+                secondary,
+                k,
+                mc,
+            )))
     };
     // One just begun pushes the row that was there down ahead of it, so their words never cross.
     // Others come with what they're in, such as a project that opens.
-    let r = if s.just_listed(id) { crate::motion::pushes(row(), if in_tree { NAV_ROW_H } else { theme::CHAT_ROW_H }) } else { row() };
+    let r = if s.just_listed(id) {
+        crate::motion::pushes(row(), if in_tree { NAV_ROW_H } else { theme::CHAT_ROW_H })
+    } else {
+        row()
+    };
     let r = r.key(format!("thread-{id}")).role("button").label(streamer::plain(&name));
     // Beside the list, so it never covers the chat the pointer goes to next.
-    let mut r = tips::cut_and(r, if in_tree { "line/title" } else { "words/line/title" }, streamer::plain(&t.title), &streamer::plain(&adds))
-        .help_side(rune::Side::Right)
-        .description(streamer::plain(&format!("{}\n{more}", facts.spoken())))
-        .focusable(true)
-        .w_full()
-        .px(ROW_PAD)
-        // Larger interface text makes the row taller, never tighter.
-        .min_h(if in_tree { NAV_ROW_H } else { theme::CHAT_ROW_H })
-        .py(if in_tree { 0.0 } else { theme::GUTTER / 2.0 })
-        .center_y()
-        .radius(theme::RADIUS_ROW)
-        .hover_group_focus()
-        .hover(mc.hover)
-        .press(mc.press)
-        .on_visible(move |s: &mut Molly, on, tx| {
-            // The first row to be read says that the rest can't be.
-            let first = s.chat_rows_seen.is_empty();
-            if on { s.chat_rows_seen.insert(id); } else { s.chat_rows_seen.remove(&id); }
-            // A notice about this chat goes once its row can be read.
-            if on && s.toast.as_ref().is_some_and(|t| t.open_chat == Some(id)) { return; }
-            // Only New chat shows anything else of it, and only for a chat that waits.
-            let waits = s.threads.iter().any(|t| (first || t.id == id) && t.attention() == Some(crate::activity::Attention::Input));
-            if !waits || s.route != Route::Chat || s.active_thread.is_some() { tx.live_only(); }
-        })
-        .on_key(move |s: &mut Molly, ev, tx| {
-            tx.focused().is_some_and(|key| key.strip_prefix("thread-").and_then(|id| id.parse().ok()) == Some(id))
-                && s.select_chat_key(id, ev, tx)
-        })
-        .on_press_tx(move |s: &mut Molly, tx| s.click_chat(id, tx.mods()))
-        .on_double_press(move |s: &mut Molly| s.begin_rename(id))
-        .on_secondary_press(move |s: &mut Molly, p, _| s.open_row_menu(RowTarget::Chat(id), p.x, p.y))
-        .on_drag_payload(move |s: &Molly| Some(rune::DragPayload::new(ChatDrag(s.dragged_chats(id)))))
-        .drag_preview_label(if rows.drag_count > 1 && s.selected_chats.contains(&id) {
-            format!("{} chats", rows.drag_count)
-        } else { streamer::plain(&t.title).into_owned() })
-        .on_payload_drag_start(move |s: &mut Molly, drag, _| {
-            s.panes.drag = drag.downcast_ref::<ChatDrag>().map(|d| d.0.clone());
-            s.panes.hover = None;
-        })
-        .on_payload_drag_end(|s: &mut Molly, _, _| {
-            s.panes.drag = None;
-            s.panes.hover = None;
-        })
-        .child(body);
+    let mut r = tips::cut_and(
+        r,
+        if in_tree { "line/title" } else { "words/line/title" },
+        streamer::plain(&t.title),
+        &streamer::plain(&adds),
+    )
+    .help_side(rune::Side::Right)
+    .description(streamer::plain(&format!("{}\n{more}", facts.spoken())))
+    .focusable(true)
+    .w_full()
+    .px(ROW_PAD)
+    // Larger interface text makes the row taller, never tighter.
+    .min_h(if in_tree { NAV_ROW_H } else { theme::CHAT_ROW_H })
+    .py(if in_tree { 0.0 } else { theme::GUTTER / 2.0 })
+    .center_y()
+    .radius(theme::RADIUS_ROW)
+    .hover_group_focus()
+    .hover(mc.hover)
+    .press(mc.press)
+    .on_visible(move |s: &mut Molly, on, tx| {
+        // The first row to be read says that the rest can't be.
+        let first = s.chat_rows_seen.is_empty();
+        if on {
+            s.chat_rows_seen.insert(id);
+        } else {
+            s.chat_rows_seen.remove(&id);
+        }
+        // A notice about this chat goes once its row can be read.
+        if on && s.toast.as_ref().is_some_and(|t| t.open_chat == Some(id)) {
+            return;
+        }
+        // Only New chat shows anything else of it, and only for a chat that waits.
+        let waits =
+            s.threads.iter().any(|t| (first || t.id == id) && t.attention() == Some(crate::activity::Attention::Input));
+        if !waits || s.route != Route::Chat || s.active_thread.is_some() {
+            tx.live_only();
+        }
+    })
+    .on_key(move |s: &mut Molly, ev, tx| {
+        tx.focused().is_some_and(|key| key.strip_prefix("thread-").and_then(|id| id.parse().ok()) == Some(id))
+            && s.select_chat_key(id, ev, tx)
+    })
+    .on_press_tx(move |s: &mut Molly, tx| s.click_chat(id, tx.mods()))
+    .on_double_press(move |s: &mut Molly| s.begin_rename(id))
+    .on_secondary_press(move |s: &mut Molly, p, _| s.open_row_menu(RowTarget::Chat(id), p.x, p.y))
+    .on_drag_payload(move |s: &Molly| Some(rune::DragPayload::new(ChatDrag(s.dragged_chats(id)))))
+    .drag_preview_label(if rows.drag_count > 1 && s.selected_chats.contains(&id) {
+        format!("{} chats", rows.drag_count)
+    } else {
+        streamer::plain(&t.title).into_owned()
+    })
+    .on_payload_drag_start(move |s: &mut Molly, drag, _| {
+        s.panes.drag = drag.downcast_ref::<ChatDrag>().map(|d| d.0.clone());
+        s.panes.hover = None;
+    })
+    .on_payload_drag_end(|s: &mut Molly, _, _| {
+        s.panes.drag = None;
+        s.panes.hover = None;
+    })
+    .child(body);
     if selected {
         r = current(r, mc);
     } else if s.selected_chats.contains(&id) {
@@ -369,31 +457,68 @@ pub(crate) fn list_key(id: usize, tree: bool) -> String {
 
 /// The rows of `chats`, `gap` apart: every one of them, or in a long list the ones near what
 /// shows, built once it's known which those are.
-fn chat_rows(s: &Molly, key: String, chats: &[&Thread], rows: &ChatRows, k: &Kit, dark: bool, nested: bool, gap: f32) -> Vec<El> {
+fn chat_rows(
+    s: &Molly,
+    key: String,
+    chats: &[&Thread],
+    rows: &ChatRows,
+    k: &Kit,
+    dark: bool,
+    nested: bool,
+    gap: f32,
+) -> Vec<El> {
     // At the end of setup the rows come in one by one, so they are all there.
     if rows.total <= WHOLE_LIST || s.arrival_under_way() {
         let mc = theme::ground(dark);
         return chats.iter().map(|t| arrival::come(s, Part::Row, chat_tree(s, t, rows, k, &mc, nested))).collect();
     }
-    if chats.is_empty() { return Vec::new(); }
-    let ids: Rc<[(usize, bool)]> = chats.iter().map(|t| (t.id, rows.children.contains_key(&t.id) && t.delegated_from.is_none())).collect();
-    let version = { use std::hash::{Hash, Hasher}; let mut h = std::hash::DefaultHasher::new(); ids.hash(&mut h); h.finish() };
+    if chats.is_empty() {
+        return Vec::new();
+    }
+    let ids: Rc<[(usize, bool)]> =
+        chats.iter().map(|t| (t.id, rows.children.contains_key(&t.id) && t.delegated_from.is_none())).collect();
+    let version = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        ids.hash(&mut h);
+        h.finish()
+    };
     // While chats are being selected, a hundred or so either way stay, so that the next key goes on
     // from the last one after a look further along the list.
     let near = if s.selected_chats.is_empty() { 0.5 } else { 8.0 };
     let (keys, kit, appearance, now, drag_count, numbers) =
         (ids.clone(), k.clone(), theme::capture(), rows.now, rows.drag_count, rows.numbers.clone());
-    vec![col().key(key).w_full().gap(gap)
-        .growth(GrowthSpec { spring: Spring::NONE, ..GrowthSpec::default() })
-        .virtual_rows(ids.len(), theme::CHAT_ROW_H,
-            move |_: &Molly, i| { let (id, tree) = keys[i]; list_key(id, tree).into() },
-            move |s: &Molly, i| theme::in_frame(appearance.clone(), || {
-                let id = ids[i].0;
-                let Some(t) = s.threads.iter().find(|t| t.id == id) else { return col() };
-                chat_tree(s, t, &ChatRows::of(s, t, now, drag_count, &numbers), &kit, &theme::ground(dark), nested)
-            }))
-        .virtual_rows_version(version)
-        .virtual_overscan(near, 0.25)]
+    vec![
+        col()
+            .key(key)
+            .w_full()
+            .gap(gap)
+            .growth(GrowthSpec { spring: Spring::NONE, ..GrowthSpec::default() })
+            .virtual_rows(
+                ids.len(),
+                theme::CHAT_ROW_H,
+                move |_: &Molly, i| {
+                    let (id, tree) = keys[i];
+                    list_key(id, tree).into()
+                },
+                move |s: &Molly, i| {
+                    theme::in_frame(appearance.clone(), || {
+                        let id = ids[i].0;
+                        let Some(t) = s.threads.iter().find(|t| t.id == id) else { return col() };
+                        chat_tree(
+                            s,
+                            t,
+                            &ChatRows::of(s, t, now, drag_count, &numbers),
+                            &kit,
+                            &theme::ground(dark),
+                            nested,
+                        )
+                    })
+                },
+            )
+            .virtual_rows_version(version)
+            .virtual_overscan(near, 0.25),
+    ]
 }
 
 /// Whether a chat's row is on the sidebar, but where it can't be read: scrolled past, in a folded
@@ -404,12 +529,26 @@ pub(crate) fn out_of_sight(s: &Molly, id: usize) -> bool {
 
 /// Whether a chat's row can be read in the sidebar right now.
 pub(crate) fn in_sight(s: &Molly, id: usize) -> bool {
-    s.sidebar_visible() && !matches!(s.route, Route::Settings(_)) && s.backdrop_preview.is_none()
-        && s.chat_rows_seen.contains(&id) && s.sidebar_order().contains(&id)
+    s.sidebar_visible()
+        && !matches!(s.route, Route::Settings(_))
+        && s.backdrop_preview.is_none()
+        && s.chat_rows_seen.contains(&id)
+        && s.sidebar_order().contains(&id)
 }
 
 /// A collapsible group under Recent ("Snoozed 2 ▸"), and its rows while open.
-fn chat_group(s: &Molly, key: &'static str, title: &'static str, chats: &[&Thread], open: bool, rows: &ChatRows, k: &Kit, dark: bool, mc: &MollyColors, toggle: fn(&mut Molly)) -> Option<El> {
+fn chat_group(
+    s: &Molly,
+    key: &'static str,
+    title: &'static str,
+    chats: &[&Thread],
+    open: bool,
+    rows: &ChatRows,
+    k: &Kit,
+    dark: bool,
+    mc: &MollyColors,
+    toggle: fn(&mut Molly),
+) -> Option<El> {
     if chats.is_empty() {
         return None;
     }
@@ -525,10 +664,24 @@ pub fn footer(s: &Molly, k: &Kit, dark: bool) -> El {
         help_btn = help_btn.fill(mc.nav_selected);
     }
 
-    arrival::come(s, Part::Name, col().key("sidebar-footer").w_full().pl(SIDE_PAD_L).pr(SIDE_PAD_R).pt(4.0).pb(8.0)
-        .child(row().w_full().gap(2.0).center_y().child(settings.mr(2.0))
-            .children(s.update.as_ref().filter(|_| !s.store.as_ref().is_some_and(crate::store::Store::needs_update))
-                .map(|u| update_key(s, u, k, &mc))).child(help_btn)))
+    arrival::come(
+        s,
+        Part::Name,
+        col().key("sidebar-footer").w_full().pl(SIDE_PAD_L).pr(SIDE_PAD_R).pt(4.0).pb(8.0).child(
+            row()
+                .w_full()
+                .gap(2.0)
+                .center_y()
+                .child(settings.mr(2.0))
+                .children(
+                    s.update
+                        .as_ref()
+                        .filter(|_| !s.store.as_ref().is_some_and(crate::store::Store::needs_update))
+                        .map(|u| update_key(s, u, k, &mc)),
+                )
+                .child(help_btn),
+        ),
+    )
 }
 
 /// A newer Molly, as a key beside Help: a dot once there's something to do (download or
@@ -537,7 +690,9 @@ fn update_key(s: &Molly, u: &crate::updates::Update, k: &Kit, mc: &MollyColors) 
     use crate::update_install::Download;
     let total = u.installer.as_ref().map_or(0, |i| i.bytes());
     let label = match &s.update_download {
-        d @ Download::Fetching(_) => format!("Downloading Molly {} · {:.0}%", u.version, d.fraction(total).unwrap_or(0.0) * 100.0),
+        d @ Download::Fetching(_) => {
+            format!("Downloading Molly {} · {:.0}%", u.version, d.fraction(total).unwrap_or(0.0) * 100.0)
+        }
         Download::Ready(_) => format!("Molly {} is ready to install", u.version),
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         Download::Installing => format!("Installing Molly {}", u.version),
@@ -552,17 +707,33 @@ fn update_key(s: &Molly, u: &crate::updates::Update, k: &Kit, mc: &MollyColors) 
     } else {
         icon(&icons::UPDATE, theme::ICON_ROW).color(if open { mc.text } else { mc.text_muted })
     };
-    let mut key = row().key("sidebar-update").role("button").label(label.clone()).help(label)
-        .focusable(true).size(28.0, 28.0).radius(theme::RADIUS_ROW).center()
-        .hover(mc.hover).press(mc.press)
+    let mut key = row()
+        .key("sidebar-update")
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .focusable(true)
+        .size(28.0, 28.0)
+        .radius(theme::RADIUS_ROW)
+        .center()
+        .hover(mc.hover)
+        .press(mc.press)
         .on_press(Molly::open_update)
         .child(glyph);
     if !fetching {
         // The orange cue says there's a step waiting for you, nothing more.
-        key = key.child(el().key("sidebar-update-dot").absolute(18.0, 6.0).size(6.0, 6.0)
-            .radius(theme::RADIUS_FULL).fill(mc.attention).a11y_hidden());
+        key = key.child(
+            el().key("sidebar-update-dot")
+                .absolute(18.0, 6.0)
+                .size(6.0, 6.0)
+                .radius(theme::RADIUS_FULL)
+                .fill(mc.attention)
+                .a11y_hidden(),
+        );
     }
-    if open { key = key.fill(mc.nav_selected); }
+    if open {
+        key = key.fill(mc.nav_selected);
+    }
     key
 }
 
@@ -573,23 +744,48 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
     // leading column, with shortcut hints only on hover or keyboard focus.
     let new_chat = s.route == Route::Chat && s.active_thread.is_none();
     let new = nav_row("nav-new-chat", &icons::NEW_CHAT, "New chat", new_chat, k, &mc)
-        .description(s.settings.keys.label("⌘N")).on_press(Molly::start_new_chat).child(hint(s, "⌘N", k, &mc));
+        .description(s.settings.keys.label("⌘N"))
+        .on_press(Molly::start_new_chat)
+        .child(hint(s, "⌘N", k, &mc));
     let search = nav_row("nav-search", &icons::SEARCH, "Search chats", false, k, &mc)
-        .description(s.settings.keys.label("⌘K")).on_press(Molly::open_palette).child(hint(s, "⌘K", k, &mc));
-    let prs = nav_row("nav-pull-requests", &icons::PULL_REQUEST, "Pull requests", s.route == Route::PullRequests, k, &mc)
-        .on_press(|s: &mut Molly| {
-            s.route = Route::PullRequests;
-            s.overlay = None;
-        });
+        .description(s.settings.keys.label("⌘K"))
+        .on_press(Molly::open_palette)
+        .child(hint(s, "⌘K", k, &mc));
+    let prs =
+        nav_row("nav-pull-requests", &icons::PULL_REQUEST, "Pull requests", s.route == Route::PullRequests, k, &mc)
+            .on_press(|s: &mut Molly| {
+                s.route = Route::PullRequests;
+                s.overlay = None;
+            });
     let empty = s.projects.is_empty() && s.threads.is_empty();
     // At the end of setup the rows come in one after another, in this order.
     let row_in = |el: El| arrival::come(s, Part::Row, el);
-    let nav = col().key("sidebar-nav").w_full().pl(SIDE_PAD_L).pr(SIDE_PAD_R).pt(2.0).gap(NAV_GAP)
-        .child(row_in(new)).child(row_in(search)).child(row_in(prs))
-        .children(empty.then(|| nav_row("sidebar-open-folder", &icons::FOLDER, "Open folder", false, k, &mc)
-            .on_press(Molly::open_add_project)).map(row_in))
-        .children(empty.then(|| nav_row("sidebar-clone-github", &icons::GITHUB, "Clone from GitHub", false, k, &mc)
-            .on_press(Molly::open_clone_github)).map(row_in));
+    let nav = col()
+        .key("sidebar-nav")
+        .w_full()
+        .pl(SIDE_PAD_L)
+        .pr(SIDE_PAD_R)
+        .pt(2.0)
+        .gap(NAV_GAP)
+        .child(row_in(new))
+        .child(row_in(search))
+        .child(row_in(prs))
+        .children(
+            empty
+                .then(|| {
+                    nav_row("sidebar-open-folder", &icons::FOLDER, "Open folder", false, k, &mc)
+                        .on_press(Molly::open_add_project)
+                })
+                .map(row_in),
+        )
+        .children(
+            empty
+                .then(|| {
+                    nav_row("sidebar-clone-github", &icons::GITHUB, "Clone from GitHub", false, k, &mc)
+                        .on_press(Molly::open_clone_github)
+                })
+                .map(row_in),
+        );
 
     let mut body = col().w_full().pl(SIDE_PAD_L).pr(SIDE_PAD_R).pb(12.0);
 
@@ -600,15 +796,17 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
     let sort_active = s.overlay == Some(Overlay::SidebarSortMenu) || s.chat_pinned_only;
     let sort = label_action("sidebar-chats-sort", &icons::SORT_FILTER, "Sort and filter chats", sort_active, k, &mc)
         .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::SidebarSortMenu));
-    let actions = row()
-        .gap(2.0)
-        .center_y()
-        .child(sort)
-        .child(
-            label_action("sidebar-add-project", &icons::FOLDER_PLUS, "Add project",
-                s.overlay == Some(Overlay::AddProjectMenu("sidebar-add-project")), k, &mc)
-                .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::AddProjectMenu("sidebar-add-project"))),
-        );
+    let actions = row().gap(2.0).center_y().child(sort).child(
+        label_action(
+            "sidebar-add-project",
+            &icons::FOLDER_PLUS,
+            "Add project",
+            s.overlay == Some(Overlay::AddProjectMenu("sidebar-add-project")),
+            k,
+            &mc,
+        )
+        .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::AddProjectMenu("sidebar-add-project"))),
+    );
     let mut projects = col().key("sidebar-projects").w_full().gap(theme::ITEM_GAP);
     if !empty {
         let title = if s.projects.is_empty() { "Chats" } else { "Projects" };
@@ -625,14 +823,21 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
         let active = s.active_project == Some(pid);
         // Its drive is away: the row steps back, and says why where it says the folder.
         let away = s.project_away(pid);
-        let ink = if active && away.is_none() { mc.text } else if away.is_none() { mc.text_muted } else { mc.text_quiet };
+        let ink = if active && away.is_none() {
+            mc.text
+        } else if away.is_none() {
+            mc.text_muted
+        } else {
+            mc.text_quiet
+        };
         let folder = project_folders::help(s, p);
         let spoken = away.map_or_else(|| p.name.clone(), |away| format!("{}. {}", p.name, away.why()));
         let mut r = row()
             .key(format!("project-{pid}"))
             .role("button")
             .label(streamer::plain(&spoken))
-            .help(streamer::plain(&folder)).help_side(rune::Side::Right)
+            .help(streamer::plain(&folder))
+            .help_side(rune::Side::Right)
             .focusable(true)
             .w_full()
             .h(PROJECT_ROW_H)
@@ -656,8 +861,13 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
             })
             .on_double_press(move |s: &mut Molly| s.begin_project_rename(pid))
             .on_secondary_press(move |s: &mut Molly, p, _| s.open_row_menu(RowTarget::Project(pid), p.x, p.y))
-            .child(row().size(MARK_SLOT, MARK_SLOT).center().opacity(if away.is_some() { AWAY_BADGE } else { 1.0 })
-                .child(shell::project_badge(s, p, &mc)))
+            .child(
+                row()
+                    .size(MARK_SLOT, MARK_SLOT)
+                    .center()
+                    .opacity(if away.is_some() { AWAY_BADGE } else { 1.0 })
+                    .child(shell::project_badge(s, p, &mc)),
+            )
             .child(one_line(p.name.clone()).font(k.ty.ui_medium).color(ink).shrink().min_w(0.0));
         if !chats.is_empty() {
             r = r.expanded(!folded).child(shell::disclosure(!folded, k, mc.text_quiet));
@@ -667,18 +877,22 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
         if folded {
             // A folded project must not hide a question, even from a nested agent.
             let mut unread = 0;
-            let pending = chats.iter().flat_map(|t| std::iter::once(*t).chain(
-                rows.children.get(&t.id).into_iter().flatten().copied()
-            )).filter_map(|t| t.attention().map(|a| (a, t)))
+            let pending = chats
+                .iter()
+                .flat_map(|t| std::iter::once(*t).chain(rows.children.get(&t.id).into_iter().flatten().copied()))
+                .filter_map(|t| t.attention().map(|a| (a, t)))
                 .inspect(|(a, _)| unread += usize::from(*a == crate::activity::Attention::Unread))
                 .min_by_key(|(a, _)| *a);
             if let Some((attention, t)) = pending {
                 if attention == crate::activity::Attention::Unread {
                     let label = format!("{unread} unread");
-                    r = r.label(streamer::plain(&format!("{spoken}: {label}"))).help(streamer::plain(&format!("{folder}\n{label}")));
+                    r = r
+                        .label(streamer::plain(&format!("{spoken}: {label}")))
+                        .help(streamer::plain(&format!("{folder}\n{label}")));
                     mark = Some(text(label).key(format!("project-unread-{pid}")).font(k.ty.small).color(mc.text_muted));
                 } else {
-                    r = r.label(streamer::plain(&format!("{spoken}: {} · {}", attention.label(), t.title)))
+                    r = r
+                        .label(streamer::plain(&format!("{spoken}: {} · {}", attention.label(), t.title)))
                         .help(streamer::plain(&format!("{folder}\n{}: {}", attention.label(), t.title)));
                     mark = status_mark(t, k, &mc);
                 }
@@ -712,9 +926,13 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
         projects = projects.child(row_in(r));
         if !chats.is_empty() {
             // Its own room makes up the list's gap, so nothing is left of it once it's shut.
-            let open = (!folded).then(|| col().key(format!("project-open-{pid}")).w_full().pt(theme::ITEM_GAP).gap(theme::ITEM_GAP)
-                .children(chat_rows(s, format!("project-chats-{pid}"), chats, &rows, k, dark, true, theme::ITEM_GAP)));
-            projects = projects.child(crate::motion::fold(format!("project-under-{pid}")).mt(-theme::ITEM_GAP).children(open));
+            let open = (!folded).then(|| {
+                col().key(format!("project-open-{pid}")).w_full().pt(theme::ITEM_GAP).gap(theme::ITEM_GAP).children(
+                    chat_rows(s, format!("project-chats-{pid}"), chats, &rows, k, dark, true, theme::ITEM_GAP),
+                )
+            });
+            projects =
+                projects.child(crate::motion::fold(format!("project-under-{pid}")).mt(-theme::ITEM_GAP).children(open));
         }
     }
     // Chats that belong to no project, under their own head.
@@ -730,7 +948,16 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
                 .child(text("No project").font(k.ty.ui).color(mc.text_muted)),
         ));
     }
-    projects = projects.children(chat_rows(s, "loose-chats".into(), loose, &rows, k, dark, !s.projects.is_empty(), theme::ITEM_GAP));
+    projects = projects.children(chat_rows(
+        s,
+        "loose-chats".into(),
+        loose,
+        &rows,
+        k,
+        dark,
+        !s.projects.is_empty(),
+        theme::ITEM_GAP,
+    ));
     body = body.child(projects);
 
     // Pinned-only with nothing pinned: say so and offer the way back.
@@ -761,8 +988,18 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
         );
     }
     body = body
-        .children(chat_group(s, "sidebar-snoozed", "Snoozed", &lists.snoozed, s.show_snoozed, &rows, k, dark, &mc, |s| s.show_snoozed = !s.show_snoozed).map(row_in))
-        .children(chat_group(s, "sidebar-settled", "Settled", &lists.settled, s.show_settled, &rows, k, dark, &mc, |s| s.show_settled = !s.show_settled).map(row_in));
+        .children(
+            chat_group(s, "sidebar-snoozed", "Snoozed", &lists.snoozed, s.show_snoozed, &rows, k, dark, &mc, |s| {
+                s.show_snoozed = !s.show_snoozed
+            })
+            .map(row_in),
+        )
+        .children(
+            chat_group(s, "sidebar-settled", "Settled", &lists.settled, s.show_settled, &rows, k, dark, &mc, |s| {
+                s.show_settled = !s.show_settled
+            })
+            .map(row_in),
+        );
 
     col()
         .key("sidebar-main-nav")

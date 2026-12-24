@@ -22,7 +22,9 @@ pub struct Preview {
 }
 
 /// What Changes says of a file it cut short.
-pub(crate) fn only_start(path: &str) -> String { format!("Only the start of {path} is shown") }
+pub(crate) fn only_start(path: &str) -> String {
+    format!("Only the start of {path} is shown")
+}
 
 impl Preview {
     pub fn room(&self) -> bool {
@@ -35,10 +37,14 @@ impl Preview {
     }
 
     fn finish_file(&mut self, patch: &mut Vec<u8>, cut: bool) {
-        if patch.is_empty() { return; }
+        if patch.is_empty() {
+            return;
+        }
         let parsed = rune_kit::diff::parse(&String::from_utf8_lossy(patch));
         if let Some(file) = parsed.into_iter().next() {
-            if cut { self.partial.push(only_start(file.path())); }
+            if cut {
+                self.partial.push(only_start(file.path()));
+            }
             self.files.push(file);
         }
         patch.clear();
@@ -57,7 +63,9 @@ fn read(mut source: impl BufRead) -> io::Result<Preview> {
         // leave a split header for read_until, even in a one-byte buffer.
         if cut || preview.total > MAX_FILES {
             let buf = source.fill_buf()?;
-            if buf.is_empty() { break; }
+            if buf.is_empty() {
+                break;
+            }
             if !buf.starts_with(b"diff --git ") && !b"diff --git ".starts_with(buf) {
                 if let Some(n) = header.find(buf).or_else(|| memchr::memrchr(b'\n', buf)) {
                     source.consume(n + 1);
@@ -69,16 +77,22 @@ fn read(mut source: impl BufRead) -> io::Result<Preview> {
         }
         line.clear();
         let n = source.by_ref().take(LINE_BYTES).read_until(b'\n', &mut line)?;
-        if n == 0 { break; }
+        if n == 0 {
+            break;
+        }
         let oversize = n == LINE_BYTES as usize && !line.ends_with(b"\n");
-        if oversize { source.skip_until(b'\n')?; }
+        if oversize {
+            source.skip_until(b'\n')?;
+        }
         if line.starts_with(b"diff --git ") {
             preview.finish_file(&mut patch, cut);
             preview.total += 1;
             count = 0;
             cut = false;
         }
-        if preview.total == 0 || preview.total > MAX_FILES || cut { continue; }
+        if preview.total == 0 || preview.total > MAX_FILES || cut {
+            continue;
+        }
         // Always retain the file header. Once a line is omitted the rest of the file
         // cannot be shown with trustworthy line numbers.
         if count > 0 && (!preview.room() || count >= FILE_LINES || patch.len() + n > FILE_BYTES || oversize) {
@@ -98,14 +112,37 @@ pub fn tracked(dir: &str, revisions: &[&str], scope: &[&str], deadline: Instant)
     let mut cmd = crate::agent::git_command();
     // Git's defaults, said since people set these for their terminal. Up to 3 unchanged lines between
     // changes are shown, though: a line saying they're left out takes as much room.
-    cmd.args(["-c", "diff.autoRefreshIndex=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-relative", "--no-color", "--no-ext-diff",
-        "-M", "--src-prefix=a/", "--dst-prefix=b/", "-U3", "--inter-hunk-context=3", "--submodule=short"])
-        .args(revisions).arg("--").args(scope).current_dir(dir)
-        .env("GIT_OPTIONAL_LOCKS", "0").env_remove("GIT_INDEX_FILE");
+    cmd.args([
+        "-c",
+        "diff.autoRefreshIndex=false",
+        "-c",
+        "diff.suppressBlankEmpty=false",
+        "diff",
+        "--no-relative",
+        "--no-color",
+        "--no-ext-diff",
+        "-M",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "-U3",
+        "--inter-hunk-context=3",
+        "--submodule=short",
+    ])
+    .args(revisions)
+    .arg("--")
+    .args(scope)
+    .current_dir(dir)
+    .env("GIT_OPTIONAL_LOCKS", "0")
+    .env_remove("GIT_INDEX_FILE");
     for _ in 0..crate::git_process::TRIES {
-        let (status, preview) = crate::git_process::run_streaming(&mut cmd, deadline, |stdout| read(BufReader::new(stdout)))?;
-        if status.success() { return Ok(preview); }
-        if !crate::git_process::crashed(status) { break; }
+        let (status, preview) =
+            crate::git_process::run_streaming(&mut cmd, deadline, |stdout| read(BufReader::new(stdout)))?;
+        if status.success() {
+            return Ok(preview);
+        }
+        if !crate::git_process::crashed(status) {
+            break;
+        }
     }
     Err("Couldn’t read the Git patch.".into())
 }
@@ -160,7 +197,9 @@ mod tests {
 #[ignore = "manual large patch timing"]
 fn measure_large_patch() {
     let body = "+a line of source text\n".repeat(500_000);
-    let patch = format!("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1,500000 @@\n{body}diff --git a/b b/b\n--- a/b\n+++ b/b\n@@ -0,0 +1 @@\n+last\n");
+    let patch = format!(
+        "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1,500000 @@\n{body}diff --git a/b b/b\n--- a/b\n+++ b/b\n@@ -0,0 +1 @@\n+last\n"
+    );
     let mut samples = Vec::new();
     for _ in 0..11 {
         let start = std::time::Instant::now();

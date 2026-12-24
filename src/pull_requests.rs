@@ -124,7 +124,11 @@ impl PullRequest {
             return Stands::new("Draft", Mark::Draft, false);
         }
         if self.mergeable == Mergeable::Conflicts {
-            return Stands::new(if self.base.is_empty() { "Conflicts".into() } else { format!("Conflicts with {}", self.base) }, Mark::Wrong, mine);
+            return Stands::new(
+                if self.base.is_empty() { "Conflicts".into() } else { format!("Conflicts with {}", self.base) },
+                Mark::Wrong,
+                mine,
+            );
         }
         if self.checks == Some(Checks::Failing) {
             let words = match self.failed.as_slice() {
@@ -151,7 +155,9 @@ impl PullRequest {
         }
         match self.mergeable {
             Mergeable::Clean => Stands::new("Ready to merge", Mark::Ready, mine),
-            Mergeable::Behind if !self.base.is_empty() => Stands::new(format!("Behind {}", self.base), Mark::Moving, false),
+            Mergeable::Behind if !self.base.is_empty() => {
+                Stands::new(format!("Behind {}", self.base), Mark::Moving, false)
+            }
             Mergeable::Blocked => Stands::new("GitHub blocked merging", Mark::Moving, false),
             _ if self.review == Some(Review::Approved) => Stands::new("Approved", Mark::Moving, false),
             _ => Stands::new("Open", Mark::Moving, false),
@@ -318,12 +324,16 @@ pub(crate) fn latest(checks: Vec<RawCheck>) -> Vec<RawCheck> {
     fn at(t: &Option<String>) -> &str {
         t.as_deref().filter(|t| !t.is_empty() && !t.starts_with("0001")).unwrap_or("9999")
     }
-    let replaced = |old: &RawCheck| checks.iter().any(|new| {
-        (&old.context, &old.name, &old.workflow_name) == (&new.context, &new.name, &new.workflow_name)
-            && at(&old.started_at) < at(&new.started_at)
-            && (check_state(new) != Checks::Skipped || check_state(old) == Checks::Skipped)
-            && (old.context.is_some() || old.conclusion.as_deref() == Some("CANCELLED") || at(&old.completed_at) <= at(&new.started_at))
-    });
+    let replaced = |old: &RawCheck| {
+        checks.iter().any(|new| {
+            (&old.context, &old.name, &old.workflow_name) == (&new.context, &new.name, &new.workflow_name)
+                && at(&old.started_at) < at(&new.started_at)
+                && (check_state(new) != Checks::Skipped || check_state(old) == Checks::Skipped)
+                && (old.context.is_some()
+                    || old.conclusion.as_deref() == Some("CANCELLED")
+                    || at(&old.completed_at) <= at(&new.started_at))
+        })
+    };
     let keep: Vec<bool> = checks.iter().map(|c| !replaced(c)).collect();
     checks.into_iter().zip(keep).filter_map(|(c, keep)| keep.then_some(c)).collect()
 }
@@ -343,7 +353,9 @@ pub(crate) fn check_state(c: &RawCheck) -> Checks {
     match some(&c.conclusion).as_deref() {
         Some("SUCCESS") => Checks::Passing,
         Some("NEUTRAL" | "SKIPPED") => Checks::Skipped,
-        Some("FAILURE" | "ERROR" | "CANCELLED" | "TIMED_OUT" | "ACTION_REQUIRED" | "STARTUP_FAILURE") => Checks::Failing,
+        Some("FAILURE" | "ERROR" | "CANCELLED" | "TIMED_OUT" | "ACTION_REQUIRED" | "STARTUP_FAILURE") => {
+            Checks::Failing
+        }
         _ => Checks::Pending,
     }
 }
@@ -378,7 +390,13 @@ pub fn parse(json: &str) -> Result<Vec<PullRequest>, serde_json::Error> {
                 base: r.base_ref_name,
                 draft: r.is_draft,
                 review: Review::parse(r.review_decision.as_deref()),
-                asked: r.review_requests.unwrap_or_default().into_iter().map(|who| who.login).filter(|login| !login.is_empty()).collect(),
+                asked: r
+                    .review_requests
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|who| who.login)
+                    .filter(|login| !login.is_empty())
+                    .collect(),
                 failed: checks.iter().filter(|c| check_state(c) == Checks::Failing).filter_map(name).collect(),
                 checks: Checks::rollup(checks.iter().map(check_state)),
                 mergeable: Mergeable::parse("", &r.merge_state_status),
@@ -412,9 +430,21 @@ pub fn classify(code: Option<i32>, stderr: &str) -> PrError {
     let lower = stderr.to_ascii_lowercase();
     // GitHub's own answer, not a failed name lookup.
     if lower.contains("could not resolve to a") {
-        return PrError::Failed("GitHub can’t find this repository or pull request, or your account doesn’t have access to it.".into());
+        return PrError::Failed(
+            "GitHub can’t find this repository or pull request, or your account doesn’t have access to it.".into(),
+        );
     }
-    if ["error connecting", "could not resolve", "no such host", "network is unreachable", "connection refused", "i/o timeout"].iter().any(|p| lower.contains(p)) {
+    if [
+        "error connecting",
+        "could not resolve",
+        "no such host",
+        "network is unreachable",
+        "connection refused",
+        "i/o timeout",
+    ]
+    .iter()
+    .any(|p| lower.contains(p))
+    {
         return PrError::Failed("Can’t reach GitHub. Check your connection or VPN and try again.".into());
     }
     if lower.contains("rate limit") {
@@ -427,7 +457,11 @@ pub fn classify(code: Option<i32>, stderr: &str) -> PrError {
     if ["bad credentials", "http 401", "gh auth login"].iter().any(|p| lower.contains(p)) {
         return PrError::SignedOut;
     }
-    let line = stderr.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("GitHub CLI returned no details. Check your connection and try again.");
+    let line = stderr
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("GitHub CLI returned no details. Check your connection and try again.");
     PrError::Failed(line.chars().take(160).collect())
 }
 
@@ -440,7 +474,10 @@ pub fn matches(pr: &PullRequest, query: &str) -> bool {
             return !author.is_empty() && by.contains(author);
         }
         let n = word.trim_start_matches('#');
-        title.contains(word) || by.contains(word) || branch.contains(word) || (!n.is_empty() && pr.number.to_string().starts_with(n))
+        title.contains(word)
+            || by.contains(word)
+            || branch.contains(word)
+            || (!n.is_empty() && pr.number.to_string().starts_with(n))
     })
 }
 
@@ -488,7 +525,8 @@ pub fn ago(then: i64, now: i64) -> String {
         3600..86_400 => format!("{}h", secs / 3600),
         86_400..604_800 => format!("{}d", secs / 86_400),
         _ => {
-            const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+            const MONTHS: [&str; 12] =
+                ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
             let (y, m, d) = civil_from_days(then.div_euclid(86_400));
             let (this_year, _, _) = civil_from_days(now.div_euclid(86_400));
             let month = MONTHS[(m - 1) as usize];
@@ -500,7 +538,12 @@ pub fn ago(then: i64, now: i64) -> String {
 /// When `ago` next says something else, or `None` once it's a date.
 pub(crate) fn ago_changes(then: i64, now: i64) -> Option<i64> {
     let secs = (now - then).max(0);
-    let unit = match secs { 0..3600 => 60, 3600..86_400 => 3600, 86_400..604_800 => 86_400, _ => return None };
+    let unit = match secs {
+        0..3600 => 60,
+        3600..86_400 => 3600,
+        86_400..604_800 => 86_400,
+        _ => return None,
+    };
     Some(then + (secs / unit + 1) * unit)
 }
 
@@ -560,7 +603,12 @@ pub(crate) fn run_gh(gh: &Path, args: &[&str], dir: &str) -> std::io::Result<(Op
     run_gh_within(gh, args, dir, TIMEOUT)
 }
 
-fn run_gh_within(gh: &Path, args: &[&str], dir: &str, limit: Duration) -> std::io::Result<(Option<i32>, String, String)> {
+fn run_gh_within(
+    gh: &Path,
+    args: &[&str],
+    dir: &str,
+    limit: Duration,
+) -> std::io::Result<(Option<i32>, String, String)> {
     let mut child = crate::agent::tool_env(&mut crate::desktop::command(gh))
         .args(args)
         .current_dir(dir)
@@ -698,14 +746,19 @@ impl Molly {
     /// The rows the search leaves, those that need you first.
     pub fn pr_rows_in_order(&self) -> Vec<(&PullRequest, Stands)> {
         let Some(Ok(rows)) = self.pr_listing() else { return Vec::new() };
-        let mut rows: Vec<_> = rows.iter().filter(|pr| matches(pr, self.pr_search.text.trim())).map(|pr| (pr, self.pr_stands(pr))).collect();
+        let mut rows: Vec<_> = rows
+            .iter()
+            .filter(|pr| matches(pr, self.pr_search.text.trim()))
+            .map(|pr| (pr, self.pr_stands(pr)))
+            .collect();
         rows.sort_by_key(|(_, stands)| !stands.yours);
         rows
     }
 
     /// Whether there are enough rows to need filters and a search, or one is in use.
     pub fn prs_have_a_bar(&self) -> bool {
-        self.pr_filter != PrFilter::All || !self.pr_search.text.is_empty()
+        self.pr_filter != PrFilter::All
+            || !self.pr_search.text.is_empty()
             || matches!(self.pr_listing(), Some(Ok(rows)) if rows.len() > FEW)
     }
 
@@ -719,7 +772,9 @@ impl Molly {
         let known: HashSet<String> = self.prs.me.keys().cloned().collect();
         let started = self.try_spawn_job(move || {
             let listing = fetch(&dir, filter, limit);
-            let who = listing.as_ref().ok()
+            let who = listing
+                .as_ref()
+                .ok()
                 .filter(|rows| rows.first().and_then(|pr| host(&pr.url)).is_some_and(|host| !known.contains(host)))
                 .and_then(|rows| who(rows, &dir));
             let elsewhere = (listing == Err(PrError::NotGitHub)).then(|| {
@@ -836,30 +891,58 @@ pub fn scene(s: &mut Molly, signed_out: bool) {
     s.route = Route::PullRequests;
     let now = now();
     s.prs.me.insert("github.com".into(), "chloe".into());
-    let pr = |number: u64, title: &str, branch: &str, author: &str, draft: bool, review, checks, ago: i64| PullRequest {
-        number,
-        title: title.into(),
-        author: author.into(),
-        bot: author == "renovate",
-        branch: branch.into(),
-        base: "main".into(),
-        draft,
-        review,
-        asked: if author == "sam" { vec!["chloe".into()] } else { Vec::new() },
-        checks,
-        failed: if checks == Some(Checks::Failing) { vec!["test (macos)".into()] } else { Vec::new() },
-        mergeable: if review == Some(Review::Approved) { Mergeable::Clean } else { Mergeable::Blocked },
-        updated: Some(now - ago),
-        url: format!("https://github.com/acme/rocket/pull/{number}"),
-    };
+    let pr =
+        |number: u64, title: &str, branch: &str, author: &str, draft: bool, review, checks, ago: i64| PullRequest {
+            number,
+            title: title.into(),
+            author: author.into(),
+            bot: author == "renovate",
+            branch: branch.into(),
+            base: "main".into(),
+            draft,
+            review,
+            asked: if author == "sam" { vec!["chloe".into()] } else { Vec::new() },
+            checks,
+            failed: if checks == Some(Checks::Failing) { vec!["test (macos)".into()] } else { Vec::new() },
+            mergeable: if review == Some(Review::Approved) { Mergeable::Clean } else { Mergeable::Blocked },
+            updated: Some(now - ago),
+            url: format!("https://github.com/acme/rocket/pull/{number}"),
+        };
     let listing = if signed_out {
         Err(PrError::SignedOut)
     } else {
         Ok(vec![
-            pr(412, "Retry fetch with exponential backoff", "retry-fetch", "chloe", false, Some(Review::Approved), Some(Checks::Passing), 2 * 3600),
-            pr(409, "Stream tool output into the timeline as it arrives", "stream-tools", "sam", false, None, Some(Checks::Pending), 40 * 60),
+            pr(
+                412,
+                "Retry fetch with exponential backoff",
+                "retry-fetch",
+                "chloe",
+                false,
+                Some(Review::Approved),
+                Some(Checks::Passing),
+                2 * 3600,
+            ),
+            pr(
+                409,
+                "Stream tool output into the timeline as it arrives",
+                "stream-tools",
+                "sam",
+                false,
+                None,
+                Some(Checks::Pending),
+                40 * 60,
+            ),
             pr(401, "New config parser", "parser-v2", "ana", true, None, Some(Checks::Failing), 3 * 86_400),
-            pr(388, "Bump serde and friends", "deps", "renovate", false, Some(Review::ChangesRequested), None, 12 * 86_400),
+            pr(
+                388,
+                "Bump serde and friends",
+                "deps",
+                "renovate",
+                false,
+                Some(Review::ChangesRequested),
+                None,
+                12 * 86_400,
+            ),
         ])
     };
     let key = ("/fixture/rocket".to_owned(), s.pr_filter);
@@ -908,14 +991,20 @@ mod tests {
         let prs = parse(FIXTURE).unwrap();
         assert_eq!(prs.len(), 4);
         let p = &prs[0];
-        assert_eq!((p.number, p.title.as_str(), p.author.as_str(), p.branch.as_str()), (412, "Retry fetch with backoff", "chloe", "retry-fetch"));
+        assert_eq!(
+            (p.number, p.title.as_str(), p.author.as_str(), p.branch.as_str()),
+            (412, "Retry fetch with backoff", "chloe", "retry-fetch")
+        );
         assert_eq!((p.draft, p.review, p.checks), (false, Some(Review::Approved), Some(Checks::Passing)));
         assert_eq!(p.url, "https://github.com/acme/rocket/pull/412");
         assert_eq!(p.updated, parse_time("2026-12-09T10:00:00Z"));
         // Running checks are pending; skipped ones pass.
         assert_eq!((prs[1].draft, prs[1].review, prs[1].checks), (true, None, Some(Checks::Pending)));
         // Any failure fails the lot, even with others pending; a deleted author is blank.
-        assert_eq!((prs[2].author.as_str(), prs[2].review, prs[2].checks), ("", Some(Review::ChangesRequested), Some(Checks::Failing)));
+        assert_eq!(
+            (prs[2].author.as_str(), prs[2].review, prs[2].checks),
+            ("", Some(Review::ChangesRequested), Some(Checks::Failing))
+        );
         assert_eq!((prs[3].checks, prs[3].updated), (None, None));
         assert_eq!(parse("[]").unwrap(), Vec::new());
         assert!(parse("not json").is_err());
@@ -925,10 +1014,17 @@ mod tests {
     fn skipped_checks_havent_passed_and_a_rerun_replaces_the_run_before_it() {
         let run = |name: &str, conclusion: &str, from: &str, to: &str| {
             let status = if to.is_empty() { "QUEUED" } else { "COMPLETED" };
-            let at = |t: &str| if t.is_empty() { "0001-01-01T00:00:00Z".to_owned() } else { format!("2026-12-09T{t}:00Z") };
-            format!(r#"{{"name": "{name}", "workflowName": "CI", "status": "{status}", "conclusion": "{conclusion}", "startedAt": "{}", "completedAt": "{}"}}"#, at(from), at(to))
+            let at =
+                |t: &str| if t.is_empty() { "0001-01-01T00:00:00Z".to_owned() } else { format!("2026-12-09T{t}:00Z") };
+            format!(
+                r#"{{"name": "{name}", "workflowName": "CI", "status": "{status}", "conclusion": "{conclusion}", "startedAt": "{}", "completedAt": "{}"}}"#,
+                at(from),
+                at(to)
+            )
         };
-        let rollup = |runs: &[String]| parse(&format!(r#"[{{"number": 1, "statusCheckRollup": [{}]}}]"#, runs.join(","))).unwrap()[0].checks;
+        let rollup = |runs: &[String]| {
+            parse(&format!(r#"[{{"number": 1, "statusCheckRollup": [{}]}}]"#, runs.join(","))).unwrap()[0].checks
+        };
         let skipped = run("docs", "SKIPPED", "10:00", "10:00");
         assert_eq!(rollup(std::slice::from_ref(&skipped)), Some(Checks::Skipped));
         assert_eq!(rollup(&[skipped.clone(), run("test", "SUCCESS", "10:00", "10:05")]), Some(Checks::Passing));
@@ -937,10 +1033,17 @@ mod tests {
         let (failed, passed) = (run("test", "FAILURE", "10:00", "10:05"), run("test", "SUCCESS", "10:10", "10:15"));
         assert_eq!(rollup(&[failed.clone(), passed.clone()]), Some(Checks::Passing));
         assert_eq!(rollup(&[passed.clone(), failed.clone()]), Some(Checks::Passing));
-        assert_eq!(rollup(&[failed.clone(), run("test", "", "", "")]), Some(Checks::Pending), "a rerun that hasn't started is still the newest");
+        assert_eq!(
+            rollup(&[failed.clone(), run("test", "", "", "")]),
+            Some(Checks::Pending),
+            "a rerun that hasn't started is still the newest"
+        );
         assert_eq!(rollup(&[passed, run("test", "FAILURE", "10:20", "10:25")]), Some(Checks::Failing));
         // A push stops the run before it, so they overlap.
-        assert_eq!(rollup(&[run("test", "CANCELLED", "10:00", "10:12"), run("test", "SUCCESS", "10:10", "10:15")]), Some(Checks::Passing));
+        assert_eq!(
+            rollup(&[run("test", "CANCELLED", "10:00", "10:12"), run("test", "SUCCESS", "10:10", "10:15")]),
+            Some(Checks::Passing)
+        );
         // A later run that was skipped says nothing about the one that failed.
         assert_eq!(rollup(&[failed.clone(), run("test", "SKIPPED", "10:20", "10:20")]), Some(Checks::Failing));
         // Two at the same time are two checks (a push and its pull request), and both count.
@@ -960,7 +1063,9 @@ mod tests {
 
     #[test]
     fn a_row_says_what_it_needs_from_you() {
-        let raw = |fields: &str| parse(&format!(r#"[{{"number": 1, "title": "One", "author": {{"login": "chloe"}}, "baseRefName": "main", "url": "https://github.com/acme/rocket/pull/1"{fields}}}]"#)).unwrap().remove(0);
+        let raw = |fields: &str| {
+            parse(&format!(r#"[{{"number": 1, "title": "One", "author": {{"login": "chloe"}}, "baseRefName": "main", "url": "https://github.com/acme/rocket/pull/1"{fields}}}]"#)).unwrap().remove(0)
+        };
         let says = |fields: &str, me: &str| {
             let stands = raw(fields).stands(Some(me));
             (stands.words, stands.yours)
@@ -997,8 +1102,14 @@ mod tests {
         let mut t = crate::thread::Thread::new(90, "Answer the review".into(), s.active_project);
         (t.worktree_branch, t.status) = (Some("deps".into()), ThreadStatus::Working);
         s.threads.push(t);
-        let said = |s: &Molly| s.pr_rows_in_order().iter().map(|(pr, stands)| (pr.number, stands.words.clone())).collect::<Vec<_>>();
-        assert_eq!(said(&s)[2..], [(401, "Draft".to_owned()), (388, "An agent is working on it".to_owned())], "it moves out of your way");
+        let said = |s: &Molly| {
+            s.pr_rows_in_order().iter().map(|(pr, stands)| (pr.number, stands.words.clone())).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            said(&s)[2..],
+            [(401, "Draft".to_owned()), (388, "An agent is working on it".to_owned())],
+            "it moves out of your way"
+        );
         s.threads[0].status = ThreadStatus::Waiting;
         assert_eq!(said(&s)[2], (388, "An agent needs your answer".to_owned()));
         s.threads[0].status = ThreadStatus::Idle;
@@ -1014,7 +1125,10 @@ mod tests {
         assert!(!s.pr_loading(), "nobody asked, so the page doesn't mention it");
         let key = s.pr_key().unwrap();
         s.land_pull_requests(key.clone(), Err(PrError::Failed("Offline".into())));
-        assert!(s.prs.stale.is_empty() && matches!(s.pr_listing(), Some(Ok(rows)) if rows.len() == 4), "it tries again later");
+        assert!(
+            s.prs.stale.is_empty() && matches!(s.pr_listing(), Some(Ok(rows)) if rows.len() == 4),
+            "it tries again later"
+        );
         assert!(s.next_prs_wake(0).unwrap() >= crate::clock::now() + SOON - 1);
         // One that never worked comes back by itself too.
         s.prs.cache.insert(key.clone(), Err(PrError::Failed("Offline".into())));
@@ -1038,11 +1152,18 @@ mod tests {
         s.prs.cache.insert(key.clone(), Ok(Vec::new()));
         let mut rt = Runtime::new(s, crate::shell::view, (1240.0, 780.0), Env::new(false, 1.0));
         rt.frame(0.0);
-        assert!(rt.find("pr-create-first").is_some() && rt.find("pr-create-open").is_none(), "one button, where you look");
+        assert!(
+            rt.find("pr-create-first").is_some() && rt.find("pr-create-open").is_none(),
+            "one button, where you look"
+        );
         rt.update(|s, _| s.pr_create.waiting.clear());
         rt.frame(0.0);
         assert!(rt.find("pr-empty").is_some() && rt.find("pr-create-first").is_none());
-        rt.update(|s, _| { scene(s, false); s.prs.cache.remove(&key); s.prs.pending.insert(key.clone()); });
+        rt.update(|s, _| {
+            scene(s, false);
+            s.prs.cache.remove(&key);
+            s.prs.pending.insert(key.clone());
+        });
         rt.frame(0.0);
         assert!(rt.find("pr-loading").is_some() && rt.find("pr-create-open").is_none(), "not before the answer");
     }
@@ -1054,16 +1175,26 @@ mod tests {
         assert_eq!(classify(Some(1), "HTTP 401: Bad credentials (https://api.github.com/graphql)"), PrError::SignedOut);
         assert_eq!(classify(Some(1), "no git remotes found"), PrError::NotGitHub);
         assert_eq!(
-            classify(Some(1), "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`"),
+            classify(
+                Some(1),
+                "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`"
+            ),
             PrError::NotGitHub
         );
-        assert_eq!(classify(Some(1), "fatal: not a git repository (or any of the parent directories): .git"), PrError::NotGitHub);
+        assert_eq!(
+            classify(Some(1), "fatal: not a git repository (or any of the parent directories): .git"),
+            PrError::NotGitHub
+        );
         assert_eq!(
             classify(Some(1), "\nerror connecting to api.github.com\ncheck your internet connection"),
             PrError::Failed("Can’t reach GitHub. Check your connection or VPN and try again.".into())
         );
         assert!(matches!(classify(None, ""), PrError::Failed(_)));
-        let PrError::Failed(why) = classify(Some(1), "GraphQL: Could not resolve to a Repository with the name 'acme/rocket'. (repository)") else { panic!() };
+        let PrError::Failed(why) =
+            classify(Some(1), "GraphQL: Could not resolve to a Repository with the name 'acme/rocket'. (repository)")
+        else {
+            panic!()
+        };
         assert!(why.contains("access") && !why.contains("reach"), "{why}");
     }
 
@@ -1116,7 +1247,8 @@ mod tests {
 
     /// `count` rows, newest first.
     fn rows(count: u64) -> Vec<PullRequest> {
-        let list: Vec<String> = (1..=count).rev().map(|n| format!(r#"{{"number": {n}, "title": "Change {n}"}}"#)).collect();
+        let list: Vec<String> =
+            (1..=count).rev().map(|n| format!(r#"{{"number": {n}, "title": "Change {n}"}}"#)).collect();
         parse(&format!("[{}]", list.join(","))).unwrap()
     }
 

@@ -73,30 +73,45 @@ pub(super) fn pieces(path: &str, patch: &str, most: usize) -> Vec<Piece> {
     }
     let lang = lang_for_path(path);
     let marks: [Rc<[Highlight]>; 2] = [OLD, NEW].map(|side| highlight(lang, &sides[side]));
-    runs.into_iter().map(|(kind, lines, range)| {
-        let side = if kind == '-' { OLD } else { NEW };
-        Piece { kind, lines, code: sides[side][range.clone()].to_owned(), marks: within(&marks[side], range) }
-    }).collect()
+    runs.into_iter()
+        .map(|(kind, lines, range)| {
+            let side = if kind == '-' { OLD } else { NEW };
+            Piece { kind, lines, code: sides[side][range.clone()].to_owned(), marks: within(&marks[side], range) }
+        })
+        .collect()
 }
 
 /// The part of `marks` inside `range`, counted from its start.
 fn within(marks: &[Highlight], range: Range<usize>) -> Vec<Highlight> {
     let first = marks.partition_point(|(r, _)| r.end <= range.start);
-    marks[first..].iter().take_while(|(r, _)| r.start < range.end)
-        .map(|(r, paint)| (r.start.max(range.start) - range.start..r.end.min(range.end) - range.start, *paint)).collect()
+    marks[first..]
+        .iter()
+        .take_while(|(r, _)| r.start < range.end)
+        .map(|(r, paint)| (r.start.max(range.start) - range.start..r.end.min(range.end) - range.start, *paint))
+        .collect()
 }
 
 /// What the gaps in a diff say: that the lines there didn't change, or how many didn't fit.
 fn left_out(marks: &str) -> String {
-    marks.lines().map(|mark| match mark.trim_start_matches('…').trim() { "" => "Unchanged lines", more => more })
-        .collect::<Vec<_>>().join("\n")
+    marks
+        .lines()
+        .map(|mark| match mark.trim_start_matches('…').trim() {
+            "" => "Unchanged lines",
+            more => more,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A run of a diff: a changed one sits on its tint, with its sign beside each line.
 pub(super) fn change(piece: &Piece, place: &str, k: &Kit, mc: &MollyColors) -> El {
     let line = row().w_full();
     if piece.kind == '…' {
-        return line.h(piece.lines as f32 * k.ty.mono.line_height).center_y().pl(SIGN_W).fill(mc.diff_fold)
+        return line
+            .h(piece.lines as f32 * k.ty.mono.line_height)
+            .center_y()
+            .pl(SIGN_W)
+            .fill(mc.diff_fold)
             .child(rune::text(left_out(&piece.code)).font(k.ty.small).color(mc.text_dim));
     }
     let code = lines(&piece.code, &piece.marks, k.c.text_base, place, k).ml(theme::GUTTER).mr(12.0);
@@ -108,9 +123,17 @@ pub(super) fn change(piece: &Piece, place: &str, k: &Kit, mc: &MollyColors) -> E
     let ink = theme::changed(piece.kind == '+', mc);
     let signs = vec![sign.to_string(); piece.lines].join("\n");
     let label = if piece.lines == 1 { format!("{said} line") } else { format!("{said} {} lines", piece.lines) };
-    line.role("group").label(label).fill(ink.line)
-        .child(row().w(SIGN_W).shrink_by(0.0).justify_center().a11y_hidden()
-            .child(rune::text(signs).font(k.ty.mono).color(ink.sign)))
+    line.role("group")
+        .label(label)
+        .fill(ink.line)
+        .child(
+            row()
+                .w(SIGN_W)
+                .shrink_by(0.0)
+                .justify_center()
+                .a11y_hidden()
+                .child(rune::text(signs).font(k.ty.mono).color(ink.sign)),
+        )
         .child(code)
 }
 
@@ -137,7 +160,17 @@ mod tests {
         let patch = " same\n+one\n+two\n+three\n-gone\n…\n+++x\n";
         let runs = pieces("notes.txt", patch, 2);
         let runs: Vec<(char, usize, &str)> = runs.iter().map(|p| (p.kind, p.lines, p.code.as_str())).collect();
-        assert_eq!(runs, [(' ', 1, "same"), ('+', 2, "one\ntwo"), ('+', 1, "three"), ('-', 1, "gone"), ('…', 1, "…"), ('+', 1, "++x")]);
+        assert_eq!(
+            runs,
+            [
+                (' ', 1, "same"),
+                ('+', 2, "one\ntwo"),
+                ('+', 1, "three"),
+                ('-', 1, "gone"),
+                ('…', 1, "…"),
+                ('+', 1, "++x")
+            ]
+        );
         assert!(pieces("notes.txt", "", 2).is_empty());
         assert_eq!(left_out("…"), "Unchanged lines");
         assert_eq!(left_out("…\n… 40 more lines"), "Unchanged lines\n40 more lines");
@@ -147,7 +180,11 @@ mod tests {
     fn a_file_is_shown_without_its_line_numbers() {
         assert_eq!(unnumbered("     1→use a;\n     2→\n    10→\tb();\n"), "use a;\n\n\tb();");
         assert_eq!(unnumbered("1\tone\n2\ttwo"), "one\ntwo");
-        assert_eq!(unnumbered("12 monkeys\n7→x"), "12 monkeys\n7→x", "a file that only looks numbered in places is left alone");
+        assert_eq!(
+            unnumbered("12 monkeys\n7→x"),
+            "12 monkeys\n7→x",
+            "a file that only looks numbered in places is left alone"
+        );
     }
 
     #[test]
@@ -158,6 +195,8 @@ mod tests {
         let comment = paints(0)[0];
         assert!(paints(1).iter().chain(&paints(2)).all(|p| *p == comment), "words in a comment aren't keywords");
         assert!(paints(4).iter().any(|p| *p != comment), "code after it is code");
-        for run in &runs { assert!(run.marks.iter().all(|(r, _)| r.end <= run.code.len() && run.code.is_char_boundary(r.start))); }
+        for run in &runs {
+            assert!(run.marks.iter().all(|(r, _)| r.end <= run.code.len() && run.code.is_char_boundary(r.start)));
+        }
     }
 }

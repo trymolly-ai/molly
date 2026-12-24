@@ -99,7 +99,13 @@ pub fn open_and_wait(target: &str) -> bool {
 /// nothing when it's asked to open one. Run off the UI thread.
 pub fn opens(mime: &str) -> bool {
     // A sandboxed app asks the desktop, which knows its own apps.
-    if cfg!(test) || !cfg!(target_os = "linux") || Path::new("/.flatpak-info").exists() || std::env::var_os("BROWSER").is_some() { return true; }
+    if cfg!(test)
+        || !cfg!(target_os = "linux")
+        || Path::new("/.flatpak-info").exists()
+        || std::env::var_os("BROWSER").is_some()
+    {
+        return true;
+    }
     command("xdg-mime").args(["query", "default", mime]).output().is_ok_and(|out| !out.stdout.trim_ascii().is_empty())
 }
 
@@ -159,7 +165,8 @@ fn with_shell_item<T>(
             return None;
         }
         let mut item = null_mut();
-        let result = if SHParseDisplayName(name.as_ptr(), null_mut(), &mut item, 0, null_mut()) >= 0 && !item.is_null() {
+        let result = if SHParseDisplayName(name.as_ptr(), null_mut(), &mut item, 0, null_mut()) >= 0 && !item.is_null()
+        {
             let result = use_item(item);
             CoTaskMemFree(item.cast());
             Some(result)
@@ -175,8 +182,14 @@ fn with_shell_item<T>(
 fn reveal_freedesktop(path: &Path) {
     let uri = file_url(&path.to_string_lossy());
     let shown = command("dbus-send")
-        .args(["--session", "--print-reply", "--dest=org.freedesktop.FileManager1", "--type=method_call",
-            "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems"])
+        .args([
+            "--session",
+            "--print-reply",
+            "--dest=org.freedesktop.FileManager1",
+            "--type=method_call",
+            "/org/freedesktop/FileManager1",
+            "org.freedesktop.FileManager1.ShowItems",
+        ])
         .arg(format!("array:string:{uri}"))
         .arg("string:")
         .stdout(std::process::Stdio::null())
@@ -205,7 +218,16 @@ pub fn pick_folder_by_tool(title: &str) -> Option<Option<PathBuf>> {
 pub fn save_by_tool(title: &str, name: &str) -> Option<Option<PathBuf>> {
     let start = rune::dirs::home().unwrap_or_else(|| PathBuf::from("/")).join(name).to_string_lossy().into_owned();
     path_by_tool([
-        ("zenity", vec!["--file-selection".into(), "--save".into(), "--confirm-overwrite".into(), format!("--filename={start}"), format!("--title={title}")]),
+        (
+            "zenity",
+            vec![
+                "--file-selection".into(),
+                "--save".into(),
+                "--confirm-overwrite".into(),
+                format!("--filename={start}"),
+                format!("--title={title}"),
+            ],
+        ),
         ("kdialog", vec!["--getsavefilename".into(), start, "--title".into(), title.into()]),
     ])
 }
@@ -213,7 +235,9 @@ pub fn save_by_tool(title: &str, name: &str) -> Option<Option<PathBuf>> {
 /// `path` with its `kind` at the end, by which a system knows what opens it. Where there is such a
 /// file already the path stays as it was written: nobody said that one may go.
 pub fn of_kind(path: PathBuf, kind: &std::ffi::OsStr) -> PathBuf {
-    if path.extension().is_some_and(|has| has.eq_ignore_ascii_case(kind)) { return path; }
+    if path.extension().is_some_and(|has| has.eq_ignore_ascii_case(kind)) {
+        return path;
+    }
     let mut whole = path.clone().into_os_string();
     whole.push(".");
     whole.push(kind);
@@ -243,15 +267,19 @@ pub fn pick_files_by_tool(title: &str) -> Option<Vec<PathBuf>> {
     let mut zenity = command("zenity");
     zenity.args(["--file-selection", "--multiple", "--separator=\n", "--title", title]);
     let mut kdialog = command("kdialog");
-    kdialog.arg("--getopenfilename").arg(start)
-        .args(["--multiple", "--separate-output", "--title", title]);
+    kdialog.arg("--getopenfilename").arg(start).args(["--multiple", "--separate-output", "--title", title]);
     for mut tool in [zenity, kdialog] {
         let Ok(out) = tool.output() else { continue };
         match out.status.code() {
-            Some(0) => return Some(out.stdout.split(|&byte| byte == b'\n')
-                .filter(|part| !part.is_empty())
-                .map(|part| PathBuf::from(std::ffi::OsStr::from_bytes(part)))
-                .collect()),
+            Some(0) => {
+                return Some(
+                    out.stdout
+                        .split(|&byte| byte == b'\n')
+                        .filter(|part| !part.is_empty())
+                        .map(|part| PathBuf::from(std::ffi::OsStr::from_bytes(part)))
+                        .collect(),
+                );
+            }
             Some(1) if out.stderr.is_empty() => return Some(Vec::new()),
             _ => {}
         }
@@ -286,7 +314,8 @@ mod tests {
             let ok = unsafe { SHGetPathFromIDListEx(item, name.as_mut_ptr(), name.len() as u32, 0) };
             let end = name.iter().position(|&n| n == 0)?;
             (ok != 0).then(|| PathBuf::from(String::from_utf16(&name[..end]).unwrap()))
-        }).flatten();
+        })
+        .flatten();
         let expected = target.canonicalize().unwrap();
         let resolved = resolved.and_then(|item| item.canonicalize().ok());
         std::fs::remove_dir(&target).unwrap();
@@ -298,8 +327,12 @@ mod tests {
     fn a_saved_file_says_what_kind_it_is() {
         let dir = std::env::temp_dir().join(format!("molly-kinds-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let named = |name: &str| of_kind(dir.join(name), "png".as_ref()).file_name().unwrap().to_string_lossy().into_owned();
-        assert_eq!([named("Shop.png"), named("Shop.PNG"), named("Shop"), named("Shop 1.2")], ["Shop.png", "Shop.PNG", "Shop.png", "Shop 1.2.png"]);
+        let named =
+            |name: &str| of_kind(dir.join(name), "png".as_ref()).file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(
+            [named("Shop.png"), named("Shop.PNG"), named("Shop"), named("Shop 1.2")],
+            ["Shop.png", "Shop.PNG", "Shop.png", "Shop 1.2.png"]
+        );
         std::fs::write(dir.join("Shop.png"), "").unwrap();
         assert_eq!(named("Shop"), "Shop", "one that's there isn't written over unasked");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -323,7 +356,13 @@ mod tests {
 
     #[test]
     fn the_file_manager_is_named_for_this_desktop() {
-        let expected = if cfg!(target_os = "macos") { "Finder" } else if cfg!(windows) { "Explorer" } else { "file manager" };
+        let expected = if cfg!(target_os = "macos") {
+            "Finder"
+        } else if cfg!(windows) {
+            "Explorer"
+        } else {
+            "file manager"
+        };
         assert!(REVEAL.ends_with(expected), "{REVEAL}");
     }
 }

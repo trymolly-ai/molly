@@ -156,11 +156,7 @@ pub fn default_clone_dir() -> PathBuf {
 
 pub fn effective_clone_dir(configured: &str) -> PathBuf {
     let trimmed = configured.trim();
-    if trimmed.is_empty() {
-        default_clone_dir()
-    } else {
-        PathBuf::from(trimmed)
-    }
+    if trimmed.is_empty() { default_clone_dir() } else { PathBuf::from(trimmed) }
 }
 
 /// Shortens `$HOME/...` to `~/...` for display in the dialog.
@@ -168,11 +164,7 @@ pub fn display_path(path: &Path) -> String {
     if let Some(home) = home_dir()
         && let Ok(rel) = path.strip_prefix(&home)
     {
-        return if rel.as_os_str().is_empty() {
-            "~".to_owned()
-        } else {
-            format!("~/{}", rel.to_string_lossy())
-        };
+        return if rel.as_os_str().is_empty() { "~".to_owned() } else { format!("~/{}", rel.to_string_lossy()) };
     }
     path.to_string_lossy().into_owned()
 }
@@ -256,12 +248,7 @@ pub fn parse_target(raw: &str) -> Option<CloneTarget> {
         let clean = s.split(['?', '#']).next().unwrap_or(s).trim_end_matches('/');
         let tail = clean.rsplit(['/', ':']).next()?;
         let folder_name = safe_folder_name(tail)?;
-        return Some(CloneTarget {
-            label: clean.to_owned(),
-            git_url: s.to_owned(),
-            github_slug: None,
-            folder_name,
-        });
+        return Some(CloneTarget { label: clean.to_owned(), git_url: s.to_owned(), github_slug: None, folder_name });
     }
 
     let mut parts = s.trim_matches('/').split('/');
@@ -282,11 +269,7 @@ pub fn parse_git_progress(raw: &str) -> Option<ProgressTick> {
     if let Some(rest) = line.strip_prefix("Enumerating objects:") {
         let count = rest.trim().trim_end_matches(", done.").trim();
         let detail = if count.is_empty() { String::new() } else { format!("{count} objects") };
-        return Some(ProgressTick {
-            phase: "Enumerating objects".to_owned(),
-            detail,
-            fraction: 0.06,
-        });
+        return Some(ProgressTick { phase: "Enumerating objects".to_owned(), detail, fraction: 0.06 });
     }
 
     let stages: &[(&str, &str, f32, f32)] = &[
@@ -305,11 +288,7 @@ pub fn parse_git_progress(raw: &str) -> Option<ProgressTick> {
         let pct = (pct_num / 100.0).clamp(0.0, 1.0);
         let after_pct = rest[pct_pos + 1..].trim().trim_end_matches(", done.").trim();
         let detail = format_progress_detail(after_pct);
-        return Some(ProgressTick {
-            phase: label.to_owned(),
-            detail,
-            fraction: start + (end - start) * pct,
-        });
+        return Some(ProgressTick { phase: label.to_owned(), detail, fraction: start + (end - start) * pct });
     }
     None
 }
@@ -326,11 +305,7 @@ fn format_progress_detail(after_pct: &str) -> String {
         }
     }
     // Otherwise show clean object count without outer parens ("(185/412)" -> "185/412").
-    after_pct
-        .trim_start_matches('(')
-        .trim_end_matches(')')
-        .trim()
-        .to_owned()
+    after_pct.trim_start_matches('(').trim_end_matches(')').trim().to_owned()
 }
 
 pub fn parse_gh_repo_list(json: &str) -> Result<Vec<RepoEntry>, String> {
@@ -404,10 +379,8 @@ fn fetch_repos() -> RepoListState {
             "Install GitHub CLI (gh) to see your repositories, or paste a repository’s URL above.".to_owned(),
         );
     };
-    let dir = home_dir()
-        .filter(|p| p.is_dir())
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(std::env::temp_dir);
+    let dir =
+        home_dir().filter(|p| p.is_dir()).or_else(|| std::env::current_dir().ok()).unwrap_or_else(std::env::temp_dir);
     let args = ["repo", "list", "--limit", "100", "--json", "nameWithOwner,description,isPrivate,url"];
     let (code, stdout, stderr) = match run_gh(&gh, &args, &dir.to_string_lossy()) {
         Ok(res) => res,
@@ -415,7 +388,8 @@ fn fetch_repos() -> RepoListState {
     };
     if code != Some(0) {
         let lower = stderr.to_lowercase();
-        let why = if lower.contains("not logged") || lower.contains("gh auth login") || lower.contains("authentication") {
+        let why = if lower.contains("not logged") || lower.contains("gh auth login") || lower.contains("authentication")
+        {
             "Sign in with `gh auth login` to see your repositories, or paste a public one’s URL above.".to_owned()
         } else {
             first_error_line(&stderr).unwrap_or_else(|| "Couldn't load your GitHub repositories.".to_owned())
@@ -429,15 +403,13 @@ fn fetch_repos() -> RepoListState {
 }
 
 fn first_error_line(stderr: &str) -> Option<String> {
-    if let Some(why) = crate::git_actions::no_room(stderr) { return Some(why.to_owned()); }
+    if let Some(why) = crate::git_actions::no_room(stderr) {
+        return Some(why.to_owned());
+    }
     stderr
         .lines()
         .map(str::trim)
-        .find(|line| {
-            !line.is_empty()
-                && !line.starts_with("Cloning into")
-                && parse_git_progress(line).is_none()
-        })
+        .find(|line| !line.is_empty() && !line.starts_with("Cloning into") && parse_git_progress(line).is_none())
         .map(str::to_owned)
 }
 
@@ -529,7 +501,11 @@ where
 /// Where `dest` is filled until it's whole, so a folder with its name never holds half a project.
 /// One canceled a moment ago may still be clearing its own away, so each has its own.
 fn partial_of(dest: &Path) -> Option<PathBuf> {
-    Some(dest.with_file_name(format!(".{}-{}{PARTIAL}", dest.file_name()?.to_string_lossy(), uuid::Uuid::now_v7().simple())))
+    Some(dest.with_file_name(format!(
+        ".{}-{}{PARTIAL}",
+        dest.file_name()?.to_string_lossy(),
+        uuid::Uuid::now_v7().simple()
+    )))
 }
 
 const PARTIAL: &str = ".molly-clone";
@@ -545,13 +521,23 @@ pub(crate) fn sweep(parent: &Path) {
 }
 
 /// Clones beside `dest` and moves it there once it's whole.
-pub(crate) fn run_clone_into<F>(target: &CloneTarget, parent: &Path, dest: &Path, cancel: &Arc<AtomicBool>, on_progress: F) -> CloneOutcome
+pub(crate) fn run_clone_into<F>(
+    target: &CloneTarget,
+    parent: &Path,
+    dest: &Path,
+    cancel: &Arc<AtomicBool>,
+    on_progress: F,
+) -> CloneOutcome
 where
     F: Fn(ProgressTick) + Send + Sync + 'static,
 {
-    let Some(partial) = partial_of(dest) else { return CloneOutcome::Failed("The repository has no name for its folder.".to_owned()) };
+    let Some(partial) = partial_of(dest) else {
+        return CloneOutcome::Failed("The repository has no name for its folder.".to_owned());
+    };
     let outcome = match clone_to(target, parent, &partial, cancel, on_progress) {
-        CloneOutcome::Done(_) if dest.exists() => CloneOutcome::Failed(format!("A folder already exists at {}.", display_path(dest))),
+        CloneOutcome::Done(_) if dest.exists() => {
+            CloneOutcome::Failed(format!("A folder already exists at {}.", display_path(dest)))
+        }
         CloneOutcome::Done(_) => match put_in_place(&partial, dest) {
             Ok(()) => CloneOutcome::Done(dest.to_path_buf()),
             Err(e) => CloneOutcome::Failed(format!("Couldn't create {}: {e}", display_path(dest))),
@@ -599,24 +585,23 @@ where
             &gh,
             &["repo", "clone", slug, &dest_str, "--", "--progress"],
             parent,
-            &[
-                ("GH_PROMPT_DISABLED", "1"),
-                ("GH_NO_UPDATE_NOTIFIER", "1"),
-                ("GIT_TERMINAL_PROMPT", "0"),
-            ],
+            &[("GH_PROMPT_DISABLED", "1"), ("GH_NO_UPDATE_NOTIFIER", "1"), ("GIT_TERMINAL_PROMPT", "0")],
             SILENCE,
             cancel,
             move |tick| cb(tick),
         ) {
             Ok((StreamStatus::Exited(Some(0)), _)) => return CloneOutcome::Done(dest.to_path_buf()),
             Ok((StreamStatus::Cancelled, _)) => return CloneOutcome::Cancelled,
-            Ok((StreamStatus::TimedOut, _)) => return CloneOutcome::Failed("Cloning took too long and timed out.".to_owned()),
+            Ok((StreamStatus::TimedOut, _)) => {
+                return CloneOutcome::Failed("Cloning took too long and timed out.".to_owned());
+            }
             Ok((StreamStatus::Exited(_), stderr)) => {
                 let lower = stderr.to_lowercase();
                 let auth_err = lower.contains("not logged") || lower.contains("gh auth login");
                 if !auth_err {
                     return CloneOutcome::Failed(
-                        first_error_line(&stderr).unwrap_or_else(|| "GitHub couldn't clone that repository.".to_owned()),
+                        first_error_line(&stderr)
+                            .unwrap_or_else(|| "GitHub couldn't clone that repository.".to_owned()),
                     );
                 }
                 let _ = std::fs::remove_dir_all(dest);
@@ -666,7 +651,11 @@ fn finish_clone(s: &mut Molly, id: u64, folder_name: String, outcome: CloneOutco
             }
             s.open_project_folder(&path);
             let cloned = format!("Cloned {folder_name}");
-            if watched { s.say(cloned); } else { s.notify_activity(cloned); }
+            if watched {
+                s.say(cloned);
+            } else {
+                s.notify_activity(cloned);
+            }
         }
         CloneOutcome::Cancelled => {}
         CloneOutcome::Failed(why) => {
@@ -915,15 +904,30 @@ mod tests {
     fn a_clone_ends_with_all_it_started_and_only_after_silence() {
         let run = |script: &str, cancel: bool| {
             let since = Instant::now();
-            let (status, _) = run_command_streaming(Path::new("/bin/sh"), &["-c", script], Path::new("/"), &[], Duration::from_millis(400), &Arc::new(AtomicBool::new(cancel)), |_| {}).unwrap();
+            let (status, _) = run_command_streaming(
+                Path::new("/bin/sh"),
+                &["-c", script],
+                Path::new("/"),
+                &[],
+                Duration::from_millis(400),
+                &Arc::new(AtomicBool::new(cancel)),
+                |_| {},
+            )
+            .unwrap();
             (status, since.elapsed())
         };
         let (status, took) = run("for i in 1 2 3 4 5; do echo still at it >&2; sleep 0.2; done", false);
-        assert!(matches!(status, StreamStatus::Exited(Some(0))) && took > Duration::from_millis(900), "at work, it may take its time");
+        assert!(
+            matches!(status, StreamStatus::Exited(Some(0))) && took > Duration::from_millis(900),
+            "at work, it may take its time"
+        );
         // gh leaves the work to a Git that would go on without it.
         for cancel in [true, false] {
             let (status, took) = run("sleep 20 & wait", cancel);
-            assert!(matches!(status, StreamStatus::Cancelled | StreamStatus::TimedOut) && took < Duration::from_secs(5), "{took:?}");
+            assert!(
+                matches!(status, StreamStatus::Cancelled | StreamStatus::TimedOut) && took < Duration::from_secs(5),
+                "{took:?}"
+            );
         }
     }
 
@@ -932,13 +936,22 @@ mod tests {
         let root = std::env::temp_dir().join(format!("molly-clone-half-{}", uuid::Uuid::now_v7()));
         let dest = root.join("kiln");
         let partial = partial_of(&dest).unwrap();
-        for folder in [&partial, &root.join(".kiln"), &root.join("mine.molly-clone")] { std::fs::create_dir_all(folder.join("inside")).unwrap(); }
+        for folder in [&partial, &root.join(".kiln"), &root.join("mine.molly-clone")] {
+            std::fs::create_dir_all(folder.join("inside")).unwrap();
+        }
         assert!(!dest.exists());
         sweep(&root);
-        let mut left: Vec<_> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        let mut left: Vec<_> =
+            std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         left.sort();
         assert_eq!(left, [".kiln", "mine.molly-clone"]);
-        let failed = run_clone_into(&parse_target("file:///nowhere/at/all.git").unwrap(), &root, &dest, &Arc::new(AtomicBool::new(false)), |_| {});
+        let failed = run_clone_into(
+            &parse_target("file:///nowhere/at/all.git").unwrap(),
+            &root,
+            &dest,
+            &Arc::new(AtomicBool::new(false)),
+            |_| {},
+        );
         assert!(matches!(failed, CloneOutcome::Failed(_)));
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2, "nothing is left of it");
         std::fs::remove_dir_all(root).unwrap();
@@ -952,11 +965,8 @@ mod tests {
         let dest_root = root.join("clones");
         std::fs::create_dir_all(&origin).unwrap();
 
-        let init = std::process::Command::new("git")
-            .args(["init", "--bare"])
-            .arg(&origin)
-            .output()
-            .expect("git init --bare");
+        let init =
+            std::process::Command::new("git").args(["init", "--bare"]).arg(&origin).output().expect("git init --bare");
         assert!(init.status.success(), "{:?}", init);
 
         let mut s = crate::tests::hermetic();

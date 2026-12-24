@@ -41,9 +41,21 @@ fn write(path: &Path, text: &str) -> String {
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
-        .args(["-c", "user.email=molly@example.invalid", "-c", "user.name=Molly", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+        .args([
+            "-c",
+            "user.email=molly@example.invalid",
+            "-c",
+            "user.name=Molly",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
         .args(["-c", "protocol.file.allow=always"])
-        .args(args).current_dir(dir).output().unwrap();
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
@@ -51,7 +63,11 @@ fn git(dir: &Path, args: &[&str]) {
 fn molly(folders: &[&Path]) -> Molly {
     let mut s = crate::tests::hermetic();
     for (i, dir) in folders.iter().enumerate() {
-        s.projects.push(Project { id: i + 1, name: format!("Project {}", i + 1), path: dir.to_string_lossy().into_owned() });
+        s.projects.push(Project {
+            id: i + 1,
+            name: format!("Project {}", i + 1),
+            path: dir.to_string_lossy().into_owned(),
+        });
     }
     s.select_project(Some(1));
     s.rail_tab = RailTab::Files;
@@ -175,11 +191,15 @@ fn a_refresh_keeps_the_place_in_a_long_file() {
     s.open_rail_file_at(&path, Some(500));
     let mut rt = window(s);
     rt.update(|s, tx| s.reveal_rail_line(tx));
-    for _ in 0..4 { rt.frame(0.016); }
+    for _ in 0..4 {
+        rt.frame(0.016);
+    }
     assert!(shows(&mut rt, "row 505;") && !shows(&mut rt, "row 5;"));
     write(&dir.join("a.txt"), &text.replace("row 900;", "the end;"));
     rt.update(|s, _| tick(s));
-    for _ in 0..4 { rt.frame(0.016); }
+    for _ in 0..4 {
+        rt.frame(0.016);
+    }
     assert_eq!(line(&rt.state, 900), Some("the end;"));
     assert!(shows(&mut rt, "row 505;") && !shows(&mut rt, "row 5;"));
 }
@@ -240,10 +260,16 @@ fn a_half_written_comment_stays_with_its_file() {
 
     // Cancel is how it goes away; an empty box isn't kept.
     rt.update(|s, _| s.close_file_note());
-    rt.update(|s, _| { s.open_rail_file(&b); s.open_rail_file(&a); });
+    rt.update(|s, _| {
+        s.open_rail_file(&b);
+        s.open_rail_file(&a);
+    });
     assert_eq!(typed(&rt.state), None);
     comment(&mut rt, 1, "");
-    rt.update(|s, _| { s.open_rail_file(&b); s.open_rail_file(&a); });
+    rt.update(|s, _| {
+        s.open_rail_file(&b);
+        s.open_rail_file(&a);
+    });
     assert_eq!(typed(&rt.state), None);
 }
 
@@ -365,7 +391,8 @@ fn a_file_opened_for_what_changed_marks_its_lines_and_starts_at_the_first() {
 #[test]
 fn accented_names_are_found_however_they_are_stored() {
     let decomposed = "re\u{301}sume\u{301}.md";
-    let index: crate::files::FileIndex = [decomposed.to_owned(), "Ü.txt".to_owned(), "한글.txt".to_owned()].into_iter().collect();
+    let index: crate::files::FileIndex =
+        [decomposed.to_owned(), "Ü.txt".to_owned(), "한글.txt".to_owned()].into_iter().collect();
     assert_eq!(index.search_page("résumé").0, [decomposed]);
     assert_eq!(index.search_page("RÉS").0, [decomposed]);
     assert_eq!(index.search_page("u\u{308}").0, ["Ü.txt"]);
@@ -384,7 +411,9 @@ fn a_link_past_the_first_lines_opens_there() {
     assert_eq!(s.files_diff.selection(), Some(LineRange::line(0, LineRef::new(Side::New, 7_000))));
     let mut rt = window(s);
     rt.update(|s, tx| s.reveal_rail_line(tx));
-    for _ in 0..4 { rt.frame(0.016); }
+    for _ in 0..4 {
+        rt.frame(0.016);
+    }
     assert!(shows(&mut rt, "Lines 5,500–8,499 of 10,000"));
     crate::tests::snap_window(&mut rt, "files-far-line");
     comment(&mut rt, 7_000, "here");
@@ -413,7 +442,9 @@ fn a_long_file_shows_later_and_earlier_lines_and_keeps_the_comment() {
     assert_eq!(line(&rt.state, 3_001), Some("line 3001"));
     assert_eq!(line(&rt.state, 3_000), Some("line 3000"), "the line it continues from stays");
     rt.update(|s, tx| s.reveal_rail_line(tx));
-    for _ in 0..4 { rt.frame(0.016); }
+    for _ in 0..4 {
+        rt.frame(0.016);
+    }
     assert!(shows(&mut rt, "line 3000: line 3000"), "and is in view");
     assert_eq!(typed(&rt.state), Some("here"));
     assert!(shows(&mut rt, "Your comment is kept."));
@@ -427,14 +458,18 @@ fn a_long_file_shows_later_and_earlier_lines_and_keeps_the_comment() {
     for _ in 0..5 {
         rt.invalidate();
         rt.frame(0.016);
-        if rt.find("files-later").is_some() { click(&mut rt, "files-later"); }
+        if rt.find("files-later").is_some() {
+            click(&mut rt, "files-later");
+        }
     }
     assert_eq!(line(&rt.state, 7_001), Some("line 7001"));
     assert!(rt.find("files-later").is_none(), "the file ends here");
     for _ in 0..5 {
         rt.invalidate();
         rt.frame(0.016);
-        if rt.find("files-earlier").is_some() { click(&mut rt, "files-earlier"); }
+        if rt.find("files-earlier").is_some() {
+            click(&mut rt, "files-earlier");
+        }
     }
     assert_eq!(line(&rt.state, 1), Some("line 1"));
     assert!(rt.find("files-earlier").is_none());
@@ -464,11 +499,8 @@ fn the_note_over_a_partial_file_says_what_is_missing() {
     let heavy = write(&dir.join("heavy.txt"), &format!("{}\n", "y".repeat(5_000)).repeat(1_000));
     let whole = write(&dir.join("whole.txt"), "line\n");
     let mut rt = window(molly(&[&dir]));
-    for (path, note) in [
-        (&long, "Lines 1–3,000 of 3,005"),
-        (&wide, "Long lines are shortened"),
-        (&heavy, " of 1,000"),
-    ] {
+    for (path, note) in [(&long, "Lines 1–3,000 of 3,005"), (&wide, "Long lines are shortened"), (&heavy, " of 1,000")]
+    {
         rt.update(|s, _| s.open_rail_file(path));
         assert!(shows(&mut rt, note), "{note}");
     }
@@ -489,7 +521,10 @@ fn switching_projects_brings_back_the_open_file() {
     s.open_rail_file(&b);
     s.select_project(Some(1));
     let p = s.rail_preview.as_ref().expect("the file is open again");
-    assert_eq!((p.path.as_str(), p.line, p.edit.text.as_str(), p.dir.as_str()), (a.as_str(), Some(2), "one\ntwo\n", "src"));
+    assert_eq!(
+        (p.path.as_str(), p.line, p.edit.text.as_str(), p.dir.as_str()),
+        (a.as_str(), Some(2), "one\ntwo\n", "src")
+    );
     // Closed, or gone, stays closed.
     s.rail_preview = None;
     std::fs::remove_file(&b).unwrap();
@@ -510,7 +545,11 @@ fn closing_a_file_or_opening_one_from_the_narrow_tree_keeps_keyboard_focus() {
     rt.frame(0.016);
     rt.update(|_, tx| assert!(tx.focus_within("files-filter"), "{:?}", tx.focused()));
 
-    rt.update(|s, _| { s.open_rail_file(&path); s.browsing_compact_tree = true; s.open_rail_file(&path); });
+    rt.update(|s, _| {
+        s.open_rail_file(&path);
+        s.browsing_compact_tree = true;
+        s.open_rail_file(&path);
+    });
     assert_eq!(rt.state.pending_focus, Some("files-tree-toggle"));
 }
 
@@ -518,7 +557,9 @@ fn closing_a_file_or_opening_one_from_the_narrow_tree_keeps_keyboard_focus() {
 fn a_picture_redraws_when_its_file_changes() {
     let dir = scratch("picture");
     let path = dir.join("one.png");
-    let png = |side| rune::ClipboardImage::from_rgba(side, side, &vec![200; (side * side * 4) as usize]).unwrap().png().to_vec();
+    let png = |side| {
+        rune::ClipboardImage::from_rgba(side, side, &vec![200; (side * side * 4) as usize]).unwrap().png().to_vec()
+    };
     std::fs::write(&path, png(2)).unwrap();
     let mut s = molly(&[&dir]);
     s.open_rail_file(path.to_str().unwrap());
@@ -526,7 +567,9 @@ fn a_picture_redraws_when_its_file_changes() {
         let p = s.rail_preview.as_ref().unwrap();
         let image = s.picture_version(p.image.as_ref().unwrap(), 256.0, p.version);
         for _ in 0..1000 {
-            if image.is_ready() { break; }
+            if image.is_ready() {
+                break;
+            }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         (image.intrinsic_size(), image)
@@ -545,7 +588,9 @@ fn measure_listing_and_reading() {
     let dir = scratch("timings");
     for d in 0..300 {
         std::fs::create_dir_all(dir.join(format!("d{d}"))).unwrap();
-        for f in 0..100 { std::fs::write(dir.join(format!("d{d}/f{f}.rs")), "").unwrap(); }
+        for f in 0..100 {
+            std::fs::write(dir.join(format!("d{d}/f{f}.rs")), "").unwrap();
+        }
     }
     let log = write(&dir.join("big.log"), &"a line of an ordinary log file\n".repeat(2_000_000));
     git(&dir, &["init", "-q"]);
@@ -556,7 +601,11 @@ fn measure_listing_and_reading() {
         s.refresh_files_index();
         eprintln!("list {} files: {:?}", s.files_index.len(), start.elapsed());
         let start = std::time::Instant::now();
-        let out = crate::agent::git_command().args(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]).current_dir(&*dir).output().unwrap();
+        let out = crate::agent::git_command()
+            .args(["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
+            .current_dir(&*dir)
+            .output()
+            .unwrap();
         eprintln!("  of which git: {:?} ({} bytes)", start.elapsed(), out.stdout.len());
         let start = std::time::Instant::now();
         s.open_rail_file_at(&log, Some(1_900_000));
@@ -570,7 +619,10 @@ fn measure_listing_and_reading() {
 
 #[test]
 fn the_filter_takes_words_apart_and_forgives_a_slip() {
-    let index: crate::files::FileIndex = ["src/overlays/composer_menus.rs", "src/pages/composer.rs", "docs/menus.md"].map(String::from).into_iter().collect();
+    let index: crate::files::FileIndex = ["src/overlays/composer_menus.rs", "src/pages/composer.rs", "docs/menus.md"]
+        .map(String::from)
+        .into_iter()
+        .collect();
     assert_eq!(index.search("menus composer").0, ["src/overlays/composer_menus.rs"]);
     assert_eq!(index.search("pages comp").0, ["src/pages/composer.rs"]);
     assert_eq!(index.search("composr"), (vec!["src/pages/composer.rs", "src/overlays/composer_menus.rs"], 2));
@@ -581,7 +633,8 @@ fn the_filter_takes_words_apart_and_forgives_a_slip() {
 #[test]
 #[ignore = "manual file search benchmark"]
 fn measure_a_guess_in_a_large_folder() {
-    let index: crate::files::FileIndex = (0..crate::files::INDEX_LIMIT).map(|i| format!("src/part_{}/feature_{i:05}_view.rs", i % 90)).collect();
+    let index: crate::files::FileIndex =
+        (0..crate::files::INDEX_LIMIT).map(|i| format!("src/part_{}/feature_{i:05}_view.rs", i % 90)).collect();
     for query in ["feature", "featrue", "nothing like it"] {
         let start = std::time::Instant::now();
         let found = index.search(query).1;
@@ -592,12 +645,22 @@ fn measure_a_guess_in_a_large_folder() {
 #[test]
 fn the_list_ends_as_far_from_the_panel_s_edge_as_it_starts_at_any_width() {
     let dir = scratch("widths");
-    for n in 0..60 { write(&dir.join(format!("a-rather-long-name-for-one-file-{n}.rs")), "one\n"); }
+    for n in 0..60 {
+        write(&dir.join(format!("a-rather-long-name-for-one-file-{n}.rs")), "one\n");
+    }
     let mut rt = Runtime::new(molly(&[&dir]), crate::shell::view, (1700.0, 780.0), Env::new(true, 1.0));
     for width in [360.0, 440.0, 460.0, 480.0, 700.0] {
         rt.update(move |s, _| s.rail.set_width(width));
-        for _ in 0..12 { rt.frame(0.1); }
-        let ends = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| [e.rect[0], e.rect[0] + e.rect[2]]).unwrap();
+        for _ in 0..12 {
+            rt.frame(0.1);
+        }
+        let ends = |key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .map(|e| [e.rect[0], e.rect[0] + e.rect[2]])
+                .unwrap()
+        };
         let (sheet, row) = (ends("rail-sheet"), ends("tree-node-0"));
         assert_eq!(row[0] - sheet[0], sheet[1] - row[1], "at {width}: {row:?} in {sheet:?}");
     }

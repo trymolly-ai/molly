@@ -54,11 +54,20 @@ fn written(chord: &str, terminal: bool) -> Option<String> {
         shift = true;
     }
     // What the pointer does with them held, not the minus key.
-    let rest = match rest.strip_prefix('-') { Some(act) if !act.is_empty() => act.to_owned(), _ => rest };
+    let rest = match rest.strip_prefix('-') {
+        Some(act) if !act.is_empty() => act.to_owned(),
+        _ => rest,
+    };
     let mut parts: Vec<&str> = Vec::new();
-    if ctrl { parts.push("Ctrl"); }
-    if alt { parts.push("Alt"); }
-    if shift { parts.push("Shift"); }
+    if ctrl {
+        parts.push("Ctrl");
+    }
+    if alt {
+        parts.push("Alt");
+    }
+    if shift {
+        parts.push("Shift");
+    }
     let mods = parts.join("+");
     Some(match (mods.is_empty(), rest.is_empty()) {
         (true, _) => rest,

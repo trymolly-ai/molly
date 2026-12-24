@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use rune::{El, col, icon, row};
 use crate::streamer::{self, one_line, text};
+use rune::{El, col, icon, row};
 use rune_kit::{Kit, TextArea};
 
 use super::{attachments, send_button};
@@ -27,9 +27,15 @@ pub fn model_hint(k: &Kit, dark: bool) -> rune_kit::Popover {
         .max_width(280.0)
         .title("Choose your model here")
         .description("You’re signed in. Choose a model or use the agent’s default.")
-        .child(row().justify_end().child(crate::overlays::dialogs::quiet_labeled("model-hint-got-it", "Got it", k, &mc, |s: &mut Molly| {
-            s.model_hint = false;
-        })))
+        .child(row().justify_end().child(crate::overlays::dialogs::quiet_labeled(
+            "model-hint-got-it",
+            "Got it",
+            k,
+            &mc,
+            |s: &mut Molly| {
+                s.model_hint = false;
+            },
+        )))
         .non_blocking_dismiss(true)
         .on_close(|s: &mut Molly| s.model_hint = false)
 }
@@ -113,7 +119,8 @@ fn command_matches<'a>(s: &'a Molly, t: Option<&'a Thread>) -> Option<Vec<Slash<
     let ours = |name: &str| crate::skills::taken(name, s.settings.design);
     let no_designs = s.no_designs(t).is_some();
     // Before that it's only there for who writes its name, if that's nobody else's. Sending it adds it.
-    let design = s.settings.design || !q.is_empty() && crate::skills::DESIGN.name.starts_with(&q) && !no_designs && s.design_is_free(t);
+    let design = s.settings.design
+        || !q.is_empty() && crate::skills::DESIGN.name.starts_with(&q) && !no_designs && s.design_is_free(t);
     let is_skill = |name: &str| name.starts_with("skill:") || s.skills.skills.iter().any(|k| k.name == name);
     let own = agent.iter().filter(|c| !synced_copy(&c.name) && !ours(&c.name));
     let natives = own.clone().filter(|c| !is_skill(&c.name)).map(|c| Slash::Agent(c, false));
@@ -121,7 +128,12 @@ fn command_matches<'a>(s: &'a Molly, t: Option<&'a Thread>) -> Option<Vec<Slash<
     let listed = |name: &str| agent.iter().any(|c| c.name == name || c.name.strip_prefix("skill:") == Some(name));
     let all = natives
         .chain(skills)
-        .chain(s.skills.offered(design).filter(|k| if crate::skills::taken(&k.name, design) { !no_designs } else { !listed(&k.name) }).map(Slash::Skill))
+        .chain(
+            s.skills
+                .offered(design)
+                .filter(|k| if crate::skills::taken(&k.name, design) { !no_designs } else { !listed(&k.name) })
+                .map(Slash::Skill),
+        )
         .chain(s.skills.commands.iter().filter(|c| !ours(&c.name)).map(Slash::Custom));
     let mut hits = Vec::new();
     let mut partial = Vec::new();
@@ -143,7 +155,10 @@ fn expand_command(s: &mut Molly) -> bool {
     let text = s.composer.text.clone();
     let Some(rest) = text.strip_prefix('/') else { return false };
     let (name, args) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-    let Some(cmd) = s.skills.commands.iter().find(|c| c.name == name && !crate::skills::taken(name, s.settings.design)) else { return false };
+    let Some(cmd) = s.skills.commands.iter().find(|c| c.name == name && !crate::skills::taken(name, s.settings.design))
+    else {
+        return false;
+    };
     s.composer = rune::TextEdit::new(crate::skills::expand(&cmd.body, args));
     s.focus_composer_soon();
     true
@@ -156,7 +171,9 @@ pub(crate) fn mention_query(s: &Molly) -> Option<(usize, String)> {
     let caret = caret.min(text.len());
     let before = &text[..caret];
     let at = before.rfind('@')?;
-    if s.draft_protection(s.active_thread).is_some() { return None; }
+    if s.draft_protection(s.active_thread).is_some() {
+        return None;
+    }
     // A mention starts a word, and takes no spaces.
     if at > 0 && !before[..at].ends_with(char::is_whitespace) {
         return None;
@@ -174,7 +191,9 @@ fn insert_mention(s: &mut Molly, path: &str) {
 
 /// Handles a key for the `@` file list: arrows move, Enter or Tab inserts, Esc closes.
 fn mention_key(s: &mut Molly, key: &rune::Key, tx: &mut rune::Tx) -> bool {
-    if s.mention_off || !matches!(key, rune::Key::Up | rune::Key::Down | rune::Key::Enter | rune::Key::Tab | rune::Key::Escape) {
+    if s.mention_off
+        || !matches!(key, rune::Key::Up | rune::Key::Down | rune::Key::Enter | rune::Key::Tab | rune::Key::Escape)
+    {
         return false;
     }
     let Some((_, query)) = mention_query(s) else { return false };
@@ -242,13 +261,7 @@ fn command_key(s: &mut Molly, key: &rune::Key, tx: &mut rune::Tx) -> bool {
 }
 
 fn suggestions(key: &'static str, label: &'static str) -> El {
-    col()
-        .key(format!("{key}-rows"))
-        .role("listbox")
-        .label(label)
-        .w_full()
-        .padding(SUGGEST_INSET)
-        .gap(1.0)
+    col().key(format!("{key}-rows")).role("listbox").label(label).w_full().padding(SUGGEST_INSET).gap(1.0)
 }
 
 /// The scroll viewport round a list of rows (`key`, which arrow keys scroll). A revealed row
@@ -333,20 +346,32 @@ fn picker_status(prefix: &str, note: String, dismiss: fn(&mut Molly), k: &Kit, m
     let button = crate::overlays::dialogs::quiet_labeled(format!("{prefix}-dismiss"), "Dismiss", k, mc, move |s| {
         dismiss(s);
         s.focus_composer_soon();
-    }).help("Dismiss suggestions (Esc)").tab_always(true);
-    row().key(format!("{prefix}-status")).role("status").w_full()
-        .min_h(28.0 + 2.0 * SUGGEST_INSET).center_y().gap(theme::GUTTER)
-        .px(SUGGEST_INSET + SUGGEST_PAD).py(SUGGEST_INSET)
+    })
+    .help("Dismiss suggestions (Esc)")
+    .tab_always(true);
+    row()
+        .key(format!("{prefix}-status"))
+        .role("status")
+        .w_full()
+        .min_h(28.0 + 2.0 * SUGGEST_INSET)
+        .center_y()
+        .gap(theme::GUTTER)
+        .px(SUGGEST_INSET + SUGGEST_PAD)
+        .py(SUGGEST_INSET)
         .child(text(note).font(k.ty.ui).color(mc.text_muted).wrap().grow(1.0).min_w(0.0))
         .child(button)
 }
 
 fn mention_status(s: &Molly) -> String {
-    if let Some(away) = s.tools_away() { return away.ask().into(); }
+    if let Some(away) = s.tools_away() {
+        return away.ask().into();
+    }
     let Some(root) = s.workspace_root() else {
         return "Choose a project folder to mention files.".into();
     };
-    let folder = s.current_project().filter(|p| p.path == root && !p.name.trim().is_empty())
+    let folder = s
+        .current_project()
+        .filter(|p| p.path == root && !p.name.trim().is_empty())
         .map(|p| p.name.as_str())
         .or_else(|| std::path::Path::new(&root).file_name()?.to_str())
         .unwrap_or(&root);
@@ -386,8 +411,10 @@ fn mention_list(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Option<(El, Opti
         list = list.child(r);
     }
     let selection = Selection {
-        list: "file-mentions", key: format!("mention-{}", hits[selected]),
-        label: hits[selected].clone(), multiple: hits.len() > 1,
+        list: "file-mentions",
+        key: format!("mention-{}", hits[selected]),
+        label: hits[selected].clone(),
+        multiple: hits.len() > 1,
     };
     Some((scrolling(selection.list, list), Some(selection)))
 }
@@ -419,28 +446,53 @@ fn command_list(s: &Molly, t: Option<&Thread>, k: &Kit, mc: &theme::MollyColors)
         let description = cmd.description().to_owned();
         let kind = cmd.kind();
         // Every row says what it is, in the agent's words or, when it gives none, in Molly's.
-        let shown = if !description.is_empty() { description.clone() } else {
-            let whose = s.composer_agent().filter(|_| matches!(cmd, Slash::Agent(..))).map_or("Your", crate::agent::provider_name);
+        let shown = if !description.is_empty() {
+            description.clone()
+        } else {
+            let whose = s
+                .composer_agent()
+                .filter(|_| matches!(cmd, Slash::Agent(..)))
+                .map_or("Your", crate::agent::provider_name);
             format!("{whose} {}", if kind == "Skill" { "skill" } else { "command" })
         };
         let chosen = name.clone();
         let r = suggestion(format!("slash-option-{i}"), format!("/{name}"), i == selected, mc);
-        let whole = format!("/{name} {}", [hint.as_str(), description.as_str()].into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" "));
-        let r = if brief { r.help(streamer::plain(&whole)) } else { crate::tips::when_cut(r, "about", streamer::plain(&whole)) };
-        let mut r = r.on_press(move |s: &mut Molly| {
+        let whole = format!(
+            "/{name} {}",
+            [hint.as_str(), description.as_str()].into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" ")
+        );
+        let r = if brief {
+            r.help(streamer::plain(&whole))
+        } else {
+            crate::tips::when_cut(r, "about", streamer::plain(&whole))
+        };
+        let mut r = r
+            .on_press(move |s: &mut Molly| {
                 let Some(hits) = command_matches(s, s.current_thread()) else { return };
                 if let Some(cmd) = hits.get(i).filter(|c| c.name() == chosen && c.kind() == kind) {
                     let text = cmd.insertion();
                     insert_command(s, text);
                 }
             })
-            .child(if brief { text(format!("/{name}")).font(k.ty.ui).color(c.text_base).truncate_middle().grow(1.0).min_w(0.0) } else {
-                text(format!("/{name}")).font(k.ty.ui_medium).color(c.text_base).truncate_middle().w(names).shrink_by(0.0)
+            .child(if brief {
+                text(format!("/{name}")).font(k.ty.ui).color(c.text_base).truncate_middle().grow(1.0).min_w(0.0)
+            } else {
+                text(format!("/{name}"))
+                    .font(k.ty.ui_medium)
+                    .color(c.text_base)
+                    .truncate_middle()
+                    .w(names)
+                    .shrink_by(0.0)
             });
         if !brief {
-            r = r.child(one_line(shown).key("about").font(k.ty.ui).color(c.text_muted).grow(1.0).min_w(12.0 * theme::GUTTER));
+            r = r.child(
+                one_line(shown).key("about").font(k.ty.ui).color(c.text_muted).grow(1.0).min_w(12.0 * theme::GUTTER),
+            );
             // What it takes shows on the row Return would pick.
-            r = r.children((i == selected && !hint.is_empty()).then(|| one_line(hint).font(k.ty.ui).color(c.text_muted).shrink().min_w(0.0).max_w(160.0)));
+            r = r.children(
+                (i == selected && !hint.is_empty())
+                    .then(|| one_line(hint).font(k.ty.ui).color(c.text_muted).shrink().min_w(0.0).max_w(160.0)),
+            );
         }
         if !kind.is_empty() {
             r = r.child(text(kind).font(k.ty.ui).color(c.text_muted));
@@ -448,8 +500,10 @@ fn command_list(s: &Molly, t: Option<&Thread>, k: &Kit, mc: &theme::MollyColors)
         list = list.child(r);
     }
     let selection = Selection {
-        list: "slash-commands", key: format!("slash-option-{selected}"),
-        label: format!("/{}", hits[selected].name()), multiple: hits.len() > 1,
+        list: "slash-commands",
+        key: format!("slash-option-{selected}"),
+        label: format!("/{}", hits[selected].name()),
+        multiple: hits.len() > 1,
     };
     Some((scrolling(selection.list, list), Some(selection)))
 }
@@ -462,11 +516,8 @@ pub fn chat_env_label(t: &Thread) -> String {
     if t.in_worktree() {
         return EnvMode::Worktree.label().to_owned();
     }
-    let folder = t
-        .cwd
-        .as_deref()
-        .and_then(|p| std::path::Path::new(p).file_name())
-        .map(|n| n.to_string_lossy().into_owned());
+    let folder =
+        t.cwd.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|n| n.to_string_lossy().into_owned());
     match folder {
         Some(f) => format!("{} · {f}", EnvMode::Local.label()),
         None => EnvMode::Local.label().to_owned(),
@@ -475,18 +526,33 @@ pub fn chat_env_label(t: &Thread) -> String {
 
 /// What's switched on for the next message beyond the model, each a pill with its own way off.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum On { Board, Plan, Fast, Ultracode }
+enum On {
+    Board,
+    Plan,
+    Fast,
+    Ultracode,
+}
 
 impl On {
     /// The ones on now, in a fixed order. Plan is Molly's own; an agent's modes have a menu.
     fn all(s: &Molly, own_modes: bool, agent_settings: bool) -> Vec<On> {
         let mut on = Vec::new();
-        if crate::board::input::about(s).is_some() { on.push(On::Board); }
-        if !own_modes && s.mode == InteractionMode::Plan { on.push(On::Plan); }
-        if agent_settings || s.composer_signed_out() { return on; }
+        if crate::board::input::about(s).is_some() {
+            on.push(On::Board);
+        }
+        if !own_modes && s.mode == InteractionMode::Plan {
+            on.push(On::Plan);
+        }
+        if agent_settings || s.composer_signed_out() {
+            return on;
+        }
         let Some(caps) = s.composer_caps() else { return on };
-        if caps.fast_tier.is_some() && s.service_tier(caps) == caps.fast_tier { on.push(On::Fast); }
-        if s.ultracode && caps.ultracode { on.push(On::Ultracode); }
+        if caps.fast_tier.is_some() && s.service_tier(caps) == caps.fast_tier {
+            on.push(On::Fast);
+        }
+        if s.ultracode && caps.ultracode {
+            on.push(On::Ultracode);
+        }
         on
     }
 
@@ -500,7 +566,10 @@ impl On {
     }
 
     fn name(self, s: &Molly) -> String {
-        if self == On::Board { return streamer::plain(&format!("About {}", crate::board::input::about(s).unwrap_or_default())).into_owned(); }
+        if self == On::Board {
+            return streamer::plain(&format!("About {}", crate::board::input::about(s).unwrap_or_default()))
+                .into_owned();
+        }
         self.look().2.to_owned()
     }
 
@@ -514,7 +583,9 @@ impl On {
     }
 
     /// How wide the words are that say what a message is about; the others' never give way.
-    fn about(self, s: &Molly, k: &Kit) -> f32 { if self == On::Board { rune::text::advance(&self.name(s), k.ty.ui_compact) } else { 0.0 } }
+    fn about(self, s: &Molly, k: &Kit) -> f32 {
+        if self == On::Board { rune::text::advance(&self.name(s), k.ty.ui_compact) } else { 0.0 }
+    }
 
     fn off(self, s: &mut Molly) {
         match self {
@@ -535,33 +606,80 @@ fn on_pill(s: &Molly, on: On, open: bool, words: Option<f32>, k: &Kit, mc: &them
         On::Plan => (format!("{name} is on"), "Change how the agent works", format!("Turn off {name}")),
         On::Fast | On::Ultracode => (format!("{name} is on"), "Change model settings", format!("Turn off {name}")),
     };
-    let pill = row().h(28.0).shrink_by(0.0).center_y().radius(PILL).fill(mc.composer_pill).transition(rune::Transition::opacity());
+    let pill = row()
+        .h(28.0)
+        .shrink_by(0.0)
+        .center_y()
+        .radius(PILL)
+        .fill(mc.composer_pill)
+        .transition(rune::Transition::opacity());
     let Some(most) = words else {
-        return pill.key(key).role("button").label(format!("{says}. {off}")).help(if on == On::Board { format!("{says}. {off}") } else { off })
-            .focusable(true).w(28.0).center().hover(mc.hover).press(mc.press)
-            .on_press_tx(move |s: &mut Molly, tx: &mut rune::Tx| { send_button::back_to(key, crate::browser::COMPOSER_KEY, tx); on.off(s) })
+        return pill
+            .key(key)
+            .role("button")
+            .label(format!("{says}. {off}"))
+            .help(if on == On::Board { format!("{says}. {off}") } else { off })
+            .focusable(true)
+            .w(28.0)
+            .center()
+            .hover(mc.hover)
+            .press(mc.press)
+            .on_press_tx(move |s: &mut Molly, tx: &mut rune::Tx| {
+                send_button::back_to(key, crate::browser::COMPOSER_KEY, tx);
+                on.off(s)
+            })
             .child(icon(glyph, theme::ICON_ROW).color(mc.text));
     };
     pill.key(format!("{key}-pill"))
-        .child(row().key(key).role("button").label(says).help(opens)
-            .expanded(open).focusable(true).h(28.0).pl(10.0).pr(2.0).gap(4.0).center_y().corners([PILL, theme::RADIUS_MARK, theme::RADIUS_MARK, PILL])
-            .hover(mc.hover).press(mc.press).on_press_tx(move |s: &mut Molly, tx: &mut rune::Tx| match on {
-                On::Board => {
-                    // A press opens the line into the whole box, and what's typed next is the message.
-                    if !tx.focus_visible() { send_button::back_to(key, crate::browser::COMPOSER_KEY, tx); }
-                    let key = s.board_key();
-                    crate::board::input::fit_selected(s, key, tx)
-                }
-                On::Plan => s.toggle_overlay(Overlay::ComposerMenu(ComposerMenuKind::Mode)),
-                On::Fast | On::Ultracode => s.toggle_model_menu(true),
-            })
-            .child(icon(glyph, theme::ICON_ROW).color(mc.text_muted))
-            .child(one_line(name).font(k.ty.ui_compact).color(mc.text).max_w(most)))
-        .child(row().key(off_key).role("button").label(off.clone()).help(off)
-            .focusable(true).size(24.0, 28.0).center().corners([theme::RADIUS_MARK, PILL, PILL, theme::RADIUS_MARK])
-            .hover(mc.hover).press(mc.press)
-            .on_press_tx(move |s: &mut Molly, tx: &mut rune::Tx| { send_button::back_to(off_key, crate::browser::COMPOSER_KEY, tx); on.off(s) })
-            .child(icon(&icons::CLOSE, 10.0).color(mc.text_muted)))
+        .child(
+            row()
+                .key(key)
+                .role("button")
+                .label(says)
+                .help(opens)
+                .expanded(open)
+                .focusable(true)
+                .h(28.0)
+                .pl(10.0)
+                .pr(2.0)
+                .gap(4.0)
+                .center_y()
+                .corners([PILL, theme::RADIUS_MARK, theme::RADIUS_MARK, PILL])
+                .hover(mc.hover)
+                .press(mc.press)
+                .on_press_tx(move |s: &mut Molly, tx: &mut rune::Tx| match on {
+                    On::Board => {
+                        // A press opens the line into the whole box, and what's typed next is the message.
+                        if !tx.focus_visible() {
+                            send_button::back_to(key, crate::browser::COMPOSER_KEY, tx);
+                        }
+                        let key = s.board_key();
+                        crate::board::input::fit_selected(s, key, tx)
+                    }
+                    On::Plan => s.toggle_overlay(Overlay::ComposerMenu(ComposerMenuKind::Mode)),
+                    On::Fast | On::Ultracode => s.toggle_model_menu(true),
+                })
+                .child(icon(glyph, theme::ICON_ROW).color(mc.text_muted))
+                .child(one_line(name).font(k.ty.ui_compact).color(mc.text).max_w(most)),
+        )
+        .child(
+            row()
+                .key(off_key)
+                .role("button")
+                .label(off.clone())
+                .help(off)
+                .focusable(true)
+                .size(24.0, 28.0)
+                .center()
+                .corners([theme::RADIUS_MARK, PILL, PILL, theme::RADIUS_MARK])
+                .hover(mc.hover)
+                .press(mc.press)
+                .on_press_tx(move |s: &mut Molly, tx: &mut rune::Tx| {
+                    send_button::back_to(off_key, crate::browser::COMPOSER_KEY, tx);
+                    on.off(s)
+                })
+                .child(icon(&icons::CLOSE, 10.0).color(mc.text_muted)),
+        )
 }
 
 /// Half a 28pt control: its ends are round, like the send key's.
@@ -576,7 +694,11 @@ const ASKS: &str = "Ask about this";
 fn shown_model<'a>(provider: Option<&str>, name: &'a str) -> &'a str {
     let name = crate::agent::models::display_parts(name).0;
     // The agent itself, with no model picked, keeps its whole name.
-    if provider == Some("claude") && name != crate::agent::provider_name("claude") { name.strip_prefix("Claude ").unwrap_or(name) } else { name }
+    if provider == Some("claude") && name != crate::agent::provider_name("claude") {
+        name.strip_prefix("Claude ").unwrap_or(name)
+    } else {
+        name
+    }
 }
 
 enum PickerLead<'a> {
@@ -599,14 +721,20 @@ fn picker_ink(
 ) -> El {
     // The accessible name stays intact when only the provider mark fits.
     let current = match lead {
-        PickerLead::Model(Some(id), Some((n, account))) => format!("{} ({}) / {value}", crate::agent::provider_name(id), crate::streamer::account(account, n)),
+        PickerLead::Model(Some(id), Some((n, account))) => {
+            format!("{} ({}) / {value}", crate::agent::provider_name(id), crate::streamer::account(account, n))
+        }
         PickerLead::Model(Some(id), None) if crate::agent::provider_name(id) == value => value.clone(),
         PickerLead::Model(Some(id), None) => format!("{} / {value}", crate::agent::provider_name(id)),
         _ => value.clone(),
     };
     let description = if current == a11y { current } else { format!("{a11y} · {current}") };
     // With nothing chosen yet, the words on it say what it's for.
-    let named = if value == a11y { crate::tips::when_cut(row().key(key), "value", a11y) } else { row().key(key).help(streamer::plain(&description)) };
+    let named = if value == a11y {
+        crate::tips::when_cut(row().key(key), "value", a11y)
+    } else {
+        row().key(key).help(streamer::plain(&description))
+    };
     let mut b = named
         .role("button")
         .label(streamer::plain(&description))
@@ -625,17 +753,23 @@ fn picker_ink(
     b = match lead {
         PickerLead::Model(Some(id), account) => {
             let number = account.map(|(n, _)| n);
-            b.child(crate::shell::account_mark(id, number, theme::ICON_ROW, mc.text_muted, k, mc).shrink_by(0.0).mr(if number.is_some() { 5.0 } else { 0.0 }))
+            b.child(
+                crate::shell::account_mark(id, number, theme::ICON_ROW, mc.text_muted, k, mc)
+                    .shrink_by(0.0)
+                    .mr(if number.is_some() { 5.0 } else { 0.0 }),
+            )
         }
         PickerLead::Context(mark) => b.child(icon(mark, theme::ICON_ROW).color(mc.text_muted).a11y_hidden()),
         PickerLead::Reasoning(glyph) => b.child(glyph(if open { mc.text } else { mc.text_muted })),
         _ => b,
     };
     let ink = if open || matches!(lead, PickerLead::Model(..)) { mc.text } else { mc.text_muted };
-    let value = if let PickerLead::Model(provider, _) = lead { shown_model(provider, &value).to_owned() } else { value };
+    let value =
+        if let PickerLead::Model(provider, _) = lead { shown_model(provider, &value).to_owned() } else { value };
     let value = one_line(value).key("value").font(k.ty.ui_compact).color(ink).group_color(mc.text).shrink().min_w(0.0);
     // A longer level name opens up with the pill instead of running over the chevron.
-    let value = if matches!(lead, PickerLead::Reasoning(_)) { row().shrink().min_w(0.0).clip_x().child(value) } else { value };
+    let value =
+        if matches!(lead, PickerLead::Reasoning(_)) { row().shrink().min_w(0.0).clip_x().child(value) } else { value };
     b = b.child(value);
     if open { b.fill(mc.selected) } else { b }
 }
@@ -655,7 +789,9 @@ fn pick_attachments_without_portal(
             match picked {
                 Some(paths) if !paths.is_empty() => s.attach_files(&paths),
                 Some(_) => {}
-                None => s.notify("Couldn’t open the file picker. Install xdg-desktop-portal, zenity or kdialog, then try again."),
+                None => s.notify(
+                    "Couldn’t open the file picker. Install xdg-desktop-portal, zenity or kdialog, then try again.",
+                ),
             }
             s.focus_composer_soon();
         })
@@ -699,10 +835,14 @@ fn write_here(s: &mut Molly, tx: &mut rune::Tx) {
 /// Sends the composer's message and brings the chat to its end, where the message lands.
 fn send_message(s: &mut Molly, tx: &mut rune::Tx, behavior: crate::state::FollowupBehavior) {
     if s.missing_agent(s.active_thread).is_some() {
-        if !s.box_is_empty() { s.find_agent(s.active_thread, true); }
+        if !s.box_is_empty() {
+            s.find_agent(s.active_thread, true);
+        }
         return;
     }
-    if s.draft_protection(s.active_thread).is_none() && expand_command(s) { return; }
+    if s.draft_protection(s.active_thread).is_none() && expand_command(s) {
+        return;
+    }
     if behavior == s.settings.followup_behavior {
         s.submit_composer();
     } else {
@@ -716,13 +856,19 @@ fn send_message(s: &mut Molly, tx: &mut rune::Tx, behavior: crate::state::Follow
 
 /// The same where there's no page to scroll: from the sheet that found an agent for it.
 pub(crate) fn send_written(s: &mut Molly) {
-    if s.draft_protection(s.active_thread).is_some() || !expand_command(s) { s.submit_composer(); }
+    if s.draft_protection(s.active_thread).is_some() || !expand_command(s) {
+        s.submit_composer();
+    }
 }
 
 /// Starts a chat and leaves New chat open, ready for the next one.
 fn send_and_stay(s: &mut Molly) {
-    if s.find_agent(None, false) { return; }
-    if s.draft_protection(None).is_some() || !expand_command(s) { s.submit_and_stay(); }
+    if s.find_agent(None, false) {
+        return;
+    }
+    if s.draft_protection(None).is_some() || !expand_command(s) {
+        s.submit_and_stay();
+    }
 }
 
 /// The send key, and Stop before it while the agent works. With nothing written Stop stands alone.
@@ -730,42 +876,77 @@ fn send_keys(s: &Molly, has_text: bool, k: &Kit, mc: &theme::MollyColors) -> (Op
     let running = s.active_turn_running();
     let id = s.active_thread;
     if let Some(missing) = s.missing_agent(id) {
-        return (None, Some(send_button::find("composer-find-agent", missing, k, mc, move |s| { s.find_agent(id, !s.box_is_empty()); })));
+        return (
+            None,
+            Some(send_button::find("composer-find-agent", missing, k, mc, move |s| {
+                s.find_agent(id, !s.box_is_empty());
+            })),
+        );
     }
     let has_text = has_text || id.is_some_and(|id| super::ask::ticks(s, id));
-    let send = (!running || has_text).then(|| send_button::build("composer-send", send_button::action(s, id, &s.composer.text),
-        send_button::held(s, crate::browser::COMPOSER_KEY, id), s.needs_worktree_project(), send_button::blocker(s, id), has_text, send_button::aside(s, id), k, mc,
-        move |s, tx| {
-            send_button::back_to("composer-send", crate::browser::COMPOSER_KEY, tx);
-            if send_button::held(s, crate::browser::COMPOSER_KEY, s.active_thread) == Some(send_button::Act::StartAndStay) { return send_and_stay(s); }
-            let behavior = send_button::clicked(s, crate::browser::COMPOSER_KEY, s.active_thread);
-            send_message(s, tx, behavior);
-        }));
+    let send = (!running || has_text).then(|| {
+        send_button::build(
+            "composer-send",
+            send_button::action(s, id, &s.composer.text),
+            send_button::held(s, crate::browser::COMPOSER_KEY, id),
+            s.needs_worktree_project(),
+            send_button::blocker(s, id),
+            has_text,
+            send_button::aside(s, id),
+            k,
+            mc,
+            move |s, tx| {
+                send_button::back_to("composer-send", crate::browser::COMPOSER_KEY, tx);
+                if send_button::held(s, crate::browser::COMPOSER_KEY, s.active_thread)
+                    == Some(send_button::Act::StartAndStay)
+                {
+                    return send_and_stay(s);
+                }
+                let behavior = send_button::clicked(s, crate::browser::COMPOSER_KEY, s.active_thread);
+                send_message(s, tx, behavior);
+            },
+        )
+    });
     // Pressed once, it asks the agent to stop. Pressed again, it doesn't wait for it.
     let stopping = s.current_thread().is_some_and(|t| t.stopping);
     let (says, soft) = (if stopping { "Stop now" } else { "Stop the agent" }, has_text || stopping);
-    let stop = running.then(|| row().size(28.0, 28.0).shrink_by(0.0).radius(PILL).center()
-        .key("composer-stop")
-        .role("button")
-        .label(says)
-        .help(format!("{says}{}", s.settings.keys.aside("⌘.")))
-        .focusable(true)
-        .fill(if soft { mc.composer_pill } else { mc.primary_key })
-        .hover(if soft { mc.hover } else { mc.primary_key_hover })
-        .press(if soft { mc.press } else { mc.primary_key_press })
-        .on_press_tx(|s: &mut Molly, tx| {
-            send_button::back_to("composer-stop", crate::browser::COMPOSER_KEY, tx);
-            s.stop_active_turn();
-        })
-        .child(icon(&icons::STOP, theme::ICON_TOOL).color(if soft { mc.text } else { mc.primary_key_fg })));
+    let stop = running.then(|| {
+        row()
+            .size(28.0, 28.0)
+            .shrink_by(0.0)
+            .radius(PILL)
+            .center()
+            .key("composer-stop")
+            .role("button")
+            .label(says)
+            .help(format!("{says}{}", s.settings.keys.aside("⌘.")))
+            .focusable(true)
+            .fill(if soft { mc.composer_pill } else { mc.primary_key })
+            .hover(if soft { mc.hover } else { mc.primary_key_hover })
+            .press(if soft { mc.press } else { mc.primary_key_press })
+            .on_press_tx(|s: &mut Molly, tx| {
+                send_button::back_to("composer-stop", crate::browser::COMPOSER_KEY, tx);
+                s.stop_active_turn();
+            })
+            .child(icon(&icons::STOP, theme::ICON_TOOL).color(if soft { mc.text } else { mc.primary_key_fg }))
+    });
     (stop, send)
 }
 
 /// How many other chats have an agent at work in the project folder a new chat would use.
 fn at_work_here(s: &Molly) -> usize {
     let Some(project) = s.current_project().filter(|_| !s.project_has_no_git_worktree()) else { return 0 };
-    s.threads.iter().filter(|t| !t.archived && t.host.is_none() && !t.in_worktree() && !t.worktree_pending
-        && t.cwd.as_deref() == Some(project.path.as_str()) && s.turn_running(t.id)).count()
+    s.threads
+        .iter()
+        .filter(|t| {
+            !t.archived
+                && t.host.is_none()
+                && !t.in_worktree()
+                && !t.worktree_pending
+                && t.cwd.as_deref() == Some(project.path.as_str())
+                && s.turn_running(t.id)
+        })
+        .count()
 }
 
 /// The words of its switch: what it's for, once others are at work in the folder.
@@ -779,7 +960,9 @@ fn own_copy_words(s: &Molly) -> String {
 }
 
 /// How wide its switch is with these `words`, at most.
-pub(super) fn own_copy_takes(words: &str) -> f32 { words.chars().count() as f32 * 6.1 + 69.5 }
+pub(super) fn own_copy_takes(words: &str) -> f32 {
+    words.chars().count() as f32 * 6.1 + 69.5
+}
 
 /// Whether a new chat gets its own copy: one switch beside its folder. With no room for its `words`
 /// it's the copy's glyph, filled while it's on.
@@ -787,18 +970,33 @@ fn own_copy_switch(s: &Molly, words: Option<String>, k: &Kit, mc: &theme::MollyC
     let on = s.env_mode == EnvMode::Worktree;
     let no_git = !on && s.project_has_no_git_worktree();
     let help = if no_git { "Needs a project with Git" } else { EnvMode::Worktree.description() };
-    let switch = row().key("launch-own-copy").role("switch").label(own_copy_words(s)).checked(on).help(help)
-        .focusable(true).h(28.0).shrink_by(0.0).center().radius(theme::RADIUS_FULL);
+    let switch = row()
+        .key("launch-own-copy")
+        .role("switch")
+        .label(own_copy_words(s))
+        .checked(on)
+        .help(help)
+        .focusable(true)
+        .h(28.0)
+        .shrink_by(0.0)
+        .center()
+        .radius(theme::RADIUS_FULL);
     let ink = if on { mc.text } else { mc.text_muted };
     let switch = if let Some(words) = words {
-        switch.px(theme::GUTTER).gap(theme::GUTTER)
+        switch
+            .px(theme::GUTTER)
+            .gap(theme::GUTTER)
             .child(text(words).font(k.ty.ui_compact).color(ink).group_color(mc.text))
             .child(crate::pages::settings::switch_track("launch-own-copy", on, k, mc))
     } else {
-        switch.w(28.0).fill(if on { mc.selected } else { mc.transparent })
+        switch
+            .w(28.0)
+            .fill(if on { mc.selected } else { mc.transparent })
             .child(icon(&icons::WORKTREE, theme::ICON_ROW).color(ink).group_color(mc.text))
     };
-    if no_git { switch.disabled(true).opacity(0.4) } else {
+    if no_git {
+        switch.disabled(true).opacity(0.4)
+    } else {
         switch.hover(mc.hover).press(mc.press).hover_group_focus().on_press(|s: &mut Molly| {
             s.env_mode = if s.env_mode == EnvMode::Worktree { EnvMode::Local } else { EnvMode::Worktree };
             s.focus_composer_soon();
@@ -844,13 +1042,18 @@ pub(crate) fn pick_attached_folder(tx: &mut rune::Tx) {
 /// Where the open chat works, when only the plus says so: a local chat's folder is already its
 /// project's name in the header. A worktree or another machine is said on the box itself.
 pub(crate) fn quiet_place(s: &Molly) -> Option<String> {
-    s.current_thread().filter(|t| t.host.is_none() && (crate::copy_back::speaks(s) || !t.in_worktree() && t.worktree_branch.is_none())).map(chat_env_label)
+    s.current_thread()
+        .filter(|t| {
+            t.host.is_none() && (crate::copy_back::speaks(s) || !t.in_worktree() && t.worktree_branch.is_none())
+        })
+        .map(chat_env_label)
 }
 
 /// Whether only the plus says what the agent may do: while it asks before everything, nothing can
 /// happen that the box should warn of. Any other choice is said on the box itself.
 pub(crate) fn quiet_permission(s: &Molly) -> bool {
-    may_unasked(s, s.current_thread()) == (Permission::Supervised, false) && s.asks(s.active_thread) == Permission::Supervised
+    may_unasked(s, s.current_thread()) == (Permission::Supervised, false)
+        && s.asks(s.active_thread) == Permission::Supervised
         && s.composer_agent() != Some("pi")
 }
 
@@ -858,7 +1061,10 @@ pub(crate) fn quiet_permission(s: &Molly) -> bool {
 /// only until its turn ends: a turn goes on as it began, also when it's to ask more from now on. One
 /// that began with a plan does too, once the plan is approved.
 fn may_unasked(s: &Molly, t: Option<&crate::thread::Thread>) -> (Permission, bool) {
-    let next = t.map_or_else(|| s.permission_for(s.asks(None), s.composer_model()), |t| s.permission_for(s.asks_in(t), s.thread_model(t)));
+    let next = t.map_or_else(
+        || s.permission_for(s.asks(None), s.composer_model()),
+        |t| s.permission_for(s.asks_in(t), s.thread_model(t)),
+    );
     let now = t.filter(|t| s.agents.is_running(t.id)).and_then(|t| t.turn_access).filter(|(may, _)| *may > next);
     (now.map_or(next, |(may, _)| may), now.is_some())
 }
@@ -871,8 +1077,12 @@ fn may_label((may, this_turn): (Permission, bool)) -> String {
 /// its agent may do without asking, or nothing while it asks first. An agent with modes of its own
 /// says those, as on the open chat: which of them ask isn't Molly's to tell.
 pub(crate) fn acts_unasked(s: &Molly, t: Option<&crate::thread::Thread>) -> Option<String> {
-    if t.is_some_and(|t| t.host.is_some()) { return None; }
-    if let Some(mode) = t.filter(|t| !crate::agent::composer_drives_mode(&t.provider)).and_then(|t| t.control(ControlKind::Mode)) {
+    if t.is_some_and(|t| t.host.is_some()) {
+        return None;
+    }
+    if let Some(mode) =
+        t.filter(|t| !crate::agent::composer_drives_mode(&t.provider)).and_then(|t| t.control(ControlKind::Mode))
+    {
         return Some(mode.current_name().to_owned());
     }
     let may = may_unasked(s, t);
@@ -894,8 +1104,13 @@ const PLACE_LEAST: f32 = 80.0;
 /// narrower as the box's corners are round, so the two edges meet on the straight.
 pub(super) fn place_strip(s: &Molly, place: El, launch: bool, dark: bool, mc: &theme::MollyColors) -> El {
     let r = theme::RADIUS_OVERLAY;
-    let strip = row().key("composer-place").w_full().h(STRIP_H).px(6.0).center_y().corners([r, r, 0.0, 0.0]).child(place);
-    let strip = if launch { crate::backdrop::frosted(s, strip, dark, mc.card_panel, mc.text_muted) } else { strip.fill(mc.card_panel) };
+    let strip =
+        row().key("composer-place").w_full().h(STRIP_H).px(6.0).center_y().corners([r, r, 0.0, 0.0]).child(place);
+    let strip = if launch {
+        crate::backdrop::frosted(s, strip, dark, mc.card_panel, mc.text_muted)
+    } else {
+        strip.fill(mc.card_panel)
+    };
     col().w_full().px(theme::RADIUS_TRAY).child(strip)
 }
 
@@ -910,16 +1125,43 @@ pub(super) fn shelf(place: &str, drawer: Option<El>, lines: Vec<El>, k: &Kit, mc
     // what it has grown over. One line turns into a question and back in one piece, and with
     // nothing left to say it folds behind the box.
     let height = if lines.is_empty() { 0.0 } else { rune::memo::layout_size(&key).map_or(STRIP_H, |[_, h]| h) };
-    let lines = (!lines.is_empty()).then(|| col().key(key).padding(4.0).pb(r + 4.0).gap(4.0).frame_motion(rune::Anim::INSTANT)
-        .pin(Some(0.0), None, Some(0.0), Some(0.0)).children(lines));
-    let foot = rune::el().key("composer-shelf-foot").w_full().h(0.0).frame_motion(rune::Anim::INSTANT)
-        .child(rune::el().key("composer-shelf-plate").pin(Some(0.0), None, Some(0.0), Some(0.0)).h(height)
-            .corners([r, r, 0.0, 0.0]).fill(mc.card_panel).clip_rounded(r).children(lines));
+    let lines = (!lines.is_empty()).then(|| {
+        col()
+            .key(key)
+            .padding(4.0)
+            .pb(r + 4.0)
+            .gap(4.0)
+            .frame_motion(rune::Anim::INSTANT)
+            .pin(Some(0.0), None, Some(0.0), Some(0.0))
+            .children(lines)
+    });
+    let foot = rune::el().key("composer-shelf-foot").w_full().h(0.0).frame_motion(rune::Anim::INSTANT).child(
+        rune::el()
+            .key("composer-shelf-plate")
+            .pin(Some(0.0), None, Some(0.0), Some(0.0))
+            .h(height)
+            .corners([r, r, 0.0, 0.0])
+            .fill(mc.card_panel)
+            .clip_rounded(r)
+            .children(lines),
+    );
     let room = rune::el().key("composer-shelf-room").w_full().h(height.max(r)).frame_motion(rune::Anim::INSTANT);
-    let shelf = col().key("composer-shelf").w_full().px(theme::RADIUS_TRAY).motion(k.motion.control).children(drawer).child(room).child(foot);
-    col().key("composer-lines").w_full().mb(-theme::GUTTER - r).animated_changes()
+    let shelf = col()
+        .key("composer-shelf")
+        .w_full()
+        .px(theme::RADIUS_TRAY)
+        .motion(k.motion.control)
+        .children(drawer)
+        .child(room)
+        .child(foot);
+    col()
+        .key("composer-lines")
+        .w_full()
+        .mb(-theme::GUTTER - r)
+        .animated_changes()
         // Its place lands with the box under it, whatever opens over it.
-        .frame_motion(rune::Anim::INSTANT).child(shelf)
+        .frame_motion(rune::Anim::INSTANT)
+        .child(shelf)
 }
 
 /// How much taller the box is for the lines of `place`'s shelf, as last laid out.
@@ -932,52 +1174,100 @@ pub(super) fn shelf_rise(place: &str) -> f32 {
 /// others.
 fn draft_keys(s: &Molly, all: bool, protected: bool, k: &Kit, mc: &theme::MollyColors) -> Option<El> {
     let (at, of) = s.draft_place();
-    if of < 2 { return None; }
+    if of < 2 {
+        return None;
+    }
     let key = |key: &'static str, glyph: &'static rune::Icon, name: &'static str, keys: &str| {
-        row().key(key).role("button").label(name).help(name).help_keys(s.settings.keys.caps(keys))
-            .focusable(true).size(28.0, 28.0).shrink_by(0.0).center().radius(theme::RADIUS_ROW)
-            .hover(mc.hover).press(mc.press)
+        row()
+            .key(key)
+            .role("button")
+            .label(name)
+            .help(name)
+            .help_keys(s.settings.keys.caps(keys))
+            .focusable(true)
+            .size(28.0, 28.0)
+            .shrink_by(0.0)
+            .center()
+            .radius(theme::RADIUS_ROW)
+            .hover(mc.hover)
+            .press(mc.press)
             .child(icon(glyph, theme::ICON_ROW).color(mc.text_muted).group_color(mc.text))
             .hover_group_focus()
     };
     let open = s.overlay == Some(Overlay::ComposerMenu(ComposerMenuKind::Drafts));
     // Room for "13/13" from the first of 13, so the keys beside it stay under the pointer.
     let count_w = 14.0 + 17.0 * of.to_string().len() as f32;
-    let count = row().key("composer-drafts").role("button").label(format!("Draft {at} of {of}")).help("All drafts")
-        .expanded(open).focusable(true).h(28.0).min_w(count_w).px(4.0).shrink_by(0.0).center().radius(theme::RADIUS_ROW)
-        .fill(if open { mc.selected } else { mc.transparent }).hover(mc.hover).press(mc.press)
+    let count = row()
+        .key("composer-drafts")
+        .role("button")
+        .label(format!("Draft {at} of {of}"))
+        .help("All drafts")
+        .expanded(open)
+        .focusable(true)
+        .h(28.0)
+        .min_w(count_w)
+        .px(4.0)
+        .shrink_by(0.0)
+        .center()
+        .radius(theme::RADIUS_ROW)
+        .fill(if open { mc.selected } else { mc.transparent })
+        .hover(mc.hover)
+        .press(mc.press)
         .on_press(move |s: &mut Molly, tx: &mut rune::Tx| {
             s.toggle_overlay(Overlay::ComposerMenu(ComposerMenuKind::Drafts));
             tx.scroll_center_unless_visible_in_instant("drafts-list", format!("draft-{}", at - 1));
         })
-        .child(rune::text(format!("{at}/{of}")).font(k.ty.ui_compact).font_features([(*b"tnum", 1)]).color(if open { mc.text } else { mc.text_muted }));
-    let keys = row().key("draft-keys").role("group").label("Drafts").shrink_by(0.0).center_y()
-        .child(key("draft-previous", &icons::CHEVRON_LEFT, "Previous draft", "⌥⌘[").on_press(|s: &mut Molly| s.step_draft(false)))
+        .child(rune::text(format!("{at}/{of}")).font(k.ty.ui_compact).font_features([(*b"tnum", 1)]).color(if open {
+            mc.text
+        } else {
+            mc.text_muted
+        }));
+    let keys = row()
+        .key("draft-keys")
+        .role("group")
+        .label("Drafts")
+        .shrink_by(0.0)
+        .center_y()
+        .child(
+            key("draft-previous", &icons::CHEVRON_LEFT, "Previous draft", "⌥⌘[")
+                .on_press(|s: &mut Molly| s.step_draft(false)),
+        )
         .child(count)
-        .child(key("draft-next", &icons::CHEVRON_RIGHT, "Next draft", "⌥⌘]").on_press(|s: &mut Molly| s.step_draft(true)));
-    if !all || protected { return Some(keys); }
+        .child(
+            key("draft-next", &icons::CHEVRON_RIGHT, "Next draft", "⌥⌘]").on_press(|s: &mut Molly| s.step_draft(true)),
+        );
+    if !all || protected {
+        return Some(keys);
+    }
     // An empty box is a new draft already, and has nothing for the board.
     let written = !s.box_is_empty();
     let about = |el: El, on: fn(&mut Molly)| if written { el.on_press(on) } else { el.disabled(true).opacity(0.4) };
-    Some(keys
-        .child(about(key("draft-new", &icons::PLUS, "New draft", "⌥⌘N").ml(theme::GUTTER / 2.0), Molly::new_draft))
-        .child(about(key("draft-to-board", &icons::BOARD, "Save to board", ""), Molly::save_draft_to_board))
-        .child(key("draft-delete", &icons::TRASH, "Delete draft", "").on_press(Molly::delete_draft)))
+    Some(
+        keys.child(about(key("draft-new", &icons::PLUS, "New draft", "⌥⌘N").ml(theme::GUTTER / 2.0), Molly::new_draft))
+            .child(about(key("draft-to-board", &icons::BOARD, "Save to board", ""), Molly::save_draft_to_board))
+            .child(key("draft-delete", &icons::TRASH, "Delete draft", "").on_press(Molly::delete_draft)),
+    )
 }
 
 /// On a board the box is one line until it's written in: the plus, the words, what they're about,
 /// what the agent may do without asking and the send key. The plus and the send key stand where the
 /// whole box has them. The board is what's looked at there.
 fn at_rest(s: &Molly) -> bool {
-    s.board_showing() && s.box_is_empty() && !s.composer_drop_hover && s.draft_place().1 == 1
+    s.board_showing()
+        && s.box_is_empty()
+        && !s.composer_drop_hover
+        && s.draft_place().1 == 1
         && s.boards.get(&s.board_key()).is_none_or(|ui| !ui.held)
-        && s.draft_protection(s.active_thread).is_none() && !s.composer_signed_out()
+        && s.draft_protection(s.active_thread).is_none()
+        && !s.composer_signed_out()
         && !matches!(s.overlay, Some(Overlay::ComposerMenu(kind)) if !matches!(kind, ComposerMenuKind::Permission | ComposerMenuKind::Mode))
         && (s.active_thread.is_some() || s.providers.iter().any(|p| p.enabled))
 }
 
 /// How far in from the box's own edge the words in it start.
-pub(crate) fn words_in(s: &Molly) -> f32 { 2.0 * theme::GUTTER + if at_rest(s) { BESIDE_ADD } else { theme::TRAY_INSET } }
+pub(crate) fn words_in(s: &Molly) -> f32 {
+    2.0 * theme::GUTTER + if at_rest(s) { BESIDE_ADD } else { theme::TRAY_INSET }
+}
 
 /// The plus in that line, with the room before it.
 const BESIDE_ADD: f32 = theme::GUTTER + 28.0;
@@ -998,7 +1288,8 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     let width = width.min(limit);
     let wide = width >= theme::CHAT_COMFORT_W;
     // OpenCode's Plan and Build are Molly's own Chat/Plan toggle; its permission is Molly's.
-    let mode_control = thread.filter(|t| !crate::agent::composer_drives_mode(&t.provider)).and_then(|t| t.control(ControlKind::Mode));
+    let mode_control =
+        thread.filter(|t| !crate::agent::composer_drives_mode(&t.provider)).and_then(|t| t.control(ControlKind::Mode));
     let model_control = thread.and_then(|t| t.control(ControlKind::Model));
 
     let at_rest = at_rest(s);
@@ -1006,49 +1297,85 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     let away = s.chat_away(s.active_thread).map(crate::project_folders::Away::ask);
     let missing = s.missing_agent(s.active_thread);
     let nobody = || missing.and_then(|missing| missing.ask(true));
-    let placeholder = s.draft_protection(s.active_thread).or(away).map(str::to_owned).or_else(nobody).unwrap_or_else(|| match (s.active_thread, s.mode) {
-        (Some(id), _) if s.remote_blocked(id) => "Reconnect to send your draft",
-        (Some(_), _) if thread.is_some_and(|t| t.host.is_some() && t.items.is_empty()) => "Describe a task for this machine",
-        // Beside what it's about, on one line, there's room for half of it.
-        _ if crate::board::input::about(s).is_some() => if at_rest { ASKS } else { "Ask about this, or say what to change" },
-        (None, InteractionMode::Plan) => "What would you like to plan?",
-        // The commands are the agent's, and no news for someone's first message.
-        (None, _) if missing.is_some() || s.threads.is_empty() => "Ask anything",
-        (None, InteractionMode::Chat) if wide && s.current_project().is_some() => "Ask anything, / for commands, @ for files",
-        (None, InteractionMode::Chat) if wide => "Ask anything, / for commands",
-        (None, InteractionMode::Chat) => "Ask anything",
-        (Some(id), _) => super::ask::placeholder(s, id).unwrap_or("Send a follow-up"),
-    }.to_owned());
+    let placeholder =
+        s.draft_protection(s.active_thread).or(away).map(str::to_owned).or_else(nobody).unwrap_or_else(|| {
+            match (s.active_thread, s.mode) {
+                (Some(id), _) if s.remote_blocked(id) => "Reconnect to send your draft",
+                (Some(_), _) if thread.is_some_and(|t| t.host.is_some() && t.items.is_empty()) => {
+                    "Describe a task for this machine"
+                }
+                // Beside what it's about, on one line, there's room for half of it.
+                _ if crate::board::input::about(s).is_some() => {
+                    if at_rest {
+                        ASKS
+                    } else {
+                        "Ask about this, or say what to change"
+                    }
+                }
+                (None, InteractionMode::Plan) => "What would you like to plan?",
+                // The commands are the agent's, and no news for someone's first message.
+                (None, _) if missing.is_some() || s.threads.is_empty() => "Ask anything",
+                (None, InteractionMode::Chat) if wide && s.current_project().is_some() => {
+                    "Ask anything, / for commands, @ for files"
+                }
+                (None, InteractionMode::Chat) if wide => "Ask anything, / for commands",
+                (None, InteractionMode::Chat) => "Ask anything",
+                (Some(id), _) => super::ask::placeholder(s, id).unwrap_or("Send a follow-up"),
+            }
+            .to_owned()
+        });
 
     let selection = picker.and_then(|p| p.selection.as_ref());
     let list = selection.map(|item| item.list);
-    let editor = crate::draft_markdown::apply(TextArea::new(&s.composer), &s.composer, s.settings.rich_text_composer, &mc)
-        .plain()
-        .return_inserts_newline(s.settings.send_shortcut == crate::state::SendShortcut::CmdEnterSends)
-        .label("Message")
-        .auto_grow(match s.viewport.get().1 { _ if at_rest => 1, h if h < SHORT => 1, _ if launch => LAUNCH_LINES, _ => 2 }, most_lines(s))
-        // A long message shows that it goes on past the edge.
-        .scroll_edge_fade(2.0 * theme::GUTTER)
-        .width(None)
-        .placeholder(placeholder)
-        .on_edit(|s: &mut Molly| &mut s.composer)
-        .on_change(move |s: &mut Molly, tx| {
-            written(s);
-            if let Some(list) = list { tx.scroll_to_instant(list, 0.0, 0.0); }
-            // A number shows the answer it picks, however far down the list that is.
-            if let Some(answer) = super::ask::reached(s) { tx.scroll_into_view(answer); }
-        })
-        .on_input_paste(|s: &mut Molly, content: &rune::ClipboardContent, _| s.paste_into_composer(content))
-        .on_submit(|s, tx| send_message(s, tx, s.settings.followup_behavior));
+    let editor =
+        crate::draft_markdown::apply(TextArea::new(&s.composer), &s.composer, s.settings.rich_text_composer, &mc)
+            .plain()
+            .return_inserts_newline(s.settings.send_shortcut == crate::state::SendShortcut::CmdEnterSends)
+            .label("Message")
+            .auto_grow(
+                match s.viewport.get().1 {
+                    _ if at_rest => 1,
+                    h if h < SHORT => 1,
+                    _ if launch => LAUNCH_LINES,
+                    _ => 2,
+                },
+                most_lines(s),
+            )
+            // A long message shows that it goes on past the edge.
+            .scroll_edge_fade(2.0 * theme::GUTTER)
+            .width(None)
+            .placeholder(placeholder)
+            .on_edit(|s: &mut Molly| &mut s.composer)
+            .on_change(move |s: &mut Molly, tx| {
+                written(s);
+                if let Some(list) = list {
+                    tx.scroll_to_instant(list, 0.0, 0.0);
+                }
+                // A number shows the answer it picks, however far down the list that is.
+                if let Some(answer) = super::ask::reached(s) {
+                    tx.scroll_into_view(answer);
+                }
+            })
+            .on_input_paste(|s: &mut Molly, content: &rune::ClipboardContent, _| s.paste_into_composer(content))
+            .on_submit(|s, tx| send_message(s, tx, s.settings.followup_behavior));
     let editor = if let Some(item) = selection {
         let choose = if item.multiple { "Use the arrow keys to choose. " } else { "" };
-        editor.description(streamer::plain(&format!("{} selected. {choose}Return to insert or Escape to dismiss.", item.label)))
-    } else { editor };
-    let editor = editor.build(k).key(crate::browser::COMPOSER_KEY)
-        .on_focus_within_change(|s: &mut Molly, focused, tx| s.tabbed_to_box = focused && s.tab_pressed && tx.focus_visible());
+        editor.description(streamer::plain(&format!(
+            "{} selected. {choose}Return to insert or Escape to dismiss.",
+            item.label
+        )))
+    } else {
+        editor
+    };
+    let editor =
+        editor.build(k).key(crate::browser::COMPOSER_KEY).on_focus_within_change(|s: &mut Molly, focused, tx| {
+            s.tabbed_to_box = focused && s.tab_pressed && tx.focus_visible()
+        });
     let editor = if let Some(item) = selection {
         editor.controls(format!("{}-rows", item.list)).active_descendant(&item.key)
-    } else { editor };
+    } else {
+        editor
+    };
 
     let add_open = s.overlay == Some(Overlay::ComposerMenu(ComposerMenuKind::Add));
     let add = row()
@@ -1074,12 +1401,15 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     // own Plan is a pill while it's on, and waits behind the plus otherwise.
     let is_plan = s.mode == InteractionMode::Plan;
     let mode_open = s.overlay == Some(Overlay::ComposerMenu(ComposerMenuKind::Mode));
-    let mode_picker = mode_control.map(|m| picker_ink("composer-mode", "Choose mode", PickerLead::Mode, m.current_name().to_owned(), mode_open, k, &mc)
-        .radius(PILL).px(theme::GUTTER)
-        .children(wide.then(|| icon(&icons::CHEVRON_DOWN, theme::ICON_DETAIL).color(mc.text_quiet).a11y_hidden()))
-        .max_w(140.0)
-        .shrink_by(0.0)
-        .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::ComposerMenu(ComposerMenuKind::Mode))));
+    let mode_picker = mode_control.map(|m| {
+        picker_ink("composer-mode", "Choose mode", PickerLead::Mode, m.current_name().to_owned(), mode_open, k, &mc)
+            .radius(PILL)
+            .px(theme::GUTTER)
+            .children(wide.then(|| icon(&icons::CHEVRON_DOWN, theme::ICON_DETAIL).color(mc.text_quiet).a11y_hidden()))
+            .max_w(140.0)
+            .shrink_by(0.0)
+            .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::ComposerMenu(ComposerMenuKind::Mode)))
+    });
 
     // ACP agents expose their own model and reasoning settings; others use Molly's. (Same
     // test as the picker, so the label always describes what the picker changes.)
@@ -1090,7 +1420,10 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     } else if agent_settings {
         let provider = s.composer_agent();
         let model = model_control
-            .map(|m| crate::agent::models::short_name(thread.map_or("", |t| t.provider.as_str()), m.current_name()).to_owned())
+            .map(|m| {
+                crate::agent::models::short_name(thread.map_or("", |t| t.provider.as_str()), m.current_name())
+                    .to_owned()
+            })
             .unwrap_or_else(|| "Default model".to_owned());
         (provider, model)
     } else {
@@ -1108,11 +1441,16 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     let beside = MARKS + if thread.is_some() { 32.0 } else { 0.0 } + if quiet_place(s).is_none() { 32.0 } else { 0.0 };
     // An agent's own mode stands in the same place and says the same thing.
     let mode_said = mode_control.map(|m| (m.current_name().chars().count() as f32 * 6.8 + 34.0).min(140.0));
-    let permission_takes = mode_said.unwrap_or(if says_permission { may_label(may_unasked(s, thread)).chars().count() as f32 * 6.8 + 34.0 } else { 0.0 });
+    let permission_takes = mode_said.unwrap_or(if says_permission {
+        may_label(may_unasked(s, thread)).chars().count() as f32 * 6.8 + 34.0
+    } else {
+        0.0
+    });
     let own_line = !at_rest && permission_takes > 0.0 && width < beside + permission_takes;
     let pills = On::all(s, mode_control.is_some(), agent_settings);
     // The model gives up its width; the short reasoning value never does, so it never reads "Hi…".
-    let account = provider.filter(|_| thread.is_none_or(|t| t.host.is_none()))
+    let account = provider
+        .filter(|_| thread.is_none_or(|t| t.host.is_none()))
         .and_then(|p| s.composer_number(p).map(|n| (n, s.account_name(p, n))));
     let lead = PickerLead::Model(provider, account);
     // About how wide the two pickers' own words are, which is what the pills in the middle do without.
@@ -1120,7 +1458,8 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     let model_said = said(shown_model(provider, &model)).min((width * 0.4).max(120.0) - 56.0);
     let picked = model_said + s.reasoning().map_or(-60.0, |r| said(&r.current_name()));
     // The way to an agent stands in send's place, and in the model's too where there are none.
-    let picked = missing.map_or(picked, |missing| said(missing.act()) + if missing == Missing::Any { 0.0 } else { picked });
+    let picked =
+        missing.map_or(picked, |missing| said(missing.act()) + if missing == Missing::Any { 0.0 } else { picked });
     let arrow = || wide.then(|| icon(&icons::CHEVRON_DOWN, theme::ICON_DETAIL).color(mc.text_quiet).a11y_hidden());
     let model_picker = picker_ink("composer-model", "Choose model", lead, model, model_open, k, &mc)
         .children(arrow())
@@ -1139,12 +1478,16 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
         // In the smallest box its glyph says it alone, so the model keeps a name.
         let brief = width < 260.0 + if own_line { 0.0 } else { permission_takes };
         let name = if brief { String::new() } else { r.current_name() };
-        let pill = picker_ink("composer-effort", "Reasoning", PickerLead::Reasoning(&glyph), name, reasoning_open, k, &mc)
-            .gap(if brief { 0.0 } else { 4.0 })
-            .children(arrow())
-            .shrink_by(0.0)
-            .label(label.clone()).help(label).animated_changes().motion(k.motion.control)
-            .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::ComposerMenu(ComposerMenuKind::Reasoning)));
+        let pill =
+            picker_ink("composer-effort", "Reasoning", PickerLead::Reasoning(&glyph), name, reasoning_open, k, &mc)
+                .gap(if brief { 0.0 } else { 4.0 })
+                .children(arrow())
+                .shrink_by(0.0)
+                .label(label.clone())
+                .help(label)
+                .animated_changes()
+                .motion(k.motion.control)
+                .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::ComposerMenu(ComposerMenuKind::Reasoning)));
         // The pill's width follows a longer or shorter name. Its place lands at once in this row,
         // with the rest of the box, so it never trails behind the model's own change.
         row().shrink_by(0.0).child(on_tray(pill, reasoning_open))
@@ -1156,7 +1499,10 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     let env_open = s.overlay == Some(Overlay::ComposerMenu(ComposerMenuKind::Environment));
     let (env_a11y, env_label) = match thread {
         // Its branch is in the tooltip, as it is under the chat's name in the sidebar.
-        Some(t) => ("Chat environment", if t.worktree_branch.is_some() { EnvMode::Worktree.label().to_owned() } else { chat_env_label(t) }),
+        Some(t) => (
+            "Chat environment",
+            if t.worktree_branch.is_some() { EnvMode::Worktree.label().to_owned() } else { chat_env_label(t) },
+        ),
         None => {
             let name = match (s.env_mode, s.current_project()) {
                 (_, Some(p)) => p.name.clone(),
@@ -1176,8 +1522,11 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     } else {
         let says = format!("{env_a11y} · {}", thread.map(chat_env_label).unwrap_or_default());
         let says = streamer::plain(&says).into_owned();
-        picker_ink("composer-env", env_a11y, PickerLead::Context(location), env_label, env_open, k, &mc).label(says.clone()).help(says)
-    }.on_press(|s: &mut Molly| s.toggle_overlay(Overlay::ComposerMenu(ComposerMenuKind::Environment)));
+        picker_ink("composer-env", env_a11y, PickerLead::Context(location), env_label, env_open, k, &mc)
+            .label(says.clone())
+            .help(says)
+    }
+    .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::ComposerMenu(ComposerMenuKind::Environment)));
 
     let perm_open = s.overlay == Some(Overlay::ComposerMenu(ComposerMenuKind::Permission));
     let (permission, this_turn) = may_unasked(s, thread);
@@ -1195,9 +1544,20 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     let permission_picker = says_permission.then(|| {
         // It may act without asking, so it's said in words however narrow the box: the model's
         // name gives way first, and then the words have a line to themselves.
-        picker_ink("permission", "Choose permission mode", PickerLead::Context(permission_icon), perm_label.clone(), perm_open, k, &mc)
-            .px(theme::GUTTER).max_w(220.0).radius(PILL).shrink_by(0.0)
-            .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::ComposerMenu(ComposerMenuKind::Permission)))
+        picker_ink(
+            "permission",
+            "Choose permission mode",
+            PickerLead::Context(permission_icon),
+            perm_label.clone(),
+            perm_open,
+            k,
+            &mc,
+        )
+        .px(theme::GUTTER)
+        .max_w(220.0)
+        .radius(PILL)
+        .shrink_by(0.0)
+        .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::ComposerMenu(ComposerMenuKind::Permission)))
     });
 
     let id = s.active_thread;
@@ -1205,7 +1565,11 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     // A new chat's controls come in one after another at the end of setup.
     let come = |el: El| if launch { arrival::come(s, Part::Control, el) } else { el };
     // The words the send key grows reach over Stop and the pill beside it.
-    let says = send.is_some() && has_text && missing.is_none() && send_button::blocker(s, id).is_none() && !s.needs_worktree_project()
+    let says = send.is_some()
+        && has_text
+        && missing.is_none()
+        && send_button::blocker(s, id).is_none()
+        && !s.needs_worktree_project()
         && send_button::held(s, crate::browser::COMPOSER_KEY, id).is_some();
     let cover = |el: El, on: bool| send_button::covered(el, says && on, k);
     let remote = thread.filter(|t| t.host.is_some());
@@ -1215,7 +1579,11 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     let execution = if let Some(t) = remote {
         execution
             .child(one_line(crate::agent::provider_name(&t.provider)).font(k.ty.ui).color(mc.text).min_w(0.0).shrink())
-            .child(text(if t.provider == "pi" { " · Read only" } else { " · Asks first" }).font(k.ty.ui).color(mc.text_muted))
+            .child(
+                text(if t.provider == "pi" { " · Read only" } else { " · Asks first" })
+                    .font(k.ty.ui)
+                    .color(mc.text_muted),
+            )
     } else if missing == Some(Missing::Any) {
         // Nobody's models to choose from.
         execution
@@ -1227,29 +1595,50 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     // worktree or another machine because the header doesn't say. A local chat's is one click away,
     // behind the plus. A narrow box keeps its glyph, whose tooltip says the rest.
     let place = if let Some(t) = remote {
-        let where_ = s.hosts.iter().find(|h| Some(&h.id) == t.host.as_ref())
+        let where_ = s
+            .hosts
+            .iter()
+            .find(|h| Some(&h.id) == t.host.as_ref())
             .map(|h| format!("{} · {}", h.name, h.endpoint.as_ref().map_or("Pair again", |e| e.folder.as_str())))
             .unwrap_or_else(|| "Machine no longer paired".into());
-        Some(crate::overlays::dialogs::quiet_shell("host-location", "Open paired machines", &mc)
-            .on_press(|s: &mut Molly| s.open_settings(crate::state::SettingsSection::Providers))
-            .fill(mc.transparent).hover(mc.hover).press(mc.press).help(streamer::plain(&where_))
-            .child(icon(&icons::SERVER, theme::ICON_ROW).color(mc.text_muted))
-            .children(wide.then(|| text(where_).font(k.ty.ui_compact).color(mc.text_muted).truncate_middle().min_w(0.0).shrink())))
+        Some(
+            crate::overlays::dialogs::quiet_shell("host-location", "Open paired machines", &mc)
+                .on_press(|s: &mut Molly| s.open_settings(crate::state::SettingsSection::Providers))
+                .fill(mc.transparent)
+                .hover(mc.hover)
+                .press(mc.press)
+                .help(streamer::plain(&where_))
+                .child(icon(&icons::SERVER, theme::ICON_ROW).color(mc.text_muted))
+                .children(wide.then(|| {
+                    text(where_).font(k.ty.ui_compact).color(mc.text_muted).truncate_middle().min_w(0.0).shrink()
+                })),
+        )
     } else {
         quiet_place(s).is_none().then_some(env_picker)
     };
     let protected = s.draft_protection(id).is_some();
-    let (permission_line, mode_picker, permission_picker) = if own_line && !protected { (mode_picker.or(permission_picker), None, None) } else { (None, mode_picker, permission_picker) };
+    let (permission_line, mode_picker, permission_picker) = if own_line && !protected {
+        (mode_picker.or(permission_picker), None, None)
+    } else {
+        (None, mode_picker, permission_picker)
+    };
     // What the permission takes at its longest, so choosing another never moves what's beside it.
     // While the agent asks first there's nothing to say, and nothing to keep room for.
-    let permission_said = if permission_picker.is_none() { 205.0 } else if width >= ROOMY { 309.0 } else { 237.0 + said(&perm_label) };
+    let permission_said = if permission_picker.is_none() {
+        205.0
+    } else if width >= ROOMY {
+        309.0
+    } else {
+        237.0 + said(&perm_label)
+    };
     let room = width - picked - permission_said - pills.iter().map(|on| on.width(s, k)).sum::<f32>();
     // The home folder has nothing to copy, but a switch that's on can always be turned off. Agents in
     // one folder edit the same files, so it says how many are at work there while there's room.
     let offers_copy = launch && !protected && (s.env_mode == EnvMode::Worktree || s.current_project().is_some());
     let own_copy = offers_copy.then(|| {
         // Without room for its own words it keeps its glyph, so it never cuts the project's name short.
-        let words = [own_copy_words(s), EnvMode::Worktree.label().to_owned()].into_iter()
+        let words = [own_copy_words(s), EnvMode::Worktree.label().to_owned()]
+            .into_iter()
             .find(|words| wide && room - own_copy_takes(words) >= PLACE_LEAST.max(place_wants));
         (words.as_ref().map_or(32.0, |words| own_copy_takes(words)), own_copy_switch(s, words, k, &mc))
     });
@@ -1267,7 +1656,13 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
         None => (place, place_w),
     };
     let place_said = own_said + place_w.map_or(0.0, |w| w + 4.0);
-    let toolbar = row().key("composer-controls").w_full().h(28.0 + 2.0 * theme::GUTTER).px(theme::GUTTER - theme::TRAY_INSET).center_y().gap(4.0);
+    let toolbar = row()
+        .key("composer-controls")
+        .w_full()
+        .h(28.0 + 2.0 * theme::GUTTER)
+        .px(theme::GUTTER - theme::TRAY_INSET)
+        .center_y()
+        .gap(4.0);
     // An agent that may act without asking is never a surprise, so the line says it. An agent's own
     // modes are its own words, and which of them ask isn't Molly's to tell.
     let may = mode_control.is_some() || remote.is_none() && !read_only && permission != Permission::Supervised;
@@ -1276,20 +1671,35 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     let may_w = may_w + missing.map_or(0.0, |missing| (said(missing.act()) + 20.0 - 28.0).max(0.0));
     // What it's about leaves "Ask about this" room on the line, or those words break.
     let asks = rune::text::advance(ASKS, k.ty.body).ceil() + 2.0 * (theme::GUTTER + 28.0) + 5.0 * theme::GUTTER + may_w;
-    let about_most = (ABOUT_LEAST + width - asks - pills.iter().map(|on| on.width(s, k) + 4.0).sum::<f32>()).clamp(ABOUT_LEAST, ABOUT_W);
+    let about_most = (ABOUT_LEAST + width - asks - pills.iter().map(|on| on.width(s, k) + 4.0).sum::<f32>())
+        .clamp(ABOUT_LEAST, ABOUT_W);
     // How much of the line what's on takes there, before the send key.
-    let on_line = if wide { pills.iter().map(|on| on.width(s, k) + (on.about(s, k).min(about_most) - ABOUT_LEAST).max(0.0) + 4.0).sum() } else { 32.0 * pills.len() as f32 };
+    let on_line = if wide {
+        pills.iter().map(|on| on.width(s, k) + (on.about(s, k).min(about_most) - ABOUT_LEAST).max(0.0) + 4.0).sum()
+    } else {
+        32.0 * pills.len() as f32
+    };
     let on_line = on_line + may_w;
     let toolbar = if at_rest {
-        toolbar.children(remote.is_none().then_some(add)).child(rune::el().grow(1.0))
-            .children((!pills.is_empty()).then(|| piece(row().key("composer-on-line").shrink_by(0.0).gap(4.0).center_y()
-                .children(pills.into_iter().map(|on| on_pill(s, on, false, wide.then_some(about_most), k, &mc))))))
+        toolbar
+            .children(remote.is_none().then_some(add))
+            .child(rune::el().grow(1.0))
+            .children((!pills.is_empty()).then(|| {
+                piece(
+                    row().key("composer-on-line").shrink_by(0.0).gap(4.0).center_y().children(
+                        pills.into_iter().map(|on| on_pill(s, on, false, wide.then_some(about_most), k, &mc)),
+                    ),
+                )
+            }))
             .children(mode_picker.or(permission_picker).filter(|_| may).map(piece))
     } else if protected {
         let unsent = s.unsent_texts().len();
         let copy = (unsent > 0).then(|| {
             let label = if unsent == 1 { "Copy draft text" } else { "Copy all drafts" };
-            crate::overlays::dialogs::quiet_copy(s, "copy-draft", label, k, &mc).on_press(|s: &mut Molly| s.copy_unsent_texts()).radius(PILL).tab_always(true)
+            crate::overlays::dialogs::quiet_copy(s, "copy-draft", label, k, &mc)
+                .on_press(|s: &mut Molly| s.copy_unsent_texts())
+                .radius(PILL)
+                .tab_always(true)
         });
         toolbar.justify_end().children(copy)
     } else {
@@ -1301,14 +1711,19 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
         let free = width - picked - permission_said - place_said - pills.iter().map(|on| on.width(s, k)).sum::<f32>();
         // What a message is about takes what's left, before a draft can be kept.
         let words = (free >= 0.0).then(|| (ABOUT_LEAST + free).min(ABOUT_W));
-        let on = row().h_full().px(2.0).gap(4.0).center_y()
-            .children(pills.into_iter().map(|on| {
-                let open = if on == On::Plan { mode_open } else { false };
-                on_pill(s, on, open, words, k, &mc)
-            }));
-        let middle = col().key("composer-pills").grow(1.0).h_full().min_w(if gone { 0.0 } else { 32.0 }).shrink_by(20.0)
+        let on = row().h_full().px(2.0).gap(4.0).center_y().children(pills.into_iter().map(|on| {
+            let open = if on == On::Plan { mode_open } else { false };
+            on_pill(s, on, open, words, k, &mc)
+        }));
+        let middle = col()
+            .key("composer-pills")
+            .grow(1.0)
+            .h_full()
+            .min_w(if gone { 0.0 } else { 32.0 })
+            .shrink_by(20.0)
             .child(if k.motion.control == rune::Spring::NONE { on } else { on.animated_changes() })
-            .scroll_x().scroll_edge_fade(theme::GUTTER);
+            .scroll_x()
+            .scroll_edge_fade(theme::GUTTER);
         // With no agent, what it would work in and may do there is no question yet.
         let someone = missing != Some(Missing::Any);
         let (place, own_copy) = (place.filter(|_| someone), own_copy.filter(|_| someone));
@@ -1316,65 +1731,132 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
         // On a board they come with the keyboard, around the plus and the send key, which stay.
         let add = remote.is_none().then(|| if s.board_showing() { add } else { come(add) });
         let come = |el: El| if s.board_showing() { piece(el) } else { come(el) };
-        toolbar.children(add).children(place.map(come)).children(own_copy.map(|(_, switch)| come(switch))).children(mode_picker.map(come)).children(permission_picker.map(come))
-            .child(piece(middle)).child(come(execution))
+        toolbar
+            .children(add)
+            .children(place.map(come))
+            .children(own_copy.map(|(_, switch)| come(switch)))
+            .children(mode_picker.map(come))
+            .children(permission_picker.map(come))
+            .child(piece(middle))
+            .child(come(execution))
     };
-    let permission_line = permission_line.map(|picker| row().key("composer-permission-line").w_full().h(28.0)
-        .px(theme::GUTTER - theme::TRAY_INSET).center_y().child(come(picker)));
-    let toolbar = toolbar.children(stop.map(|key| cover(key, true))).children(send.map(|el| come(el).key("composer-send-place")));
+    let permission_line = permission_line.map(|picker| {
+        row()
+            .key("composer-permission-line")
+            .w_full()
+            .h(28.0)
+            .px(theme::GUTTER - theme::TRAY_INSET)
+            .center_y()
+            .child(come(picker))
+    });
+    let toolbar =
+        toolbar.children(stop.map(|key| cover(key, true))).children(send.map(|el| come(el).key("composer-send-place")));
 
     // What the box says next comes in once the words that began the chat have left it, or the two
     // would be read through each other.
-    let leaving = s.leaving.is_some() && k.motion.control != rune::Spring::NONE && s.active_thread.is_some_and(|id| s.just_begun(id));
+    let leaving = s.leaving.is_some()
+        && k.motion.control != rune::Spring::NONE
+        && s.active_thread.is_some_and(|id| s.just_begun(id));
     // Never quite nothing: Rune takes the keyboard from what can't be seen at all.
     let words = col().key("composer-words").w_full().opacity(if leaving { 0.02 } else { 1.0 }).child(editor);
-    let draft = col().key("composer-draft").w_full().px(theme::GUTTER).pt(if at_rest { 0.0 } else { theme::GUTTER })
+    let draft = col()
+        .key("composer-draft")
+        .w_full()
+        .px(theme::GUTTER)
+        .pt(if at_rest { 0.0 } else { theme::GUTTER })
         .children(attachments::composer_row(s, k, &mc))
         .child(words);
     // A file over the box says what letting go does, over the words and not among them.
-    let drop = s.composer_drop_hover.then(|| row().key("composer-drop").role("status").label("Drop to attach")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().gap(theme::GUTTER)
-        .radius(theme::RADIUS_WRITING).fill(mc.composer_surface).border(1.0, mc.primary_key)
-        .child(icon(&icons::PAPERCLIP, theme::ICON_TOOL).color(mc.text_muted))
-        .child(text("Drop to attach").font(k.ty.ui).color(mc.text)));
+    let drop = s.composer_drop_hover.then(|| {
+        row()
+            .key("composer-drop")
+            .role("status")
+            .label("Drop to attach")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .center()
+            .gap(theme::GUTTER)
+            .radius(theme::RADIUS_WRITING)
+            .fill(mc.composer_surface)
+            .border(1.0, mc.primary_key)
+            .child(icon(&icons::PAPERCLIP, theme::ICON_TOOL).color(mc.text_muted))
+            .child(text("Drop to attach").font(k.ty.ui).color(mc.text))
+    });
     let writing = col().key("composer-writing").child(draft).children(drop);
     // One editor in one place whatever the box's shape: another would let go of the keyboard.
     let writing = if at_rest {
         // With the keyboard still in it from the last message, a press is what asks for the rest.
-        let press = s.box_folded().then(|| col().key("composer-line").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().cursor(rune::Cursor::Text).on_press_tx(write_here));
+        let press = s.box_folded().then(|| {
+            col()
+                .key("composer-line")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .a11y_hidden()
+                .cursor(rune::Cursor::Text)
+                .on_press_tx(write_here)
+        });
         writing.pin(Some(BESIDE_ADD), Some(0.0), Some(BESIDE_ADD + on_line), Some(0.0)).justify_center().children(press)
-    } else { writing.w_full() };
-    let writing = if launch && has_text { crate::motion::becomes(writing.radius(theme::RADIUS_WRITING), "first-message") } else { writing };
-    let surface = col().key("composer-surface").w_full()
-        .px(theme::TRAY_INSET).pt(if at_rest { 0.0 } else { theme::TRAY_INSET }).radius(theme::RADIUS_TRAY).border(1.0, mc.box_edge)
-        .box_shadow(mc.elevation.box_contact).box_shadow(mc.elevation.box_ambient)
+    } else {
+        writing.w_full()
+    };
+    let writing = if launch && has_text {
+        crate::motion::becomes(writing.radius(theme::RADIUS_WRITING), "first-message")
+    } else {
+        writing
+    };
+    let surface = col()
+        .key("composer-surface")
+        .w_full()
+        .px(theme::TRAY_INSET)
+        .pt(if at_rest { 0.0 } else { theme::TRAY_INSET })
+        .radius(theme::RADIUS_TRAY)
+        .border(1.0, mc.box_edge)
+        .box_shadow(mc.elevation.box_contact)
+        .box_shadow(mc.elevation.box_ambient)
         .focus_visible_within_ring(1.0, -1.0, c.border_focus)
         .focus_within_ring_except("composer-files")
         .focus_within_ring_except("composer-clear-attachments")
         .focus_within_ring_except("composer-controls")
-        .child(writing).children(permission_line).child(toolbar);
+        .child(writing)
+        .children(permission_line)
+        .child(toolbar);
     // A press beside its words and keys writes in it too, and doesn't leave the keyboard elsewhere.
     let surface = surface.on_press_tx(write_here);
-    let surface = if launch { crate::backdrop::frosted(s, surface, dark, mc.composer_tray, mc.text_muted) } else { surface.fill(mc.composer_tray) };
+    let surface = if launch {
+        crate::backdrop::frosted(s, surface, dark, mc.composer_tray, mc.text_muted)
+    } else {
+        surface.fill(mc.composer_tray)
+    };
     // The first message sends the box itself down to the foot of its chat, rather than trading it
     // for another. Beside other chats there's one box for each, so there it stays put.
     // New chat's own is in its place at once: its page scrolls, and would cut the box off on its way.
     let begun = s.active_thread.is_some_and(|id| s.just_begun(id));
-    let surface = if s.split_chats().is_some() || !(launch || begun) { surface } else {
+    let surface = if s.split_chats().is_some() || !(launch || begun) {
+        surface
+    } else {
         let surface = crate::motion::becomes(surface, "message-box");
         if launch { surface.matched_motion(rune::Anim::INSTANT) } else { surface.matched_in_place() }
     };
     let drafts = draft_keys(s, wide, protected, k, &mc);
-    let behind = drafts.map(|drafts| place_strip(s, row().w_full().center_y().justify_end().child(drafts), launch, dark, &mc));
+    let behind =
+        drafts.map(|drafts| place_strip(s, row().w_full().center_y().justify_end().child(drafts), launch, dark, &mc));
     // It rises from behind the box, which holds still.
-    let behind = if k.motion.control == rune::Spring::NONE { behind } else {
-        behind.map(|strip| strip.key("composer-behind").motion(k.motion.control).transition(rune::Transition::offset(0.0, STRIP_H)))
+    let behind = if k.motion.control == rune::Spring::NONE {
+        behind
+    } else {
+        behind.map(|strip| {
+            strip.key("composer-behind").motion(k.motion.control).transition(rune::Transition::offset(0.0, STRIP_H))
+        })
     };
     let behind = col().key(format!("composer-top-{id:?}")).w_full().animated_changes().children(behind);
 
     // Suggestions and attachments must never pass through the editor's hit area. Only a box with
     // nothing in it takes a moment, on its way from one line to all of it and back.
-    let whole = if begun { crate::motion::leaves(col()) } else if grows(s) { col() } else { col().instant_changes() };
+    let whole = if begun {
+        crate::motion::leaves(col())
+    } else if grows(s) {
+        col()
+    } else {
+        col().instant_changes()
+    };
     whole
         .key("composer")
         .w_full()
@@ -1384,7 +1866,9 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
         // second Stop ends the agent's process. It's
         // caught before the field, which would otherwise take Esc to let go of the keyboard.
         .on_key_preview(|s: &mut Molly, ev: &rune::KeyEvent, tx| {
-            if s.composer.is_composing() || s.draft_protection(s.active_thread).is_some() { return false; }
+            if s.composer.is_composing() || s.draft_protection(s.active_thread).is_some() {
+                return false;
+            }
             let plain = !ev.mods.shift && !ev.mods.cmd && !ev.mods.alt && !ev.mods.ctrl;
             // The @ file list and the / command list take the keyboard while they show.
             if plain && mention_key(s, &ev.key, tx) {
@@ -1408,8 +1892,11 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
             // the keys under it, and from an empty message that Tab came to or whose agent waits for an
             // answer, it goes back like anywhere else: without a mouse there is no other way there.
             if ev.key == rune::Key::Tab && ev.mods.shift && !ev.mods.cmd && !ev.mods.alt && !ev.mods.ctrl {
-                let back = s.box_is_empty() && (s.tabbed_to_box || s.current_thread().is_some_and(crate::thread::Thread::has_pending_approval));
-                if !tx.focus_within(crate::browser::COMPOSER_KEY) || back { return false; }
+                let back = s.box_is_empty()
+                    && (s.tabbed_to_box || s.current_thread().is_some_and(crate::thread::Thread::has_pending_approval));
+                if !tx.focus_within(crate::browser::COMPOSER_KEY) || back {
+                    return false;
+                }
                 s.next_mode();
                 return true;
             }
@@ -1436,12 +1923,19 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
 /// two fifths of the page in a short window or pane.
 fn most_lines(s: &Molly) -> usize {
     let page = s.viewport.get().1 - theme::PANE_HEADER_H - 2.0 * theme::GUTTER;
-    let tiles = if s.composer_files.is_empty() && s.composer_context.is_empty() { 0.0 } else { attachments::SIDE + 2.0 * theme::GUTTER };
+    let tiles = if s.composer_files.is_empty() && s.composer_context.is_empty() {
+        0.0
+    } else {
+        attachments::SIDE + 2.0 * theme::GUTTER
+    };
     let lines = move |page: f32| ((page * 0.6 - BARE_H - tiles) / 22.0).clamp(2.0, 8.0) as usize;
     // The page's own height, where a chat has one: a pane of a split is shorter than the window.
     // It's read as lines, so a window on its way to another size builds the box again only when
     // their number changes.
-    (s.current_thread().is_some() && !s.board_showing()).then(|| rune::memo::layout_with("main", move |r| lines(r[3].min(page)))).flatten().unwrap_or_else(|| lines(page))
+    (s.current_thread().is_some() && !s.board_showing())
+        .then(|| rune::memo::layout_with("main", move |r| lines(r[3].min(page))))
+        .flatten()
+        .unwrap_or_else(|| lines(page))
 }
 
 /// The box with no words in it: its controls, and the space around the words.

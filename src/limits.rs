@@ -67,7 +67,8 @@ pub fn is_notice(item: &Item) -> bool {
 
 /// The limit a chat stopped at, while nothing but notices has followed it.
 pub fn standing(t: &Thread) -> Option<usize> {
-    let since = t.items.iter().rposition(|i| !matches!(i, Item::Notice { .. } | Item::Switch { .. })).map_or(0, |i| i + 1);
+    let since =
+        t.items.iter().rposition(|i| !matches!(i, Item::Notice { .. } | Item::Switch { .. })).map_or(0, |i| i + 1);
     t.items[since..].iter().rposition(is_notice).map(|i| since + i)
 }
 
@@ -169,12 +170,13 @@ fn runs(t: &Thread) -> Runs {
 pub fn elsewhere(t: &Thread) -> bool {
     let Some((agent, account, model)) = &t.limit_wait.ran else { return false };
     let now = runs(t);
-    (agent, account) != (&now.0, &now.1) || match (model, &now.2) {
-        (Some(ran), Some(now)) => ran != now,
-        // The agent can say late what it ran. A model chosen here is the chat's own.
-        (None, Some(_)) => t.model.is_some(),
-        _ => false,
-    }
+    (agent, account) != (&now.0, &now.1)
+        || match (model, &now.2) {
+            (Some(ran), Some(now)) => ran != now,
+            // The agent can say late what it ran. A model chosen here is the chat's own.
+            (None, Some(_)) => t.model.is_some(),
+            _ => false,
+        }
 }
 
 impl Wait {
@@ -199,7 +201,8 @@ fn pause_before(tries: u8) -> i64 {
 fn wait_in(text: &str) -> Option<i64> {
     let t = text.to_lowercase();
     let from = ["reset after ", "reset in ", "resets after ", "resets in ", "try again in ", "try again after "]
-        .iter().find_map(|p| t.find(p).map(|i| i + p.len()))?;
+        .iter()
+        .find_map(|p| t.find(p).map(|i| i + p.len()))?;
     let mut rest = &t[from..];
     let mut total = 0i64;
     let mut found = false;
@@ -225,16 +228,28 @@ fn wait_in(text: &str) -> Option<i64> {
 
 /// Whether an agent did anything since the chat's last message.
 fn answered(t: &Thread) -> bool {
-    t.items.iter().rev().take_while(|i| !matches!(i, Item::User { .. }))
+    t.items
+        .iter()
+        .rev()
+        .take_while(|i| !matches!(i, Item::User { .. }))
         .any(|i| !matches!(i, Item::Notice { .. } | Item::Switch { .. }))
 }
 
 /// Folds an agent's limit into its chat: the reset it gave (`resets_at`), or else what it
 /// `said`. With `auto` the chat waits for it; without, Resume at reset offers to, for a reset
 /// still ahead. With none to wait for, the message can go again.
-pub fn on_limit(t: &mut Thread, resets_at: Option<u64>, said: Option<&str>, auto: bool, now: i64, use_24h: bool, zone: &impl Zone) {
+pub fn on_limit(
+    t: &mut Thread,
+    resets_at: Option<u64>,
+    said: Option<&str>,
+    auto: bool,
+    now: i64,
+    use_24h: bool,
+    zone: &impl Zone,
+) {
     t.flush_streams();
-    let at = resets_at.and_then(|a| i64::try_from(epoch_secs(a)).ok())
+    let at = resets_at
+        .and_then(|a| i64::try_from(epoch_secs(a)).ok())
         .or_else(|| said.and_then(wait_in).map(|wait| now.saturating_add(wait)))
         .filter(|&a| a > now);
     let idle = !answered(t);
@@ -243,7 +258,8 @@ pub fn on_limit(t: &mut Thread, resets_at: Option<u64>, said: Option<&str>, auto
     // The reset the agent named has passed, so the limit should go any minute.
     let overdue = tries > 0 && !t.limit_wait.guess;
     t.resume_at = None;
-    t.limit_wait = Wait { tries, step, access: t.turn_access, queue: t.queue_access, ran: Some(runs(t)), ..Wait::default() };
+    t.limit_wait =
+        Wait { tries, step, access: t.turn_access, queue: t.queue_access, ran: Some(runs(t)), ..Wait::default() };
     let text = match (at, said) {
         (None, Some(said)) => said.to_owned(),
         _ => limit_text(at, now, use_24h, zone),
@@ -251,11 +267,17 @@ pub fn on_limit(t: &mut Thread, resets_at: Option<u64>, said: Option<&str>, auto
     let action = Some(at.map_or(NoticeAction::SendAgain, |at| NoticeAction::ResumeAtReset { at }));
     let notice = Item::Notice { text, error: true, action };
     // A try that got nowhere: one notice says so, however many there were.
-    let again = idle && tries > 0 && matches!(t.items.last(), Some(Item::Notice { text, action: None, .. }) if says_limit(text));
-    if again { t.items.pop(); }
+    let again = idle
+        && tries > 0
+        && matches!(t.items.last(), Some(Item::Notice { text, action: None, .. }) if says_limit(text));
+    if again {
+        t.items.pop();
+    }
     t.push(notice);
     if auto && tries < MAX_TRIES {
-        let next = at.unwrap_or_else(|| now.saturating_add(if overdue { 0 } else { HOUR })).max(now.saturating_add(pause_before(tries)));
+        let next = at
+            .unwrap_or_else(|| now.saturating_add(if overdue { 0 } else { HOUR }))
+            .max(now.saturating_add(pause_before(tries)));
         t.limit_wait.auto = true;
         wait(t, t.items.len() - 1, next, at.is_none(), now, use_24h, zone);
     }
@@ -286,7 +308,8 @@ fn settle_notices(t: &mut Thread, offer: bool, now: i64, use_24h: bool, zone: &i
             Some(NoticeAction::CancelResume { at }) => {
                 *text = limit_text((!guess).then_some(at), now, use_24h, zone);
                 *error = true;
-                *action = offer.then_some(if guess { NoticeAction::SendAgain } else { NoticeAction::ResumeAtReset { at } });
+                *action =
+                    offer.then_some(if guess { NoticeAction::SendAgain } else { NoticeAction::ResumeAtReset { at } });
                 changed = true;
             }
             Some(NoticeAction::ResumeAtReset { .. }) if !offer => {
@@ -349,17 +372,30 @@ impl Molly {
     pub fn set_resume_after_limit(&mut self, on: bool) {
         self.settings.resume_after_limit = on;
         if !on {
-            let waits: Vec<usize> = self.threads.iter().filter(|t| t.resume_at.is_some() && t.limit_wait.auto).map(|t| t.id).collect();
-            for id in waits { self.cancel_resume(id); }
+            let waits: Vec<usize> =
+                self.threads.iter().filter(|t| t.resume_at.is_some() && t.limit_wait.auto).map(|t| t.id).collect();
+            for id in waits {
+                self.cancel_resume(id);
+            }
             return;
         }
         let now = clock::now();
-        let stopped: Vec<(usize, Option<i64>)> = self.threads.iter()
-            .filter(|t| !t.archived && t.resume_at.is_none() && !self.turn_running(t.id) && !self.delegated.contains_key(&t.id))
+        let stopped: Vec<(usize, Option<i64>)> = self
+            .threads
+            .iter()
+            .filter(|t| {
+                !t.archived && t.resume_at.is_none() && !self.turn_running(t.id) && !self.delegated.contains_key(&t.id)
+            })
             .filter_map(|t| match t.items.last()? {
-                Item::Notice { action: Some(NoticeAction::ResumeAtReset { at }), .. } if *at > now => Some((t.id, Some(*at))),
+                Item::Notice { action: Some(NoticeAction::ResumeAtReset { at }), .. } if *at > now => {
+                    Some((t.id, Some(*at)))
+                }
                 // An old one says nothing about today.
-                Item::Notice { text, action: Some(NoticeAction::SendAgain), .. } if says_limit(text) && now - (t.updated_at as i64) < DAY => Some((t.id, None)),
+                Item::Notice { text, action: Some(NoticeAction::SendAgain), .. }
+                    if says_limit(text) && now - (t.updated_at as i64) < DAY =>
+                {
+                    Some((t.id, None))
+                }
                 _ => None,
             })
             .collect();
@@ -388,7 +424,9 @@ impl Molly {
 
     /// Whether Molly just opened or the computer just woke. Asked before `resume_tick`, which
     /// notes that it looked.
-    pub fn just_woke(&self, now: i64) -> bool { self.resume_clock.0.is_none_or(|seen| now - seen > AWAY) }
+    pub fn just_woke(&self, now: i64) -> bool {
+        self.resume_clock.0.is_none_or(|seen| now - seen > AWAY)
+    }
 
     /// `resume_due`, unless Molly just opened or the computer just woke: the network and the
     /// list of agents need a moment.
@@ -401,7 +439,9 @@ impl Molly {
         }
         // A clock set back doesn't hold it for longer.
         *hold = (*hold).min(now + SETTLE);
-        if now < *hold { return false; }
+        if now < *hold {
+            return false;
+        }
         self.resume_due(now, zone)
     }
 
@@ -437,7 +477,8 @@ impl Molly {
         };
         let Some(at) = t.resume_at.take() else { return };
         // Going back to an earlier message takes the limit with it, and then nothing waits.
-        let shown = t.items.iter().any(|i| matches!(i, Item::Notice { action: Some(NoticeAction::CancelResume { .. }), .. }));
+        let shown =
+            t.items.iter().any(|i| matches!(i, Item::Notice { action: Some(NoticeAction::CancelResume { .. }), .. }));
         let late = now.saturating_sub(at) > TOO_LATE;
         settle_notices(t, late && !t.archived, now, use_24h, zone);
         let mut wait = std::mem::take(&mut t.limit_wait);
@@ -447,7 +488,8 @@ impl Molly {
         }
         let last = t.items.iter().rposition(|i| matches!(i, Item::User { .. }));
         let queue = wait.queue.take().filter(|_| !t.followups.is_empty());
-        let step = wait.step && t.followups.is_empty() && t.workflow.as_ref().is_some_and(|w| w.phase == Phase::Interrupted);
+        let step =
+            wait.step && t.followups.is_empty() && t.workflow.as_ref().is_some_and(|w| w.phase == Phase::Interrupted);
         t.queue_access = queue;
         match last.filter(|_| !answered(t)) {
             _ if step => self.resume_step(thread_id),
@@ -459,7 +501,9 @@ impl Molly {
             (t.limit_wait.tries, t.limit_wait.guess) = (wait.tries.saturating_add(1), wait.guess);
         }
         // A later try, or one at a time Molly picked, may well be refused: its answer is the news.
-        if wait.tries == 0 && !wait.guess { self.notify_chat(thread_id, RESUMED); }
+        if wait.tries == 0 && !wait.guess {
+            self.notify_chat(thread_id, RESUMED);
+        }
     }
 }
 
@@ -473,7 +517,12 @@ pub fn scene(s: &mut Molly, waiting: bool, light: bool) {
     let now = clock::now();
     let mut t = Thread::new(1, "Port the settings page".into(), None);
     t.provider = "claude".into();
-    t.push(Item::User { text: "Move the remaining settings sections into their own files.".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+    t.push(Item::User {
+        text: "Move the remaining settings sections into their own files.".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
     t.push(Item::Assistant { text: "I split **General** and **Appearance** out. Next is Providers.".into() });
     // A reset a couple of hours out, on a round minute.
     on_limit(&mut t, Some(((now + 2 * 3600) / 600 * 600) as u64), None, false, now, false, &Local);
@@ -492,8 +541,17 @@ pub fn free_scene(s: &mut Molly, light: bool) {
     let t = &mut s.threads[0];
     (t.title, t.provider) = ("Make a page about tea".into(), "opencode".into());
     t.items.clear();
-    t.push(Item::User { text: "Make me a small web page about tea.".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
-    t.push(Item::Notice { text: "Free usage limit reached.".into(), error: true, action: Some(NoticeAction::SendAgain) });
+    t.push(Item::User {
+        text: "Make me a small web page about tea.".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
+    t.push(Item::Notice {
+        text: "Free usage limit reached.".into(),
+        error: true,
+        action: Some(NoticeAction::SendAgain),
+    });
 }
 
 #[cfg(test)]
@@ -528,7 +586,10 @@ mod tests {
         }
 
         fn time(&self, c: Civil) -> i64 {
-            (1_796_083_200 / DAY + i64::from(c.day) - 1) * DAY + i64::from(c.hour) * 3600 + i64::from(c.minute) * 60 + i64::from(c.second)
+            (1_796_083_200 / DAY + i64::from(c.day) - 1) * DAY
+                + i64::from(c.hour) * 3600
+                + i64::from(c.minute) * 60
+                + i64::from(c.second)
         }
     }
 
@@ -563,7 +624,15 @@ mod tests {
     }
 
     fn config() -> SpawnConfig {
-        SpawnConfig { turn: turn(), cwd: "/tmp".into(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() }
+        SpawnConfig {
+            turn: turn(),
+            cwd: "/tmp".into(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        }
     }
 
     fn prompt(seq: u64, text: &str) -> Cmd {
@@ -594,7 +663,9 @@ mod tests {
     fn again(s: &mut Molly, resets_at: Option<i64>, now: i64) {
         let t = &mut s.threads[0];
         // Without an agent the send failed at once; with one, nothing of the sort is there.
-        while !matches!(t.items.last(), Some(Item::Notice { text, .. }) if says_limit(text)) { t.items.pop(); }
+        while !matches!(t.items.last(), Some(Item::Notice { text, .. }) if says_limit(text)) {
+            t.items.pop();
+        }
         on_limit(t, resets_at.map(|at| at as u64), None, true, now, false, &Local);
     }
 
@@ -602,7 +673,9 @@ mod tests {
     fn a_chat_waits_by_itself_and_sends_an_unanswered_message_again() {
         let (mut s, now) = stopped(Some(3600));
         assert_eq!(s.threads[0].resume_at, Some(now + 3600));
-        assert!(matches!(&s.threads[0].items[1], Item::Notice { text, error: false, action: Some(NoticeAction::CancelResume { .. }) } if text.starts_with("Usage limit reached. Resumes")));
+        assert!(
+            matches!(&s.threads[0].items[1], Item::Notice { text, error: false, action: Some(NoticeAction::CancelResume { .. }) } if text.starts_with("Usage limit reached. Resumes"))
+        );
         assert!(s.resume_due(now + 3600 + MARGIN, &Local));
         assert_eq!(users(&s.threads[0]), 1, "the message goes again as it stands, with no second copy");
         assert!(!s.threads[0].items.iter().any(|i| matches!(i, Item::User { text, .. } if text == FOLLOW_UP)));
@@ -629,13 +702,26 @@ mod tests {
             s.resume_now(1);
             let t = &s.threads[0];
             assert_eq!((users(t), t.resume_at), (1, None), "the message goes again as it stands");
-            assert!(!t.items.iter().any(|i| matches!(i, Item::Notice { action: Some(NoticeAction::ResumeAtReset { .. } | NoticeAction::CancelResume { .. }), .. })));
+            assert!(!t.items.iter().any(|i| matches!(
+                i,
+                Item::Notice {
+                    action: Some(NoticeAction::ResumeAtReset { .. } | NoticeAction::CancelResume { .. }),
+                    ..
+                }
+            )));
             assert!(!elsewhere(t), "until the next limit");
 
             // What it ran wasn't known: a model that the agent names later isn't news, one chosen is.
             let mut t = Thread::new(2, "Tea shop".into(), None);
             on_limit(&mut t, None, None, auto, clock::now(), false, &Local);
-            t.controls.push(Control { id: "model".into(), name: "Model".into(), kind: ControlKind::Model, current: "opencode/big-pickle".into(), choices: Vec::new(), boolean: false });
+            t.controls.push(Control {
+                id: "model".into(),
+                name: "Model".into(),
+                kind: ControlKind::Model,
+                current: "opencode/big-pickle".into(),
+                choices: Vec::new(),
+                boolean: false,
+            });
             assert!(!elsewhere(&t));
             t.model = Some("opencode/flint-free".into());
             assert!(elsewhere(&t));
@@ -660,7 +746,10 @@ mod tests {
             at += HOUR + MARGIN;
         }
         assert_eq!(s.threads[0].resume_at, None, "it doesn't try forever");
-        assert!(matches!(s.threads[0].items.last(), Some(Item::Notice { error: true, action: Some(NoticeAction::SendAgain), .. })));
+        assert!(matches!(
+            s.threads[0].items.last(),
+            Some(Item::Notice { error: true, action: Some(NoticeAction::SendAgain), .. })
+        ));
 
         // An answer starts the count over.
         s.threads[0].push(user("And now?"));
@@ -685,18 +774,40 @@ mod tests {
     fn with_no_reset_time_it_tries_every_hour_or_when_the_words_say() {
         let (mut s, now) = stopped(None);
         assert_eq!(s.threads[0].resume_at, Some(now + HOUR));
-        assert!(matches!(&s.threads[0].items[1], Item::Notice { text, .. } if text.starts_with("Usage limit reached. Tries again")));
+        assert!(
+            matches!(&s.threads[0].items[1], Item::Notice { text, .. } if text.starts_with("Usage limit reached. Tries again"))
+        );
         s.cancel_resume(1);
-        assert!(matches!(&s.threads[0].items[1], Item::Notice { text, action: Some(NoticeAction::SendAgain), .. } if text == "Usage limit reached."), "a guess is never shown as the reset");
+        assert!(
+            matches!(&s.threads[0].items[1], Item::Notice { text, action: Some(NoticeAction::SendAgain), .. } if text == "Usage limit reached."),
+            "a guess is never shown as the reset"
+        );
 
         let mut t = Thread::new(1, "Port settings".into(), None);
-        on_limit(&mut t, None, Some("You have exhausted your capacity on this model. Your quota will reset after 1h1m1s."), true, now, false, &Local);
+        on_limit(
+            &mut t,
+            None,
+            Some("You have exhausted your capacity on this model. Your quota will reset after 1h1m1s."),
+            true,
+            now,
+            false,
+            &Local,
+        );
         assert_eq!((t.resume_at, t.limit_wait.guess), (Some(now + 3661), false));
 
         assert_eq!(wait_in("Your quota will reset after 144h24m50s."), Some(144 * HOUR + 24 * 60 + 50));
-        assert_eq!(wait_in("You've hit your usage limit. Try again in 5 days 23 hours 16 minutes."), Some(5 * DAY + 23 * HOUR + 16 * 60));
+        assert_eq!(
+            wait_in("You've hit your usage limit. Try again in 5 days 23 hours 16 minutes."),
+            Some(5 * DAY + 23 * HOUR + 16 * 60)
+        );
         assert_eq!(wait_in("Try again in 1 hour, 5 minutes and 2 seconds"), Some(HOUR + 302));
-        for none in ["Try again at Apr 30th, 2026 11:21 AM.", "Resets 3pm", "try again in a while", "Your quota will reset after", "reset in 99999999999999999999h"] {
+        for none in [
+            "Try again at Apr 30th, 2026 11:21 AM.",
+            "Resets 3pm",
+            "try again in a while",
+            "Your quota will reset after",
+            "reset in 99999999999999999999h",
+        ] {
             assert_eq!(wait_in(none), None, "{none}");
         }
     }
@@ -719,7 +830,11 @@ mod tests {
 
         s.set_resume_after_limit(true);
         let waits = |s: &Molly| s.threads.iter().map(|t| t.resume_at.is_some()).collect::<Vec<_>>();
-        assert_eq!(waits(&s), [true, true, false, false, true], "chats at a limit now, not an old one or an archived one");
+        assert_eq!(
+            waits(&s),
+            [true, true, false, false, true],
+            "chats at a limit now, not an old one or an archived one"
+        );
         s.set_resume_after_limit(false);
         assert_eq!(waits(&s), [false, false, false, false, true], "a wait chosen in its chat stays");
     }
@@ -730,9 +845,15 @@ mod tests {
         s.resume_due(now + 3600 + TOO_LATE + MARGIN, &Local);
         let t = &s.threads[0];
         assert_eq!((t.items.len(), t.resume_at), (2, None));
-        assert!(matches!(&t.items[1], Item::Notice { text, action: Some(NoticeAction::ResumeAtReset { .. }), .. } if text.ends_with("It has reset since.")));
+        assert!(
+            matches!(&t.items[1], Item::Notice { text, action: Some(NoticeAction::ResumeAtReset { .. }), .. } if text.ends_with("It has reset since."))
+        );
         // Resume now goes at the next look.
-        s.threads[0].items[1] = Item::Notice { text: String::new(), error: true, action: Some(NoticeAction::ResumeAtReset { at: now - 30 * DAY }) };
+        s.threads[0].items[1] = Item::Notice {
+            text: String::new(),
+            error: true,
+            action: Some(NoticeAction::ResumeAtReset { at: now - 30 * DAY }),
+        };
         s.resume_at_reset(1, 1);
         assert!(s.resume_due(clock::now(), &Local));
         assert!(s.threads[0].items.len() > 2, "it was sent");
@@ -792,10 +913,16 @@ mod tests {
     fn labels_say_when_the_limit_resets() {
         let now = at(9, 10, 0);
         assert_eq!(limit_text(Some(at(9, 15, 40)), now, false, &Utc), "Usage limit reached. Resets at 3:40 PM.");
-        assert_eq!(limit_text(Some(at(10, 9, 0)), now, false, &Utc), "Usage limit reached. Resets tomorrow at 9:00 AM.");
+        assert_eq!(
+            limit_text(Some(at(10, 9, 0)), now, false, &Utc),
+            "Usage limit reached. Resets tomorrow at 9:00 AM."
+        );
         assert_eq!(limit_text(Some(at(11, 15, 40)), now, true, &Utc), "Usage limit reached. Resets Friday at 15:40.");
         let only = |at| only_time(in_short(&limit_text(Some(at), now, false, &Utc)));
-        assert_eq!([at(9, 15, 40), at(10, 9, 0), at(11, 15, 40)].map(only), ["3:40 PM", "Tomorrow 9:00 AM", "Fri 3:40 PM"].map(|t| Some(t.to_owned())));
+        assert_eq!(
+            [at(9, 15, 40), at(10, 9, 0), at(11, 15, 40)].map(only),
+            ["3:40 PM", "Tomorrow 9:00 AM", "Fri 3:40 PM"].map(|t| Some(t.to_owned()))
+        );
         assert_eq!(only_time("Resumes at 3:40 PM."), None);
         assert_eq!(limit_text(None, now, false, &Utc), "Usage limit reached.");
         assert_eq!(waiting_text(at(9, 15, 40), false, now, false, &Utc), "Resumes at 3:40 PM");
@@ -821,7 +948,10 @@ mod tests {
         );
         let (found, all) = limits(&rx);
         assert_eq!(found, vec![Some(1_796_830_800)]);
-        assert!(!all.iter().any(|e| matches!(e, AgentEvent::Text(_))), "the CLI's limit message isn't a reply: {all:?}");
+        assert!(
+            !all.iter().any(|e| matches!(e, AgentEvent::Text(_))),
+            "the CLI's limit message isn't a reply: {all:?}"
+        );
         assert!(all.iter().any(|e| matches!(e, AgentEvent::TurnDone { error: None, stopped: false })));
 
         // A rejection that overage covers lets the turn finish: no limit.
@@ -838,7 +968,13 @@ mod tests {
 
         // Only the text says so (an older CLI): no reset time unless it's appended.
         c.command(prompt(3, "more"), &mut io);
-        feed(&mut c, &mut io, &[json!({"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1796830800"})]);
+        feed(
+            &mut c,
+            &mut io,
+            &[
+                json!({"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1796830800"}),
+            ],
+        );
         assert_eq!(limits(&rx).0, vec![Some(1_796_830_800)]);
     }
 
@@ -851,8 +987,14 @@ mod tests {
             &mut c,
             &mut io,
             &[
-                note("account/rateLimits/updated", json!({"rateLimits":{"limitId":"codex","primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":1_796_830_800u64},"secondary":{"usedPercent":40,"windowDurationMins":10080,"resetsAt":1_797_000_000u64}}})),
-                note("error", json!({"error":{"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"},"threadId":"t","turnId":"1","willRetry":false})),
+                note(
+                    "account/rateLimits/updated",
+                    json!({"rateLimits":{"limitId":"codex","primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":1_796_830_800u64},"secondary":{"usedPercent":40,"windowDurationMins":10080,"resetsAt":1_797_000_000u64}}}),
+                ),
+                note(
+                    "error",
+                    json!({"error":{"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"},"threadId":"t","turnId":"1","willRetry":false}),
+                ),
             ],
         );
         let (found, all) = limits(&rx);
@@ -862,9 +1004,23 @@ mod tests {
         // A retried error isn't a stop; an unknown window gives no reset time.
         let (mut io, rx) = Io::for_test();
         let mut c = crate::agent::codex::Codex::new(&config());
-        feed(&mut c, &mut io, &[note("error", json!({"error":{"message":"limit","codexErrorInfo":"usageLimitExceeded"},"willRetry":true}))]);
+        feed(
+            &mut c,
+            &mut io,
+            &[note(
+                "error",
+                json!({"error":{"message":"limit","codexErrorInfo":"usageLimitExceeded"},"willRetry":true}),
+            )],
+        );
         assert!(limits(&rx).0.is_empty());
-        feed(&mut c, &mut io, &[note("error", json!({"error":{"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"},"willRetry":false}))]);
+        feed(
+            &mut c,
+            &mut io,
+            &[note(
+                "error",
+                json!({"error":{"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"},"willRetry":false}),
+            )],
+        );
         assert_eq!(limits(&rx).0, vec![None]);
     }
 
@@ -874,7 +1030,9 @@ mod tests {
         let err = json!({"code":-32603,"message":"Quota exceeded for quota metric 'Gemini 2.5 Pro Requests'"});
         assert!(prompt_limit(Some(&err)));
         assert!(!prompt_limit(Some(&json!({"code":-32603,"message":"Internal error"}))));
-        assert!(prompt_limit(Some(&json!({"code":-32603,"message":"Internal error","data":{"details":"You have reached your usage limit"}}))));
+        assert!(prompt_limit(Some(
+            &json!({"code":-32603,"message":"Internal error","data":{"details":"You have reached your usage limit"}})
+        )));
         assert!(!prompt_limit(None));
     }
 
@@ -889,11 +1047,16 @@ mod tests {
         on_limit(&mut t, Some((now + 3600) as u64), None, false, now, false, &Local);
         s.threads.push(t);
         let notice = s.threads[0].items.len() - 1;
-        assert!(matches!(s.threads[0].items[notice], Item::Notice { action: Some(NoticeAction::ResumeAtReset { .. }), .. }));
+        assert!(matches!(
+            s.threads[0].items[notice],
+            Item::Notice { action: Some(NoticeAction::ResumeAtReset { .. }), .. }
+        ));
 
         s.resume_at_reset(1, notice);
         let at = s.threads[0].resume_at.expect("waiting");
-        assert!(matches!(&s.threads[0].items[notice], Item::Notice { text, action: Some(NoticeAction::CancelResume { .. }), .. } if text.starts_with("Usage limit reached. Resumes")));
+        assert!(
+            matches!(&s.threads[0].items[notice], Item::Notice { text, action: Some(NoticeAction::CancelResume { .. }), .. } if text.starts_with("Usage limit reached. Resumes"))
+        );
         assert_eq!(s.next_resume_due(), Some(at + MARGIN));
 
         // Before the reset (and within the margin) nothing happens.
@@ -931,7 +1094,9 @@ mod tests {
         s.resume_at_reset(1, 0);
         s.cancel_resume(1);
         assert_eq!(s.threads[0].resume_at, None);
-        assert!(matches!(&s.threads[0].items[0], Item::Notice { action: Some(NoticeAction::ResumeAtReset { .. }), text, .. } if text.starts_with("Usage limit reached. Resets")));
+        assert!(
+            matches!(&s.threads[0].items[0], Item::Notice { action: Some(NoticeAction::ResumeAtReset { .. }), text, .. } if text.starts_with("Usage limit reached. Resets"))
+        );
 
         s.resume_at_reset(1, 0);
         s.composer.text = "Try the smaller model instead".into();

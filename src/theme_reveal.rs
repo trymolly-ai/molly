@@ -84,8 +84,13 @@ pub struct ThemeReveal {
 impl Default for ThemeReveal {
     fn default() -> Self {
         ThemeReveal {
-            seen: Cell::new(None), asked: None, taking: None, showing: None,
-            front: Live::new(0.0), ticket: 0, driven: false,
+            seen: Cell::new(None),
+            asked: None,
+            taking: None,
+            showing: None,
+            front: Live::new(0.0),
+            ticket: 0,
+            driven: false,
         }
     }
 }
@@ -94,14 +99,19 @@ impl ThemeReveal {
     /// The old theme over the new one, while the hole grows. It takes no clicks.
     pub fn layer(&self) -> Option<El> {
         let showing = self.showing.as_ref()?;
-        let shader = ElementShader::new(SPEC.with(Clone::clone)).with_clock()
+        let shader = ElementShader::new(SPEC.with(Clone::clone))
+            .with_clock()
             .uniform_vec4(showing.origin)
             .uniform_f32(showing.radius)
             .live_f32(&self.front);
-        Some(el().key("theme-reveal").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
-            .fill(showing.ground)
-            .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pixels(&showing.picture))
-            .shader(shader))
+        Some(
+            el().key("theme-reveal")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .a11y_hidden()
+                .fill(showing.ground)
+                .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pixels(&showing.picture))
+                .shader(shader),
+        )
     }
 }
 
@@ -110,11 +120,15 @@ impl Molly {
     /// theme can open out of `from`; when they don't, there is nothing to open and it switches here.
     pub fn reveal_color_mode(&mut self, mode: ColorMode, from: Origin, closes_overlay: bool) {
         let reveal = &mut self.theme_reveal;
-        if reveal.asked.or(reveal.taking.as_ref().map(|t| t.choice)).is_some_and(|c| c.mode == mode) { return; }
+        if reveal.asked.or(reveal.taking.as_ref().map(|t| t.choice)).is_some_and(|c| c.mode == mode) {
+            return;
+        }
         (reveal.asked, reveal.taking) = (None, None);
         let choice = Choice { mode, from, closes_overlay };
         match reveal.seen.get() {
-            Some(seen) if reveal.driven && self.is_dark(seen.system_dark) != self.mode_is_dark(mode, seen.system_dark) => {
+            Some(seen)
+                if reveal.driven && self.is_dark(seen.system_dark) != self.mode_is_dark(mode, seen.system_dark) =>
+            {
                 self.theme_reveal.asked = Some(choice);
             }
             _ => self.apply_color_mode(choice),
@@ -128,7 +142,9 @@ impl Molly {
 
     fn apply_color_mode(&mut self, choice: Choice) {
         self.set_color_mode(choice.mode);
-        if choice.closes_overlay { self.overlay = None; }
+        if choice.closes_overlay {
+            self.overlay = None;
+        }
     }
 
     /// The picture arrived (or never will): switch under it, all at once.
@@ -154,7 +170,8 @@ impl Molly {
     /// Tests have no window to copy a frame from: hands over a plain picture once the positions are in.
     #[cfg(test)]
     pub fn land_test_picture(&mut self, tx: &mut Tx) {
-        let ready = self.theme_reveal.taking.as_ref().filter(|t| t.origin.is_some() && t.window.is_some()).map(|t| t.ticket);
+        let ready =
+            self.theme_reveal.taking.as_ref().filter(|t| t.origin.is_some() && t.window.is_some()).map(|t| t.ticket);
         if let Some(ticket) = ready {
             self.land_color_mode(ticket, Some(Pixels::from_rgba(1, 1, vec![0, 0, 0, 255])), tx);
         }
@@ -164,7 +181,9 @@ impl Molly {
     /// the view must build again, which is when the hole starts and when the picture goes.
     pub fn tick_theme_reveal(&mut self, t: f64, tx: &mut Tx) -> bool {
         // A chat in its own window has no picker, and its theme just switches.
-        if tx.window_key().is_some_and(|key| self.detached.contains_key(key)) { return false; }
+        if tx.window_key().is_some_and(|key| self.detached.contains_key(key)) {
+            return false;
+        }
         let reveal = &mut self.theme_reveal;
         reveal.driven = true;
         if let Some(choice) = reveal.asked.take() {
@@ -178,10 +197,14 @@ impl Molly {
             let ticket = reveal.ticket;
             reveal.taking = Some(Taking { ticket, since: t, choice, origin: None, window: None });
             let taking = move |s: &mut Molly, f: fn(&mut Taking, Option<[f32; 4]>), rect| {
-                if let Some(taking) = s.theme_reveal.taking.as_mut().filter(|t| t.ticket == ticket) { f(taking, rect); }
+                if let Some(taking) = s.theme_reveal.taking.as_mut().filter(|t| t.ticket == ticket) {
+                    f(taking, rect);
+                }
             };
             tx.read_layout(choice.from.key, move |s: &mut Molly, rect, _| taking(s, |t, rect| t.origin = rect, rect));
-            tx.read_layout(crate::shell::ROOT, move |s: &mut Molly, rect, _| taking(s, |t, rect| t.window = rect, rect));
+            tx.read_layout(crate::shell::ROOT, move |s: &mut Molly, rect, _| {
+                taking(s, |t, rect| t.window = rect, rect)
+            });
             // The frame the window shows anyway, copied: drawing the window again for its picture
             // would start a second renderer the first time, and hold the click for half a second.
             tx.capture_frame(move |s: &mut Molly, frame, tx| {
@@ -190,7 +213,9 @@ impl Molly {
             });
             tx.wake_after_key(CLOCK, PATIENCE);
         }
-        if let Some(late) = self.theme_reveal.taking.as_ref().filter(|k| t - k.since >= PATIENCE.as_secs_f64()).map(|k| k.ticket) {
+        if let Some(late) =
+            self.theme_reveal.taking.as_ref().filter(|k| t - k.since >= PATIENCE.as_secs_f64()).map(|k| k.ticket)
+        {
             self.land_color_mode(late, None, tx);
             return true;
         }
@@ -202,7 +227,9 @@ impl Molly {
             tx.wake_after_key(CLOCK, Duration::ZERO);
             return false;
         }
-        if t <= showing.last { return false; }
+        if t <= showing.last {
+            return false;
+        }
         if showing.named.take().is_some() {
             showing.last = t;
             tx.wake_after_key(CLOCK, Duration::ZERO);

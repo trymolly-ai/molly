@@ -42,7 +42,9 @@ pub fn catalog(result: &Value) -> Vec<ModelOption> {
             let provider = m["providerId"].as_str().filter(|p| !p.is_empty() && !p.contains('/')).unwrap_or(PROVIDER);
             // An older Muse doesn't say which levels a model takes: offer the protocol's.
             let efforts = match m["variants"].as_array() {
-                Some(levels) => levels.iter().filter_map(Value::as_str).filter(|l| EFFORTS.contains(l)).map(str::to_owned).collect(),
+                Some(levels) => {
+                    levels.iter().filter_map(Value::as_str).filter(|l| EFFORTS.contains(l)).map(str::to_owned).collect()
+                }
                 None => super::models::provider_efforts("muse"),
             };
             Some(ModelOption {
@@ -146,10 +148,7 @@ impl Muse {
         let Some(id) = v["id"].as_str() else { return };
         let Some(method) = self.pending.remove(id) else { return };
         if !v["error"].is_null() {
-            let why = v["error"]["message"]
-                .as_str()
-                .unwrap_or("Muse didn’t say what went wrong.")
-                .to_owned();
+            let why = v["error"]["message"].as_str().unwrap_or("Muse didn’t say what went wrong.").to_owned();
             match method {
                 "turn/start" if self.turn.as_deref() == Some(id) => self.end(io, Some(why), false),
                 "turn/interrupt" => io.emit(Event::StopFailed { why }),
@@ -168,11 +167,7 @@ impl Muse {
                     });
                 }
                 io.send(&json!({"jsonrpc":"2.0","method":"initialized"}));
-                let access = if self.cfg.turn.plan {
-                    Permission::Supervised
-                } else {
-                    self.cfg.turn.permission
-                };
+                let access = if self.cfg.turn.plan { Permission::Supervised } else { self.cfg.turn.permission };
                 let profile = match access {
                     Permission::Supervised | Permission::Auto => ":ask-me",
                     Permission::AcceptEdits => ":auto-review",
@@ -192,9 +187,7 @@ impl Muse {
             }
             "session/start" | "session/resume" => {
                 if result["session"]["sessionId"] != self.session || !result["session"]["activeTurnId"].is_null() {
-                    return io.emit(Event::StartFailed {
-                        why: "it didn’t open this chat’s conversation".into(),
-                    });
+                    return io.emit(Event::StartFailed { why: "it didn’t open this chat’s conversation".into() });
                 }
                 io.emit(Event::Session(self.session.clone()));
                 if method == "session/resume"
@@ -213,9 +206,7 @@ impl Muse {
                 self.pump(io);
             }
             "turn/start" if self.turn.as_deref() == Some(id) && result["turnId"] != id => {
-                io.emit(Event::StartFailed {
-                    why: "it answered a different message".into(),
-                });
+                io.emit(Event::StartFailed { why: "it answered a different message".into() });
             }
             _ => {}
         }
@@ -237,16 +228,10 @@ impl Muse {
                 let mut patch = ToolPatch::start(
                     id.into(),
                     item["tool"].as_str().unwrap_or("Tool").into(),
-                    item["commandText"]
-                        .as_str()
-                        .or_else(|| item["args"].as_str())
-                        .unwrap_or_default()
-                        .into(),
+                    item["commandText"].as_str().or_else(|| item["args"].as_str()).unwrap_or_default().into(),
                 );
-                patch.output = item["visibleOutput"]
-                    .as_str()
-                    .or_else(|| item["failureReason"].as_str())
-                    .map(str::to_owned);
+                patch.output =
+                    item["visibleOutput"].as_str().or_else(|| item["failureReason"].as_str()).map(str::to_owned);
                 patch.state = Some(match item["status"].as_str() {
                     Some("failed") => ToolState::Failed,
                     Some("cancelled") => ToolState::Stopped,
@@ -258,10 +243,7 @@ impl Muse {
             _ => {}
         }
         if done && item["truncated"] == true {
-            io.emit(Event::Notice {
-                text: "Muse cut this result short.".into(),
-                error: false,
-            });
+            io.emit(Event::Notice { text: "Muse cut this result short.".into(), error: false });
         }
     }
 
@@ -326,11 +308,7 @@ impl Muse {
                 let sel = &q["selection"];
                 let open = options.is_empty();
                 let kind = if open {
-                    FieldKind::Text {
-                        format: None,
-                        min_len: None,
-                        max_len: Some(500),
-                    }
+                    FieldKind::Text { format: None, min_len: None, max_len: Some(500) }
                 } else if sel["mode"] == "multiple" {
                     FieldKind::Multi {
                         options,
@@ -395,10 +373,7 @@ impl Driver for Muse {
         }
         let Some(turn) = self.turn.as_deref() else { return };
         if p["sessionId"].as_str().is_some_and(|s| s != self.session)
-            || p["turnId"]
-                .as_str()
-                .or_else(|| p["item"]["turnId"].as_str())
-                .is_some_and(|t| t != turn)
+            || p["turnId"].as_str().or_else(|| p["item"]["turnId"].as_str()).is_some_and(|t| t != turn)
         {
             return;
         }
@@ -412,10 +387,7 @@ impl Driver for Muse {
                 match kind.as_str() {
                     "agentMessage" => io.emit(Event::TextDelta(delta)),
                     "reasoning" => io.emit(Event::ThoughtDelta(delta)),
-                    "toolCall" => io.emit(Event::Tool(ToolPatch {
-                        append: Some(delta),
-                        ..ToolPatch::id(id.into())
-                    })),
+                    "toolCall" => io.emit(Event::Tool(ToolPatch { append: Some(delta), ..ToolPatch::id(id.into()) })),
                     _ => {}
                 }
             }
@@ -469,7 +441,11 @@ impl Driver for Muse {
             Cmd::Form { request_id, reply } => {
                 if let Some(p) = self.questions.remove(&request_id) {
                     if reply["action"] == "decline" {
-                        self.request(io, "userInput/cancel", json!({"userInputId":request_id,"reason":"The user declined to answer."}));
+                        self.request(
+                            io,
+                            "userInput/cancel",
+                            json!({"userInputId":request_id,"reason":"The user declined to answer."}),
+                        );
                         return;
                     }
                     let answers: Vec<_> = p["questions"]

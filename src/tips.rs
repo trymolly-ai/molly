@@ -27,14 +27,25 @@ pub(crate) fn dress(cx: &mut Cx<Molly>, dark: bool) {
     let mc = theme::colors(dark);
     let ty = theme::kit(dark, true).ty;
     let [fade_in, fade_out] = crate::motion::TIP;
-    cx.help_look(HelpLook::system(dark)
-        .fill(mc.popover_bg).ring(1.0, mc.card_edge).ink(mc.text).radius(theme::RADIUS_ROW)
-        .shadows([mc.elevation.modal_ambient, mc.elevation.modal_contact])
-        .font(ty.small).padding(theme::GUTTER, 5.0).max_width(Some(MAX_W))
-        .keycaps(mc.hover, mc.text_muted, ty.small, false).keycap_shape(16.0, 4.0, theme::RADIUS_BADGE, 2.0, theme::GUTTER)
-        .gap(6.0).margin(theme::GUTTER)
-        .delay(REST).skip_delay(WARM).on_focus(true)
-        .fade(fade_in, fade_out, 1.0));
+    cx.help_look(
+        HelpLook::system(dark)
+            .fill(mc.popover_bg)
+            .ring(1.0, mc.card_edge)
+            .ink(mc.text)
+            .radius(theme::RADIUS_ROW)
+            .shadows([mc.elevation.modal_ambient, mc.elevation.modal_contact])
+            .font(ty.small)
+            .padding(theme::GUTTER, 5.0)
+            .max_width(Some(MAX_W))
+            .keycaps(mc.hover, mc.text_muted, ty.small, false)
+            .keycap_shape(16.0, 4.0, theme::RADIUS_BADGE, 2.0, theme::GUTTER)
+            .gap(6.0)
+            .margin(theme::GUTTER)
+            .delay(REST)
+            .skip_delay(WARM)
+            .on_focus(true)
+            .fade(fade_in, fade_out, 1.0),
+    );
 }
 
 /// A tooltip with a control's `whole` words, only while they are cut short. `words` is the key of
@@ -71,16 +82,25 @@ mod tests {
     }
 
     fn pass(rt: &mut Window, secs: f64) {
-        for _ in 0..(secs * 100.0).round() as usize { rt.frame(0.01); }
+        for _ in 0..(secs * 100.0).round() as usize {
+            rt.frame(0.01);
+        }
     }
 
     fn point_at(rt: &mut Window, key: &str) {
-        let [x, y, w, h] = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect;
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("no {key}"))
+            .rect;
         rt.pointer_move(x + w / 2.0, y + h / 2.0);
         rt.frame(0.0);
     }
 
-    fn tip(rt: &Window) -> Option<String> { rt.help_tooltip().map(|(said, _)| said.to_owned()) }
+    fn tip(rt: &Window) -> Option<String> {
+        rt.help_tooltip().map(|(said, _)| said.to_owned())
+    }
 
     const SORT: &str = "sidebar-chats-sort";
     const ADD: &str = "sidebar-add-project";
@@ -146,7 +166,10 @@ mod tests {
             pass(&mut rt, 1.0);
             point_at(&mut rt, comes);
             pass(&mut rt, 1.0);
-            assert!(tip(&rt).is_some_and(|said| said.contains("Changes, Files, Browser and Terminal")), "{comes} says what it is once you come back");
+            assert!(
+                tip(&rt).is_some_and(|said| said.contains("Changes, Files, Browser and Terminal")),
+                "{comes} says what it is once you come back"
+            );
             rt.pointer_move(620.0, 500.0);
             pass(&mut rt, 1.0);
         }
@@ -166,7 +189,13 @@ mod tests {
     /// A chat's name shows whole beside the list, and only when the list cuts it.
     #[test]
     fn words_cut_short_are_told_whole() {
-        for (title, told) in [("Tidy up", None), ("Keep the width of the sidebar when the window gets very small", Some("Keep the width of the sidebar when the window gets very small"))] {
+        for (title, told) in [
+            ("Tidy up", None),
+            (
+                "Keep the width of the sidebar when the window gets very small",
+                Some("Keep the width of the sidebar when the window gets very small"),
+            ),
+        ] {
             let mut s = crate::tests::hermetic();
             s.threads.push(crate::thread::Thread::new(1, title.into(), None));
             let mut rt = Runtime::new(s, crate::shell::view, (1240.0, 780.0), Env::new(true, 1.0));

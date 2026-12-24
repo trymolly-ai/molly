@@ -4,8 +4,8 @@
 //! 3. Browser  — Chromium pages with tabs and navigation (see `browser_view.rs`)
 //! 4. Terminal — the user's login shell, full canvas (see `terminal.rs`)
 
-use rune::{El, Icon, col, icon, row};
 use crate::streamer::{self, one_line, text};
+use rune::{El, Icon, col, icon, row};
 use rune_kit::Kit;
 use rune_kit::diff::{Annotation, FileStatus, LineRange, LineRef};
 
@@ -96,13 +96,16 @@ fn tab_button(
         .gap(8.0)
         .center_y()
         .radius(theme::RADIUS_ROW)
-        .fill(if active { mc.selected } else { mc.transparent }).border(1.0, if active { mc.chosen_edge } else { mc.transparent })
+        .fill(if active { mc.selected } else { mc.transparent })
+        .border(1.0, if active { mc.chosen_edge } else { mc.transparent })
         .hover(mc.hover)
         .press(mc.press)
         .on_press_tx(move |s: &mut Molly, tx| {
             select_tool(s, tab);
             // Choosing the terminal is to type in it.
-            if tab == RailTab::Terminal { tx.focus_when_shown("terminal-screen", false); }
+            if tab == RailTab::Terminal {
+                tx.focus_when_shown("terminal-screen", false);
+            }
         })
         .child(if compact {
             icon(glyph, theme::ICON_TOOL).color(ink)
@@ -114,7 +117,12 @@ fn tab_button(
 fn build_changes(s: &Molly, width: f32, k: &Kit, mc: &theme::MollyColors) -> El {
     let c = &k.c;
     let Some(proj) = s.current_project() else {
-        return empty("No folder open", None, Some(quiet_labeled("rail-add-project", "Open folder", k, mc, |s| s.open_add_project())), k);
+        return empty(
+            "No folder open",
+            None,
+            Some(quiet_labeled("rail-add-project", "Open folder", k, mc, |s| s.open_add_project())),
+            k,
+        );
     };
 
     let files = s.rail_diffs.files();
@@ -124,50 +132,83 @@ fn build_changes(s: &Molly, width: f32, k: &Kit, mc: &theme::MollyColors) -> El 
         let n = files.len();
         let total = s.auto_refresh.total_files;
         let done = s.reviewed_count();
-        let label = if done > 0 { format!("{done} of {n} reviewed") } else if total > n { format!("{n} of {total} files") } else if n == 1 { "1 file".into() } else { format!("{n} files") };
-        let shown = if width >= 360.0 { label.clone() } else if done > 0 { format!("{done} of {n}") } else if total > n { format!("{n} of {total}") } else { label.clone() };
+        let label = if done > 0 {
+            format!("{done} of {n} reviewed")
+        } else if total > n {
+            format!("{n} of {total} files")
+        } else if n == 1 {
+            "1 file".into()
+        } else {
+            format!("{n} files")
+        };
+        let shown = if width >= 360.0 {
+            label.clone()
+        } else if done > 0 {
+            format!("{done} of {n}")
+        } else if total > n {
+            format!("{n} of {total}")
+        } else {
+            label.clone()
+        };
         let mut detail = label;
         let open = s.overlay == Some(crate::state::Overlay::ChangedFiles);
-        summary = summary.role("button").focusable(true).expanded(open)
-            .h(28.0).px(6.0).radius(theme::RADIUS_ROW).fill(if open { mc.selected } else { mc.transparent }).hover(mc.hover).press(mc.press)
+        summary = summary
+            .role("button")
+            .focusable(true)
+            .expanded(open)
+            .h(28.0)
+            .px(6.0)
+            .radius(theme::RADIUS_ROW)
+            .fill(if open { mc.selected } else { mc.transparent })
+            .hover(mc.hover)
+            .press(mc.press)
             .on_press(Molly::open_changed_files);
         // The smallest bar keeps its room for what is compared.
-        summary = summary.children((width >= 300.0).then(|| one_line(shown).font(k.ty.small).color(c.text_muted).min_w(0.0).shrink()));
+        summary = summary.children(
+            (width >= 300.0).then(|| one_line(shown).font(k.ty.small).color(c.text_muted).min_w(0.0).shrink()),
+        );
         if total <= n && s.auto_refresh.partial.is_empty() {
-            let (adds, dels) = (0..n).map(|i| s.rail_diffs.counts(i)).fold((0, 0), |(a, d), (adds, dels)| (a + adds, d + dels));
+            let (adds, dels) =
+                (0..n).map(|i| s.rail_diffs.counts(i)).fold((0, 0), |(a, d), (adds, dels)| (a + adds, d + dels));
             detail = format!("{detail}, +{adds} −{dels}");
         }
-        summary = summary.child(icon(&icons::CHEVRON_DOWN, 12.0).color(c.text_muted))
-            .label(streamer::plain(&format!("Show changed files · {detail}"))).help(streamer::plain(&detail));
+        summary = summary
+            .child(icon(&icons::CHEVRON_DOWN, 12.0).color(c.text_muted))
+            .label(streamer::plain(&format!("Show changed files · {detail}")))
+            .help(streamer::plain(&detail));
     }
     // The chat header already names its folder; say it here only when the rail shows another.
     let mut where_ = row().grow(1.0).min_w(0.0).gap(8.0).center_y();
     if crate::shell::header_project(s).map(|p| p.id) != Some(proj.id) {
-        where_ = where_.child(
-            one_line(proj.name.clone()).font(k.ty.ui).color(c.text_base).shrink().min_w(24.0),
-        );
+        where_ = where_.child(one_line(proj.name.clone()).font(k.ty.ui).color(c.text_base).shrink().min_w(24.0));
     }
     // One review line: what is being compared, how much changed, and the next Git action.
     // A checkpoint appearing must not push the first diff down under the pointer.
-    let head = row()
-        .key("changes-head")
-        .w_full()
-        .h(BAR_H)
-        .pl(BTN_INSET)
-        .pr(BTN_INSET)
-        .gap(8.0)
-        .center_y();
+    let head = row().key("changes-head").w_full().h(BAR_H).pl(BTN_INSET).pr(BTN_INSET).gap(8.0).center_y();
     let finding = s.diff_find.open && !files.is_empty();
-    let head = if finding { head.child(crate::diff_find::bar(s, k, mc)) } else if s.writing_commit() { head.children(crate::git_actions::writing_head(s, width, k, mc)) } else {
+    let head = if finding {
+        head.child(crate::diff_find::bar(s, k, mc))
+    } else if s.writing_commit() {
+        head.children(crate::git_actions::writing_head(s, width, k, mc))
+    } else {
         let undo = s.discard_to_undo().map(|file| {
             let words = if width >= 420.0 { "Undo discard" } else { "Undo" };
-            crate::overlays::dialogs::quiet_labeled("changes-undo", words, k, mc, |s| { s.undo_last(); })
-                .label(streamer::plain(&format!("Undo discard in {file}"))).help(streamer::plain(&format!("Bring back what was in {file} ({})", crate::keys::label("⌘Z"))))
+            crate::overlays::dialogs::quiet_labeled("changes-undo", words, k, mc, |s| {
+                s.undo_last();
+            })
+            .label(streamer::plain(&format!("Undo discard in {file}")))
+            .help(streamer::plain(&format!("Bring back what was in {file} ({})", crate::keys::label("⌘Z"))))
         });
-        head.child(where_.child(crate::checkpoints_view::scope_control(s, k, mc)).children(undo)).child(summary).children(git_button)
+        head.child(where_.child(crate::checkpoints_view::scope_control(s, k, mc)).children(undo))
+            .child(summary)
+            .children(git_button)
     };
     // Keep the draft reachable when its inline anchor is folded or missing after a refresh.
-    let head = col().w_full().child(head).children(crate::git_actions::failed_line(s, k, mc)).children((s.diff_note.is_some() && !diff_note_inline(s)).then(|| diff_note_card(s, k, mc)));
+    let head = col()
+        .w_full()
+        .child(head)
+        .children(crate::git_actions::failed_line(s, k, mc))
+        .children((s.diff_note.is_some() && !diff_note_inline(s)).then(|| diff_note_card(s, k, mc)));
 
     if files.is_empty() {
         if s.changes_reading() && (s.rail_branch.is_empty() || s.auto_refresh.returning) {
@@ -184,7 +225,11 @@ fn build_changes(s: &Molly, width: f32, k: &Kit, mc: &theme::MollyColors) -> El 
         }
         if let Some((message, pushed)) = s.just_committed() {
             let said = if pushed { "Committed and pushed" } else { "Committed" };
-            return col().w_full().grow(1.0).child(head).child(empty(message.to_owned(), Some(said.into()), None, k).key("changes-committed"));
+            return col()
+                .w_full()
+                .grow(1.0)
+                .child(head)
+                .child(empty(message.to_owned(), Some(said.into()), None, k).key("changes-committed"));
         }
         let files = quiet_labeled("changes-files", "Browse files", k, mc, |s| select_tool(s, RailTab::Files));
         return col().w_full().grow(1.0).child(head).child(empty("No uncommitted changes", None, Some(files), k));
@@ -192,7 +237,8 @@ fn build_changes(s: &Molly, width: f32, k: &Kit, mc: &theme::MollyColors) -> El 
 
     // A line doesn't say whose it is, so what's read aloud opens once every file has.
     let shown = s.streamer.changed.iter().all(|path| streamer::file_shown(path));
-    let named = files.iter().any(|f| [&f.old_path, &f.new_path].into_iter().flatten().any(|path| streamer::hides(path)));
+    let named =
+        files.iter().any(|f| [&f.old_path, &f.new_path].into_iter().flatten().any(|path| streamer::hides(path)));
     let look = drawn_later(k);
     let diff = rune_kit::diff::DiffView::new(|s: &Molly| &s.rail_diffs, |s: &mut Molly| &mut s.rail_diffs)
         .key("changes-diff")
@@ -202,11 +248,17 @@ fn build_changes(s: &Molly, width: f32, k: &Kit, mc: &theme::MollyColors) -> El 
             rune_kit::diff::DiffLabel::ModeChanged => Some("No lines changed".into()),
             rune_kit::diff::DiffLabel::Line { kind, number, text } if !shown && streamer::hides(text) => {
                 use rune_kit::diff::LineKind::*;
-                let what = match kind { Added => "added", Removed => "removed", _ => "unchanged" };
+                let what = match kind {
+                    Added => "added",
+                    Removed => "removed",
+                    _ => "unchanged",
+                };
                 Some(format!("{what} line {number}: {}", streamer::plain(text)))
             }
             rune_kit::diff::DiffLabel::FileSummary { path, renamed_from, additions, deletions } if named => {
-                let from = renamed_from.map(|old| format!(", renamed from {}", streamer::file_plain(path, old))).unwrap_or_default();
+                let from = renamed_from
+                    .map(|old| format!(", renamed from {}", streamer::file_plain(path, old)))
+                    .unwrap_or_default();
                 Some(format!("{}{from}, {additions} added, {deletions} removed", streamer::file_plain(path, path)))
             }
             _ => None,
@@ -225,7 +277,9 @@ fn build_changes(s: &Molly, width: f32, k: &Kit, mc: &theme::MollyColors) -> El 
         .on_comment(open_diff_note)
         .on_text(Molly::read_around)
         .marks(crate::diff_find::marks)
-        .on_discard(Molly::has_parts, |s: &mut Molly, file, hunk, line, tx| s.press_discard(file, Some((hunk, line)), tx.clock()))
+        .on_discard(Molly::has_parts, |s: &mut Molly, file, hunk, line, tx| {
+            s.press_discard(file, Some((hunk, line)), tx.clock())
+        })
         .annotation({
             let look = look.clone();
             move |s: &Molly, _: &rune_kit::diff::Annotation| look(&|k, mc| diff_note_card(s, k, mc))
@@ -235,16 +289,34 @@ fn build_changes(s: &Molly, width: f32, k: &Kit, mc: &theme::MollyColors) -> El 
         .scroll_bar(true);
     let diff = if named {
         diff.file_header(move |s: &Molly, file, folded| look(&|k, mc| file_head(s, file, folded, k, mc)))
-    } else { diff }.build(s, k).motion(rune::Spring::NONE);
+    } else {
+        diff
+    }
+    .build(s, k)
+    .motion(rune::Spring::NONE);
     let partial = &s.auto_refresh.partial;
     let note = partial.first().map(|first| {
-        let msg = if partial.len() == 1 { first.clone() } else { format!("{} files aren’t shown whole", partial.len()) };
-        row().key("changes-partial").w_full().h(28.0).center_y().px(INSET).help(streamer::plain(&partial.join("\n")))
+        let msg =
+            if partial.len() == 1 { first.clone() } else { format!("{} files aren’t shown whole", partial.len()) };
+        row()
+            .key("changes-partial")
+            .w_full()
+            .h(28.0)
+            .center_y()
+            .px(INSET)
+            .help(streamer::plain(&partial.join("\n")))
             .child(text(msg).font(k.ty.small).color(c.text_muted).truncate_middle().min_w(0.0))
     });
-    col().w_full().grow(1.0).min_h(0.0).child(head).children(note)
-        .child(col().w_full().grow(1.0).min_h(0.0).motion(rune::Spring::NONE).clip_y()
-            .on_key(|s: &mut Molly, ev, tx| s.review_key(ev, tx)).child(diff))
+    col().w_full().grow(1.0).min_h(0.0).child(head).children(note).child(
+        col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .motion(rune::Spring::NONE)
+            .clip_y()
+            .on_key(|s: &mut Molly, ev, tx| s.review_key(ev, tx))
+            .child(diff),
+    )
 }
 
 /// The look a diff's own rows are drawn in. Rune draws them after the view is built, past where
@@ -264,18 +336,40 @@ fn head_actions(s: &Molly, file: usize) -> El {
 /// reviewed. They show while the pointer or the keyboard is on the head, and take no room from its
 /// name until then. The mark of a reviewed file stays.
 fn head_keys(s: &Molly, file: usize, k: &Kit, mc: &MollyColors) -> El {
-    let label = streamer::plain(&format!("Discard the changes to {}", crate::files::split_path(s.rail_diffs.files()[file].path()).0)).into_owned();
+    let label = streamer::plain(&format!(
+        "Discard the changes to {}",
+        crate::files::split_path(s.rail_diffs.files()[file].path()).0
+    ))
+    .into_owned();
     let (w, h) = (k.text_size(60.0), k.text_size(24.0));
-    let discard = row().key("discard-file").role("button").label(label.clone()).help(label).focusable(true)
-        .size(w, h).radius(theme::RADIUS_ROW).center().fill(mc.page_card).border(1.0, mc.card_edge).hover(mc.hover).press(mc.press)
+    let discard = row()
+        .key("discard-file")
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .focusable(true)
+        .size(w, h)
+        .radius(theme::RADIUS_ROW)
+        .center()
+        .fill(mc.page_card)
+        .border(1.0, mc.card_edge)
+        .hover(mc.hover)
+        .press(mc.press)
         .on_press_tx(move |s: &mut Molly, tx| s.press_discard(file, None, tx.clock()))
-        .child(text("Discard").font(k.ty.small).color(k.c.text_base)).group_opacity(0.0, 1.0);
+        .child(text("Discard").font(k.ty.small).color(k.c.text_base))
+        .group_opacity(0.0, 1.0);
     let tick = crate::reviewed::tick(s, file, k, mc);
     let side = crate::reviewed::TICK;
     if s.is_reviewed(file) {
         return row().h(side).gap(4.0).center_y().child(row().w(0.0).h(h).child(discard.absolute(-w, 0.0))).child(tick);
     }
-    let keys = row().h(side).w(w + 4.0 + side).gap(4.0).center_y().child(discard).child(tick.fill(mc.page_card).group_opacity(0.0, 1.0));
+    let keys = row()
+        .h(side)
+        .w(w + 4.0 + side)
+        .gap(4.0)
+        .center_y()
+        .child(discard)
+        .child(tick.fill(mc.page_card).group_opacity(0.0, 1.0));
     row().w(0.0).h(side).child(keys.absolute(-(w + 4.0 + side), 0.0))
 }
 
@@ -295,21 +389,39 @@ fn file_head(s: &Molly, file: usize, folded: bool, k: &Kit, mc: &MollyColors) ->
         // The file being read keeps its head at the top as its lines fold away.
         let reading = s.rail_diffs.visible_file() == file;
         s.rail_diffs.set_collapsed(file, !folded);
-        if reading { s.rail_diffs.scroll_to_file(file, tx); }
+        if reading {
+            s.rail_diffs.scroll_to_file(file, tx);
+        }
     };
-    let toggle = row().key("toggle").size(24.0 * scale, 24.0 * scale).center().radius(6.0).hover(mc.hover).cursor(rune::Cursor::Pointer)
-        .role("button").label(if folded { "Expand file" } else { "Collapse file" }).expanded(!folded).focusable(true)
+    let toggle = row()
+        .key("toggle")
+        .size(24.0 * scale, 24.0 * scale)
+        .center()
+        .radius(6.0)
+        .hover(mc.hover)
+        .cursor(rune::Cursor::Pointer)
+        .role("button")
+        .label(if folded { "Expand file" } else { "Collapse file" })
+        .expanded(!folded)
+        .focusable(true)
         .on_press_tx(flip)
-        .child(rune::icon(if folded { k.glyph.triangle_right } else { k.glyph.triangle_down }, 16.0 * scale).color(k.c.text_muted));
+        .child(
+            rune::icon(if folded { k.glyph.triangle_right } else { k.glyph.triangle_down }, 16.0 * scale)
+                .color(k.c.text_muted),
+        );
     // The one held at the top has nothing above it to be set off from.
     let held = s.rail_diffs.visible_file() == file;
     // A run of closed files is a list to look down, as the diff's own heads are.
     let after_closed = folded && !held && file > 0 && s.rail_diffs.collapsed(file - 1);
-    let path = |said: &str, ink| streamer::file_words(f.path(), said).font(label).color(ink).truncate_head().min_w(0.0).shrink();
+    let path = |said: &str, ink| {
+        streamer::file_words(f.path(), said).font(label).color(ink).truncate_head().min_w(0.0).shrink()
+    };
     let name = row().key("path").center_y().gap(6.0).min_w(0.0).shrink();
     let name = match (f.status, &f.old_path, &f.new_path) {
-        (Renamed | Copied, Some(old), Some(new)) => name.child(path(old, k.c.text_muted))
-            .child(rune::text("→").font(label).color(k.c.text_faint)).child(path(new, k.c.text_base)),
+        (Renamed | Copied, Some(old), Some(new)) => name
+            .child(path(old, k.c.text_muted))
+            .child(rune::text("→").font(label).color(k.c.text_faint))
+            .child(path(new, k.c.text_base)),
         _ => {
             let (base, dir) = crate::files::split_path(f.path());
             name.child(path(base, k.c.text_base)).children((!dir.is_empty()).then(|| path(dir, k.c.text_faint)))
@@ -322,23 +434,44 @@ fn file_head(s: &Molly, file: usize, folded: bool, k: &Kit, mc: &MollyColors) ->
         Copied => Some(("Copied", k.c.text_muted)),
         Modified => None,
     };
-    let mode = f.old_mode.as_ref().zip(f.new_mode.as_ref()).filter(|(old, new)| old != new).map(|(old, new)| rune_kit::diff::mode_words(old, new));
+    let mode = f
+        .old_mode
+        .as_ref()
+        .zip(f.new_mode.as_ref())
+        .filter(|(old, new)| old != new)
+        .map(|(old, new)| rune_kit::diff::mode_words(old, new));
     let when_open = |e: El| if folded { e } else { e.group_opacity(0.0, 1.0) };
     let quiet = |ink| if folded { k.c.text_muted } else { ink };
-    let count = |sign: char, n: usize, ink| (n > 0).then(|| when_open(rune::text(format!("{sign}{n}")).font(small).color(quiet(ink))));
+    let count = |sign: char, n: usize, ink| {
+        (n > 0).then(|| when_open(rune::text(format!("{sign}{n}")).font(small).color(quiet(ink))))
+    };
     let (adds, dels) = s.rail_diffs.counts(file);
     let edge = |ink: rune::Color| col().w_full().h(1.0).fill(ink).a11y_hidden();
     let apart = file > 0 && !held && !after_closed;
-    let head = col().w_full().h_full().fill(mc.page_card).hover_group()
+    let head = col()
+        .w_full()
+        .h_full()
+        .fill(mc.page_card)
+        .hover_group()
         .child(edge(if apart { k.c.border_weak } else { mc.page_card }))
-        .child(row().w_full().grow(1.0).pl(16.0).pr(10.0).gap(8.0).center_y().child(name)
-            .children(status.map(|(said, ink)| rune::text(said).font(k.ty.small).color(quiet(ink))))
-            .children(mode.map(|said| rune::text(said).font(k.ty.small).color(k.c.text_faint)))
-            .child(toggle.group_opacity(0.0, 1.0))
-            .child(row().grow(1.0).a11y_hidden())
-            .child(head_keys(s, file, k, mc))
-            .children(count('+', adds, added)).children(count('−', dels, removed))
-            .child(head_actions(s, file)))
+        .child(
+            row()
+                .w_full()
+                .grow(1.0)
+                .pl(16.0)
+                .pr(10.0)
+                .gap(8.0)
+                .center_y()
+                .child(name)
+                .children(status.map(|(said, ink)| rune::text(said).font(k.ty.small).color(quiet(ink))))
+                .children(mode.map(|said| rune::text(said).font(k.ty.small).color(k.c.text_faint)))
+                .child(toggle.group_opacity(0.0, 1.0))
+                .child(row().grow(1.0).a11y_hidden())
+                .child(head_keys(s, file, k, mc))
+                .children(count('+', adds, added))
+                .children(count('−', dels, removed))
+                .child(head_actions(s, file)),
+        )
         .child(edge(if held { k.c.border_weak } else { mc.page_card }));
     if folded { head.hover(mc.hover).cursor(rune::Cursor::Pointer).on_press_tx(flip) } else { head }
 }
@@ -361,12 +494,20 @@ const DIFF_NOTE_KEY: &str = "diff-note-input";
 pub(crate) fn lines_like(file: &rune_kit::diff::FileDiff, lines: LineRange, body: &str) -> Vec<u32> {
     let side = lines.start.side;
     let Some((_, code)) = body.split_once('\n').filter(|_| side == lines.end.side) else { return Vec::new() };
-    let numbers: Vec<(u32, &str)> = file.hunks.iter().flat_map(|h| &h.lines)
-        .filter_map(|line| Some((line.number(side)?, line.text.as_str()))).collect();
+    let numbers: Vec<(u32, &str)> = file
+        .hunks
+        .iter()
+        .flat_map(|h| &h.lines)
+        .filter_map(|line| Some((line.number(side)?, line.text.as_str())))
+        .collect();
     let code: Vec<&str> = code.split('\n').collect();
-    let mut found: Vec<u32> = numbers.windows(code.len())
-        .filter(|at| at.iter().zip(&code).enumerate().all(|(i, ((n, text), code))| *n == at[0].0 + i as u32 && text == code))
-        .map(|at| at[0].0).collect();
+    let mut found: Vec<u32> = numbers
+        .windows(code.len())
+        .filter(|at| {
+            at.iter().zip(&code).enumerate().all(|(i, ((n, text), code))| *n == at[0].0 + i as u32 && text == code)
+        })
+        .map(|at| at[0].0)
+        .collect();
     found.dedup();
     found
 }
@@ -388,8 +529,7 @@ pub(crate) fn refresh_diff_note(s: &mut Molly) {
         let &[found] = lines_like(file, note.lines, &note.context.body).as_slice() else {
             break 'notice "The code changed. Review your comment.";
         };
-        let end = if note.lines.end.line < note.lines.start.line { found }
-            else { found + note.lines.end.line - start };
+        let end = if note.lines.end.line < note.lines.start.line { found } else { found + note.lines.end.line - start };
         annotation = Some(Annotation::new(index, LineRef::new(side, end), "note"));
         if found == start {
             note.notice = None;
@@ -448,7 +588,9 @@ pub(crate) fn leave_diff_note(s: &mut Molly) {
     let note = s.diff_note.take().filter(|n| !n.edit.text.trim().is_empty());
     s.rail_diffs.set_annotations(Vec::new());
     let Some(DiffNote { context, edit, chat, .. }) = note else { return };
-    if chat == s.draft_thread { return s.keep_context(context, &edit.text); }
+    if chat == s.draft_thread {
+        return s.keep_context(context, &edit.text);
+    }
     let draft = s.drafts.entry(chat).or_insert_with(|| crate::drafts::Draft { thread: chat, ..Default::default() });
     draft.context.push(crate::half_written::with_note(context, &edit.text));
 }
@@ -509,10 +651,17 @@ pub(crate) fn note_card(n: NoteCard, k: &Kit, mc: &theme::MollyColors) -> El {
         .on_escape(close)
         .on_press(|_: &mut Molly| {})
         .children(n.title.map(|title| {
-            row().w_full().px(6.0).pt(4.0).child(one_line(title).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).min_w(0.0))
+            row()
+                .w_full()
+                .px(6.0)
+                .pt(4.0)
+                .child(one_line(title).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).min_w(0.0))
         }))
         .children(n.notice.map(|notice| {
-            row().w_full().px(6.0).child(text(notice).key("diff-note-notice").font(k.ty.small).color(k.c.text_muted).wrap().min_w(0.0))
+            row()
+                .w_full()
+                .px(6.0)
+                .child(text(notice).key("diff-note-notice").font(k.ty.small).color(k.c.text_muted).wrap().min_w(0.0))
         }))
         .child(
             row()
@@ -520,7 +669,15 @@ pub(crate) fn note_card(n: NoteCard, k: &Kit, mc: &theme::MollyColors) -> El {
                 .gap(4.0)
                 .center_y()
                 .child(field.grow(1.0).min_w(0.0))
-                .child(crate::browser_view::icon_btn(format!("{}-cancel", n.key), &icons::CLOSE, "Cancel comment", None, k, mc, close))
+                .child(crate::browser_view::icon_btn(
+                    format!("{}-cancel", n.key),
+                    &icons::CLOSE,
+                    "Cancel comment",
+                    None,
+                    k,
+                    mc,
+                    close,
+                ))
                 .child(button(format!("{}-add", n.key), "Add to chat", true, true, k, mc, add)),
         )
 }
@@ -557,12 +714,20 @@ fn diff_note_card(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
 fn build_terminal(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool, area: (f32, f32)) -> El {
     let c = &k.c;
     // An agent's own terminal is on the sheet over the chat, and a shell has one size at a time.
-    if s.step_terminal_shown() { return col().key("rail-terminal").w_full().grow(1.0); }
+    if s.step_terminal_shown() {
+        return col().key("rail-terminal").w_full().grow(1.0);
+    }
     let cwd = s.terminal_cwd();
     let errored = s.term_error.as_ref().is_some_and(|(dir, _)| Some(dir) == cwd.as_ref());
     let labels = s.terminal_labels();
     if labels.is_empty() && !errored {
-        return empty("No terminal open", None, Some(quiet_labeled("terminal-new", "New terminal", k, mc, |s| s.new_terminal())), k).key("terminal-empty");
+        return empty(
+            "No terminal open",
+            None,
+            Some(quiet_labeled("terminal-new", "New terminal", k, mc, |s| s.new_terminal())),
+            k,
+        )
+        .key("terminal-empty");
     }
     // Like the browser: one terminal needs no strip. The strip shows once there are two.
     if labels.len() < 2 {
@@ -593,21 +758,29 @@ fn build_terminal(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool, area:
         })
         .collect();
     let strip = crate::tabs::strip("terminal-tabs", tabs, None, k, mc);
-    col()
-        .key("rail-terminal")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .child(strip)
-        .child(terminal_surface(s, k, mc, dark, (area.0, area.1 - crate::tabs::STRIP_H)))
+    col().key("rail-terminal").w_full().grow(1.0).min_h(0.0).child(strip).child(terminal_surface(
+        s,
+        k,
+        mc,
+        dark,
+        (area.0, area.1 - crate::tabs::STRIP_H),
+    ))
 }
 
 fn terminal_header_find(s: &Molly, k: &Kit, mc: &MollyColors) -> El {
-    row().key("terminal-header-find").role("button").label("Find in terminal")
-        .help("Find").help_keys(crate::keys::terminal_caps(&["⌘", "F"]))
-        .size(28.0, 28.0).radius(theme::RADIUS_ROW).center()
+    row()
+        .key("terminal-header-find")
+        .role("button")
+        .label("Find in terminal")
+        .help("Find")
+        .help_keys(crate::keys::terminal_caps(&["⌘", "F"]))
+        .size(28.0, 28.0)
+        .radius(theme::RADIUS_ROW)
+        .center()
         .fill(if s.term_find_open { mc.selected } else { mc.transparent })
-        .hover(mc.hover).press(mc.press).focusable(true)
+        .hover(mc.hover)
+        .press(mc.press)
+        .focusable(true)
         .on_press_tx(Molly::toggle_terminal_find_with_focus)
         .child(icon(&icons::SEARCH, theme::ICON_TOOL).color(k.c.text_muted))
 }
@@ -617,7 +790,8 @@ fn new_terminal_button(k: &Kit, mc: &theme::MollyColors) -> El {
         .key("terminal-tab-add")
         .role("button")
         .label("New terminal")
-        .help("New terminal").help_keys(crate::keys::terminal_caps(&["⌘", "T"]))
+        .help("New terminal")
+        .help_keys(crate::keys::terminal_caps(&["⌘", "T"]))
         .focusable(true)
         .size(28.0, 28.0)
         .radius(theme::RADIUS_ROW)
@@ -650,11 +824,18 @@ pub(crate) fn terminal_surface(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark
         .role("none");
     let cwd = s.terminal_cwd();
     if let Some((_, why)) = s.term_error.as_ref().filter(|(dir, _)| Some(dir) == cwd.as_ref()) {
-        return surface.center().gap(12.0).child(text(why.clone()).font(k.ty.ui).color(c.text_muted).wrap().max_w(320.0)).child(
-            crate::pages::timeline::button("terminal-start".into(), "Retry shell".into(), true, k, mc, |s: &mut Molly| {
-                s.new_terminal()
-            }),
-        );
+        return surface
+            .center()
+            .gap(12.0)
+            .child(text(why.clone()).font(k.ty.ui).color(c.text_muted).wrap().max_w(320.0))
+            .child(crate::pages::timeline::button(
+                "terminal-start".into(),
+                "Retry shell".into(),
+                true,
+                k,
+                mc,
+                |s: &mut Molly| s.new_terminal(),
+            ));
     }
     let Some(shell) = s.visible_shell() else {
         return surface;
@@ -741,7 +922,8 @@ pub(crate) fn terminal_surface(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark
     }
     if shell.has_selection() {
         canvas = canvas.child(
-            row().pin(None, None, Some(8.0), Some(8.0))
+            row()
+                .pin(None, None, Some(8.0), Some(8.0))
                 .key("terminal-add-chat")
                 .role("button")
                 .label("Add selection to chat")
@@ -775,9 +957,14 @@ pub(crate) fn terminal_surface(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark
                 .gap(8.0)
                 .center_y()
                 .child(text(label).font(k.ty.ui).color(c.text_muted))
-                .child(crate::pages::timeline::button("terminal-restart".into(), "Restart shell".into(), false, k, mc, |s: &mut Molly| {
-                    s.start_terminal()
-                })),
+                .child(crate::pages::timeline::button(
+                    "terminal-restart".into(),
+                    "Restart shell".into(),
+                    false,
+                    k,
+                    mc,
+                    |s: &mut Molly| s.start_terminal(),
+                )),
         );
     }
     surface
@@ -797,24 +984,45 @@ fn terminal_find_bar(s: &Molly, k: &Kit, mc: &MollyColors) -> El {
         .on_submit(|s: &mut Molly, _| s.terminal_find_step(true))
         .build(k)
         .key(crate::terminal::TERM_FIND_KEY);
-    let bar = find_bar::bar("terminal-find", input, found, k, mc, |s, on, _| s.terminal_find_step(on), |s, tx| {
-        s.toggle_terminal_find();
-        tx.focus("terminal-screen", false);
-    });
+    let bar = find_bar::bar(
+        "terminal-find",
+        input,
+        found,
+        k,
+        mc,
+        |s, on, _| s.terminal_find_step(on),
+        |s, tx| {
+            s.toggle_terminal_find();
+            tx.focus("terminal-screen", false);
+        },
+    );
     row().w_full().pb(6.0).child(find_bar::docked(bar, s.term_find.focused, k, mc))
 }
 
 fn unavailable_checkout(t: &crate::thread::Thread, k: &Kit, mc: &MollyColors) -> El {
     use crate::thread::{Item, NoticeAction};
     if let Some(progress) = &t.preparing {
-        return col().key("rail-checkout").w_full().grow(1.0).center().gap(8.0).px(24.0)
+        return col()
+            .key("rail-checkout")
+            .w_full()
+            .grow(1.0)
+            .center()
+            .gap(8.0)
+            .px(24.0)
             .child(rune_kit::Spinner::new().size(16.0).color(mc.text_muted).build(k))
             .child(text(progress.what.clone()).font(k.ty.ui).color(k.c.text_muted));
     }
     let id = t.id;
-    let notice = t.items.iter().rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::WorktreeFailed), .. }));
+    let notice =
+        t.items.iter().rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::WorktreeFailed), .. }));
     let pending = t.worktree_pending;
-    let label = if notice.is_some() { "Try again" } else if pending { "Make its own copy" } else { "Restore its own copy" };
+    let label = if notice.is_some() {
+        "Try again"
+    } else if pending {
+        "Make its own copy"
+    } else {
+        "Restore its own copy"
+    };
     let again = quiet_labeled("rail-checkout-retry", label, k, mc, move |s| {
         if let Some(i) = notice {
             s.retry_worktree(id, i);
@@ -839,30 +1047,22 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, area: (f32, f32), floating: bool, s
     use theme::{GUTTER, PANE_HEADER_H};
     let mc = theme::colors(dark);
 
-    let tabs = row()
-        .key("rail-tabs")
-        .role("tablist")
-        .gap(2.0)
-        .center_y()
-        .children(TOOLS.map(|(tab, label, glyph)| {
-            tab_button(tab, label, glyph, area.0, s.rail_tab == tab, k, &mc)
-        }));
+    let tabs =
+        row().key("rail-tabs").role("tablist").gap(2.0).center_y().children(
+            TOOLS.map(|(tab, label, glyph)| tab_button(tab, label, glyph, area.0, s.rail_tab == tab, k, &mc)),
+        );
     let close = crate::shell::rail_key(s, "rail-close", "Hide Changes, Files, Browser and Terminal", k, &mc);
     // With chats split, the tools belong to the focused one: say whose, once there is room.
-    let owner = (area.0 >= 520.0 && s.split_chats().is_some())
-        .then(|| s.current_thread())
-        .flatten()
-        .map(|t| {
-            one_line(t.title.clone())
-                .key("rail-owner")
-                .font(k.ty.small)
-                .color(mc.text_muted)
-                
-                .shrink()
-                .min_w(0.0)
-                .max_w(160.0)
-                .label(streamer::plain(&format!("Tools for {}", t.title)))
-        });
+    let owner = (area.0 >= 520.0 && s.split_chats().is_some()).then(|| s.current_thread()).flatten().map(|t| {
+        one_line(t.title.clone())
+            .key("rail-owner")
+            .font(k.ty.small)
+            .color(mc.text_muted)
+            .shrink()
+            .min_w(0.0)
+            .max_w(160.0)
+            .label(streamer::plain(&format!("Tools for {}", t.title)))
+    });
     let away = s.tools_away();
     let blocked = s.current_thread().filter(|t| t.in_worktree() && away.is_none() && s.workspace_root().is_none());
     let find = match s.rail_tab {
@@ -871,7 +1071,9 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, area: (f32, f32), floating: bool, s
         _ => None,
     };
     let actions = match s.rail_tab {
-        RailTab::Terminal if away.is_none() && blocked.is_none() && s.visible_shell().is_some() => Some(new_terminal_button(k, &mc)),
+        RailTab::Terminal if away.is_none() && blocked.is_none() && s.visible_shell().is_some() => {
+            Some(new_terminal_button(k, &mc))
+        }
         RailTab::Browser => crate::browser_view::header_actions(s, k, &mc),
         _ => None,
     };
@@ -880,34 +1082,70 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, area: (f32, f32), floating: bool, s
     let refresh = (review && s.rail_diffs.files().is_empty()).then(|| {
         let reading = s.changes_reading();
         let label = if reading { "Reading changes" } else { "Refresh changes" };
-        row().key("rail-diff-refresh").role("button").label(label).help(label).busy(reading)
-            .focusable(true).size(28.0, 28.0).radius(theme::RADIUS_ROW).center()
-            .hover(mc.hover).press(mc.press).on_press(|s: &mut Molly| s.refresh_rail_diff())
-            .child(if reading { rune_kit::Spinner::new().size(16.0).color(mc.text_muted).build(k) }
-                else { icon(&icons::REFRESH, theme::ICON_TOOL).color(mc.text_muted) })
+        row()
+            .key("rail-diff-refresh")
+            .role("button")
+            .label(label)
+            .help(label)
+            .busy(reading)
+            .focusable(true)
+            .size(28.0, 28.0)
+            .radius(theme::RADIUS_ROW)
+            .center()
+            .hover(mc.hover)
+            .press(mc.press)
+            .on_press(|s: &mut Molly| s.refresh_rail_diff())
+            .child(if reading {
+                rune_kit::Spinner::new().size(16.0).color(mc.text_muted).build(k)
+            } else {
+                icon(&icons::REFRESH, theme::ICON_TOOL).color(mc.text_muted)
+            })
     });
     let alone = s.file_alone().map(|p| {
-        let close = crate::shell::header_icon_btn("rail-close", &icons::CLOSE, "Close file", false, k, &mc, |s: &mut Molly| s.rail.toggle())
+        let close =
+            crate::shell::header_icon_btn("rail-close", &icons::CLOSE, "Close file", false, k, &mc, |s: &mut Molly| {
+                s.rail.toggle()
+            })
             .help_keys(s.settings.keys.caps("⌥⌘I"));
-        let emails = (!p.shows_picture() && !p.edit.text.is_empty() && s.streamer.open_file).then(|| streamer::file_key("files-emails", &p.path)).flatten();
-        row().key("rail-header").w_full().h(PANE_HEADER_H).pl(8.0).pr(BTN_INSET).gap(8.0).center_y().window_drag()
-            .child(row().key("rail-file").grow(1.0).shrink().min_w(0.0).child(crate::files_view::alone_title(s, p, k, &mc)))
-            .children(emails).child(close)
+        let emails = (!p.shows_picture() && !p.edit.text.is_empty() && s.streamer.open_file)
+            .then(|| streamer::file_key("files-emails", &p.path))
+            .flatten();
+        row()
+            .key("rail-header")
+            .w_full()
+            .h(PANE_HEADER_H)
+            .pl(8.0)
+            .pr(BTN_INSET)
+            .gap(8.0)
+            .center_y()
+            .window_drag()
+            .child(
+                row()
+                    .key("rail-file")
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .child(crate::files_view::alone_title(s, p, k, &mc)),
+            )
+            .children(emails)
+            .child(close)
     });
     // Keep the first tab and the last glyph on the same inset as the tool below.
-    let header = alone.unwrap_or_else(|| row()
-        .key("rail-header")
-        .w_full()
-        .h(PANE_HEADER_H)
-        .pl(8.0)
-        .pr(BTN_INSET)
-        .gap(8.0)
-        .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], mc.divider)
-        .window_drag()
-        .child(row().grow(1.0).shrink().min_w(0.0).child(tabs))
-        .children(owner)
-        .child(row().center_y().gap(2.0).children(refresh).children(find).children(actions).child(close)));
+    let header = alone.unwrap_or_else(|| {
+        row()
+            .key("rail-header")
+            .w_full()
+            .h(PANE_HEADER_H)
+            .pl(8.0)
+            .pr(BTN_INSET)
+            .gap(8.0)
+            .center_y()
+            .border_sides([0.0, 0.0, 1.0, 0.0], mc.divider)
+            .window_drag()
+            .child(row().grow(1.0).shrink().min_w(0.0).child(tabs))
+            .children(owner)
+            .child(row().center_y().gap(2.0).children(refresh).children(find).children(actions).child(close))
+    });
 
     // The card's inside: gutters off the rail, its header off the height.
     let body_area = (area.0 - 2.0 * GUTTER, area.1 - 2.0 * GUTTER - PANE_HEADER_H);
@@ -931,7 +1169,13 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, area: (f32, f32), floating: bool, s
         .fill(k.c.bg_base)
         .child(s.grips.rail_part(header))
         // One tool goes before the next can be read.
-        .child(crate::motion::piece(col().key(format!("rail-page-{:?}", s.rail_tab))).w_full().grow(1.0).min_h(0.0).child(body));
+        .child(
+            crate::motion::piece(col().key(format!("rail-page-{:?}", s.rail_tab)))
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(body),
+        );
     let sheet_card = col()
         .key("rail-sheet")
         .role("complementary")
@@ -945,10 +1189,18 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, area: (f32, f32), floating: bool, s
         .box_shadow(if floating { mc.elevation.modal_ambient } else { mc.elevation.sheet_ambient })
         .child(s.grips.rail_part(inner));
 
-    col().key("rail").w_full().h_full().padding(GUTTER)
+    col()
+        .key("rail")
+        .w_full()
+        .h_full()
+        .padding(GUTTER)
         // Window and split constraints can leave much less room than the saved width.
         .on_layout_tx(|s: &mut Molly, [_, _, width, _], tx| {
-            if s.sync_diff_mode(width) { tx.instant(); } else { tx.live_only(); }
+            if s.sync_diff_mode(width) {
+                tx.instant();
+            } else {
+                tx.live_only();
+            }
         })
         .child(s.grips.rail_part(sheet_card))
         .children(if floating { crate::overlays::toast::dock(s, k, dark, 2.0 * GUTTER, None, true) } else { None })

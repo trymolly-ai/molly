@@ -40,11 +40,17 @@ pub enum FileKind {
 }
 
 const RASTER: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "cur"];
-const CONVERTED: &[&str] = &["heic", "heif", "tif", "tiff", "avif", "psd", "icns", "tga", "jp2", "dng", "cr2", "nef", "arw"];
-const DOCUMENTS: &[&str] = &["doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "odt", "ods", "odp", "epub", "sketch", "fig"];
+const CONVERTED: &[&str] =
+    &["heic", "heif", "tif", "tiff", "avif", "psd", "icns", "tga", "jp2", "dng", "cr2", "nef", "arw"];
+const DOCUMENTS: &[&str] = &[
+    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "odt", "ods", "odp", "epub", "sketch",
+    "fig",
+];
 const FONTS: &[&str] = &["ttf", "otf", "woff", "woff2", "ttc", "dfont"];
-const ARCHIVES: &[&str] = &["zip", "gz", "tgz", "bz2", "xz", "zst", "7z", "rar", "tar", "dmg", "pkg", "iso", "jar", "whl", "crate"];
-const BINARIES: &[&str] = &["exe", "dll", "so", "dylib", "o", "a", "class", "wasm", "bin", "db", "sqlite", "sqlite3", "pyc", "rlib", "node"];
+const ARCHIVES: &[&str] =
+    &["zip", "gz", "tgz", "bz2", "xz", "zst", "7z", "rar", "tar", "dmg", "pkg", "iso", "jar", "whl", "crate"];
+const BINARIES: &[&str] =
+    &["exe", "dll", "so", "dylib", "o", "a", "class", "wasm", "bin", "db", "sqlite", "sqlite3", "pyc", "rlib", "node"];
 
 impl FileKind {
     pub fn of(name: &str) -> FileKind {
@@ -113,7 +119,11 @@ pub enum Read {
     Text(Part),
     /// A picture to draw (the file itself, a converted copy or a thumbnail), the text beside it
     /// for an SVG, and the picture's size in pixels when macOS reports it.
-    Visual { image: Option<String>, text: Option<Part>, pixels: Option<(u32, u32)> },
+    Visual {
+        image: Option<String>,
+        text: Option<Part>,
+        pixels: Option<(u32, u32)>,
+    },
     Unreadable(&'static str),
 }
 
@@ -174,7 +184,9 @@ pub fn read(path: &Path, line: Option<usize>) -> Loaded {
     let visual = |image: Option<String>, text, pixels| Read::Visual { image, text, pixels };
     let read = match kind {
         FileKind::Raster => visual(Some(path.to_string_lossy().into_owned()), None, pixel_size(path)),
-        FileKind::Svg if name.to_ascii_lowercase().ends_with(".svgz") => visual(Some(path.to_string_lossy().into_owned()), None, None),
+        FileKind::Svg if name.to_ascii_lowercase().ends_with(".svgz") => {
+            visual(Some(path.to_string_lossy().into_owned()), None, None)
+        }
         FileKind::Svg => match read_text(path, line) {
             Read::Text(part) => visual(Some(path.to_string_lossy().into_owned()), Some(part), None),
             other => other,
@@ -183,7 +195,9 @@ pub fn read(path: &Path, line: Option<usize>) -> Loaded {
             let image = convert(path, &meta).or_else(|| quick_look(path, &meta));
             visual(image, None, pixel_size(path))
         }
-        FileKind::Pdf | FileKind::Video | FileKind::Document | FileKind::Font => visual(quick_look(path, &meta), None, None),
+        FileKind::Pdf | FileKind::Video | FileKind::Document | FileKind::Font => {
+            visual(quick_look(path, &meta), None, None)
+        }
         FileKind::Audio | FileKind::Archive | FileKind::Binary => visual(None, None, None),
         FileKind::Text => match read_text(path, line) {
             // Text by name, but binary inside: say what it is instead of showing noise.
@@ -200,7 +214,9 @@ pub fn read(path: &Path, line: Option<usize>) -> Loaded {
 fn open_error(e: &std::io::Error) -> &'static str {
     match e.kind() {
         std::io::ErrorKind::NotFound => "File not found. It may have moved or been deleted.",
-        std::io::ErrorKind::PermissionDenied if cfg!(target_os = "macos") => "Molly can’t read this file. Check its permissions in Finder.",
+        std::io::ErrorKind::PermissionDenied if cfg!(target_os = "macos") => {
+            "Molly can’t read this file. Check its permissions in Finder."
+        }
         std::io::ErrorKind::PermissionDenied => "Molly can’t read this file. Check its permissions.",
         _ => "Couldn’t open the file. Check that the folder is available.",
     }
@@ -307,7 +323,10 @@ fn utf16(buf: &[u8]) -> Option<String> {
         [0xFE, 0xFF, ..] => false,
         _ => return None,
     };
-    let units: Vec<u16> = buf[2..].as_chunks::<2>().0.iter()
+    let units: Vec<u16> = buf[2..]
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| if little { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) })
         .collect();
     Some(String::from_utf16_lossy(&units))
@@ -353,7 +372,13 @@ fn cache_file(path: &Path, meta: &std::fs::Metadata, what: &str) -> Option<PathB
 fn convert(path: &Path, meta: &std::fs::Metadata) -> Option<String> {
     let out = cache_file(path, meta, "convert")?;
     if !out.exists() {
-        tool_output(crate::desktop::command("sips").args(["-s", "format", "png", "-Z", &THUMB_PX.to_string()]).arg(path).arg("--out").arg(&out))?;
+        tool_output(
+            crate::desktop::command("sips")
+                .args(["-s", "format", "png", "-Z", &THUMB_PX.to_string()])
+                .arg(path)
+                .arg("--out")
+                .arg(&out),
+        )?;
     }
     out.exists().then(|| out.to_string_lossy().into_owned())
 }
@@ -364,7 +389,9 @@ fn quick_look(path: &Path, meta: &std::fs::Metadata) -> Option<String> {
     if !out.exists() {
         let dir = std::env::temp_dir().join(format!("molly-quicklook-{}", std::process::id()));
         std::fs::create_dir_all(&dir).ok()?;
-        tool_output(crate::desktop::command("qlmanage").args(["-t", "-s", &THUMB_PX.to_string(), "-o"]).arg(&dir).arg(path));
+        tool_output(
+            crate::desktop::command("qlmanage").args(["-t", "-s", &THUMB_PX.to_string(), "-o"]).arg(&dir).arg(path),
+        );
         let made = dir.join(format!("{}.png", path.file_name()?.to_string_lossy()));
         std::fs::rename(&made, &out).ok()?;
     }
@@ -454,8 +481,10 @@ pub(crate) mod tests {
             assert_eq!(clip(text, 1, None), Part { text: text.into(), first: 1, ..Default::default() });
         }
         assert_eq!(clip(&"line\r\n".repeat(PREVIEW_LINES + 1), 1, None).text, "line\r\n".repeat(PREVIEW_LINES));
-        assert_eq!(clip(&format!("{}\r\nend", "x".repeat(LINE_CHARS + 1)), 1, None),
-            Part { text: format!("{}…\r\nend", "x".repeat(LINE_CHARS)), first: 1, total: None, shortened: true });
+        assert_eq!(
+            clip(&format!("{}\r\nend", "x".repeat(LINE_CHARS + 1)), 1, None),
+            Part { text: format!("{}…\r\nend", "x".repeat(LINE_CHARS)), first: 1, total: None, shortened: true }
+        );
     }
 
     #[test]
@@ -463,13 +492,20 @@ pub(crate) mod tests {
         let dir = scratch("text");
         let long = dir.join("long.txt");
         std::fs::write(&long, (0..PREVIEW_LINES + 5).map(|i| format!("line {i}\n")).collect::<String>()).unwrap();
-        assert!(matches!(read(&long, None).read, Read::Text(ref p) if (p.last(), p.total) == (PREVIEW_LINES, Some(PREVIEW_LINES + 5))));
+        assert!(
+            matches!(read(&long, None).read, Read::Text(ref p) if (p.last(), p.total) == (PREVIEW_LINES, Some(PREVIEW_LINES + 5)))
+        );
         let short = dir.join("short.rs");
         std::fs::write(&short, "fn main() {}\n").unwrap();
-        assert!(matches!(read(&short, None).read, Read::Text(ref p) if p.text == "fn main() {}\n" && p.total == Some(1) && !p.shortened));
+        assert!(
+            matches!(read(&short, None).read, Read::Text(ref p) if p.text == "fn main() {}\n" && p.total == Some(1) && !p.shortened)
+        );
         let minified = dir.join("app.min.js");
         std::fs::write(&minified, "x".repeat(LINE_CHARS * 3)).unwrap();
-        assert!(matches!(read(&minified, None).read, Read::Text(ref p) if p.shortened && p.text.chars().count() == LINE_CHARS + 1), "a giant line is cut");
+        assert!(
+            matches!(read(&minified, None).read, Read::Text(ref p) if p.shortened && p.text.chars().count() == LINE_CHARS + 1),
+            "a giant line is cut"
+        );
         let wide = dir.join("notes.txt");
         let mut bytes = vec![0xFF, 0xFE];
         bytes.extend("héllo\nworld".encode_utf16().flat_map(u16::to_le_bytes));
@@ -496,20 +532,31 @@ pub(crate) mod tests {
     fn pictures_and_svgs_carry_what_draws_them() {
         let dir = scratch("pictures");
         let svg = dir.join("dot.svg");
-        std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><circle cx="4" cy="4" r="3"/></svg>"#).unwrap();
-        let Read::Visual { image: Some(image), text: Some(Part { text, .. }), .. } = read(&svg, None).read else { panic!("an SVG is a picture and its source") };
+        std::fs::write(
+            &svg,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><circle cx="4" cy="4" r="3"/></svg>"#,
+        )
+        .unwrap();
+        let Read::Visual { image: Some(image), text: Some(Part { text, .. }), .. } = read(&svg, None).read else {
+            panic!("an SVG is a picture and its source")
+        };
         assert_eq!(Path::new(&image), svg);
         assert!(text.starts_with("<svg"));
         let png = dir.join("one.png");
         std::fs::write(&png, PNG_1X1).unwrap();
-        let Read::Visual { image: Some(image), pixels, .. } = read(&png, None).read else { panic!("a PNG draws itself") };
+        let Read::Visual { image: Some(image), pixels, .. } = read(&png, None).read else {
+            panic!("a PNG draws itself")
+        };
         assert_eq!(Path::new(&image), png);
         if cfg!(target_os = "macos") {
             assert_eq!(pixels, Some((1, 1)));
         }
         let archive = dir.join("a.zip");
         std::fs::write(&archive, b"PK\x03\x04").unwrap();
-        assert!(matches!(read(&archive, None).read, Read::Visual { image: None, .. }), "an archive has nothing to draw");
+        assert!(
+            matches!(read(&archive, None).read, Read::Visual { image: None, .. }),
+            "an archive has nothing to draw"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -520,10 +567,17 @@ pub(crate) mod tests {
         let dir = scratch("macos");
         let png = dir.join("one.png");
         std::fs::write(&png, PNG_1X1).unwrap();
-        let tool = |args: &[&str]| assert!(crate::desktop::command(args[0]).args(&args[1..]).stdout(Stdio::null()).status().unwrap().success(), "{args:?}");
+        let tool = |args: &[&str]| {
+            assert!(
+                crate::desktop::command(args[0]).args(&args[1..]).stdout(Stdio::null()).status().unwrap().success(),
+                "{args:?}"
+            )
+        };
         let tiff = dir.join("one.tiff");
         tool(&["sips", "-s", "format", "tiff", png.to_str().unwrap(), "--out", tiff.to_str().unwrap()]);
-        let Read::Visual { image: Some(converted), pixels, .. } = read(&tiff, None).read else { panic!("a TIFF converts") };
+        let Read::Visual { image: Some(converted), pixels, .. } = read(&tiff, None).read else {
+            panic!("a TIFF converts")
+        };
         assert!(converted.ends_with(".png") && Path::new(&converted).exists());
         assert_eq!(pixels, Some((1, 1)));
         let pdf = dir.join("page.pdf");
@@ -532,10 +586,17 @@ pub(crate) mod tests {
         assert_eq!(loaded.kind, FileKind::Pdf);
         assert!(matches!(loaded.read, Read::Visual { image: Some(_), .. }), "Quick Look pictures a PDF");
         let plist = dir.join("Info.plist");
-        std::fs::write(&plist, r#"<?xml version="1.0"?><plist version="1.0"><dict><key>Name</key><string>Molly</string></dict></plist>"#).unwrap();
+        std::fs::write(
+            &plist,
+            r#"<?xml version="1.0"?><plist version="1.0"><dict><key>Name</key><string>Molly</string></dict></plist>"#,
+        )
+        .unwrap();
         tool(&["plutil", "-convert", "binary1", plist.to_str().unwrap()]);
         assert!(std::fs::read(&plist).unwrap().starts_with(b"bplist"));
-        assert!(matches!(read(&plist, None).read, Read::Text(ref p) if p.text.contains("<string>Molly</string>")), "a binary plist reads as XML");
+        assert!(
+            matches!(read(&plist, None).read, Read::Text(ref p) if p.text.contains("<string>Molly</string>")),
+            "a binary plist reads as XML"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -548,9 +609,9 @@ pub(crate) mod tests {
 
     /// A 1×1 transparent PNG.
     pub(crate) const PNG_1X1: &[u8] = &[
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01,
-        0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0B, 0x49, 0x44, 0x41,
-        0x54, 0x78, 0x9C, 0x63, 0x60, 0x00, 0x02, 0x00, 0x00, 0x05, 0x00, 0x01, 0x7A, 0x5E, 0xAB, 0x3F, 0x00, 0x00, 0x00, 0x00,
-        0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0B, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x60, 0x00, 0x02, 0x00, 0x00, 0x05, 0x00, 0x01, 0x7A, 0x5E,
+        0xAB, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
     ];
 }

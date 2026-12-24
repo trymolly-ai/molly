@@ -66,10 +66,17 @@ pub struct Editor {
 
 /// A workflow being edited, as it's saved.
 #[derive(Serialize, Deserialize)]
-pub(crate) struct Edits { chat: usize, steps: Vec<String>, review: bool, cadence: usize }
+pub(crate) struct Edits {
+    chat: usize,
+    steps: Vec<String>,
+    review: bool,
+    cadence: usize,
+}
 
 impl Edits {
-    pub(crate) fn chat(&self) -> usize { self.chat }
+    pub(crate) fn chat(&self) -> usize {
+        self.chat
+    }
 }
 
 impl Editor {
@@ -86,7 +93,9 @@ impl Editor {
 
     /// The chat's workflow as it's saved, or an empty first step.
     fn of(t: &Thread) -> Self {
-        let Some(w) = t.workflow.as_ref().filter(|w| !w.steps.is_empty()) else { return Editor::new(t.id, vec![String::new()], true, 0) };
+        let Some(w) = t.workflow.as_ref().filter(|w| !w.steps.is_empty()) else {
+            return Editor::new(t.id, vec![String::new()], true, 0);
+        };
         let cadence = match w.interval {
             Some(3600) => 1,
             Some(86400) => 2,
@@ -98,7 +107,12 @@ impl Editor {
     /// What's written and not saved.
     pub(crate) fn edits(&self) -> Option<Edits> {
         let chat = self.chat.filter(|_| self.changed())?;
-        Some(Edits { chat, steps: self.steps.iter().map(|p| p.text.clone()).collect(), review: self.review, cadence: self.cadence })
+        Some(Edits {
+            chat,
+            steps: self.steps.iter().map(|p| p.text.clone()).collect(),
+            review: self.review,
+            cadence: self.cadence,
+        })
     }
 
     /// The editor as it was left, over what `t` has saved.
@@ -122,7 +136,9 @@ impl Editor {
     }
 
     pub fn step(&mut self, shape: u32, i: usize) -> &mut rune::TextEdit {
-        if shape != self.shape { return &mut self.spare; }
+        if shape != self.shape {
+            return &mut self.spare;
+        }
         self.steps.get_mut(i).unwrap_or(&mut self.spare)
     }
 
@@ -201,7 +217,9 @@ impl Workflow {
     }
 
     pub fn status(&self, use_24h: bool) -> String {
-        if let Some(reason) = self.problem() { return reason.into(); }
+        if let Some(reason) = self.problem() {
+            return reason.into();
+        }
         let progress = format!("{} of {}", self.cursor + 1, self.steps.len());
         match self.phase {
             Phase::Review if self.waiting => format!("Step {progress} starts when this chat is free"),
@@ -212,7 +230,9 @@ impl Workflow {
             Phase::Running => format!("Running step {progress}"),
             Phase::Review => format!("Review before step {progress}"),
             Phase::Interrupted => format!("Paused at step {progress}"),
-            Phase::Scheduled(at) => format!("Next run {}", crate::limits::when(at, crate::clock::now(), use_24h, &crate::clock::Local)),
+            Phase::Scheduled(at) => {
+                format!("Next run {}", crate::limits::when(at, crate::clock::now(), use_24h, &crate::clock::Local))
+            }
             Phase::Complete => "Complete".into(),
         }
     }
@@ -220,7 +240,10 @@ impl Workflow {
     /// The finished steps stay finished while they're the same and another one follows.
     fn keeps_place<T: AsRef<str>>(&self, steps: &[T]) -> bool {
         steps.len() > self.cursor
-            && self.steps.get(..self.cursor).is_some_and(|done| done.iter().map(String::as_str).eq(steps[..self.cursor].iter().map(AsRef::as_ref)))
+            && self
+                .steps
+                .get(..self.cursor)
+                .is_some_and(|done| done.iter().map(String::as_str).eq(steps[..self.cursor].iter().map(AsRef::as_ref)))
     }
 
     /// How often it repeats, for the list.
@@ -259,12 +282,16 @@ impl Thread {
     /// Pauses a workflow that is running or about to go on. A step still waiting to be sent
     /// goes too: Retry sends it, never the person's next message.
     pub fn interrupt_workflow(&mut self) {
-        if let Some(w) = self.workflow.as_mut().filter(|w| w.waiting || matches!(w.phase, Phase::Running | Phase::Joining)) {
+        if let Some(w) =
+            self.workflow.as_mut().filter(|w| w.waiting || matches!(w.phase, Phase::Running | Phase::Joining))
+        {
             w.phase = Phase::Interrupted;
             w.waiting = false;
             w.why = None;
             self.held.retain(|p| !p.workflow);
-            if self.held.is_empty() { self.clear_checkpoint_failure(); }
+            if self.held.is_empty() {
+                self.clear_checkpoint_failure();
+            }
             self.touch();
         }
     }
@@ -272,7 +299,9 @@ impl Thread {
     /// Why its workflow is paused, from what the chat shows after the step.
     pub fn workflow_pause(&self) -> Option<String> {
         let w = self.workflow.as_ref().filter(|w| w.phase == Phase::Interrupted && w.problem().is_none())?;
-        if let Some(why) = w.why { return Some(why.into()); }
+        if let Some(why) = w.why {
+            return Some(why.into());
+        }
         let after = match self.items.get(w.start..) {
             Some([Item::User { text, .. }, rest @ ..]) if w.steps.get(w.cursor) == Some(text) => rest,
             _ => return Some("It stopped before this step ran.".into()),
@@ -280,15 +309,19 @@ impl Thread {
         let end = after.iter().position(|i| matches!(i, Item::User { .. }));
         let turn = &after[..end.unwrap_or(after.len())];
         let said = turn.iter().rev().find_map(|i| match i {
-            Item::Notice { text, error, action } => Some(crate::agent::first_line(crate::trouble::plainly(text, *error, *action)).to_owned()),
+            Item::Notice { text, error, action } => {
+                Some(crate::agent::first_line(crate::trouble::plainly(text, *error, *action)).to_owned())
+            }
             _ => None,
         });
-        Some(said.map(|s| if s.ends_with(['.', '!', '?', '…']) { s } else { s + "." }).unwrap_or_else(|| if end.is_some() {
-            "You sent a message during this step, so Molly can’t tell whether it finished.".into()
-        } else if turn.iter().any(|i| matches!(i, Item::Assistant { text } if !text.trim().is_empty())) {
-            "It stopped before this step finished.".into()
-        } else {
-            "The agent didn’t reply.".into()
+        Some(said.map(|s| if s.ends_with(['.', '!', '?', '…']) { s } else { s + "." }).unwrap_or_else(|| {
+            if end.is_some() {
+                "You sent a message during this step, so Molly can’t tell whether it finished.".into()
+            } else if turn.iter().any(|i| matches!(i, Item::Assistant { text } if !text.trim().is_empty())) {
+                "It stopped before this step finished.".into()
+            } else {
+                "The agent didn’t reply.".into()
+            }
         }))
     }
 
@@ -319,7 +352,10 @@ impl Thread {
 impl Molly {
     pub fn edit_workflow(&mut self, id: usize) {
         let Some(t) = self.threads.iter().find(|t| t.id == id && !t.archived && t.host.is_none()) else { return };
-        if t.workflow.as_ref().is_some_and(|w| matches!(w.phase, Phase::Running | Phase::Joining | Phase::Scheduled(_))) { return; }
+        if t.workflow.as_ref().is_some_and(|w| matches!(w.phase, Phase::Running | Phase::Joining | Phase::Scheduled(_)))
+        {
+            return;
+        }
         let saved = Editor::of(t);
         // Closing the dialog keeps what was typed until it's saved or discarded.
         let left = std::mem::take(&mut self.workflow_editor);
@@ -336,7 +372,8 @@ impl Molly {
 
     /// Whether the chat's workflow has edits that aren't saved.
     pub fn workflow_unsaved(&self, id: usize) -> bool {
-        self.workflow_drafts.contains_key(&id) || self.workflow_editor.chat == Some(id) && self.workflow_editor.changed()
+        self.workflow_drafts.contains_key(&id)
+            || self.workflow_editor.chat == Some(id) && self.workflow_editor.changed()
     }
 
     pub fn discard_workflow_edits(&mut self, id: usize) {
@@ -359,21 +396,27 @@ impl Molly {
             return;
         }
         if let Some(i) = steps.iter().position(String::is_empty) {
-            e.error = Some(if steps.len() == 1 { "Write a prompt for the first step.".into() } else { format!("Write a prompt for step {} or remove it.", i + 1) });
+            e.error = Some(if steps.len() == 1 {
+                "Write a prompt for the first step.".into()
+            } else {
+                format!("Write a prompt for step {} or remove it.", i + 1)
+            });
             return;
         }
         let Some(t) = self.threads.iter_mut().find(|t| t.id == id && !t.archived && t.host.is_none()) else {
             e.error = Some("This chat is no longer available. Cancel to return to Workflows.".into());
             return;
         };
-        if t.workflow.as_ref().is_some_and(|w| matches!(w.phase, Phase::Running | Phase::Joining | Phase::Scheduled(_))) {
+        if t.workflow.as_ref().is_some_and(|w| matches!(w.phase, Phase::Running | Phase::Joining | Phase::Scheduled(_)))
+        {
             e.error = Some("Pause the workflow before editing its steps.".into());
             return;
         }
         let review = e.review;
         let old = t.workflow.take().unwrap_or_default();
         let same = old.steps == steps;
-        let unchanged = same && old.problem().is_none()
+        let unchanged = same
+            && old.problem().is_none()
             && (old.review, old.interval, old.provider.as_str(), &old.model) == (review, interval, provider, &t.model);
         t.workflow = Some(if unchanged {
             old
@@ -385,7 +428,11 @@ impl Molly {
                 _ => Phase::Ready,
             };
             Workflow {
-                steps, review, interval, phase, cursor,
+                steps,
+                review,
+                interval,
+                phase,
+                cursor,
                 provider: provider.to_owned(),
                 model: t.model.clone(),
                 completed: old.completed,
@@ -394,7 +441,9 @@ impl Molly {
                 ..Default::default()
             }
         });
-        if !unchanged { t.touch(); }
+        if !unchanged {
+            t.touch();
+        }
         self.discard_workflow_edits(id);
         self.overlay = Some(Overlay::Workflows);
     }
@@ -406,7 +455,9 @@ impl Molly {
             return Some(Stuck(reason));
         }
         if !w.provider.is_empty() && provider.is_some_and(|p| p != w.provider) || t.model != w.model {
-            return Some(Stuck("The agent or model changed. Edit and save the workflow to use this chat’s current model."));
+            return Some(Stuck(
+                "The agent or model changed. Edit and save the workflow to use this chat’s current model.",
+            ));
         }
         if provider.and_then(|p| self.provider_bin(p)).is_none() {
             return Some(Stuck(if t.provider.is_empty() {
@@ -433,13 +484,20 @@ impl Molly {
         if self.delegated.contains_key(&t.id) || w.children.iter().any(|child| self.delegated.contains_key(child)) {
             return Some(Busy("Wait for this chat’s subagents to finish before running the step."));
         }
-        if let Some(away) = self.chat_away(Some(t.id)) { return Some(Busy(away.ask())); }
+        if let Some(away) = self.chat_away(Some(t.id)) {
+            return Some(Busy(away.ask()));
+        }
         // A worktree that isn't there yet is made before the step is sent.
-        if !t.worktree_pending && !self.worktree_needs_restore(t.id) && !t.cwd.as_ref().is_some_and(|p| std::path::Path::new(p).is_dir()) {
+        if !t.worktree_pending
+            && !self.worktree_needs_restore(t.id)
+            && !t.cwd.as_ref().is_some_and(|p| std::path::Path::new(p).is_dir())
+        {
             return Some(Stuck("The workflow needs its original chat folder."));
         }
         if t.control(ControlKind::Mode).is_some_and(|m| in_plan_mode(m) && work_mode(&m.choices).is_none()) {
-            return Some(Stuck("This chat’s agent is only planning. Choose another mode in the chat before running the workflow."));
+            return Some(Stuck(
+                "This chat’s agent is only planning. Choose another mode in the chat before running the workflow.",
+            ));
         }
         None
     }
@@ -449,7 +507,10 @@ impl Molly {
     pub(crate) fn works_for_workflow(&self, id: usize, prompt: &Prompt) -> bool {
         prompt.workflow
             || self.delegated.contains_key(&id)
-                && self.threads.iter().filter_map(|t| t.workflow.as_ref())
+                && self
+                    .threads
+                    .iter()
+                    .filter_map(|t| t.workflow.as_ref())
                     .any(|w| matches!(w.phase, Phase::Running | Phase::Joining) && w.children.contains(&id))
     }
 
@@ -479,7 +540,8 @@ impl Molly {
             return;
         }
         let wanted = self.mode == InteractionMode::Plan || !composer_drives_mode(&t.provider);
-        let plan = t.control(ControlKind::Mode)
+        let plan = t
+            .control(ControlKind::Mode)
             .filter(|m| wanted && work_mode(&m.choices).as_ref() == Some(&m.current))
             .and_then(|m| Some((m.id.clone(), Acp::plan_or_work(&m.choices, true)?)));
         if let Some(w) = self.threads.iter_mut().find(|t| t.id == id).and_then(|t| t.workflow.as_mut()) {
@@ -505,9 +567,11 @@ impl Molly {
                         Some(Item::User { text, .. }) => words(text),
                         _ => return false,
                     };
-                    !t.archived && t.resume_at.is_none()
+                    !t.archived
+                        && t.resume_at.is_none()
                         && matches!(&t.delegate_result, Some(Err(why)) if why != crate::delegation::STOPPED)
-                        && !wanted.is_empty() && wanted.is_subset(&asked)
+                        && !wanted.is_empty()
+                        && wanted.is_subset(&asked)
                 })
         })
     }
@@ -558,7 +622,11 @@ impl Molly {
         let messages = t.items.iter().filter(|item| matches!(item, Item::User { .. })).count();
         let step = w.steps[w.cursor].clone();
         let since = match t.items.get(w.start..) {
-            Some([Item::User { text, .. }, rest @ ..]) if again && *text == step && !rest.iter().any(|i| matches!(i, Item::User { .. })) => Some(rest),
+            Some([Item::User { text, .. }, rest @ ..])
+                if again && *text == step && !rest.iter().any(|i| matches!(i, Item::User { .. })) =>
+            {
+                Some(rest)
+            }
             _ => None,
         };
         // The step's own message stands, with its checkpoint, however often it is tried.
@@ -596,8 +664,12 @@ impl Molly {
         // A replacement always starts after what it replaces, so this ends.
         let successful = w.children.iter().all(|&child| {
             let mut last = child;
-            while let Some(&(_, next)) = w.replaced.iter().find(|(failed, _)| *failed == last) { last = next; }
-            self.threads.iter().any(|t| t.id == last && t.delegated_from == Some(id) && matches!(t.delegate_result, Some(Ok(_))))
+            while let Some(&(_, next)) = w.replaced.iter().find(|(failed, _)| *failed == last) {
+                last = next;
+            }
+            self.threads
+                .iter()
+                .any(|t| t.id == last && t.delegated_from == Some(id) && matches!(t.delegate_result, Some(Ok(_))))
         });
         let parent = self.threads.iter_mut().find(|t| t.id == id).unwrap();
         if !successful {
@@ -640,7 +712,10 @@ impl Molly {
 
     /// A step that is due or next still waits for its chat to be free.
     pub fn workflow_waits(&self, now: i64) -> bool {
-        self.threads.iter().filter(|t| !t.archived && t.host.is_none()).filter_map(|t| t.workflow.as_ref())
+        self.threads
+            .iter()
+            .filter(|t| !t.archived && t.host.is_none())
+            .filter_map(|t| t.workflow.as_ref())
             .any(|w| w.waiting || matches!(w.phase, Phase::Scheduled(at) if at <= now))
     }
 
@@ -662,7 +737,8 @@ impl Molly {
             .threads
             .iter()
             .filter(|t| {
-                !t.archived && t.host.is_none()
+                !t.archived
+                    && t.host.is_none()
                     && t.workflow.as_ref().is_some_and(|w| {
                         (w.waiting || matches!(w.phase, Phase::Scheduled(at) if at <= now))
                             // Asked here, a busy chat costs no lookups through every chat.

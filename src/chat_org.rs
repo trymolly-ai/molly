@@ -51,7 +51,8 @@ pub enum SnoozeFor {
 }
 
 impl SnoozeFor {
-    pub const ALL: [SnoozeFor; 5] = [SnoozeFor::Hour, SnoozeFor::ThreeHours, SnoozeFor::Evening, SnoozeFor::Tomorrow, SnoozeFor::NextWeek];
+    pub const ALL: [SnoozeFor; 5] =
+        [SnoozeFor::Hour, SnoozeFor::ThreeHours, SnoozeFor::Evening, SnoozeFor::Tomorrow, SnoozeFor::NextWeek];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -109,7 +110,13 @@ pub fn wakes_in(at: i64, now: i64) -> String {
 /// When `wakes_in` next says something else, or `None` in its last minute.
 pub(crate) fn wakes_in_changes(at: i64, now: i64) -> Option<i64> {
     let s = (at - now).max(0);
-    let unit = if s < 3600 { 60 } else if s < 86_400 { 3600 } else { 86_400 };
+    let unit = if s < 3600 {
+        60
+    } else if s < 86_400 {
+        3600
+    } else {
+        86_400
+    };
     (s >= 120).then(|| at - s / unit * unit + 1)
 }
 
@@ -145,9 +152,9 @@ impl Molly {
             .clone()
             .filter(|t| !t.settled && t.snoozed_until.is_none() && (!self.chat_pinned_only || t.pinned))
             .collect();
-        recent.sort_by_key(|t| std::cmp::Reverse((
-            t.pinned, if self.chat_sort == ChatSort::NewestFirst { 0 } else { t.updated_at }, t.id,
-        )));
+        recent.sort_by_key(|t| {
+            std::cmp::Reverse((t.pinned, if self.chat_sort == ChatSort::NewestFirst { 0 } else { t.updated_at }, t.id))
+        });
         let mut snoozed: Vec<&Thread> = live.clone().filter(|t| t.snoozed_until.is_some()).collect();
         snoozed.sort_by_key(|t| t.snoozed_until);
         let mut settled: Vec<&Thread> = live.filter(|t| t.settled && t.snoozed_until.is_none()).collect();
@@ -158,12 +165,17 @@ impl Molly {
     /// Whether `t` is a subagent chat shown under its parent: the parent is a live chat that
     /// is not itself a subagent chat.
     pub fn is_nested(&self, t: &Thread) -> bool {
-        t.delegated_from.is_some_and(|p| self.threads.iter().any(|x| x.id == p && !x.archived && x.delegated_from.is_none()))
+        t.delegated_from
+            .is_some_and(|p| self.threads.iter().any(|x| x.id == p && !x.archived && x.delegated_from.is_none()))
     }
 
     /// The live subagent chats under `parent`, pinned first and oldest first within each group.
     pub fn subagent_chats(&self, parent: usize) -> Vec<&Thread> {
-        let mut kids: Vec<&Thread> = self.threads.iter().filter(|t| !t.archived && t.delegated_from == Some(parent) && self.is_nested(t)).collect();
+        let mut kids: Vec<&Thread> = self
+            .threads
+            .iter()
+            .filter(|t| !t.archived && t.delegated_from == Some(parent) && self.is_nested(t))
+            .collect();
         kids.sort_by_key(|t| (!t.pinned, t.id));
         kids
     }
@@ -174,7 +186,8 @@ impl Molly {
         use crate::activity::Attention;
         self.expanded_chats.contains(&parent)
             || self.subagent_chats(parent).iter().any(|c| {
-                (self.route == crate::state::Route::Chat && self.active_thread == Some(c.id)) || (c.attention() == Some(Attention::Input) && !self.chat_on_screen(parent))
+                (self.route == crate::state::Route::Chat && self.active_thread == Some(c.id))
+                    || (c.attention() == Some(Attention::Input) && !self.chat_on_screen(parent))
             })
     }
 
@@ -211,9 +224,12 @@ impl Molly {
     pub fn click_chat(&mut self, id: usize, mods: rune::Mods) {
         if mods.cmd || mods.ctrl {
             if self.selected_chats.is_empty()
-                && let Some(open) = self.active_thread.filter(|a| *a != id && self.route == crate::state::Route::Chat && self.sidebar_order().contains(a)) {
-                    self.selected_chats.insert(open);
-                }
+                && let Some(open) = self
+                    .active_thread
+                    .filter(|a| *a != id && self.route == crate::state::Route::Chat && self.sidebar_order().contains(a))
+            {
+                self.selected_chats.insert(open);
+            }
             if !self.selected_chats.remove(&id) {
                 self.selected_chats.insert(id);
             }
@@ -246,15 +262,14 @@ impl Molly {
             }
             return true;
         }
-        if ev.mods != (rune::Mods { shift: true, ..rune::Mods::default() })
-            || !matches!(ev.key, Key::Up | Key::Down)
-        {
+        if ev.mods != (rune::Mods { shift: true, ..rune::Mods::default() }) || !matches!(ev.key, Key::Up | Key::Down) {
             return false;
         }
         let order = self.sidebar_order();
         let Some(at) = order.iter().position(|&row| row == id) else { return false };
         let next = if ev.key == Key::Up { at.saturating_sub(1) } else { (at + 1).min(order.len() - 1) };
-        let anchor = self.select_anchor
+        let anchor = self
+            .select_anchor
             .filter(|anchor| self.selected_chats.contains(anchor) && self.selected_chats.contains(&id))
             .and_then(|anchor| order.iter().position(|&row| row == anchor))
             .unwrap_or(at);
@@ -274,7 +289,9 @@ impl Molly {
         let unread = std::mem::take(&mut t.unread);
         self.resume.answered = unread.then_some(id);
         // Its board says what came while nobody looked.
-        if unread { self.boards.entry(Some(id)).or_default().read.get_or_insert(0); }
+        if unread {
+            self.boards.entry(Some(id)).or_default().read.get_or_insert(0);
+        }
         let project = t.project;
         self.selected_chats.clear();
         self.select_anchor = Some(id);
@@ -305,10 +322,13 @@ impl Molly {
     /// Scrolls the sidebar to a chat's row, however far away that is.
     pub(crate) fn reveal_chat(&self, id: usize, tx: &mut rune::Tx) {
         // Far from what shows, a long list has only the row a chat is in, not the chat under it.
-        let nested = self.threads.iter().find(|t| t.id == id).filter(|t| self.is_nested(t)).and_then(|t| t.delegated_from);
+        let nested =
+            self.threads.iter().find(|t| t.id == id).filter(|t| self.is_nested(t)).and_then(|t| t.delegated_from);
         let root = nested.unwrap_or(id);
         let tree = !self.subagent_chats(root).is_empty();
-        if tree { tx.scroll_into_view(crate::sidebar::list_key(root, true)); }
+        if tree {
+            tx.scroll_into_view(crate::sidebar::list_key(root, true));
+        }
         tx.scroll_into_view(format!("thread-{id}"));
     }
 
@@ -323,7 +343,9 @@ impl Molly {
         fork.provider = t.provider.clone();
         fork.host = t.host.clone();
         // Its agent gets what was said with the first message.
-        if !t.provider.is_empty() { fork.handoff_from = Some(self.thread_key(t)); }
+        if !t.provider.is_empty() {
+            fork.handoff_from = Some(self.thread_key(t));
+        }
         fork.model = t.model.clone();
         fork.account = t.account.clone();
         fork.asks = Some(self.asks_in(t));
@@ -360,11 +382,12 @@ impl Molly {
     pub(crate) fn remember_undo(&mut self, undo: Undo) {
         self.undo_stack.push(undo);
         if self.undo_stack.len() > MAX_UNDO
-            && let Some(draft) = self.undo_stack.remove(0).draft() {
-                for path in draft.image_paths() {
-                    self.discard_unused_image(&path);
-                }
+            && let Some(draft) = self.undo_stack.remove(0).draft()
+        {
+            for path in draft.image_paths() {
+                self.discard_unused_image(&path);
             }
+        }
     }
 
     pub(crate) fn push_undo(&mut self, undo: Undo, message: String) {
@@ -418,7 +441,9 @@ impl Molly {
             let at = order.iter().position(|id| *id == a);
             let stays = |id: &&usize| !ids.contains(id);
             match at {
-                Some(at) => order[at + 1..].iter().find(stays).or_else(|| order[..at].iter().rev().find(stays)).copied(),
+                Some(at) => {
+                    order[at + 1..].iter().find(stays).or_else(|| order[..at].iter().rev().find(stays)).copied()
+                }
                 None => order.iter().find(stays).copied(),
             }
         });
@@ -511,7 +536,9 @@ impl Molly {
             (false, n) => {
                 self.remember_undo(Undo::Unpin(done));
                 // An Undo still showing would now take back this instead of what it names.
-                if self.toast.as_ref().is_some_and(|t| t.undo) { self.toast = None; }
+                if self.toast.as_ref().is_some_and(|t| t.undo) {
+                    self.toast = None;
+                }
                 self.say(format!("Unpinned {}", plural(n)));
             }
         }
@@ -630,7 +657,13 @@ impl Molly {
 pub fn scene(s: &mut Molly) {
     use crate::thread::{Item, Thread};
     let now = crate::thread::now_secs() as i64;
-    let titles = ["Fix the login redirect", "Add dark mode to settings", "Speed up the test suite", "Write the release notes", "Clean up old worktrees"];
+    let titles = [
+        "Fix the login redirect",
+        "Add dark mode to settings",
+        "Speed up the test suite",
+        "Write the release notes",
+        "Clean up old worktrees",
+    ];
     for (i, title) in titles.iter().enumerate() {
         let id = i + 1;
         let mut t = Thread::new(id, (*title).into(), None);
@@ -663,7 +696,10 @@ pub fn sidebar_scene(s: &mut Molly) {
     let dir = std::env::temp_dir().join("molly-scene-sidebar");
     let _ = std::fs::create_dir_all(&dir);
     let logo = dir.join("logo.svg");
-    let _ = std::fs::write(&logo, r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2f6df6"/><path d="M8 22V10l8 8 8-8v12" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>"##);
+    let _ = std::fs::write(
+        &logo,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2f6df6"/><path d="M8 22V10l8 8 8-8v12" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>"##,
+    );
     s.projects.push(crate::state::Project { id: 1, name: "Molly".into(), path: dir.to_string_lossy().into_owned() });
     s.project_icons.insert(1, Some(logo.to_string_lossy().into_owned()));
     s.project_icon_asked.insert(1);
@@ -713,7 +749,15 @@ mod tests {
             let days = t.div_euclid(86_400);
             let secs = t.rem_euclid(86_400);
             // 1970-01-01 was a Thursday; only day-of-month arithmetic within a month is used here.
-            Civil { year: 2026, month: 12, day: 1 + (days - 20_788) as i32, hour: (secs / 3600) as u32, minute: 0, second: 0, weekday: ((days + 4) % 7) as u32 }
+            Civil {
+                year: 2026,
+                month: 12,
+                day: 1 + (days - 20_788) as i32,
+                hour: (secs / 3600) as u32,
+                minute: 0,
+                second: 0,
+                weekday: ((days + 4) % 7) as u32,
+            }
         }
         fn time(&self, c: Civil) -> i64 {
             (20_788 + (c.day - 1) as i64) * 86_400 + c.hour as i64 * 3600 + c.minute as i64 * 60

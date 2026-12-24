@@ -95,9 +95,13 @@ struct Sprung {
 
 impl Sprung {
     fn step(&mut self, spring: Spring, dt: f32) {
-        if self.rests() { return; }
+        if self.rests() {
+            return;
+        }
         (self.at, self.speed) = spring.sample(self.at, self.speed, self.goal, dt);
-        if (self.at - self.goal).abs() < 0.004 && self.speed.abs() < 0.1 { self.land(); }
+        if (self.at - self.goal).abs() < 0.004 && self.speed.abs() < 0.1 {
+            self.land();
+        }
     }
 
     fn land(&mut self) {
@@ -143,10 +147,18 @@ struct Grip {
 impl Default for Grip {
     fn default() -> Self {
         Grip {
-            under_pointer: false, keyed: false, held: None,
-            lean: Default::default(), thin: Default::default(), strain: Default::default(),
-            shown: Default::default(), firm: Default::default(), edge: Default::default(),
-            look: Default::default(), redraw: LiveRev::new(), ring: Live::new([0.0; 2]),
+            under_pointer: false,
+            keyed: false,
+            held: None,
+            lean: Default::default(),
+            thin: Default::default(),
+            strain: Default::default(),
+            shown: Default::default(),
+            firm: Default::default(),
+            edge: Default::default(),
+            look: Default::default(),
+            redraw: LiveRev::new(),
+            ring: Live::new([0.0; 2]),
         }
     }
 }
@@ -228,7 +240,9 @@ impl Look {
     }
 
     fn paint(&self, [w, h]: [f32; 2], shape: Shape) -> Shape {
-        if self.shown == 0.0 { return shape; }
+        if self.shown == 0.0 {
+            return shape;
+        }
         let mid = [w / 2.0 + self.off, h / 2.0];
         let size = [self.thick, self.tall.min(h - 2.0 * HALO)];
         let [quiet, firm, halo] = self.inks;
@@ -308,7 +322,9 @@ impl Grips {
 
     /// Lets a full-width part of the chat card follow the edge past its limit. What's inside stays.
     pub fn chat_part(&self, part: El) -> El {
-        if !self.giving { return part; }
+        if !self.giving {
+            return part;
+        }
         // The far edge stays put.
         let fixed = if self.last == Seam::Sidebar { 1.0 } else { 0.0 };
         part.origin(fixed, 0.5).live_w_frac(&self.drawn[0])
@@ -322,9 +338,12 @@ impl Grips {
     /// Carries a line that ends at the chat card's edge on past it, where the stretched card shows.
     /// `outer`: whether its left and right ends are at the card's own.
     pub fn chat_line(&self, line: El, outer: [bool; 2], ink: Color) -> El {
-        if !self.giving { return line; }
-        let on = |left: bool| el().fill(ink).w(GIVE)
-            .pin(left.then_some(-GIVE), Some(0.0), (!left).then_some(-GIVE), Some(0.0));
+        if !self.giving {
+            return line;
+        }
+        let on = |left: bool| {
+            el().fill(ink).w(GIVE).pin(left.then_some(-GIVE), Some(0.0), (!left).then_some(-GIVE), Some(0.0))
+        };
         line.children(outer[0].then(|| on(true))).children(outer[1].then(|| on(false)))
     }
 
@@ -335,7 +354,9 @@ impl Grips {
             Seam::Sidebar => [1.0 - edge / chat, 1.0],
             Seam::Rail => [1.0 + edge / chat, 1.0 - edge / rail],
         };
-        for (drawn, share) in self.drawn.iter().zip(shares) { drawn.set(share); }
+        for (drawn, share) in self.drawn.iter().zip(shares) {
+            drawn.set(share);
+        }
     }
 
     /// The pointer took hold of a seam at `x`.
@@ -379,7 +400,9 @@ impl Grips {
     pub fn release(&mut self, seam: Seam, tx: &mut Tx) {
         let grip = &mut self.seams[seam as usize];
         grip.held = None;
-        if grip.edge.at == 0.0 && self.last == seam { self.giving = false; }
+        if grip.edge.at == 0.0 && self.last == seam {
+            self.giving = false;
+        }
         self.run(seam, tx);
     }
 
@@ -388,16 +411,22 @@ impl Grips {
         let still = self.still.get();
         let grip = &mut self.seams[seam as usize];
         grip.keyed |= tx.focus_visible();
-        if !still { grip.lean.speed = if grew { NUDGE } else { -NUDGE } * seam.outward(); }
+        if !still {
+            grip.lean.speed = if grew { NUDGE } else { -NUDGE } * seam.outward();
+        }
         self.run(seam, tx);
     }
 
     fn run(&mut self, seam: Seam, tx: &mut Tx) {
-        if self.still.get() { return self.land(); }
+        if self.still.get() {
+            return self.land();
+        }
         let grip = &mut self.seams[seam as usize];
         grip.aim(false);
         grip.draw();
-        if grip.rests() { return; }
+        if grip.rests() {
+            return;
+        }
         if !self.running {
             self.running = true;
             self.clock = tx.clock();
@@ -409,7 +438,9 @@ impl Grips {
     fn land(&mut self) {
         for grip in &mut self.seams {
             grip.aim(true);
-            for (value, _) in grip.values() { value.land(); }
+            for (value, _) in grip.values() {
+                value.land();
+            }
             grip.draw();
         }
         self.running = false;
@@ -420,7 +451,9 @@ impl Grips {
     /// Moves what's moving to `t`. `true` when the edge has come to rest and the cards can stop
     /// following it.
     fn tick(&mut self, t: f64, tx: &mut Tx) -> bool {
-        if !self.running { return false; }
+        if !self.running {
+            return false;
+        }
         let gave = self.giving;
         if self.still.get() {
             self.land();
@@ -430,7 +463,9 @@ impl Grips {
         self.clock = t;
         self.running = false;
         for grip in &mut self.seams {
-            for (value, spring) in grip.values() { value.step(spring, dt); }
+            for (value, spring) in grip.values() {
+                value.step(spring, dt);
+            }
             grip.aim(false);
             grip.draw();
             self.running |= !grip.rests();
@@ -438,7 +473,9 @@ impl Grips {
         self.stretch();
         let last = &self.seams[self.last as usize];
         self.giving &= last.held.is_some() || !last.edge.rests();
-        if self.running { tx.wake_after_key(CLOCK, Duration::ZERO); }
+        if self.running {
+            tx.wake_after_key(CLOCK, Duration::ZERO);
+        }
         gave && !self.giving
     }
 }
@@ -447,7 +484,9 @@ impl Molly {
     /// Run on every poll. `true` when the view must build again.
     pub fn tick_grips(&mut self, t: f64, tx: &mut Tx) -> bool {
         // A chat in its own window has no seams, and its own clock.
-        if tx.window_key().is_some_and(|key| self.detached.contains_key(key)) { return false; }
+        if tx.window_key().is_some_and(|key| self.detached.contains_key(key)) {
+            return false;
+        }
         self.grips.tick(t, tx)
     }
 }
@@ -462,12 +501,19 @@ pub fn strip(s: &Molly, seam: Seam, label: &str, k: &rune_kit::Kit, mc: &MollyCo
         grip.redraw.bump();
     }
     let look = grip.look.clone();
-    let shape = el().key(format!("{}-grip", seam.key())).inert().a11y_hidden()
+    let shape = el()
+        .key(format!("{}-grip", seam.key()))
+        .inert()
+        .a11y_hidden()
         .pin(Some(-REACH), Some(0.0), Some(-REACH), Some(0.0))
         .shape_with_live(&grip.redraw, move |size, _, shape| look.get().paint(size, shape));
     // Holds the focus ring; the grip itself is the shape.
-    let ring = el().key(format!("{}-bar", seam.key())).inert().a11y_hidden()
-        .size(PILL[0], PILL[1]).radius(RADIUS_FULL)
+    let ring = el()
+        .key(format!("{}-bar", seam.key()))
+        .inert()
+        .a11y_hidden()
+        .size(PILL[0], PILL[1])
+        .radius(RADIUS_FULL)
         .live_offset(&grip.ring)
         .focus_ring_for(seam.key(), 2.0, 1.0, k.c.border_focus);
     shell::resize_strip(seam.key(), label, true)
@@ -519,7 +565,10 @@ mod tests {
         // Far out, one step gives less than the last by about as much as an f32 can tell apart, so
         // these steps are wide enough to measure.
         let wide: Vec<f32> = given.iter().copied().step_by(10).collect();
-        assert!(given[..=100].windows(3).chain(wide.windows(3)).all(|w| w[2] - w[1] < w[1] - w[0]), "each point gives less than the last");
+        assert!(
+            given[..=100].windows(3).chain(wide.windows(3)).all(|w| w[2] - w[1] < w[1] - w[0]),
+            "each point gives less than the last"
+        );
         assert!(given.iter().all(|&g| g < GIVE));
         assert!(give(1.0) < 1.0, "the pointer runs ahead of the edge from the first point");
         for past in [-300.0, -40.0, 3.0, 25.0, 120.0] {
@@ -653,12 +702,16 @@ mod tests {
         use rune::{Env, Key, KeyEvent, Mods, Runtime};
         type Cut = fn(&mut Runtime<Molly>);
         let cuts: [(&str, Cut); 3] = [
-            ("escape", |rt| { rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); }),
+            ("escape", |rt| {
+                rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+            }),
             ("another window", |rt| rt.window_focus(false)),
-            ("the pane closing", |rt| rt.update(|s, _| {
-                s.sidebar.set_open(false);
-                s.rail.set_open(false);
-            })),
+            ("the pane closing", |rt| {
+                rt.update(|s, _| {
+                    s.sidebar.set_open(false);
+                    s.rail.set_open(false);
+                })
+            }),
         ];
         for (end, cut) in cuts {
             for seam in [Seam::Sidebar, Seam::Rail] {
@@ -678,7 +731,9 @@ mod tests {
                 }
                 assert!(rt.state.grips.giving, "{end}: {seam:?} was pulled past its limit");
                 cut(&mut rt);
-                for _ in 0..90 { rt.frame(1.0 / 60.0); }
+                for _ in 0..90 {
+                    rt.frame(1.0 / 60.0);
+                }
                 assert!(straight(&rt.state.grips, seam) && !rt.state.grips.running, "{end}: {seam:?}");
                 assert!(rt.state.grips.seams[seam as usize].held.is_none() && rt.state.resizing.is_none());
                 assert_eq!((rt.state.sidebar.width(), rt.state.rail.width()), widths, "{end}: {seam:?}");

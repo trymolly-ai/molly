@@ -141,7 +141,9 @@ impl Reading {
 
     /// What the ring says: a share of the context, or a count when there's nothing to share.
     pub fn label(&self) -> String {
-        if self.size == 0 { return amount(self.used); }
+        if self.size == 0 {
+            return amount(self.used);
+        }
         // Something is always in there, and only a full context says 100%.
         let share = (self.share() * 100.0).round().max(1.0);
         let share = if self.used < self.size { share.min(99.0) } else { share };
@@ -168,7 +170,9 @@ impl Reading {
     /// estimates and needn't add up to its total, so they share the total between them.
     pub fn lengths(&self) -> Vec<f64> {
         let sum: u64 = self.parts.iter().map(|p| p.tokens).sum();
-        if sum == 0 { return vec![self.used as f64]; }
+        if sum == 0 {
+            return vec![self.used as f64];
+        }
         let known = self.used.saturating_sub(self.since) as f64;
         let mut out: Vec<f64> = self.parts.iter().map(|p| p.tokens as f64 / sum as f64 * known).collect();
         if self.since > 0 {
@@ -190,7 +194,9 @@ pub struct Piece {
 /// short to see joins the next one, so what's drawn always ends where the total does.
 pub fn pieces(lengths: &[f64], total: f64, line: f32, gap: f32) -> Vec<Piece> {
     let used: f64 = lengths.iter().sum();
-    if used <= 0.0 || total <= 0.0 { return Vec::new(); }
+    if used <= 0.0 || total <= 0.0 {
+        return Vec::new();
+    }
     let scale = f64::from(line) / total.max(used);
     // Enough to be seen as a mark of its own.
     let least = 2.0f32;
@@ -201,7 +207,9 @@ pub fn pieces(lengths: &[f64], total: f64, line: f32, gap: f32) -> Vec<Piece> {
         let end = (sum * scale) as f32;
         let last = i + 1 == lengths.len();
         if !last {
-            if end - start < least + gap { continue; }
+            if end - start < least + gap {
+                continue;
+            }
             out.push(Piece { parts: first..i + 1, from: start, to: end - gap });
             (start, first) = (end, i + 1);
         } else if end - start >= least || out.is_empty() {
@@ -261,10 +269,14 @@ pub fn claude(v: &Value) -> Option<Breakdown> {
         // Room it keeps, room that's free, and tools it hasn't loaded aren't in the context.
         let held = match c["kind"].as_str() {
             Some(kind) => kind == "used",
-            None => c["isDeferred"] != true && id != "free_space" && !id.ends_with("_buffer") && !id.ends_with("_deferred"),
+            None => {
+                c["isDeferred"] != true && id != "free_space" && !id.ends_with("_buffer") && !id.ends_with("_deferred")
+            }
         };
         let tokens = count(c, "tokens");
-        if !held || tokens == 0 { continue; }
+        if !held || tokens == 0 {
+            continue;
+        }
         let name = match id {
             "system_prompt" => "System prompt",
             "system_tools" => "Built-in tools",
@@ -274,8 +286,13 @@ pub fn claude(v: &Value) -> Option<Breakdown> {
             "skills" => "Skills",
             "messages" => {
                 let b = &v["messageBreakdown"];
-                let kinds = [("tool results", "toolResultTokens"), ("tool calls", "toolCallTokens"), ("replies", "assistantMessageTokens"),
-                    ("your messages", "userMessageTokens"), ("attachments", "attachmentTokens")];
+                let kinds = [
+                    ("tool results", "toolResultTokens"),
+                    ("tool calls", "toolCallTokens"),
+                    ("replies", "assistantMessageTokens"),
+                    ("your messages", "userMessageTokens"),
+                    ("attachments", "attachmentTokens"),
+                ];
                 let note = largest(kinds.into_iter().map(|(name, key)| (name.to_owned(), count(b, key))).collect())
                     .map(|note| note[..1].to_uppercase() + &note[1..]);
                 messages = Some(Part { note, goes: true, ..Part::new("Messages", tokens) });
@@ -293,15 +310,28 @@ pub fn claude(v: &Value) -> Option<Breakdown> {
     }
     parts.extend(messages);
     let used = count(v, "totalTokens");
-    if parts.is_empty() || used == 0 { return None; }
+    if parts.is_empty() || used == 0 {
+        return None;
+    }
     for part in &mut parts {
         part.note = match part.name.as_str() {
-            "Memory files" => largest(list("memoryFiles").iter().map(|f| {
-                // They're all CLAUDE.md; the folder tells them apart.
-                let mut names: Vec<&str> = f["path"].as_str().unwrap_or("").rsplit(['/', '\\']).take(2).filter(|n| !n.is_empty()).collect();
-                names.reverse();
-                (names.join("/"), count(f, "tokens"))
-            }).collect()),
+            "Memory files" => largest(
+                list("memoryFiles")
+                    .iter()
+                    .map(|f| {
+                        // They're all CLAUDE.md; the folder tells them apart.
+                        let mut names: Vec<&str> = f["path"]
+                            .as_str()
+                            .unwrap_or("")
+                            .rsplit(['/', '\\'])
+                            .take(2)
+                            .filter(|n| !n.is_empty())
+                            .collect();
+                        names.reverse();
+                        (names.join("/"), count(f, "tokens"))
+                    })
+                    .collect(),
+            ),
             "MCP servers" => {
                 let mut servers: Vec<(String, u64)> = Vec::new();
                 for t in list("mcpTools").iter().filter(|t| t["isLoaded"] != false) {
@@ -317,7 +347,12 @@ pub fn claude(v: &Value) -> Option<Breakdown> {
         };
     }
     let compacts_at = v["autoCompactThreshold"].as_u64().filter(|at| *at > 0 && v["isAutoCompactEnabled"] == true);
-    Some(Breakdown { parts, used, size: v["rawMaxTokens"].as_u64().unwrap_or_else(|| count(v, "maxTokens")), compacts_at })
+    Some(Breakdown {
+        parts,
+        used,
+        size: v["rawMaxTokens"].as_u64().unwrap_or_else(|| count(v, "maxTokens")),
+        compacts_at,
+    })
 }
 
 /// Codex splits its latest request by how the model took it in, not by what it holds. Nothing
@@ -325,17 +360,23 @@ pub fn claude(v: &Value) -> Option<Breakdown> {
 pub fn codex(usage: &Value) -> Option<Breakdown> {
     let last = &usage["last"];
     let n = |key: &str| last[key].as_u64();
-    let (input, cached, output, reasoning) = (n("inputTokens")?, n("cachedInputTokens")?, n("outputTokens")?, n("reasoningOutputTokens")?);
+    let (input, cached, output, reasoning) =
+        (n("inputTokens")?, n("cachedInputTokens")?, n("outputTokens")?, n("reasoningOutputTokens")?);
     let used = n("totalTokens")?;
     let (fresh, reply) = (input.checked_sub(cached)?, output.checked_sub(reasoning)?);
-    if used == 0 || input + output != used { return None; }
+    if used == 0 || input + output != used {
+        return None;
+    }
     let note = |name: &str, tokens, note: &str| Part { note: Some(note.into()), ..Part::new(name, tokens) };
     let parts = [
         note("Reused from cache", cached, "The chat so far, kept from the request before"),
         note("Read new", fresh, "What this request added: your message and tool results"),
         note("Reasoning", reasoning, "What Codex thought through before replying"),
         note("Reply", reply, "What Codex wrote"),
-    ].into_iter().filter(|p| p.tokens > 0).collect();
+    ]
+    .into_iter()
+    .filter(|p| p.tokens > 0)
+    .collect();
     Some(Breakdown { parts, used, size: usage["modelContextWindow"].as_u64().unwrap_or(0), compacts_at: None })
 }
 

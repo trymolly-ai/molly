@@ -5,8 +5,8 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use rune::{El, TextEdit, col, icon, row};
 use crate::streamer::text;
+use rune::{El, TextEdit, col, icon, row};
 use rune_kit::{Kit, Placement, TextInput, popover, scrim};
 
 use crate::git_process::Cancel;
@@ -33,7 +33,9 @@ pub enum Pr {
     Unavailable,
     /// gh answered: no open pull request for this branch.
     None,
-    Open { url: String },
+    Open {
+        url: String,
+    },
 }
 
 /// A file a commit would take.
@@ -52,13 +54,17 @@ pub(crate) fn dirty_files(out: &str) -> Vec<DirtyFile> {
     while let Some(entry) = parts.next() {
         let (Some(what), Some(path)) = (entry.get(..2), entry.get(3..)) else { continue };
         let old = what.contains(['R', 'C']).then(|| parts.next().map(str::to_owned)).flatten();
-        if !inner_repository(what, path) { files.push(DirtyFile { path: path.to_owned(), old }); }
+        if !inner_repository(what, path) {
+            files.push(DirtyFile { path: path.to_owned(), old });
+        }
     }
     files
 }
 
 /// A new folder is listed by its files, so one that's listed itself is a repository.
-fn inner_repository(what: &str, path: &str) -> bool { what == "??" && path.ends_with('/') }
+fn inner_repository(what: &str, path: &str) -> bool {
+    what == "??" && path.ends_with('/')
+}
 
 /// What the Git button needs to know about a folder.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -105,7 +111,9 @@ impl GitStatus {
 
     fn pushed(&mut self) {
         self.ahead = 0;
-        if self.upstream.is_none() { self.upstream = Some(format!("origin/{}", self.branch)); }
+        if self.upstream.is_none() {
+            self.upstream = Some(format!("origin/{}", self.branch));
+        }
     }
 
     /// Whether a push has somewhere to go.
@@ -226,7 +234,9 @@ pub struct GitActions {
 /// A read-only git call. It never takes the user's index lock, so their own `git add` or
 /// commit at the same moment never fails on it.
 pub(crate) fn git(dir: &str, args: &[&str]) -> Option<String> {
-    let out = crate::git_process::run(crate::agent::git_command().args(args).current_dir(dir).env("GIT_OPTIONAL_LOCKS", "0")).ok()?;
+    let out =
+        crate::git_process::run(crate::agent::git_command().args(args).current_dir(dir).env("GIT_OPTIONAL_LOCKS", "0"))
+            .ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
 }
 
@@ -235,7 +245,9 @@ pub(crate) fn in_progress(dir: &str) -> bool {
     let markers = ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"];
     let args: Vec<&str> = std::iter::once("rev-parse").chain(markers.iter().flat_map(|m| ["--git-path", *m])).collect();
     let underway = git(dir, &args).is_some_and(|out| out.lines().any(|p| Path::new(dir).join(p.trim()).exists()));
-    underway || git(dir, &["-c", "diff.autoRefreshIndex=false", "diff", "--name-only", "--diff-filter=U"]).is_some_and(|o| !o.trim().is_empty())
+    underway
+        || git(dir, &["-c", "diff.autoRefreshIndex=false", "diff", "--name-only", "--diff-filter=U"])
+            .is_some_and(|o| !o.trim().is_empty())
 }
 
 /// Runs a git command that changes something; a failure is git's own first error line.
@@ -243,7 +255,9 @@ pub(crate) fn run(dir: &str, args: &[&str]) -> Result<String, String> {
     run_for(dir, args, crate::git_process::TIMEOUT)
 }
 
-fn run_for(dir: &str, args: &[&str], limit: Duration) -> Result<String, String> { run_until(dir, args, None, limit) }
+fn run_for(dir: &str, args: &[&str], limit: Duration) -> Result<String, String> {
+    run_until(dir, args, None, limit)
+}
 
 /// The same for sending a whole project.
 pub(crate) fn run_long(dir: &str, args: &[&str]) -> Result<String, String> {
@@ -251,7 +265,12 @@ pub(crate) fn run_long(dir: &str, args: &[&str]) -> Result<String, String> {
 }
 
 pub(crate) fn run_until(dir: &str, args: &[&str], cancel: Option<&Cancel>, limit: Duration) -> Result<String, String> {
-    let out = crate::git_process::run_until(crate::agent::git_command().args(args).current_dir(dir), None, cancel, Instant::now() + limit)?;
+    let out = crate::git_process::run_until(
+        crate::agent::git_command().args(args).current_dir(dir),
+        None,
+        cancel,
+        Instant::now() + limit,
+    )?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
@@ -266,12 +285,21 @@ fn run_indexing(dir: &str, args: &[&str], input: Option<&[u8]>, again: bool, can
     let deadline = Instant::now() + COMMIT_LIMIT;
     for _ in 0..if again { crate::git_process::TRIES } else { 1 } {
         let began = std::time::SystemTime::now();
-        let out = crate::git_process::run_until(crate::agent::git_command().args(args).current_dir(dir), input, Some(cancel), deadline)?;
-        if out.status.success() { return Ok(()); }
+        let out = crate::git_process::run_until(
+            crate::agent::git_command().args(args).current_dir(dir),
+            input,
+            Some(cancel),
+            deadline,
+        )?;
+        if out.status.success() {
+            return Ok(());
+        }
         if !crate::git_process::crashed(out.status) {
             let err = if out.stderr.trim_ascii().is_empty() { &out.stdout } else { &out.stderr };
             let why = first_error(&String::from_utf8_lossy(err));
-            if why == CHANGING { continue; }
+            if why == CHANGING {
+                continue;
+            }
             return Err(why);
         }
         crate::git_process::unlock(Path::new(dir), began);
@@ -292,7 +320,9 @@ pub(crate) fn no_room(err: &str) -> Option<&'static str> {
 }
 
 pub fn first_error(err: &str) -> String {
-    if let Some(why) = no_room(err) { return why.to_owned(); }
+    if let Some(why) = no_room(err) {
+        return why.to_owned();
+    }
     if err.contains("[rejected]") || err.contains("non-fast-forward") {
         return "Push rejected: the remote has commits this branch doesn't.".to_owned();
     }
@@ -300,26 +330,40 @@ pub fn first_error(err: &str) -> String {
     if err.contains("tell me who you are") || err.contains("empty ident name") {
         return "Git needs your name and email first. In Terminal, run git config --global user.name \"Your Name\", and the same with user.email.".to_owned();
     }
-    if err.contains("could not read Username") || err.contains("could not read Password") || err.contains("Authentication failed for") {
-        let site = err.split_once("://").and_then(|(_, rest)| rest.split(['/', '\'', '"', '\n']).next()).map(|site| site.rsplit('@').next().unwrap_or(site));
+    if err.contains("could not read Username")
+        || err.contains("could not read Password")
+        || err.contains("Authentication failed for")
+    {
+        let site = err
+            .split_once("://")
+            .and_then(|(_, rest)| rest.split(['/', '\'', '"', '\n']).next())
+            .map(|site| site.rsplit('@').next().unwrap_or(site));
         return match site {
-            Some("github.com") => "Git isn’t signed in to GitHub. In Terminal, run gh auth login, then try again.".to_owned(),
+            Some("github.com") => {
+                "Git isn’t signed in to GitHub. In Terminal, run gh auth login, then try again.".to_owned()
+            }
             Some(site) if !site.is_empty() => format!("Git isn’t signed in to {site}."),
             _ => "Git isn’t signed in there.".to_owned(),
         };
     }
     if err.contains("Permission denied (publickey") {
-        return "The SSH key on this computer wasn’t accepted. Add it to your account there, then try again.".to_owned();
+        return "The SSH key on this computer wasn’t accepted. Add it to your account there, then try again."
+            .to_owned();
     }
     // An agent's own Git, or one that was stopped partway and left this behind.
-    if let Some((_, rest)) = err.split_once("Unable to create '") && let Some((lock, _)) = rest.split_once(".lock': File exists") {
-        return format!("Something else is using Git in this folder. Try again in a moment. If nothing is, delete {lock}.lock.");
+    if let Some((_, rest)) = err.split_once("Unable to create '")
+        && let Some((lock, _)) = rest.split_once(".lock': File exists")
+    {
+        return format!(
+            "Something else is using Git in this folder. Try again in a moment. If nothing is, delete {lock}.lock."
+        );
     }
     if err.contains("Could not resolve host") {
         return "You seem to be offline. Try again once you’re connected.".to_owned();
     }
     if err.contains("short read while indexing")
-        || err.contains("No such file or directory") && (err.contains("unable to stat '") || err.contains("unable to index file"))
+        || err.contains("No such file or directory")
+            && (err.contains("unable to stat '") || err.contains("unable to index file"))
     {
         return CHANGING.to_owned();
     }
@@ -330,7 +374,11 @@ pub fn first_error(err: &str) -> String {
         .unwrap_or("Git stopped without saying why.");
     let line = line.trim_start_matches("error:").trim_start_matches("fatal:").trim();
     // A line of a check that starts with a file says the file as it's written.
-    if line.split_whitespace().next().is_some_and(|word| word.contains(['/', '\\', '_']) || word.trim_end_matches(['.', ':']).contains(['.', ':'])) {
+    if line
+        .split_whitespace()
+        .next()
+        .is_some_and(|word| word.contains(['/', '\\', '_']) || word.trim_end_matches(['.', ':']).contains(['.', ':']))
+    {
         return line.chars().take(160).collect();
     }
     let mut chars = line.chars();
@@ -363,7 +411,19 @@ pub fn read_status(dir: &str) -> Option<GitStatus> {
     let unique = git(dir, &["rev-list", "--count", &format!("origin/{base}..HEAD")])
         .is_none_or(|n| n.trim().parse::<u32>().unwrap_or(1) > 0);
     let in_progress = in_progress(dir);
-    let mut st = GitStatus { dirty, files, branch, upstream, ahead, behind, default_branch, has_origin, unique, in_progress, pr: Pr::Unavailable };
+    let mut st = GitStatus {
+        dirty,
+        files,
+        branch,
+        upstream,
+        ahead,
+        behind,
+        default_branch,
+        has_origin,
+        unique,
+        in_progress,
+        pr: Pr::Unavailable,
+    };
     // Only a pushed branch can have a pull request; skip gh (and the network) otherwise.
     if st.dirty == 0 && st.upstream.is_some() && !st.on_default() {
         st.pr = read_pr(dir);
@@ -372,8 +432,11 @@ pub fn read_status(dir: &str) -> Option<GitStatus> {
 }
 
 fn outside_git_worktree(dir: &str) -> bool {
-    let Ok(out) = crate::git_process::run(crate::agent::git_command()
-        .args(["rev-parse", "--is-inside-work-tree"]).current_dir(dir).env("LC_ALL", "C")) else { return false };
+    let Ok(out) = crate::git_process::run(
+        crate::agent::git_command().args(["rev-parse", "--is-inside-work-tree"]).current_dir(dir).env("LC_ALL", "C"),
+    ) else {
+        return false;
+    };
     if out.status.success() {
         String::from_utf8_lossy(&out.stdout).trim() == "false"
     } else {
@@ -408,13 +471,21 @@ pub(crate) fn commit(dir: &str, message: &str, only: Option<&[DirtyFile]>, cance
         return Err("Finish the merge or rebase in progress first.".to_owned());
     }
     git(dir, &["symbolic-ref", "-q", "HEAD"]).ok_or("You’re not on a branch. Switch to one, then try again.")?;
-    if let Some(files) = only { return commit_only(dir, message, files, cancel); }
+    if let Some(files) = only {
+        return commit_only(dir, message, files, cancel);
+    }
     // Without this list, a repository inside this one would be added as well.
     let listed = run(dir, &STATUS)?;
-    let inner = listed.split('\0').filter_map(|entry| Some((entry.get(..2)?, entry.get(3..)?)))
-        .filter(|(what, path)| inner_repository(what, path)).map(|(_, path)| format!(":(top,exclude,literal){path}")).collect::<Vec<_>>();
+    let inner = listed
+        .split('\0')
+        .filter_map(|entry| Some((entry.get(..2)?, entry.get(3..)?)))
+        .filter(|(what, path)| inner_repository(what, path))
+        .map(|(_, path)| format!(":(top,exclude,literal){path}"))
+        .collect::<Vec<_>>();
     let mut add = vec!["add", "-A"];
-    if !inner.is_empty() { add.extend(["--", ":/"].into_iter().chain(inner.iter().map(String::as_str))); }
+    if !inner.is_empty() {
+        add.extend(["--", ":/"].into_iter().chain(inner.iter().map(String::as_str)));
+    }
     run_indexing(dir, &add, None, true, cancel)?;
     let staged = run(dir, &["diff", "--cached", "--name-only", "-z"])?;
     let n = staged.split('\0').filter(|p| !p.is_empty()).count();
@@ -432,13 +503,20 @@ pub(crate) fn commit(dir: &str, message: &str, only: Option<&[DirtyFile]>, cance
 }
 
 fn commit_only(dir: &str, message: &str, files: &[DirtyFile], cancel: &Cancel) -> Result<usize, String> {
-    if files.is_empty() { return Err("Nothing to commit.".to_owned()); }
+    if files.is_empty() {
+        return Err("Nothing to commit.".to_owned());
+    }
     let top = run(dir, &["rev-parse", "--show-toplevel"])?;
     let top = crate::agent::git_path_line(&top);
     // A file that became a folder goes when what's in the folder is added, and Git takes no folder.
-    let folder = |path: &str| Path::new(top).join(path).symlink_metadata().is_ok_and(|m| m.is_dir()) && !Path::new(top).join(path).join(".git").exists();
+    let folder = |path: &str| {
+        Path::new(top).join(path).symlink_metadata().is_ok_and(|m| m.is_dir())
+            && !Path::new(top).join(path).join(".git").exists()
+    };
     let named = || files.iter().flat_map(|f| std::iter::once(&f.path).chain(&f.old));
-    if let Some(alone) = named().find(|path| folder(path) && !named().any(|p| p.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('/')))) {
+    if let Some(alone) = named().find(|path| {
+        folder(path) && !named().any(|p| p.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('/')))
+    }) {
         return Err(format!("{alone} is a folder now. Tick the files in it too."));
     }
     let mut paths = Vec::new();
@@ -447,16 +525,36 @@ fn commit_only(dir: &str, message: &str, files: &[DirtyFile], cancel: &Cancel) -
         paths.push(0);
     }
     // New files have to be known to Git before a commit can name them.
-    run_indexing(top, &["update-index", "--add", "--replace", "--remove", "-z", "--stdin"], Some(&paths), true, cancel)?;
+    run_indexing(
+        top,
+        &["update-index", "--add", "--replace", "--remove", "-z", "--stdin"],
+        Some(&paths),
+        true,
+        cancel,
+    )?;
     let before = git(dir, &["rev-parse", "-q", "--verify", "HEAD"]);
-    let args = ["--literal-pathspecs", "commit", "-q", "-m", message, "--only", "--pathspec-from-file=-", "--pathspec-file-nul"];
-    if let Err(e) = run_indexing(top, &args, Some(&paths), false, cancel) && git(dir, &["rev-parse", "-q", "--verify", "HEAD"]) == before { return Err(e); }
+    let args = [
+        "--literal-pathspecs",
+        "commit",
+        "-q",
+        "-m",
+        message,
+        "--only",
+        "--pathspec-from-file=-",
+        "--pathspec-file-nul",
+    ];
+    if let Err(e) = run_indexing(top, &args, Some(&paths), false, cancel)
+        && git(dir, &["rev-parse", "-q", "--verify", "HEAD"]) == before
+    {
+        return Err(e);
+    }
     Ok(files.len())
 }
 
 /// Pushes the branch (setting its upstream on origin the first time); returns where it went.
 pub(crate) fn push(dir: &str, expected: &str) -> Result<String, String> {
-    let branch = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"]).ok_or("You’re not on a branch. Switch to one, then try again.")?;
+    let branch = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"])
+        .ok_or("You’re not on a branch. Switch to one, then try again.")?;
     if branch != expected {
         return Err(format!("The branch changed. Switch back to {expected} before pushing."));
     }
@@ -493,8 +591,12 @@ impl Molly {
                     s.git.non_worktree = non_worktree.then(|| dir.clone());
                     let step = s.git.status.as_ref().filter(|(d, _)| *d == dir).and_then(|(_, st)| next_step(st));
                     // Done some other way since: why it didn't work here is old news.
-                    if step != st.as_ref().and_then(next_step) { s.git.failed = None; }
-                    if st.as_ref().is_some_and(|st| st.dirty > 0) { s.git.committed = None; }
+                    if step != st.as_ref().and_then(next_step) {
+                        s.git.failed = None;
+                    }
+                    if st.as_ref().is_some_and(|st| st.dirty > 0) {
+                        s.git.committed = None;
+                    }
                     s.git.status = st.map(|st| (dir, st));
                     s.check_commit_target();
                 }
@@ -514,8 +616,15 @@ impl Molly {
     /// Reads the git state for a chat whose last answer changed files, so the answer can lead to them.
     pub(crate) fn sync_git_for_answer(&mut self) {
         let here = self.workspace_root();
-        if here.is_none() || self.git.asked == here || self.route != crate::state::Route::Chat { return; }
-        if self.current_thread().is_some_and(|t| t.status == crate::thread::ThreadStatus::Idle && crate::pages::changed::changed_files(t)) { self.refresh_git(); }
+        if here.is_none() || self.git.asked == here || self.route != crate::state::Route::Chat {
+            return;
+        }
+        if self
+            .current_thread()
+            .is_some_and(|t| t.status == crate::thread::ThreadStatus::Idle && crate::pages::changed::changed_files(t))
+        {
+            self.refresh_git();
+        }
     }
 
     /// The git state for the folder on screen.
@@ -525,7 +634,11 @@ impl Molly {
     }
 
     fn git_dir(&self) -> Option<String> {
-        self.git.status.as_ref().map(|(d, _)| d.clone()).filter(|d| self.workspace_root().as_deref() == Some(d.as_str()))
+        self.git
+            .status
+            .as_ref()
+            .map(|(d, _)| d.clone())
+            .filter(|d| self.workspace_root().as_deref() == Some(d.as_str()))
     }
 
     pub fn git_target(&self) -> Option<(String, String)> {
@@ -539,10 +652,15 @@ impl Molly {
         }
         // In another folder it waits. Here something else has committed the changes, or switched
         // the branch.
-        if self.git_dir().as_deref() != Some(target.0.as_str()) { return false; }
+        if self.git_dir().as_deref() != Some(target.0.as_str()) {
+            return false;
+        }
         self.stop_commit();
         if self.git.drafts.get(&target).is_some_and(|d| !d.text.trim().is_empty()) {
-            self.git_failed(&target.0, "These changes can’t be committed any more. Your message is saved for this branch.".to_owned());
+            self.git_failed(
+                &target.0,
+                "These changes can’t be committed any more. Your message is saved for this branch.".to_owned(),
+            );
         }
         false
     }
@@ -557,7 +675,9 @@ impl Molly {
         self.git.writing = None;
         self.git.asking = None;
         self.git.needs_message = false;
-        if self.overlay == Some(Overlay::CommitFiles) { self.overlay = None; }
+        if self.overlay == Some(Overlay::CommitFiles) {
+            self.overlay = None;
+        }
     }
 
     fn git_toast(&mut self, message: String) {
@@ -589,13 +709,20 @@ impl Molly {
 
     /// Whether the button for `dir` is there to be seen.
     fn git_on_screen(&self, dir: &str) -> bool {
-        self.route == crate::state::Route::Chat && self.rail.is_open() && self.rail_tab == crate::state::RailTab::Changes
+        self.route == crate::state::Route::Chat
+            && self.rail.is_open()
+            && self.rail_tab == crate::state::RailTab::Changes
             && self.git_dir().as_deref() == Some(dir)
     }
 
     /// What `st` becomes when a step works, if it's still the folder's.
     fn git_landed(&mut self, (dir, branch): &(String, String), then: impl FnOnce(&mut GitStatus)) {
-        if let Some((d, st)) = &mut self.git.status && d == dir && st.branch == *branch { then(st); }
+        if let Some((d, st)) = &mut self.git.status
+            && d == dir
+            && st.branch == *branch
+        {
+            then(st);
+        }
     }
 
     /// Runs the button's step.
@@ -607,7 +734,9 @@ impl Molly {
         match self.git_status().and_then(next_step) {
             Some(Step::Commit) => {
                 let target = self.git_target();
-                if self.git.commit_for != target { self.git.left_out.clear(); }
+                if self.git.commit_for != target {
+                    self.git.left_out.clear();
+                }
                 self.git.commit_for = target.clone();
                 self.git.writing = target;
                 // The same button commits from now on.
@@ -649,9 +778,14 @@ impl Molly {
 
     /// Ticks or unticks a file for the commit, or all of them.
     fn tick_commit(&mut self, path: Option<&str>) {
-        let paths: Vec<String> = self.git_status().map(|st| st.files.iter().map(|f| f.path.clone()).collect()).unwrap_or_default();
+        let paths: Vec<String> =
+            self.git_status().map(|st| st.files.iter().map(|f| f.path.clone()).collect()).unwrap_or_default();
         match path {
-            Some(path) => if !self.git.left_out.remove(path) { self.git.left_out.insert(path.to_owned()); },
+            Some(path) => {
+                if !self.git.left_out.remove(path) {
+                    self.git.left_out.insert(path.to_owned());
+                }
+            }
             None if paths.iter().any(|p| self.git.left_out.contains(p)) => self.git.left_out.clear(),
             None => self.git.left_out = paths.into_iter().collect(),
         }
@@ -671,17 +805,25 @@ impl Molly {
 
     /// Commits the ticked files with the message, and pushes it when that's chosen.
     pub fn git_commit(&mut self) {
-        if self.git.busy.is_some() || !self.check_commit_target() { return; }
+        if self.git.busy.is_some() || !self.check_commit_target() {
+            return;
+        }
         let Some(target) = self.git.writing.clone() else { return };
         let and_push = self.pushes_too();
         let message = self.git.drafts.get(&target).map(|d| d.text.trim().to_owned()).unwrap_or_default();
         if message.is_empty() {
-            if self.can_write_message() { self.write_message() } else { self.git.needs_message = true }
+            if self.can_write_message() {
+                self.write_message()
+            } else {
+                self.git.needs_message = true
+            }
             return;
         }
         let files = self.git_status().map(|st| st.files.clone()).unwrap_or_default();
         let ticked = self.ticked_files();
-        if ticked.is_empty() && !files.is_empty() { return; }
+        if ticked.is_empty() && !files.is_empty() {
+            return;
+        }
         // With every one ticked, a file written since the last look goes in too, as it says.
         let only = (ticked.len() < files.len()).then_some(ticked);
         self.stop_commit();
@@ -764,7 +906,14 @@ fn steady_label(shown: &'static str, reserve: &'static str, k: &Kit, color: rune
 
 /// A quiet secondary button: a light translucent fill, no edge, its label `shown` kept at the
 /// width of `reserve` too. The caller adds its states: hover, press and a press handler, or busy.
-pub(crate) fn steady_button(key: impl Into<String>, label: String, shown: &'static str, reserve: &'static str, k: &Kit, mc: &theme::MollyColors) -> El {
+pub(crate) fn steady_button(
+    key: impl Into<String>,
+    label: String,
+    shown: &'static str,
+    reserve: &'static str,
+    k: &Kit,
+    mc: &theme::MollyColors,
+) -> El {
     steady_shell(key, label, mc).child(steady_label(shown, reserve, k, k.c.text_base))
 }
 
@@ -785,9 +934,13 @@ fn steady_shell(key: impl Into<String>, label: String, mc: &theme::MollyColors) 
 /// Busy, it stays in place at the same width but takes no presses.
 pub fn head_button(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Option<El> {
     if s.git.busy.is_none() && s.morphs.answered(BUTTON_KEY) {
-        return Some(steady_shell(BUTTON_KEY, s.git.done.to_owned(), mc).gap(4.0).aria_disabled(true)
-            .child(icon(&icons::CHECK, theme::ICON_DETAIL).color(mc.text))
-            .child(text(s.git.done).font(k.ty.ui_medium).color(mc.text)));
+        return Some(
+            steady_shell(BUTTON_KEY, s.git.done.to_owned(), mc)
+                .gap(4.0)
+                .aria_disabled(true)
+                .child(icon(&icons::CHECK, theme::ICON_DETAIL).color(mc.text))
+                .child(text(s.git.done).font(k.ty.ui_medium).color(mc.text)),
+        );
     }
     let (shown, reserve, label) = match s.git.busy {
         Some(b) => (b.label(), b.rest(), b.label().to_owned()),
@@ -805,9 +958,19 @@ pub fn head_button(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Option<El> {
     let b = steady_button(BUTTON_KEY, label, shown, reserve, k, mc);
     // Ending Git on Windows leaves its lock behind, which blocks the next commit.
     if s.git.busy == Some(Busy::Committing) && cfg!(unix) {
-        return Some(row().gap(4.0).center_y()
-            .child(crate::overlays::dialogs::quiet_labeled("git-cancel-commit", "Cancel commit", k, mc, Molly::cancel_commit))
-            .child(b.busy(true).aria_disabled(true)));
+        return Some(
+            row()
+                .gap(4.0)
+                .center_y()
+                .child(crate::overlays::dialogs::quiet_labeled(
+                    "git-cancel-commit",
+                    "Cancel commit",
+                    k,
+                    mc,
+                    Molly::cancel_commit,
+                ))
+                .child(b.busy(true).aria_disabled(true)),
+        );
     }
     Some(if s.git.busy.is_some() {
         b.busy(true).aria_disabled(true)
@@ -819,12 +982,31 @@ pub fn head_button(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Option<El> {
 /// Why the last step didn't work, in a line under the button that stays there to try again.
 pub fn failed_line(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Option<El> {
     let (dir, words) = s.git.failed.as_ref()?;
-    if s.workspace_root().as_deref() != Some(dir) { return None; }
+    if s.workspace_root().as_deref() != Some(dir) {
+        return None;
+    }
     let words = crate::streamer::plain(words).into_owned();
-    Some(row().key("git-failed").role("status").w_full().pl(theme::GUTTER * 2.0).pr(10.0).pb(theme::GUTTER).gap(theme::GUTTER).items_start()
-        .child(row().h(k.text_size(18.0)).center_y().child(icon(&icons::CIRCLE_X, theme::ICON_ROW).color(mc.danger_text)))
-        .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().max_lines(4).grow(1.0).min_w(0.0))
-        .child(crate::browser_view::icon_btn("git-failed-close", &icons::CLOSE, "Dismiss", None, k, mc, |s, _| s.git.failed = None)))
+    Some(
+        row()
+            .key("git-failed")
+            .role("status")
+            .w_full()
+            .pl(theme::GUTTER * 2.0)
+            .pr(10.0)
+            .pb(theme::GUTTER)
+            .gap(theme::GUTTER)
+            .items_start()
+            .child(
+                row()
+                    .h(k.text_size(18.0))
+                    .center_y()
+                    .child(icon(&icons::CIRCLE_X, theme::ICON_ROW).color(mc.danger_text)),
+            )
+            .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().max_lines(4).grow(1.0).min_w(0.0))
+            .child(crate::browser_view::icon_btn("git-failed-close", &icons::CLOSE, "Dismiss", None, k, mc, |s, _| {
+                s.git.failed = None
+            })),
+    )
 }
 
 /// The head of Changes while a commit is written: the message where the branch stood, the files
@@ -836,7 +1018,13 @@ pub fn writing_head(s: &Molly, width: f32, k: &Kit, mc: &theme::MollyColors) -> 
     let asking = blank && s.git.asking.is_some();
     // The message stands where the branch's name stood, so it says where it goes.
     let branch = target.1.clone();
-    let words = if asking { "Writing a message".to_owned() } else if s.git.needs_message { "Write a commit message first".to_owned() } else { format!("Message for {branch}") };
+    let words = if asking {
+        "Writing a message".to_owned()
+    } else if s.git.needs_message {
+        "Write a commit message first".to_owned()
+    } else {
+        format!("Message for {branch}")
+    };
     let field = TextInput::new(s.git.drafts.get(&target).unwrap_or(&empty))
         .height(28.0)
         .width(None)
@@ -848,10 +1036,14 @@ pub fn writing_head(s: &Molly, width: f32, k: &Kit, mc: &theme::MollyColors) -> 
         .on_change(|s: &mut Molly, _| s.git.needs_message = false)
         .on_submit(|s: &mut Molly, tx| {
             s.git_commit();
-            if !s.writing_commit() { tx.focus(BUTTON_KEY, false); }
+            if !s.writing_commit() {
+                tx.focus(BUTTON_KEY, false);
+            }
         })
         .on_key(|s: &mut Molly, ev: &rune::KeyEvent, tx| {
-            if ev.key != rune::Key::Escape { return false; }
+            if ev.key != rune::Key::Escape {
+                return false;
+            }
             s.stop_commit();
             tx.focus(BUTTON_KEY, false);
             true
@@ -862,18 +1054,34 @@ pub fn writing_head(s: &Molly, width: f32, k: &Kit, mc: &theme::MollyColors) -> 
         .min_w(0.0);
     let ticked = st.files.iter().filter(|f| s.goes_in(f)).count();
     let none = ticked == 0 && !st.files.is_empty();
-    let said = if ticked < st.files.len() { format!("{ticked} of {}", plural(st.files.len(), "file")) } else { plural(st.dirty, "file") };
+    let said = if ticked < st.files.len() {
+        format!("{ticked} of {}", plural(st.files.len(), "file"))
+    } else {
+        plural(st.dirty, "file")
+    };
     let open = s.overlay == Some(Overlay::CommitFiles);
-    let which = row().key(WHICH_KEY).role("button").label(format!("Choose what to commit · {said}")).expanded(open).focusable(true)
-        .h(28.0).px(6.0).gap(6.0).center_y().radius(theme::RADIUS_ROW)
-        .fill(if open { mc.selected } else { mc.transparent }).hover(mc.hover).press(mc.press)
+    let which = row()
+        .key(WHICH_KEY)
+        .role("button")
+        .label(format!("Choose what to commit · {said}"))
+        .expanded(open)
+        .focusable(true)
+        .h(28.0)
+        .px(6.0)
+        .gap(6.0)
+        .center_y()
+        .radius(theme::RADIUS_ROW)
+        .fill(if open { mc.selected } else { mc.transparent })
+        .hover(mc.hover)
+        .press(mc.press)
         .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::CommitFiles))
         .children((width >= 400.0).then(|| text(said).font(k.ty.small).color(k.c.text_muted)))
         .child(icon(&icons::CHEVRON_DOWN, theme::ICON_DETAIL).color(k.c.text_muted));
-    let stop = crate::browser_view::icon_btn("git-commit-close", &icons::CLOSE, "Don’t commit", None, k, mc, |s, tx| {
-        s.stop_commit();
-        tx.focus(BUTTON_KEY, false);
-    });
+    let stop =
+        crate::browser_view::icon_btn("git-commit-close", &icons::CLOSE, "Don’t commit", None, k, mc, |s, tx| {
+            s.stop_commit();
+            tx.focus(BUTTON_KEY, false);
+        });
     // With nothing written there's nothing to commit yet, so it offers the words.
     let writes = blank && s.can_write_message();
     let (word, reserve) = match () {
@@ -883,8 +1091,12 @@ pub fn writing_head(s: &Molly, width: f32, k: &Kit, mc: &theme::MollyColors) -> 
         _ => ("Commit", Busy::Committing.label()),
     };
     // As wide as the button it was, which stays under the pointer.
-    let ok = steady_shell(BUTTON_KEY, word.to_owned(), mc).fill(mc.primary_key).hover(mc.primary_key_hover).press(mc.primary_key_press)
-        .on_press(Molly::git_commit).disabled(none)
+    let ok = steady_shell(BUTTON_KEY, word.to_owned(), mc)
+        .fill(mc.primary_key)
+        .hover(mc.primary_key_hover)
+        .press(mc.primary_key_press)
+        .on_press(Molly::git_commit)
+        .disabled(none)
         .child(steady_label(word, reserve, k, mc.primary_key_fg));
     let ok = match () {
         _ if asking => ok.busy(true).aria_disabled(true),
@@ -902,10 +1114,25 @@ pub fn commit_files(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
     let files = &st.files;
     let ticked = files.iter().filter(|f| s.goes_in(f)).count();
     let line = |key: String, state: Option<bool>, label: String| {
-        let row = row().key(key).role("checkbox").label(label).focusable(true).w_full().h(28.0).px(8.0).gap(8.0).center_y()
-            .radius(theme::RADIUS_ROW).focus_ring(2.0, -2.0, k.c.border_focus).hover(mc.hover).press(mc.press)
+        let row = row()
+            .key(key)
+            .role("checkbox")
+            .label(label)
+            .focusable(true)
+            .w_full()
+            .h(28.0)
+            .px(8.0)
+            .gap(8.0)
+            .center_y()
+            .radius(theme::RADIUS_ROW)
+            .focus_ring(2.0, -2.0, k.c.border_focus)
+            .hover(mc.hover)
+            .press(mc.press)
             .child(crate::reviewed::tick_box(state, mc));
-        match state { Some(on) => row.checked(on), None => row.checked_mixed() }
+        match state {
+            Some(on) => row.checked(on),
+            None => row.checked_mixed(),
+        }
     };
     let all = ticked == files.len();
     let some = ticked > 0 && !all;
@@ -920,24 +1147,64 @@ pub fn commit_files(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         let path = f.path.clone();
         line(format!("git-commit-file-{i}"), Some(on), crate::streamer::plain(&f.path).into_owned())
             .on_press(move |s: &mut Molly| s.tick_commit(Some(&path)))
-            .child(text(base.to_owned()).font(k.ty.ui).color(if on { k.c.text_base } else { k.c.text_muted }).truncate_middle().min_w(0.0).shrink())
-            .child(text(dir.to_owned()).font(k.ty.small).color(k.c.text_muted).truncate_head().min_w(0.0).shrink_by(4.0).grow(1.0))
+            .child(
+                text(base.to_owned())
+                    .font(k.ty.ui)
+                    .color(if on { k.c.text_base } else { k.c.text_muted })
+                    .truncate_middle()
+                    .min_w(0.0)
+                    .shrink(),
+            )
+            .child(
+                text(dir.to_owned())
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .truncate_head()
+                    .min_w(0.0)
+                    .shrink_by(4.0)
+                    .grow(1.0),
+            )
     };
     let more = files.len().saturating_sub(SHOWN);
-    let rows = col().w_full().children(files.iter().take(SHOWN).enumerate().map(one))
-        .children((more > 0).then(|| text(format!("and {}", plural(more, "more file"))).font(k.ty.small).color(k.c.text_muted).h(28.0).px(8.0)));
-    let push = st.can_push().then(|| col().w_full().pt(4.0).border_sides([1.0, 0.0, 0.0, 0.0], mc.card_edge)
-        .child(line("git-commit-push".into(), Some(s.settings.push_after_commit), "Push after committing".into())
-            .on_press(|s: &mut Molly| s.settings.push_after_commit = !s.settings.push_after_commit)
-            .child(text("Push after committing").font(k.ty.ui).color(k.c.text_base))));
-    let card = col().key("git-commit-files").role("dialog").label("What to commit").modal(true, crate::second_press::dismiss).on_any_press(crate::second_press::note_in_menu)
+    let rows = col().w_full().children(files.iter().take(SHOWN).enumerate().map(one)).children((more > 0).then(|| {
+        text(format!("and {}", plural(more, "more file"))).font(k.ty.small).color(k.c.text_muted).h(28.0).px(8.0)
+    }));
+    let push = st.can_push().then(|| {
+        col().w_full().pt(4.0).border_sides([1.0, 0.0, 0.0, 0.0], mc.card_edge).child(
+            line("git-commit-push".into(), Some(s.settings.push_after_commit), "Push after committing".into())
+                .on_press(|s: &mut Molly| s.settings.push_after_commit = !s.settings.push_after_commit)
+                .child(text("Push after committing").font(k.ty.ui).color(k.c.text_base)),
+        )
+    });
+    let card = col()
+        .key("git-commit-files")
+        .role("dialog")
+        .label("What to commit")
+        .modal(true, crate::second_press::dismiss)
+        .on_any_press(crate::second_press::note_in_menu)
         // The message is still being written.
         .focus_return(MESSAGE_KEY)
-        .w((s.rail.width() - 2.0 * theme::GUTTER).clamp(264.0, 340.0)).min_h(0.0).shrink()
-        .padding(4.0).gap(4.0).radius(theme::RADIUS_PANEL).fill(mc.popover_bg).border(1.0, mc.card_edge)
-        .box_shadow(mc.elevation.modal_contact).box_shadow(mc.elevation.modal_ambient)
+        .w((s.rail.width() - 2.0 * theme::GUTTER).clamp(264.0, 340.0))
+        .min_h(0.0)
+        .shrink()
+        .padding(4.0)
+        .gap(4.0)
+        .radius(theme::RADIUS_PANEL)
+        .fill(mc.popover_bg)
+        .border(1.0, mc.card_edge)
+        .box_shadow(mc.elevation.modal_contact)
+        .box_shadow(mc.elevation.modal_ambient)
         .children((files.len() > 5).then_some(every))
-        .child(col().key("git-commit-list").w_full().min_h(0.0).shrink().max_h(340.0).child(rows).scroll(rune::ScrollSpec::default()))
+        .child(
+            col()
+                .key("git-commit-list")
+                .w_full()
+                .min_h(0.0)
+                .shrink()
+                .max_h(340.0)
+                .child(rows)
+                .scroll(rune::ScrollSpec::default()),
+        )
         .children(push);
     vec![
         scrim("git-commit-scrim", |s: &mut Molly| s.overlay = None),
@@ -969,17 +1236,26 @@ pub fn scene_status(s: &mut Molly) {
 /// The files an answer changed, none of them committed.
 pub fn after_answer_scene(s: &mut Molly) {
     // The tools only look at a folder that is there.
-    if let Some(t) = s.active_thread.and_then(|id| s.threads.iter_mut().find(|t| t.id == id)) { (t.cwd, t.worktree_branch) = (None, None); }
-    if let Some(p) = s.projects.first_mut() { (p.path, s.active_project) = (std::env::temp_dir().to_string_lossy().into_owned(), Some(p.id)); }
+    if let Some(t) = s.active_thread.and_then(|id| s.threads.iter_mut().find(|t| t.id == id)) {
+        (t.cwd, t.worktree_branch) = (None, None);
+    }
+    if let Some(p) = s.projects.first_mut() {
+        (p.path, s.active_project) = (std::env::temp_dir().to_string_lossy().into_owned(), Some(p.id));
+    }
     scene_status(s);
-    if let Some((_, st)) = &mut s.git.status { (st.dirty, st.files) = (1, vec![DirtyFile { path: "src/redirect.rs".into(), old: None }]); }
+    if let Some((_, st)) = &mut s.git.status {
+        (st.dirty, st.files) = (1, vec![DirtyFile { path: "src/redirect.rs".into(), old: None }]);
+    }
 }
 
 /// The files that go in, with one left out.
 pub fn some_scene(s: &mut Molly) {
-    let files: Vec<DirtyFile> = s.rail_diffs.files().iter().map(|f| DirtyFile { path: f.path().into(), old: None }).collect();
+    let files: Vec<DirtyFile> =
+        s.rail_diffs.files().iter().map(|f| DirtyFile { path: f.path().into(), old: None }).collect();
     scene(s);
-    if let Some((_, st)) = &mut s.git.status { (st.dirty, st.files) = (files.len(), files); }
+    if let Some((_, st)) = &mut s.git.status {
+        (st.dirty, st.files) = (files.len(), files);
+    }
     s.git.left_out.insert("README.md".into());
     s.overlay = Some(Overlay::CommitFiles);
     let target = s.git.writing.clone().unwrap_or_default();
@@ -992,7 +1268,9 @@ pub fn empty_scene(s: &mut Molly) {
     whole_scene(s);
     s.git.drafts.clear();
     // Someone to ask, whatever this machine has.
-    if let Some(p) = s.providers.iter_mut().find(|p| p.id == "claude") { (p.enabled, p.path) = (true, Some("claude".into())); }
+    if let Some(p) = s.providers.iter_mut().find(|p| p.id == "claude") {
+        (p.enabled, p.path) = (true, Some("claude".into()));
+    }
 }
 
 /// The agent writing the message.
@@ -1009,7 +1287,11 @@ pub fn whole_scene(s: &mut Molly) {
 /// A commit a hook turned down, with the button there to try again.
 pub fn failed_scene(s: &mut Molly) {
     if let Some(dir) = s.workspace_root() {
-        s.git_failed(&dir, "Commit failed. 2 of 48 tests failed in checkout.test.ts, so the project’s own check stopped it.".to_owned());
+        s.git_failed(
+            &dir,
+            "Commit failed. 2 of 48 tests failed in checkout.test.ts, so the project’s own check stopped it."
+                .to_owned(),
+        );
     }
 }
 
@@ -1022,7 +1304,9 @@ pub fn done_scene(s: &mut Molly) {
 /// A moment later: what was committed, with the next step where the button was.
 pub fn committed_scene(s: &mut Molly) {
     s.rail_diffs.set_files(Vec::new());
-    if let Some((_, st)) = &mut s.git.status { st.committed(None); }
+    if let Some((_, st)) = &mut s.git.status {
+        st.committed(None);
+    }
     s.git.committed = s.git_target().map(|target| (target, "Take a discount code at checkout".to_owned()));
 }
 
@@ -1168,17 +1452,24 @@ mod tests {
         let hooks = r.0.join("hooks");
         std::fs::create_dir_all(&hooks).unwrap();
         let hook = hooks.join("pre-commit");
-        std::fs::write(&hook, "#!/bin/sh\nmolly-hook-tool || { echo 'error: molly-hook-tool not found' >&2; exit 1; }\n").unwrap();
+        std::fs::write(
+            &hook,
+            "#!/bin/sh\nmolly-hook-tool || { echo 'error: molly-hook-tool not found' >&2; exit 1; }\n",
+        )
+        .unwrap();
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
         r.run(&["config", "core.hooksPath", hooks.to_str().unwrap()]);
         let finder = "/usr/bin:/bin";
         r.write("new.txt", "two\n");
         // Without the login shell's PATH the hook can't find its tool…
-        let without = crate::agent::with_test_paths(None, finder, || commit(&r.d(), "Add a file", None, &Cancel::default()));
+        let without =
+            crate::agent::with_test_paths(None, finder, || commit(&r.d(), "Add a file", None, &Cancel::default()));
         assert!(without.is_err(), "the hook ran without its tool: {without:?}");
         // …with it, the commit goes through.
         let login = format!("{}:/usr/bin:/bin", tools.display());
-        let with = crate::agent::with_test_paths(Some(&login), finder, || commit(&r.d(), "Add a file", None, &Cancel::default()));
+        let with = crate::agent::with_test_paths(Some(&login), finder, || {
+            commit(&r.d(), "Add a file", None, &Cancel::default())
+        });
         assert_eq!(with, Ok(1));
         assert!(r.run(&["log", "-1", "--format=%s"]).contains("Add a file"));
     }
@@ -1192,7 +1483,9 @@ mod tests {
             let dir = |name: &str| std::fs::create_dir(Path::new(&d).join(name)).unwrap();
             let gone = |name: &str| std::fs::remove_file(Path::new(&d).join(name)).unwrap();
             dir("was folder");
-            for path in ["was file", "was folder/a.txt"] { r.write(path, "a\n"); }
+            for path in ["was file", "was folder/a.txt"] {
+                r.write(path, "a\n");
+            }
             r.run(&["add", "-A"]);
             r.run(&["commit", "-qm", "start"]);
             gone("was file");
@@ -1202,16 +1495,25 @@ mod tests {
             std::fs::remove_dir(Path::new(&d).join("was folder")).unwrap();
             r.write("was folder", "b\n");
             r.write("kept.txt", "not yet\n");
-            if staged { r.run(&["add", "-A"]); }
+            if staged {
+                r.run(&["add", "-A"]);
+            }
             let mut files = read_status(&d).unwrap().files;
             files.retain(|f| f.path != "kept.txt");
-            let one = files.iter().find(|f| f.path == "was file" || f.old.as_deref() == Some("was file")).unwrap().clone();
+            let one =
+                files.iter().find(|f| f.path == "was file" || f.old.as_deref() == Some("was file")).unwrap().clone();
             if one.path == "was file" {
-                assert_eq!(commit(&d, "one", Some(&[one]), &Cancel::default()), Err("was file is a folder now. Tick the files in it too.".to_owned()));
+                assert_eq!(
+                    commit(&d, "one", Some(&[one]), &Cancel::default()),
+                    Err("was file is a folder now. Tick the files in it too.".to_owned())
+                );
             }
             assert_eq!(commit(&d, "some", Some(&files), &Cancel::default()), Ok(files.len()), "{files:?}");
             assert_eq!(r.run(&["ls-tree", "-r", "--name-only", "HEAD"]).trim(), "kept.txt\nwas file/b.txt\nwas folder");
-            assert_eq!(read_status(&d).unwrap().files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["kept.txt"]);
+            assert_eq!(
+                read_status(&d).unwrap().files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+                ["kept.txt"]
+            );
         }
     }
 
@@ -1223,22 +1525,33 @@ mod tests {
         let paths = std::env::var("PATH").unwrap();
         for (step, some) in [("add", false), ("update-index", true)] {
             for (crashes, done) in [(2, true), (9, false)] {
-                let (r, tools) = (Repo::new(&format!("crash-{step}-{crashes}")), Repo::new(&format!("crash-tools-{step}-{crashes}")));
+                let (r, tools) = (
+                    Repo::new(&format!("crash-{step}-{crashes}")),
+                    Repo::new(&format!("crash-tools-{step}-{crashes}")),
+                );
                 let d = r.d();
                 r.write("kept.txt", "two\n");
                 tools.write("git", &format!("#!/bin/sh\nn=$(cat '{0}/n')\nif [ \"$1\" = {step} ] && [ $n -gt 0 ]; then echo $((n - 1)) > '{0}/n'; : > .git/index.lock; kill -BUS $$; fi\nPATH='{paths}' exec git \"$@\"\n", tools.d()));
                 tools.write("n", &crashes.to_string());
-                std::fs::set_permissions(Path::new(&tools.d()).join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+                std::fs::set_permissions(Path::new(&tools.d()).join("git"), std::fs::Permissions::from_mode(0o755))
+                    .unwrap();
                 let files = read_status(&d).unwrap().files;
-                let made = crate::agent::with_test_paths(Some(&tools.d()), &paths, || commit(&d, "two", some.then_some(&files[..]), &Cancel::default()));
+                let made = crate::agent::with_test_paths(Some(&tools.d()), &paths, || {
+                    commit(&d, "two", some.then_some(&files[..]), &Cancel::default())
+                });
                 assert_eq!(made, if done { Ok(1) } else { Err(CHANGING.to_owned()) }, "{step}");
                 assert!(!Path::new(&d).join(".git/index.lock").exists(), "{step}");
                 // Another program's lock is its own.
                 if !done {
                     r.write(".git/index.lock", "");
-                    let lock = std::fs::File::options().write(true).open(Path::new(&d).join(".git/index.lock")).unwrap();
+                    let lock =
+                        std::fs::File::options().write(true).open(Path::new(&d).join(".git/index.lock")).unwrap();
                     lock.set_modified(std::time::SystemTime::now() - Duration::from_secs(5)).unwrap();
-                    assert!(commit(&d, "two", None, &Cancel::default()).unwrap_err().starts_with("Something else is using Git"));
+                    assert!(
+                        commit(&d, "two", None, &Cancel::default())
+                            .unwrap_err()
+                            .starts_with("Something else is using Git")
+                    );
                     assert!(Path::new(&d).join(".git/index.lock").exists());
                 }
             }
@@ -1295,19 +1608,46 @@ mod tests {
         assert_eq!(read_status(&d).map(|s| (s.ahead, next_step(&s))), Some((1, Some(Step::Push))));
         // Someone else pushes to the branch first.
         let wt = r.0.join("other");
-        r.git_in(&r.0, &["clone", "-q", "-b", "feature", r.0.join("origin.git").to_str().unwrap(), wt.to_str().unwrap()]);
+        r.git_in(
+            &r.0,
+            &["clone", "-q", "-b", "feature", r.0.join("origin.git").to_str().unwrap(), wt.to_str().unwrap()],
+        );
         std::fs::write(wt.join("theirs.txt"), "x\n").unwrap();
-        for args in [&["add", "."][..], &["-c", "user.email=o@example.invalid", "-c", "user.name=O", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "theirs"], &["push", "-q"]] {
+        for args in [
+            &["add", "."][..],
+            &[
+                "-c",
+                "user.email=o@example.invalid",
+                "-c",
+                "user.name=O",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "theirs",
+            ],
+            &["push", "-q"],
+        ] {
             r.git_in(&wt, args);
         }
         r.run(&["fetch", "-q"]);
         assert!(push(&d, "feature").unwrap_err().starts_with("Push rejected"));
 
         // The pull request steps, read from what gh would say.
-        let pushed = GitStatus { branch: "feature".into(), upstream: Some("origin/feature".into()), has_origin: true, unique: true, ..Default::default() };
+        let pushed = GitStatus {
+            branch: "feature".into(),
+            upstream: Some("origin/feature".into()),
+            has_origin: true,
+            unique: true,
+            ..Default::default()
+        };
         assert_eq!(next_step(&GitStatus { pr: Pr::None, ..pushed.clone() }), Some(Step::CreatePr));
         let url = "https://github.com/o/r/pull/12".to_owned();
-        assert_eq!(next_step(&GitStatus { pr: Pr::Open { url: url.clone() }, ..pushed.clone() }), Some(Step::OpenPr(url.clone())));
+        assert_eq!(
+            next_step(&GitStatus { pr: Pr::Open { url: url.clone() }, ..pushed.clone() }),
+            Some(Step::OpenPr(url.clone()))
+        );
         assert_eq!(next_step(&GitStatus { pr: Pr::None, unique: false, ..pushed.clone() }), None);
         assert_eq!(next_step(&GitStatus { pr: Pr::None, branch: "main".into(), ..pushed }), None);
     }
@@ -1317,7 +1657,9 @@ mod tests {
     fn a_commit_of_some_files_leaves_the_rest_as_they_were() {
         let r = Repo::new("some");
         let d = r.d();
-        for (path, body) in [("gone.txt", "gone\n"), ("staged.txt", "one\n"), ("from.txt", "moved\nlines\nhere\n")] { r.write(path, body); }
+        for (path, body) in [("gone.txt", "gone\n"), ("staged.txt", "one\n"), ("from.txt", "moved\nlines\nhere\n")] {
+            r.write(path, body);
+        }
         r.run(&["add", "."]);
         r.run(&["commit", "-qm", "files"]);
         r.write("kept.txt", "two\n");
@@ -1330,7 +1672,8 @@ mod tests {
         let st = read_status(&d).unwrap();
         assert_eq!(st.dirty, 6);
         assert!(st.files.iter().any(|f| f.path == "to.txt" && f.old.as_deref() == Some("from.txt")));
-        let take: Vec<DirtyFile> = st.files.into_iter().filter(|f| !matches!(f.path.as_str(), "staged.txt" | "left.txt")).collect();
+        let take: Vec<DirtyFile> =
+            st.files.into_iter().filter(|f| !matches!(f.path.as_str(), "staged.txt" | "left.txt")).collect();
         assert_eq!(commit(&d, "Some", Some(&take), &Cancel::default()), Ok(4));
         assert_eq!(r.run(&["status", "--porcelain"]), "M  staged.txt\n?? left.txt\n");
         assert_eq!(r.run(&["show", "--name-status", "--format=", "-M", "HEAD"]).lines().count(), 4);
@@ -1340,7 +1683,9 @@ mod tests {
     #[test]
     fn a_file_unticked_stays_out() {
         let r = Repo::new("ticks");
-        for path in ["a.txt", "b.txt", "c.txt"] { r.write(path, "new\n"); }
+        for path in ["a.txt", "b.txt", "c.txt"] {
+            r.write(path, "new\n");
+        }
         let mut s = crate::tests::hermetic();
         s.projects.push(crate::state::Project { id: 1, name: "fixture".into(), path: r.d() });
         s.select_project(Some(1));
@@ -1373,7 +1718,10 @@ mod tests {
         let st = read_status(&d).unwrap();
         assert!(st.in_progress && st.dirty > 0);
         assert_eq!(next_step(&st), None);
-        assert_eq!(commit(&d, "Merge", None, &Cancel::default()), Err("Finish the merge or rebase in progress first.".to_owned()));
+        assert_eq!(
+            commit(&d, "Merge", None, &Cancel::default()),
+            Err("Finish the merge or rebase in progress first.".to_owned())
+        );
         assert!(Path::new(&d).join(".git/MERGE_HEAD").exists(), "the merge is left as it was");
         r.run(&["merge", "--abort"]);
 
@@ -1382,7 +1730,10 @@ mod tests {
         let st = read_status(&d).unwrap();
         assert!(!st.in_progress && st.dirty == 1 && st.branch.is_empty());
         assert_eq!(next_step(&st), None);
-        assert_eq!(commit(&d, "Loose", None, &Cancel::default()), Err("You’re not on a branch. Switch to one, then try again.".to_owned()));
+        assert_eq!(
+            commit(&d, "Loose", None, &Cancel::default()),
+            Err("You’re not on a branch. Switch to one, then try again.".to_owned())
+        );
     }
 
     #[test]
@@ -1392,8 +1743,12 @@ mod tests {
         let dir = r.0.join("work");
         let index = dir.join(".git/index");
         let before = std::fs::read(&index).unwrap();
-        std::fs::File::options().write(true).open(dir.join("kept.txt")).unwrap()
-            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000)).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(dir.join("kept.txt"))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+            .unwrap();
         let st = read_status(&r.d()).unwrap();
         assert!(!st.in_progress && st.dirty == 0);
         assert!(before == std::fs::read(index).unwrap(), "reading status rewrote the index");
@@ -1402,28 +1757,63 @@ mod tests {
     #[test]
     fn git_errors_read_as_one_line() {
         assert_eq!(first_error("hint: x\nfatal: not a git repository\n"), "Not a git repository");
-        assert_eq!(first_error(" ! [rejected] main -> main (fetch first)\nerror: failed to push"), "Push rejected: the remote has commits this branch doesn't.");
+        assert_eq!(
+            first_error(" ! [rejected] main -> main (fetch first)\nerror: failed to push"),
+            "Push rejected: the remote has commits this branch doesn't."
+        );
         assert_eq!(first_error(""), "Git stopped without saying why.");
         // Both as Git wrote them on a disk of 2 MB.
-        assert_eq!(first_error("fatal: write error: No space left on device\nfatal: fetch-pack: invalid index-pack output"),
-            "This computer’s disk is full. Make some room, then try again.");
-        assert_eq!(first_error("Preparing worktree (new branch 'wt')\nerror: unable to write file f3\nfatal: Could not reset index file to revision 'HEAD'."),
-            "Git couldn’t write every file. The disk may be full. Make some room, then try again.");
+        assert_eq!(
+            first_error("fatal: write error: No space left on device\nfatal: fetch-pack: invalid index-pack output"),
+            "This computer’s disk is full. Make some room, then try again."
+        );
+        assert_eq!(
+            first_error(
+                "Preparing worktree (new branch 'wt')\nerror: unable to write file f3\nfatal: Could not reset index file to revision 'HEAD'."
+            ),
+            "Git couldn’t write every file. The disk may be full. Make some room, then try again."
+        );
         let new_computer = "Author identity unknown\n\n*** Please tell me who you are.\n\nRun\n\n  git config --global user.email \"you@example.com\"\n\n\
             fatal: unable to auto-detect email address (got 'me@laptop.(none)')";
         assert!(first_error(new_computer).starts_with("Git needs your name and email first."));
-        assert!(first_error("fatal: empty ident name (for <me@laptop>) not allowed").starts_with("Git needs your name and email first."));
+        assert!(
+            first_error("fatal: empty ident name (for <me@laptop>) not allowed")
+                .starts_with("Git needs your name and email first.")
+        );
         for (said, words) in [
-            ("fatal: could not read Username for 'https://github.com': terminal prompts disabled", "Git isn’t signed in to GitHub. In Terminal, run gh auth login, then try again."),
-            ("remote: Invalid username or token.\nfatal: Authentication failed for 'https://me@git.example.com/a/b.git/'", "Git isn’t signed in to git.example.com."),
-            ("git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.", "The SSH key on this computer wasn’t accepted. Add it to your account there, then try again."),
-            ("fatal: unable to access 'https://github.com/a/b.git/': Could not resolve host: github.com", "You seem to be offline. Try again once you’re connected."),
-            ("ssh: Could not resolve hostname github.com: Name or service not known", "You seem to be offline. Try again once you’re connected."),
+            (
+                "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+                "Git isn’t signed in to GitHub. In Terminal, run gh auth login, then try again.",
+            ),
+            (
+                "remote: Invalid username or token.\nfatal: Authentication failed for 'https://me@git.example.com/a/b.git/'",
+                "Git isn’t signed in to git.example.com.",
+            ),
+            (
+                "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.",
+                "The SSH key on this computer wasn’t accepted. Add it to your account there, then try again.",
+            ),
+            (
+                "fatal: unable to access 'https://github.com/a/b.git/': Could not resolve host: github.com",
+                "You seem to be offline. Try again once you’re connected.",
+            ),
+            (
+                "ssh: Could not resolve hostname github.com: Name or service not known",
+                "You seem to be offline. Try again once you’re connected.",
+            ),
             ("error: short read while indexing a.txt\nerror: unable to index file 'a.txt'", CHANGING),
             ("fatal: unable to stat 'a.txt': No such file or directory", CHANGING),
-            ("error: open(\"a.txt\"): Permission denied\nerror: unable to index file 'a.txt'", "open(\"a.txt\"): Permission denied"),
-            ("fatal: Unable to create '/work/shop/.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository", "Something else is using Git in this folder. Try again in a moment. If nothing is, delete /work/shop/.git/index.lock."),
-        ] { assert_eq!(first_error(said), words); }
+            (
+                "error: open(\"a.txt\"): Permission denied\nerror: unable to index file 'a.txt'",
+                "open(\"a.txt\"): Permission denied",
+            ),
+            (
+                "fatal: Unable to create '/work/shop/.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository",
+                "Something else is using Git in this folder. Try again in a moment. If nothing is, delete /work/shop/.git/index.lock.",
+            ),
+        ] {
+            assert_eq!(first_error(said), words);
+        }
         assert_eq!(first_error("src/cart.ts:14: price needs a type\n2 problems"), "src/cart.ts:14: price needs a type");
         assert_eq!(first_error("index.js is not formatted"), "index.js is not formatted");
         assert_eq!(first_error("error: pathspec 'x.txt' did not match"), "Pathspec 'x.txt' did not match");
@@ -1486,7 +1876,9 @@ mod tests {
         assert_eq!(rt.state.git_status().and_then(next_step), Some(Step::Commit));
 
         // Commit puts the message in the head, focused, over code that stays in reach; Esc puts it away.
-        let button = |rt: &Runtime<Molly>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(BUTTON_KEY)).expect("the button shows").rect;
+        let button = |rt: &Runtime<Molly>| {
+            rt.elements().into_iter().find(|e| e.key.as_deref() == Some(BUTTON_KEY)).expect("the button shows").rect
+        };
         let was = button(&rt);
         click(&mut rt, BUTTON_KEY);
         assert!(rt.state.writing_commit() && rt.state.overlay.is_none());
@@ -1495,7 +1887,8 @@ mod tests {
         let els = rt.elements();
         let field = els.iter().find(|e| e.key.as_deref() == Some(MESSAGE_KEY)).expect("the message field shows").rect;
         let focused = els.iter().find(|e| e.focused).expect("something has focus").rect;
-        let inside = focused[0] >= field[0] && focused[1] >= field[1] && focused[0] + focused[2] <= field[0] + field[2] + 0.5;
+        let inside =
+            focused[0] >= field[0] && focused[1] >= field[1] && focused[0] + focused[2] <= field[0] + field[2] + 0.5;
         assert!(inside, "the message field has focus: {focused:?} in {field:?}");
         press(&mut rt, Key::Escape);
         assert!(!rt.state.writing_commit());
@@ -1507,12 +1900,19 @@ mod tests {
         let (x, y) = rt.find(BUTTON_KEY).unwrap();
         for _ in 0..2 {
             rt.pointer_down(x, y);
-            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+            for _ in 0..5 {
+                rt.frame(1.0 / 60.0);
+            }
             rt.pointer_up(x, y);
-            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+            for _ in 0..5 {
+                rt.frame(1.0 / 60.0);
+            }
         }
         assert!(rt.state.writing_commit());
-        assert!(rt.state.git_target().is_some_and(|target| rt.state.message_is_empty(&target)), "a double click only opens it");
+        assert!(
+            rt.state.git_target().is_some_and(|target| rt.state.message_is_empty(&target)),
+            "a double click only opens it"
+        );
         rt.frame(0.5);
         rt.frame(0.5);
         // What follows presses faster than a hand.
@@ -1521,7 +1921,9 @@ mod tests {
         rt.frame(0.0);
         let target = rt.state.git_target().unwrap();
         assert_eq!(rt.state.git.drafts[&target].text, "Add notes");
-        let tip = |rt: &Runtime<Molly>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(BUTTON_KEY)).unwrap().help;
+        let tip = |rt: &Runtime<Molly>| {
+            rt.elements().into_iter().find(|e| e.key.as_deref() == Some(BUTTON_KEY)).unwrap().help
+        };
         assert_eq!(tip(&rt).as_deref(), Some("To main"), "it commits now");
         assert!(rt.state.writing_commit() && rt.state.git.asking.is_none() && rt.state.git.busy.is_none());
         // One that can't be written says why, and leaves the field to write in.
@@ -1531,7 +1933,10 @@ mod tests {
         rt.frame(0.0);
         assert_eq!(tip(&rt), None, "writing a message goes to no branch");
         click(&mut rt, BUTTON_KEY);
-        assert_eq!(rt.state.git.failed.as_ref().unwrap().1, "The message couldn’t be written. Sign in to Claude first.");
+        assert_eq!(
+            rt.state.git.failed.as_ref().unwrap().1,
+            "The message couldn’t be written. Sign in to Claude first."
+        );
         assert!(rt.state.writing_commit());
         rt.state.git.test_answer = None;
         rt.state.stop_commit();
@@ -1586,7 +1991,10 @@ mod tests {
         press(&mut rt, Key::Enter);
         assert!(rt.state.settings.push_after_commit);
         assert_eq!(rt.state.said.as_deref(), Some("Pushed to origin/main"));
-        assert_eq!(r.git_in(&r.0, &["--git-dir", "origin.git", "log", "-1", "--format=%s", "main"]).trim(), "Edit kept");
+        assert_eq!(
+            r.git_in(&r.0, &["--git-dir", "origin.git", "log", "-1", "--format=%s", "main"]).trim(),
+            "Edit kept"
+        );
 
         // A push with nowhere to go says why under the button, which is still there to try again.
         rt.state.morphs.take_back();
@@ -1612,8 +2020,14 @@ mod tests {
     fn the_next_step_is_known_before_git_is_read_again() {
         let file = |path: &str| DirtyFile { path: path.into(), old: None };
         let changed = GitStatus {
-            dirty: 2, files: vec![file("a"), file("b")], branch: "feature".into(), upstream: Some("origin/feature".into()),
-            has_origin: true, default_branch: Some("main".into()), pr: Pr::None, ..Default::default()
+            dirty: 2,
+            files: vec![file("a"), file("b")],
+            branch: "feature".into(),
+            upstream: Some("origin/feature".into()),
+            has_origin: true,
+            default_branch: Some("main".into()),
+            pr: Pr::None,
+            ..Default::default()
         };
         let mut some = changed.clone();
         some.committed(Some(&[file("a")]));

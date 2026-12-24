@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Protocol, ProviderSpec};
 use super::conn::{ProbeChild, ProbeDir};
+use super::{Protocol, ProviderSpec};
 use crate::state::Molly;
 use crate::thread::SlashCommand;
 
@@ -33,16 +33,18 @@ struct Talk {
 
 impl Talk {
     fn start(mut cmd: Command, timeout: Duration) -> Option<Talk> {
-        let mut child = ProbeChild::spawn(cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())).ok()?;
+        let mut child =
+            ProbeChild::spawn(cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())).ok()?;
         let stdin = child.0.stdin.take()?;
         let stdout = child.0.stdout.take()?;
         let (lines, inbox) = mpsc::channel::<Value>();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 if let Ok(v) = serde_json::from_str::<Value>(&line)
-                    && lines.send(v).is_err() {
-                        break;
-                    }
+                    && lines.send(v).is_err()
+                {
+                    break;
+                }
             }
         });
         Some(Talk { _child: child, stdin, inbox, deadline: Instant::now() + timeout })
@@ -61,16 +63,26 @@ impl Talk {
     /// Refuses what the agent asks of its client: a probe serves no files or terminals.
     fn refuse(&mut self, v: &Value) {
         if v.get("method").is_some()
-            && let Some(id) = v.get("id").filter(|i| !i.is_null()) {
-                self.send(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "not available while listing commands"}}));
-            }
+            && let Some(id) = v.get("id").filter(|i| !i.is_null())
+        {
+            self.send(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "not available while listing commands"}}));
+        }
     }
 }
 
 /// ACP agents announce their commands as soon as `session/new` opens.
-fn acp(bin: &Path, args: &[&str], env: &[(String, String)], path: std::ffi::OsString, cwd: &Path, timeout: Duration) -> Option<Vec<SlashCommand>> {
+fn acp(
+    bin: &Path,
+    args: &[&str],
+    env: &[(String, String)],
+    path: std::ffi::OsString,
+    cwd: &Path,
+    timeout: Duration,
+) -> Option<Vec<SlashCommand>> {
     let mut cmd = crate::desktop::command(bin);
-    if env.iter().any(|(k, _)| k == "XDG_DATA_HOME") { crate::accounts::isolate(&mut cmd, "opencode"); }
+    if env.iter().any(|(k, _)| k == "XDG_DATA_HOME") {
+        crate::accounts::isolate(&mut cmd, "opencode");
+    }
     cmd.args(args).current_dir(cwd).env("PATH", path).envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     let mut talk = Talk::start(cmd, timeout)?;
     talk.send(json!({
@@ -102,7 +114,9 @@ fn acp(bin: &Path, args: &[&str], env: &[(String, String)], path: std::ffi::OsSt
                 return None;
             }
             sid = v["result"]["sessionId"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
-        } else if v["method"] == "session/update" && v["params"]["update"]["sessionUpdate"] == "available_commands_update" {
+        } else if v["method"] == "session/update"
+            && v["params"]["update"]["sessionUpdate"] == "available_commands_update"
+        {
             commands = Some(super::acp::slash_commands(&v["params"]["update"]["availableCommands"]));
         } else {
             talk.refuse(&v);
@@ -143,19 +157,42 @@ fn claude_ask(talk: &mut Talk, id: &str, request: Value) -> Option<Value> {
 }
 
 /// The same no-turn handshake supplies project commands and account models.
-fn claude_init(bin: &Path, env: &[(String, String)], path: std::ffi::OsString, cwd: &Path, timeout: Duration) -> Option<Value> {
+fn claude_init(
+    bin: &Path,
+    env: &[(String, String)],
+    path: std::ffi::OsString,
+    cwd: &Path,
+    timeout: Duration,
+) -> Option<Value> {
     claude_open(bin, &[], env, path, cwd, timeout).map(|(_, body)| body)
 }
 
-fn claude_open(bin: &Path, extra: &[&str], env: &[(String, String)], path: std::ffi::OsString, cwd: &Path, timeout: Duration) -> Option<(Talk, Value)> {
+fn claude_open(
+    bin: &Path,
+    extra: &[&str],
+    env: &[(String, String)],
+    path: std::ffi::OsString,
+    cwd: &Path,
+    timeout: Duration,
+) -> Option<(Talk, Value)> {
     let mut cmd = crate::desktop::command(bin);
-    if env.iter().any(|(k, _)| k == "CLAUDE_CONFIG_DIR") { crate::accounts::isolate(&mut cmd, "claude"); }
-    cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence"])
-        .args(["--permission-prompt-tool", "stdio"])
-        .args(extra)
-        .current_dir(cwd)
-        .env("PATH", path)
-        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    if env.iter().any(|(k, _)| k == "CLAUDE_CONFIG_DIR") {
+        crate::accounts::isolate(&mut cmd, "claude");
+    }
+    cmd.args([
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--no-session-persistence",
+    ])
+    .args(["--permission-prompt-tool", "stdio"])
+    .args(extra)
+    .current_dir(cwd)
+    .env("PATH", path)
+    .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     let mut talk = Talk::start(cmd, timeout)?;
     let body = claude_ask(&mut talk, "molly-commands", json!({"subtype": "initialize"}))?;
     Some((talk, body))
@@ -168,23 +205,43 @@ pub fn claude_context_sizes(bin: &Path, env: &[(String, String)], ids: &[String]
     let cwd = ProbeDir::new("context").ok()?;
     let path = crate::pages::welcome::probe_path(bin);
     let (mut talk, _) = claude_open(bin, &["--autocompact", "1000000"], env, path, cwd.path(), TIMEOUT)?;
-    Some(ids.iter().filter_map(|id| {
-        let model = id.strip_prefix("claude:").unwrap_or(id);
-        claude_ask(&mut talk, &format!("model-{id}"), json!({"subtype": "set_model", "model": model}))?;
-        let usage = claude_ask(&mut talk, &format!("size-{id}"), json!({"subtype": "get_context_usage", "detail": "summary"}))?;
-        Some((id.clone(), usage["maxTokens"].as_u64().filter(|n| *n > 0)?))
-    }).collect())
+    Some(
+        ids.iter()
+            .filter_map(|id| {
+                let model = id.strip_prefix("claude:").unwrap_or(id);
+                claude_ask(&mut talk, &format!("model-{id}"), json!({"subtype": "set_model", "model": model}))?;
+                let usage = claude_ask(
+                    &mut talk,
+                    &format!("size-{id}"),
+                    json!({"subtype": "get_context_usage", "detail": "summary"}),
+                )?;
+                Some((id.clone(), usage["maxTokens"].as_u64().filter(|n| *n > 0)?))
+            })
+            .collect(),
+    )
 }
 
-fn codex_init(bin: &Path, env: &[(String, String)], path: std::ffi::OsString, cwd: &Path, timeout: Duration) -> Option<Talk> {
+fn codex_init(
+    bin: &Path,
+    env: &[(String, String)],
+    path: std::ffi::OsString,
+    cwd: &Path,
+    timeout: Duration,
+) -> Option<Talk> {
     let mut cmd = crate::desktop::command(bin);
-    if env.iter().any(|(k, _)| k == "CODEX_HOME") { crate::accounts::isolate(&mut cmd, "codex"); }
+    if env.iter().any(|(k, _)| k == "CODEX_HOME") {
+        crate::accounts::isolate(&mut cmd, "codex");
+    }
     cmd.arg("app-server").current_dir(cwd).env("PATH", path).envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     let mut talk = Talk::start(cmd, timeout)?;
     talk.send(json!({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "molly", "title": "Molly", "version": env!("CARGO_PKG_VERSION")}, "capabilities": {}}}));
     while let Some(v) = talk.next() {
-        if v["id"] != 1 { continue; }
-        if !v["error"].is_null() || !talk.send(json!({"method": "initialized"})) { return None; }
+        if v["id"] != 1 {
+            continue;
+        }
+        if !v["error"].is_null() || !talk.send(json!({"method": "initialized"})) {
+            return None;
+        }
         return Some(talk);
     }
     None
@@ -202,11 +259,16 @@ pub fn catalog(id: &str, bin: &Path, env: &[(String, String)]) -> Option<Vec<sup
                 && let Some(settings) = claude_ask(&mut talk, "molly-default", json!({"subtype": "get_settings"}))
                 && let Some(runs) = settings["applied"]["model"].as_str()
             {
-                let named = body["models"].as_array().into_iter().flatten()
+                let named = body["models"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
                     .filter(|m| m["value"] != "default")
                     .find(|m| m["value"] == runs || m["resolvedModel"] == runs)
                     .and_then(|m| m["value"].as_str());
-                for m in &mut models { m.provider_default = Some(m.id.as_str()) == named; }
+                for m in &mut models {
+                    m.provider_default = Some(m.id.as_str()) == named;
+                }
             }
             models
         }),
@@ -218,23 +280,43 @@ pub fn catalog(id: &str, bin: &Path, env: &[(String, String)]) -> Option<Vec<sup
 }
 
 /// Muse answers `model/list` after its handshake, signed in or not, without opening a session.
-fn muse_models(bin: &Path, env: &[(String, String)], path: std::ffi::OsString, cwd: &Path, timeout: Duration) -> Option<Vec<super::models::ModelOption>> {
+fn muse_models(
+    bin: &Path,
+    env: &[(String, String)],
+    path: std::ffi::OsString,
+    cwd: &Path,
+    timeout: Duration,
+) -> Option<Vec<super::models::ModelOption>> {
     let mut cmd = crate::desktop::command(bin);
     cmd.arg("serve").current_dir(cwd).env("PATH", path).envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     let mut talk = Talk::start(cmd, timeout)?;
     for (id, method, params) in [
-        ("molly-start", "initialize", json!({"clientInfo": {"name": "molly", "title": "Molly", "version": env!("CARGO_PKG_VERSION")}, "capabilities": {"requestedCapabilities": []}})),
+        (
+            "molly-start",
+            "initialize",
+            json!({"clientInfo": {"name": "molly", "title": "Molly", "version": env!("CARGO_PKG_VERSION")}, "capabilities": {"requestedCapabilities": []}}),
+        ),
         ("molly-models", "model/list", json!({})),
     ] {
-        if !talk.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})) { return None; }
+        if !talk.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})) {
+            return None;
+        }
         let answer = loop {
             let v = talk.next()?;
-            if v["id"] == id && v.get("method").is_none() { break v; }
+            if v["id"] == id && v.get("method").is_none() {
+                break v;
+            }
             talk.refuse(&v);
         };
-        if !answer["error"].is_null() { return None; }
-        if method == "model/list" { return Some(super::muse::catalog(&answer["result"])); }
-        if !talk.send(json!({"jsonrpc": "2.0", "method": "initialized"})) { return None; }
+        if !answer["error"].is_null() {
+            return None;
+        }
+        if method == "model/list" {
+            return Some(super::muse::catalog(&answer["result"]));
+        }
+        if !talk.send(json!({"jsonrpc": "2.0", "method": "initialized"})) {
+            return None;
+        }
     }
     None
 }
@@ -243,23 +325,37 @@ fn codex_models(mut talk: Talk) -> Option<Vec<super::models::ModelOption>> {
     let mut out = Vec::new();
     let mut params = json!({});
     for id in 2.. {
-        if !talk.send(json!({"id": id, "method": "model/list", "params": params})) { return None; }
+        if !talk.send(json!({"id": id, "method": "model/list", "params": params})) {
+            return None;
+        }
         let page = loop {
             let v = talk.next()?;
-            if v["id"] == id { break v; }
+            if v["id"] == id {
+                break v;
+            }
             talk.refuse(&v);
         };
         let result = &page["result"];
-        out.extend(result["data"].as_array()?.iter().filter(|m| m["hidden"] != true).filter_map(super::codex::model_option));
+        out.extend(
+            result["data"].as_array()?.iter().filter(|m| m["hidden"] != true).filter_map(super::codex::model_option),
+        );
         let Some(cursor) = result["nextCursor"].as_str().filter(|s| !s.is_empty()) else { break };
-        if params["cursor"] == cursor { return None; }
+        if params["cursor"] == cursor {
+            return None;
+        }
         params = json!({"cursor": cursor});
     }
     Some(out)
 }
 
 /// Codex lists its skills (`skills/list`) beside the commands Molly runs for it.
-fn codex(bin: &Path, env: &[(String, String)], path: std::ffi::OsString, cwd: &Path, timeout: Duration) -> Option<Vec<SlashCommand>> {
+fn codex(
+    bin: &Path,
+    env: &[(String, String)],
+    path: std::ffi::OsString,
+    cwd: &Path,
+    timeout: Duration,
+) -> Option<Vec<SlashCommand>> {
     let mut list = super::codex::builtin_commands();
     let Some(mut talk) = codex_init(bin, env, path, cwd, timeout) else { return Some(list) };
     talk.send(json!({"id": 2, "method": "skills/list", "params": {"cwds": [cwd]}}));
@@ -274,7 +370,13 @@ fn codex(bin: &Path, env: &[(String, String)], path: std::ffi::OsString, cwd: &P
 }
 
 /// Pi's RPC answers `get_commands` with its skills and prompt templates.
-fn pi(bin: &Path, env: &[(String, String)], path: std::ffi::OsString, cwd: &Path, timeout: Duration) -> Option<Vec<SlashCommand>> {
+fn pi(
+    bin: &Path,
+    env: &[(String, String)],
+    path: std::ffi::OsString,
+    cwd: &Path,
+    timeout: Duration,
+) -> Option<Vec<SlashCommand>> {
     let mut cmd = crate::desktop::command(bin);
     cmd.args(["--mode", "rpc", "--no-session", "--no-extensions", "--no-mcp"])
         .current_dir(cwd)
@@ -307,10 +409,19 @@ fn pi(bin: &Path, env: &[(String, String)], path: std::ffi::OsString, cwd: &Path
 }
 
 /// What `provider` accepts, or `None` when it didn't say (not installed, signed out, silent).
-pub fn run(provider: &'static ProviderSpec, bin: &Path, env: &[(String, String)], path: std::ffi::OsString, cwd: &Path, timeout: Duration) -> Option<Vec<SlashCommand>> {
+pub fn run(
+    provider: &'static ProviderSpec,
+    bin: &Path,
+    env: &[(String, String)],
+    path: std::ffi::OsString,
+    cwd: &Path,
+    timeout: Duration,
+) -> Option<Vec<SlashCommand>> {
     match provider.protocol {
         Protocol::Acp => acp(bin, provider.args_for(bin), env, path, cwd, timeout),
-        Protocol::ClaudeStream => claude_init(bin, env, path, cwd, timeout).map(|v| super::claude::commands(&v["commands"])),
+        Protocol::ClaudeStream => {
+            claude_init(bin, env, path, cwd, timeout).map(|v| super::claude::commands(&v["commands"]))
+        }
         Protocol::PiRpc => pi(bin, env, path, cwd, timeout),
         Protocol::CodexAppServer => codex(bin, env, path, cwd, timeout),
         _ => None,
@@ -322,7 +433,8 @@ impl Molly {
         match t {
             Some(t) => self.projects.iter().find(|p| Some(p.id) == t.project),
             None => self.current_project(),
-        }.map(|p| p.path.as_str())
+        }
+        .map(|p| p.path.as_str())
     }
 
     /// Reads the commands of the agent the composer is using, off the UI thread, when this
@@ -336,8 +448,10 @@ impl Molly {
         if !self.providers.iter().any(|p| p.id == id && p.enabled) || self.agent_signed_out(id) {
             return false;
         }
-        let project = self.command_project(self.current_thread())
-            .filter(|p| self.chat_away(self.active_thread).is_none() && Path::new(p).is_dir()).map(str::to_owned);
+        let project = self
+            .command_project(self.current_thread())
+            .filter(|p| self.chat_away(self.active_thread).is_none() && Path::new(p).is_dir())
+            .map(str::to_owned);
         let here = project.clone().unwrap_or_default();
         let due = match self.command_probed.get(id) {
             Some((at, dir)) => dir != &here || at.elapsed() > FRESH,
@@ -354,10 +468,13 @@ impl Molly {
         if !self.agent_commands.contains_key(id) && project.is_some() {
             let (bin, env, path) = (bin.clone(), env.clone(), path.clone());
             self.spawn_job(move || {
-                let list = ProbeDir::new("command-probe").ok()
+                let list = ProbeDir::new("command-probe")
+                    .ok()
                     .and_then(|scratch| run(provider, &bin, &env, path, scratch.path(), TIMEOUT));
                 Box::new(move |s: &mut Molly| {
-                    if let Some(list) = list.filter(|_| !s.agent_commands.contains_key(id) && s.provider_vars(id) == env) {
+                    if let Some(list) =
+                        list.filter(|_| !s.agent_commands.contains_key(id) && s.provider_vars(id) == env)
+                    {
                         s.agent_commands.insert(id, list);
                         s.commands_arrived = true;
                     }
@@ -367,12 +484,15 @@ impl Molly {
         self.spawn_job(move || {
             let list = match project.as_deref() {
                 Some(cwd) => run(provider, &bin, &env, path, Path::new(cwd), TIMEOUT),
-                None => ProbeDir::new("command-probe").ok()
+                None => ProbeDir::new("command-probe")
+                    .ok()
                     .and_then(|scratch| run(provider, &bin, &env, path, scratch.path(), TIMEOUT)),
             };
             Box::new(move |s: &mut Molly| {
                 s.command_probes.remove(id);
-                if s.provider_vars(id) != env { return; }
+                if s.provider_vars(id) != env {
+                    return;
+                }
                 if let Some(list) = list {
                     if let Some(project) = project {
                         s.project_commands.entry(id).or_default().insert(project, list);
@@ -393,11 +513,13 @@ impl Molly {
             return &t.commands;
         }
         let agent = t.and_then(|t| super::spec(&t.provider)).map(|p| p.id).or_else(|| self.composer_agent());
-        agent.and_then(|id| {
-            self.command_project(t)
-                .and_then(|p| self.project_commands.get(id)?.get(p))
-                .or_else(|| self.agent_commands.get(id))
-        }).map_or(&[], Vec::as_slice)
+        agent
+            .and_then(|id| {
+                self.command_project(t)
+                    .and_then(|p| self.project_commands.get(id)?.get(p))
+                    .or_else(|| self.agent_commands.get(id))
+            })
+            .map_or(&[], Vec::as_slice)
     }
 }
 
@@ -428,13 +550,16 @@ mod tests {
 
     #[test]
     fn a_neutral_command_probe_removes_its_scratch_files() {
-        let bin = fake("command-files", r#"#!/bin/bash
+        let bin = fake(
+            "command-files",
+            r#"#!/bin/bash
 read -r request
 printf '%s\n' "$PWD" > "$0.cwd"
 mkdir cache
 touch cache/marker
 echo '{"type":"control_response","response":{"subtype":"success","request_id":"molly-commands","response":{"commands":[{"name":"goal","description":"Keep working"}]}}}'
-"#);
+"#,
+        );
         let mut s = crate::tests::hermetic();
         let claude = s.providers.iter_mut().find(|p| p.id == "claude").unwrap();
         crate::tests::turn_on(claude);
@@ -482,29 +607,44 @@ done
 "#,
         );
         let list = ask("opencode", &bin).unwrap();
-        assert_eq!(list.iter().map(|c| (c.name.as_str(), c.hint.as_str())).collect::<Vec<_>>(), [("goal", "the condition"), ("review", "")]);
+        assert_eq!(
+            list.iter().map(|c| (c.name.as_str(), c.hint.as_str())).collect::<Vec<_>>(),
+            [("goal", "the condition"), ("review", "")]
+        );
     }
 
     #[test]
     fn metadata_only_probes_ignore_guessed_features_and_read_each_tier() {
-        let bin = fake("catalog-claude", r#"#!/bin/sh
+        let bin = fake(
+            "catalog-claude",
+            r#"#!/bin/sh
             read -r request
             echo '{"type":"control_response","response":{"request_id":"molly-commands","subtype":"success","response":{"fast_mode_disabled_reason":"sdk_opt_in_required","models":[{"value":"opus","supportsEffort":true},{"value":"other","supportsFastMode":true,"supportedEffortLevels":["low","turbo"]},{"value":"deep","supportsEffort":true,"supportedEffortLevels":["high","xhigh"]}]}}}'
-        "#);
+        "#,
+        );
         let claude = catalog("claude", &bin, &[]).unwrap();
         assert!(!claude[0].ultracode && claude[0].context_max.is_none() && claude[0].fast_tier.is_none());
         assert_eq!(claude[1].efforts, ["low", "turbo"]);
         assert!(claude[1].fast_tier.is_some() && !claude[1].ultracode, "waiting for an opt-in isn't unavailable");
         assert!(claude[2].ultracode && claude[2].fast_tier.is_none(), "Ultracode comes with xhigh");
-        let bin = fake("catalog-claude-default", r#"#!/bin/sh
+        let bin = fake(
+            "catalog-claude-default",
+            r#"#!/bin/sh
             read -r request
             echo '{"type":"control_response","response":{"request_id":"molly-commands","subtype":"success","response":{"models":[{"value":"default","resolvedModel":"big-2"},{"value":"big","resolvedModel":"big-2"},{"value":"small","resolvedModel":"small-1"}]}}}'
             read -r request
             echo '{"type":"control_response","response":{"request_id":"molly-default","subtype":"success","response":{"applied":{"model":"small-1"}}}}'
-        "#);
+        "#,
+        );
         let claude = catalog("claude", &bin, &[]).unwrap();
-        assert_eq!(claude.iter().map(|m| m.provider_default).collect::<Vec<_>>(), [false, true], "the model it runs, not its default row");
-        let bin = fake("catalog-codex", r#"#!/bin/sh
+        assert_eq!(
+            claude.iter().map(|m| m.provider_default).collect::<Vec<_>>(),
+            [false, true],
+            "the model it runs, not its default row"
+        );
+        let bin = fake(
+            "catalog-codex",
+            r#"#!/bin/sh
             read -r request
             echo '{"id":1,"result":{}}'
             read -r initialized
@@ -512,7 +652,8 @@ done
             echo '{"id":2,"result":{"data":[{"id":"hidden","hidden":true},{"id":"first"}],"nextCursor":"more"}}'
             read -r page
             echo '{"id":3,"result":{"data":[{"id":"second","isDefault":true,"serviceTiers":[{"id":"eco","name":"Economy"},{"id":"priority","name":"Fast"}],"defaultServiceTier":"eco"}]}}'
-        "#);
+        "#,
+        );
         let options = catalog("codex", &bin, &[]).unwrap();
         let mut s = crate::tests::hermetic();
         s.set_agent_models("codex", options);
@@ -527,7 +668,9 @@ done
 
     #[test]
     fn muse_lists_its_models_with_the_levels_each_takes() {
-        let bin = fake("muse", r#"#!/bin/bash
+        let bin = fake(
+            "muse",
+            r#"#!/bin/bash
 test "$1" = serve || exit 3
 while read -r line; do
   case "$line" in
@@ -535,10 +678,13 @@ while read -r line; do
     *'"model/list"'*) echo '{"jsonrpc":"2.0","id":"molly-models","result":{"models":[{"modelId":"spark","displayLabel":"Muse Spark","providerId":"meta","isDefault":true,"variants":["low","high"],"defaultReasoningEffort":"high"},{"modelId":"old","displayLabel":"","providerId":"other","isDefault":false}]}}';;
   esac
 done
-"#);
+"#,
+        );
         let models = catalog("muse", &bin, &[]).unwrap();
-        assert_eq!(models.iter().map(|m| (m.id.as_str(), m.name.as_str())).collect::<Vec<_>>(),
-            [("muse:meta/spark", "Muse Spark"), ("muse:other/old", "old")]);
+        assert_eq!(
+            models.iter().map(|m| (m.id.as_str(), m.name.as_str())).collect::<Vec<_>>(),
+            [("muse:meta/spark", "Muse Spark"), ("muse:other/old", "old")]
+        );
         assert!(models[0].provider_default);
         assert_eq!(models[0].efforts, ["low", "high"]);
         assert_eq!(models[0].default_effort.as_deref(), Some("high"));
@@ -547,7 +693,9 @@ done
 
     #[test]
     fn claude_code_says_how_much_context_each_model_holds() {
-        let bin = fake("context", r#"#!/bin/bash
+        let bin = fake(
+            "context",
+            r#"#!/bin/bash
 case "$*" in *"--autocompact 1000000"*) ;; *) exit 1;; esac
 size=1000000
 while read -r line; do
@@ -558,7 +706,8 @@ while read -r line; do
     *) echo '{"type":"control_response","response":{"subtype":"success","request_id":"'$id'","response":{"maxTokens":'$size'}}}';;
   esac
 done
-"#);
+"#,
+        );
         let ids = ["small", "gone", "claude:default"].map(String::from);
         let sizes = claude_context_sizes(&bin, &[], &ids).unwrap();
         assert_eq!(sizes, [("small".to_owned(), 200_000), ("claude:default".to_owned(), 1_000_000)]);
@@ -601,7 +750,14 @@ done
         let bin = fake("silent", "#!/bin/bash\nsleep 30\n");
         let spec = super::super::spec("opencode").unwrap();
         let started = Instant::now();
-        let out = run(spec, &bin, &[], std::env::var_os("PATH").unwrap_or_default(), &std::env::temp_dir(), Duration::from_millis(500));
+        let out = run(
+            spec,
+            &bin,
+            &[],
+            std::env::var_os("PATH").unwrap_or_default(),
+            &std::env::temp_dir(),
+            Duration::from_millis(500),
+        );
         assert!(out.is_none());
         assert!(started.elapsed() < Duration::from_secs(5));
     }
@@ -636,7 +792,10 @@ done
         let recorded = std::fs::read_to_string(&log).unwrap_or_default();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(names(Some(list)), ["review"]);
-        assert!(recorded.contains(r#""method":"session/delete""#), "command probe must delete its scratch session: {recorded}");
+        assert!(
+            recorded.contains(r#""method":"session/delete""#),
+            "command probe must delete its scratch session: {recorded}"
+        );
         assert!(recorded.contains(r#""sessionId":"cmd-s1""#), "delete must target cmd-s1: {recorded}");
     }
 
@@ -654,6 +813,10 @@ while read -r line; do
 done
 "#,
         );
-        assert_eq!(names(ask("codex", &bin)), ["goal", "review", "compact", "trim"], "disabled and repeated skills stay out");
+        assert_eq!(
+            names(ask("codex", &bin)),
+            ["goal", "review", "compact", "trim"],
+            "disabled and repeated skills stay out"
+        );
     }
 }

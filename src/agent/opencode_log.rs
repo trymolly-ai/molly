@@ -9,14 +9,17 @@ use super::conn::Logged;
 pub const ARGS: [&str; 1] = ["--print-logs"];
 
 pub fn read(line: &str) -> Logged {
-    if !line.starts_with("timestamp=") || !line.contains(" level=") { return Logged::Other; }
+    if !line.starts_with("timestamp=") || !line.contains(" level=") {
+        return Logged::Other;
+    }
     refusal(line).map_or(Logged::Routine, Logged::Refused)
 }
 
 /// Why the chat's own request failed, as a sentence. OpenCode's small requests on the side
 /// (naming the chat) don't hold a turn up.
 fn refusal(line: &str) -> Option<String> {
-    if !line.contains(" level=ERROR ") || !line.contains(" message=\"stream error\" ") || line.contains(" small=true ") {
+    if !line.contains(" level=ERROR ") || !line.contains(" message=\"stream error\" ") || line.contains(" small=true ")
+    {
         return None;
     }
     let (_, said) = line.split_once(" error.error=\"")?;
@@ -61,18 +64,30 @@ mod tests {
     fn a_refused_request_says_why_in_one_sentence() {
         assert_eq!(refusal(LIMIT).as_deref(), Some("Free usage limit reached"));
         assert!(crate::limits::says_limit(&refusal(LIMIT).unwrap()));
-        let busy = LIMIT.replace("Free usage limit reached. Free models", r#"The model \"big-pickle\" is overloaded. Free models"#);
+        let busy = LIMIT
+            .replace("Free usage limit reached. Free models", r#"The model \"big-pickle\" is overloaded. Free models"#);
         assert_eq!(refusal(&busy).as_deref(), Some("The model \"big-pickle\" is overloaded"));
         let plain = LIMIT.replace("AI_APICallError: Free usage limit reached. ", "Unable to connect: ");
-        assert!(refusal(&plain).unwrap().starts_with("Unable to connect: Free models work"), "only an error's class goes");
+        assert!(
+            refusal(&plain).unwrap().starts_with("Unable to connect: Free models work"),
+            "only an error's class goes"
+        );
     }
 
     #[test]
     fn only_the_turns_own_refusals_count_and_the_rest_of_the_log_is_routine() {
         assert_eq!(read(LIMIT), Logged::Refused("Free usage limit reached".into()));
-        assert_eq!(read(&LIMIT.replace("small=false", "small=true")), Logged::Routine, "naming the chat isn't the turn");
+        assert_eq!(
+            read(&LIMIT.replace("small=false", "small=true")),
+            Logged::Routine,
+            "naming the chat isn't the turn"
+        );
         assert_eq!(read(&LIMIT.replace("level=ERROR", "level=INFO")), Logged::Routine);
         assert_eq!(read(r#"timestamp=1 level=ERROR run=1 message="stream error" error.error="""#), Logged::Routine);
-        assert_eq!(read("Error: Cannot find module 'node:sqlite'"), Logged::Other, "what it says as it crashes is kept");
+        assert_eq!(
+            read("Error: Cannot find module 'node:sqlite'"),
+            Logged::Other,
+            "what it says as it crashes is kept"
+        );
     }
 }

@@ -75,9 +75,8 @@ pub fn build(
     for (i, opt) in options.iter().enumerate() {
         let active = i == selected;
         let cb = on_pick.clone();
-        let mut name = text(opt.label)
-            .font(k.ty.text_xsmall_medium)
-            .color(if active { c.text_base } else { c.text_muted });
+        let mut name =
+            text(opt.label).font(k.ty.text_xsmall_medium).color(if active { c.text_base } else { c.text_muted });
         if !active {
             name = name.group_color(c.text_base);
         }

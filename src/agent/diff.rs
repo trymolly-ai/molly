@@ -10,10 +10,7 @@ const MAX_LINES: usize = 400;
 const MAX_CELLS: usize = 1_000_000;
 
 pub fn file_diff(path: &str, old: &str, new: &str) -> FileDiff {
-    FileDiff {
-        path: path.to_owned(),
-        patch: lines(old, new),
-    }
+    FileDiff { path: path.to_owned(), patch: lines(old, new) }
 }
 
 /// A diff from an already-unified patch (Codex sends these): headers dropped, hunks kept.
@@ -29,15 +26,17 @@ pub fn from_unified(path: &str, patch: &str) -> FileDiff {
             continue;
         }
         // File headers come before the first hunk; inside one, `---` is a removed `--` line.
-        if !in_hunk && (line.starts_with("+++") || line.starts_with("---") || line.starts_with("diff ") || line.starts_with("index ")) {
+        if !in_hunk
+            && (line.starts_with("+++")
+                || line.starts_with("---")
+                || line.starts_with("diff ")
+                || line.starts_with("index "))
+        {
             continue;
         }
         out.push(line.to_owned());
     }
-    FileDiff {
-        path: path.to_owned(),
-        patch: cap(out),
-    }
+    FileDiff { path: path.to_owned(), patch: cap(out) }
 }
 
 fn cap(mut out: Vec<String>) -> String {
@@ -54,12 +53,7 @@ fn lines(old: &str, new: &str) -> String {
     let b: Vec<&str> = new.lines().collect();
     // Trim the common head and tail so the table only covers what changed.
     let head = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let tail = a[head..]
-        .iter()
-        .rev()
-        .zip(b[head..].iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count();
+    let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| x == y).count();
     let (am, bm) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
 
     let mut ops: Vec<(char, &str)> = Vec::new();
@@ -124,11 +118,7 @@ fn lcs_ops<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(char, &'a str)> {
     let at = |i: usize, j: usize| i * (m + 1) + j;
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            t[at(i, j)] = if a[i] == b[j] {
-                t[at(i + 1, j + 1)] + 1
-            } else {
-                t[at(i + 1, j)].max(t[at(i, j + 1)])
-            };
+            t[at(i, j)] = if a[i] == b[j] { t[at(i + 1, j + 1)] + 1 } else { t[at(i + 1, j)].max(t[at(i, j + 1)]) };
         }
     }
     let (mut i, mut j) = (0, 0);

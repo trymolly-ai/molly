@@ -2,26 +2,46 @@ use std::collections::BTreeSet;
 
 use rune::Runtime;
 
-use super::*;
 use super::super::input::tests::{settle, with};
 use super::super::model::{Author, Kind};
+use super::*;
 
-fn board() -> Runtime<Molly> { with(vec![(Kind::note("Mine"), [0.0, 0.0, 240.0, 44.0])]) }
+fn board() -> Runtime<Molly> {
+    with(vec![(Kind::note("Mine"), [0.0, 0.0, 240.0, 44.0])])
+}
 
 fn say(rt: &mut Runtime<Molly>) {
-    rt.update(|s, _| s.threads[0].push(Item::User { text: "Add three".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None }));
+    rt.update(|s, _| {
+        s.threads[0].push(Item::User {
+            text: "Add three".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        })
+    });
     settle(rt);
 }
 
 fn agent_adds(rt: &mut Runtime<Molly>, x: f32) -> CardId {
-    rt.update(|s, _| { s.edit_board(Some(1), Author::Agent, "Edit", |b| b.add(Kind::note("New"), [x, 0.0, 240.0, 44.0], Author::Agent)); });
+    rt.update(|s, _| {
+        s.edit_board(Some(1), Author::Agent, "Edit", |b| {
+            b.add(Kind::note("New"), [x, 0.0, 240.0, 44.0], Author::Agent)
+        });
+    });
     settle(rt);
     rt.state.board(Some(1)).unwrap().cards.last().unwrap().id
 }
 
-fn wait(rt: &mut Runtime<Molly>) { for _ in 0..12 { rt.frame(0.1); settle(rt); } }
+fn wait(rt: &mut Runtime<Molly>) {
+    for _ in 0..12 {
+        rt.frame(0.1);
+        settle(rt);
+    }
+}
 
-fn now(rt: &Runtime<Molly>) -> View { rt.state.boards[&Some(1)].view() }
+fn now(rt: &Runtime<Molly>) -> View {
+    rt.state.boards[&Some(1)].view()
+}
 
 /// Whether all of a card shows, clear of the tools and the chat box.
 fn shown(rt: &Runtime<Molly>, id: CardId) -> bool {
@@ -30,7 +50,9 @@ fn shown(rt: &Runtime<Molly>, id: CardId) -> bool {
     model::contains(clear, [x, y]) && model::contains(clear, [x + w, y + h])
 }
 
-fn told(rt: &Runtime<Molly>) -> bool { rt.find("board-news").is_some() }
+fn told(rt: &Runtime<Molly>) -> bool {
+    rt.find("board-news").is_some()
+}
 
 #[test]
 fn the_page_goes_to_what_was_asked_for() {
@@ -66,9 +88,22 @@ fn what_shows_already_moves_nothing() {
 fn someone_at_work_on_the_board_keeps_their_place_and_is_told() {
     let acts: [fn(&mut Runtime<Molly>); 4] = [
         |_| {},
-        |rt| { say(rt); rt.update(|s, tx| input::pan(s, Some(1), [40.0, 0.0], tx)); },
-        |rt| { say(rt); rt.update(|s, _| { s.edit_board(Some(1), Author::You, "Move", |b| b.shift(&BTreeSet::from([1]), 16.0, 0.0)); }); },
-        |rt| { say(rt); let (x, y) = rt.find("board-card-1").unwrap(); rt.pointer_down(x, y); rt.pointer_up(x, y); },
+        |rt| {
+            say(rt);
+            rt.update(|s, tx| input::pan(s, Some(1), [40.0, 0.0], tx));
+        },
+        |rt| {
+            say(rt);
+            rt.update(|s, _| {
+                s.edit_board(Some(1), Author::You, "Move", |b| b.shift(&BTreeSet::from([1]), 16.0, 0.0));
+            });
+        },
+        |rt| {
+            say(rt);
+            let (x, y) = rt.find("board-card-1").unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+        },
     ];
     for (n, act) in acts.into_iter().enumerate() {
         let mut rt = board();
@@ -95,7 +130,10 @@ fn less_motion_goes_there_at_once() {
 #[test]
 fn the_page_travels_to_what_someone_asks_to_see() {
     let far = || with([0.0, 6_000.0].map(|x| (Kind::note("Note"), [x, 0.0, 240.0, 44.0])).into());
-    let ask = |rt: &mut Runtime<Molly>| { rt.update(|s, tx| input::fit(s, Some(1), tx)); settle(rt); };
+    let ask = |rt: &mut Runtime<Molly>| {
+        rt.update(|s, tx| input::fit(s, Some(1), tx));
+        settle(rt);
+    };
     let mut rt = far();
     let was = now(&rt);
     ask(&mut rt);
@@ -104,7 +142,10 @@ fn the_page_travels_to_what_someone_asks_to_see() {
     let half = now(&rt);
     wait(&mut rt);
     let all = now(&rt);
-    assert!(shown(&rt, 1) && shown(&rt, 2) && all.scale < half.scale && half.scale < was.scale, "{was:?} {half:?} {all:?}");
+    assert!(
+        shown(&rt, 1) && shown(&rt, 2) && all.scale < half.scale && half.scale < was.scale,
+        "{was:?} {half:?} {all:?}"
+    );
     // Whoever moves the page on the way has it from there.
     let mut rt = far();
     ask(&mut rt);
@@ -141,8 +182,13 @@ fn a_question_just_answered_leaves_its_room_to_whats_new() {
             rt.frame(0.0);
             say(&mut rt);
             rt.update(|s, _| {
-                if asked { let dock = &s.boards[&Some(1)].dock; dock.set(dock.get() + 200.0); }
-                s.edit_board(Some(1), Author::Agent, "Edit", |b| b.add(Kind::note("New"), [3_000.0, 0.0, 240.0, 400.0], Author::Agent));
+                if asked {
+                    let dock = &s.boards[&Some(1)].dock;
+                    dock.set(dock.get() + 200.0);
+                }
+                s.edit_board(Some(1), Author::Agent, "Edit", |b| {
+                    b.add(Kind::note("New"), [3_000.0, 0.0, 240.0, 400.0], Author::Agent)
+                });
             });
             settle(&mut rt);
             wait(&mut rt);

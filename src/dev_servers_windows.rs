@@ -10,14 +10,17 @@ use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
-use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
 
 use super::{DevServer, Probes, agents_own, netstat_listeners, run, server, windowed};
 
 pub(super) fn scan(agents: &[u32], probes: &Probes, seen: &mut Probes) -> Vec<DevServer> {
     let Some(out) = run("netstat", &["-ano"]) else { return Vec::new() };
     let mine = std::process::id();
-    let listening: BTreeMap<u32, Vec<u16>> = netstat_listeners(&out).into_iter().filter(|(pid, _)| *pid != mine).collect();
+    let listening: BTreeMap<u32, Vec<u16>> =
+        netstat_listeners(&out).into_iter().filter(|(pid, _)| *pid != mine).collect();
     if listening.is_empty() {
         return Vec::new();
     }
@@ -27,7 +30,9 @@ pub(super) fn scan(agents: &[u32], probes: &Probes, seen: &mut Probes) -> Vec<De
     for (pid, ports) in listening {
         // No program (the System process serving HTTP.sys), or one of Windows' own.
         let Some(exe) = image_path(pid) else { continue };
-        if system.as_deref().is_some_and(|root| exe.starts_with(root)) || header(&exe).is_some_and(|bytes| windowed(&bytes)) {
+        if system.as_deref().is_some_and(|root| exe.starts_with(root))
+            || header(&exe).is_some_and(|bytes| windowed(&bytes))
+        {
             continue;
         }
         // Molly's own agents run their servers for Molly, not for the person.

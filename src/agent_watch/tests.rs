@@ -84,10 +84,14 @@ fn a_look_says_what_was_installed_moved_upgraded_and_removed() {
     let moved = look(&dirs, &upgraded).run(|_| {}).unwrap();
     assert_eq!(changes(&upgraded, &moved), [("codex", Change::Moved)], "an earlier folder wins");
 
-    for dir in dirs { std::fs::remove_file(dir.join("codex")).unwrap(); }
+    for dir in dirs {
+        std::fs::remove_file(dir.join("codex")).unwrap();
+    }
     let gone = look(&dirs, &moved).run(|_| {}).unwrap();
     assert_eq!(changes(&moved, &gone), [("codex", Change::Gone)]);
-    for dir in dirs { let _ = std::fs::remove_dir_all(dir); }
+    for dir in dirs {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 /// Homebrew, npm and the agents' own updaters keep the program elsewhere and link to it.
@@ -101,7 +105,9 @@ fn an_upgrade_behind_a_link_is_seen() {
     std::fs::write(versions.join("claude"), "#!/bin/sh\necho 2.1\n").unwrap();
     let after = look(&[&bin], &before).once();
     assert_eq!(changes(&before, &after), [("claude", Change::Replaced)]);
-    for dir in [bin, versions] { let _ = std::fs::remove_dir_all(dir); }
+    for dir in [bin, versions] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 #[test]
@@ -134,7 +140,10 @@ fn an_upgrade_that_takes_it_away_for_a_moment_never_says_it_went() {
     let before = look(&[&dir], &[]).once();
     let (now, held) = (std::cell::Cell::new(None), dir.join("codex"));
     std::fs::remove_file(&held).unwrap();
-    let seen = look(&[&dir], &before).run(|wait| { now.set(Some(wait)); install(&dir, "codex"); });
+    let seen = look(&[&dir], &before).run(|wait| {
+        now.set(Some(wait));
+        install(&dir, "codex");
+    });
     assert_eq!(now.get(), Some(GONE), "it waits longer for one that went");
     assert!(seen.is_none(), "as it was, until the next look");
     let _ = std::fs::remove_dir_all(&dir);

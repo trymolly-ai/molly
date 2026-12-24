@@ -351,7 +351,9 @@ pub(crate) fn stamp() -> u64 {
 pub(crate) fn in_frame<T>(frame: Option<Rc<FrameTheme>>, draw: impl FnOnce() -> T) -> T {
     struct Restore(Option<Rc<FrameTheme>>);
     impl Drop for Restore {
-        fn drop(&mut self) { FRAME.replace(self.0.take()); }
+        fn drop(&mut self) {
+            FRAME.replace(self.0.take());
+        }
     }
     let _restore = Restore(FRAME.replace(frame));
     draw()
@@ -362,7 +364,9 @@ pub(crate) fn with_appearance<T>(s: &Molly, draw: impl FnOnce() -> T) -> T {
 }
 
 /// Draws what lies on a surface of its own (the rail, menus, dialogs) whatever is under the chat.
-pub(crate) fn on_solid<T>(s: &Molly, draw: impl FnOnce() -> T) -> T { in_appearance(s, false, draw) }
+pub(crate) fn on_solid<T>(s: &Molly, draw: impl FnOnce() -> T) -> T {
+    in_appearance(s, false, draw)
+}
 
 fn in_appearance<T>(s: &Molly, picture: bool, draw: impl FnOnce() -> T) -> T {
     let installed = s.themes_in_use();
@@ -370,21 +374,33 @@ fn in_appearance<T>(s: &Molly, picture: bool, draw: impl FnOnce() -> T) -> T {
     let frame = CACHED_FRAME.with_borrow_mut(|cached| {
         let cached = &mut cached[usize::from(picture)];
         if let Some(frame) = cached.as_ref().filter(|f| {
-            f.contrast == contrast && f.opacity == opacity && f.changed_lines == changed_lines && f.installed.each_ref().map(Option::as_ref) == installed
+            f.contrast == contrast
+                && f.opacity == opacity
+                && f.changed_lines == changed_lines
+                && f.installed.each_ref().map(Option::as_ref) == installed
         }) {
             return frame.clone();
         }
         let mut hash = DefaultHasher::new();
         (picture, contrast, opacity, changed_lines, installed).hash(&mut hash);
         let colors = [false, true].map(|dark| {
-            let mc = with_changed_lines(appearance_colors(dark, contrast, opacity, installed[usize::from(dark)]), dark, contrast, changed_lines);
+            let mc = with_changed_lines(
+                appearance_colors(dark, contrast, opacity, installed[usize::from(dark)]),
+                dark,
+                contrast,
+                changed_lines,
+            );
             // Text straight on a picture stays as strong as the ground's.
             if picture { over_picture(mc, dark, contrast) } else { mc }
         });
         let kits = [false, true].map(|dark| base_kit(dark, colors[usize::from(dark)]));
         let code = [0, 1].map(|i| themed_code(&kits[i], &colors[i], contrast, installed[i]));
         let frame = Rc::new(FrameTheme {
-            contrast, opacity, changed_lines, installed: installed.map(Option::<&_>::cloned), stamp: hash.finish(),
+            contrast,
+            opacity,
+            changed_lines,
+            installed: installed.map(Option::<&_>::cloned),
+            stamp: hash.finish(),
             colors,
             kits,
             code,
@@ -424,43 +440,82 @@ fn themed_code(k: &Kit, mc: &MollyColors, contrast: Contrast, theme: Option<&Ins
     let fills: Vec<Color> = look.code_fills().into_iter().chain([mc.card_panel, mc.code_well]).collect();
     for (kind, name, _) in crate::vsx_themes::CODE {
         let own = theme.code.get(*name).and_then(|c| parse_color(c));
-        code = code.with(*kind, hued(own.map_or(mc.text, |c| over(c, mc.page_card)), k.dark, &fills, contrast_target(contrast)));
+        code = code.with(
+            *kind,
+            hued(own.map_or(mc.text, |c| over(c, mc.page_card)), k.dark, &fills, contrast_target(contrast)),
+        );
     }
     code
 }
 
 /// A theme at a glance: its page, its sidebar, and three of its colours for code.
-pub struct Swatch { pub page: Color, pub side: Color, pub edge: Color, pub code: [Color; 3] }
+pub struct Swatch {
+    pub page: Color,
+    pub side: Color,
+    pub edge: Color,
+    pub code: [Color; 3],
+}
 
 pub fn swatch(dark: bool, theme: Option<&InstalledTheme>) -> Swatch {
     use rune_kit::syntax::Syntax;
     static OWN: [LazyLock<SyntaxTheme>; 2] = [
-        LazyLock::new(|| { let mc = default_colors(false); diff_look(&base_kit(false, mc), &mc).code_colors(&base_kit(false, mc)) }),
-        LazyLock::new(|| { let mc = default_colors(true); diff_look(&base_kit(true, mc), &mc).code_colors(&base_kit(true, mc)) }),
+        LazyLock::new(|| {
+            let mc = default_colors(false);
+            diff_look(&base_kit(false, mc), &mc).code_colors(&base_kit(false, mc))
+        }),
+        LazyLock::new(|| {
+            let mc = default_colors(true);
+            diff_look(&base_kit(true, mc), &mc).code_colors(&base_kit(true, mc))
+        }),
     ];
     let mc = default_colors(dark);
-    let token = |name: &str, base| theme.and_then(|t| t.colors.get(name)).and_then(|c| parse_color(c)).map(|c| bounded_surface(c, base, dark));
+    let token = |name: &str, base| {
+        theme.and_then(|t| t.colors.get(name)).and_then(|c| parse_color(c)).map(|c| bounded_surface(c, base, dark))
+    };
     let page = token("editor.background", mc.page_card).unwrap_or(mc.page_card);
-    let side = token("sideBar.background", mc.tray).unwrap_or(if theme.is_some() { mix(mc.tray, page, 0.65) } else { mc.tray });
-    let code = [(Syntax::Keyword, "keyword"), (Syntax::Function, "function"), (Syntax::String, "string")].map(|(kind, name)| {
-        theme.and_then(|t| t.code.get(name)).and_then(|c| parse_color(c)).unwrap_or(OWN[usize::from(dark)].color(kind))
+    let side = token("sideBar.background", mc.tray).unwrap_or(if theme.is_some() {
+        mix(mc.tray, page, 0.65)
+    } else {
+        mc.tray
     });
+    let code = [(Syntax::Keyword, "keyword"), (Syntax::Function, "function"), (Syntax::String, "string")].map(
+        |(kind, name)| {
+            theme
+                .and_then(|t| t.code.get(name))
+                .and_then(|c| parse_color(c))
+                .unwrap_or(OWN[usize::from(dark)].color(kind))
+        },
+    );
     Swatch { page, side, edge: mc.card_edge, code }
 }
 
 /// The colours code is drawn in, in a chat as in Changes: each reads on a changed line's tint too.
 pub fn code_colors(k: &Kit) -> SyntaxTheme {
-    FRAME.with_borrow(|frame| frame.as_ref().map(|f| f.code[usize::from(k.dark)])).unwrap_or_else(|| diff_look(k, &default_colors(k.dark)).code_colors(k))
+    FRAME
+        .with_borrow(|frame| frame.as_ref().map(|f| f.code[usize::from(k.dark)]))
+        .unwrap_or_else(|| diff_look(k, &default_colors(k.dark)).code_colors(k))
 }
 
 /// Everything drawn on something of a board in one of its colours: `on` is what a card of that
 /// colour draws with, `ink` its lines and its words straight on the page, `side` the line around
 /// it, and `hue` the plain colour itself, for drawings.
-pub struct Toned { pub on: MollyColors, pub ink: Color, pub side: Color, pub hue: Color }
+pub struct Toned {
+    pub on: MollyColors,
+    pub ink: Color,
+    pub side: Color,
+    pub hue: Color,
+}
 
 pub fn toned(of: Tone, mc: &MollyColors, dark: bool) -> Toned {
     let hue = c(match (of, dark) {
-        (Tone::Plain, _) => return Toned { on: *mc, ink: mc.text_muted, side: tone(mc.composer_surface, mc.text, 0.24), hue: mc.text_muted },
+        (Tone::Plain, _) => {
+            return Toned {
+                on: *mc,
+                ink: mc.text_muted,
+                side: tone(mc.composer_surface, mc.text, 0.24),
+                hue: mc.text_muted,
+            };
+        }
         (Tone::Yellow, false) => "#F2B600",
         (Tone::Green, false) => "#2FA455",
         (Tone::Blue, false) => "#2F7DE8",
@@ -472,7 +527,15 @@ pub fn toned(of: Tone, mc: &MollyColors, dark: bool) -> Toned {
         (Tone::Purple, true) => "#AE8BFA",
         (Tone::Pink, true) => "#F583AE",
     });
-    let fill = tone(mc.composer_surface, hue, match (dark, of) { (true, _) => 0.18, (_, Tone::Yellow) => 0.20, _ => 0.13 });
+    let fill = tone(
+        mc.composer_surface,
+        hue,
+        match (dark, of) {
+            (true, _) => 0.18,
+            (_, Tone::Yellow) => 0.20,
+            _ => 0.13,
+        },
+    );
     let read = |color, target| readable(color, dark, &[fill, over(mc.hover, fill)], target);
     let side = tone(fill, hue, if dark { 0.34 } else { 0.48 });
     let on = MollyColors {
@@ -492,9 +555,13 @@ pub fn toned(of: Tone, mc: &MollyColors, dark: bool) -> Toned {
 
 /// What a board's cards lie on: a step under them whether the app is dark or light, so that a card
 /// stands out by itself.
-pub fn board_ground(mc: &MollyColors) -> Color { if is_dark(mc) { mc.page_card } else { mc.tray } }
+pub fn board_ground(mc: &MollyColors) -> Color {
+    if is_dark(mc) { mc.page_card } else { mc.tray }
+}
 
-pub fn is_dark(mc: &MollyColors) -> bool { mc.page_card.luminance() < 0.2 }
+pub fn is_dark(mc: &MollyColors) -> bool {
+    mc.page_card.luminance() < 0.2
+}
 
 /// Words straight on a board's page, in each of their sizes.
 pub fn board_text(size: TextSize) -> TextStyle {
@@ -507,7 +574,10 @@ pub fn board_text(size: TextSize) -> TextStyle {
 }
 
 /// A changed line of code: the tint behind it, and its sign.
-pub struct Changed { pub line: Color, pub sign: Color }
+pub struct Changed {
+    pub line: Color,
+    pub sign: Color,
+}
 
 pub fn changed(added: bool, mc: &MollyColors) -> Changed {
     let (hue, sign) = if added { (mc.diff_add, mc.diff_add_text) } else { (mc.diff_remove, mc.diff_remove_text) };
@@ -530,14 +600,21 @@ pub fn diff_look(k: &Kit, mc: &MollyColors) -> DiffLook {
             if k.dark { ([0.16, 0.24, 0.38], [0.13, 0.20, 0.32]) } else { ([0.15, 0.25, 0.40], [0.18, 0.28, 0.46]) };
         let (add_gutter, del_gutter) = (on(mc.diff_add, add_gutter), on(mc.diff_remove, del_gutter));
         let number = |color, gutter| hued(color, k.dark, &[gutter], 4.52);
-        return look.added(on(mc.diff_add, add), add_gutter, on(mc.diff_add, add_word))
+        return look
+            .added(on(mc.diff_add, add), add_gutter, on(mc.diff_add, add_word))
             .removed(on(mc.diff_remove, del), del_gutter, on(mc.diff_remove, del_word))
-            .added_number(number(mc.diff_add_text, add_gutter)).removed_number(number(mc.diff_remove_text, del_gutter))
-            .added_count(mc.diff_add_text).removed_count(mc.diff_remove_text).flat();
+            .added_number(number(mc.diff_add_text, add_gutter))
+            .removed_number(number(mc.diff_remove_text, del_gutter))
+            .added_count(mc.diff_add_text)
+            .removed_count(mc.diff_remove_text)
+            .flat();
     }
-    if k.dark { return look.flat(); }
+    if k.dark {
+        return look.flat();
+    }
     look.added(on(mc.diff_add, 0.14), on(mc.diff_add, 0.24), on(mc.diff_add, 0.42))
-        .removed(on(mc.diff_remove, 0.12), on(mc.diff_remove, 0.20), on(mc.diff_remove, 0.34)).flat()
+        .removed(on(mc.diff_remove, 0.12), on(mc.diff_remove, 0.20), on(mc.diff_remove, 0.34))
+        .flat()
 }
 
 fn palette(dark: bool) -> MollyColors {
@@ -722,8 +799,12 @@ fn palette(dark: bool) -> MollyColors {
 
 /// How much of the picture's light lies on the ground, and the darkest or lightest it may be there
 /// (`backdrop::light`), so that the sidebar reads whatever the picture is.
-pub(crate) const fn light_alpha(dark: bool) -> f32 { if dark { 0.50 } else { 0.34 } }
-pub(crate) const fn light_range(dark: bool) -> [u8; 2] { if dark { [0, 0x54] } else { [0xC8, 0xFF] } }
+pub(crate) const fn light_alpha(dark: bool) -> f32 {
+    if dark { 0.50 } else { 0.34 }
+}
+pub(crate) const fn light_range(dark: bool) -> [u8; 2] {
+    if dark { [0, 0x54] } else { [0xC8, 0xFF] }
+}
 
 /// The ground under the darkest and the lightest light a picture can put on it.
 fn lit_grounds(mc: &MollyColors) -> [Color; 2] {
@@ -739,8 +820,12 @@ fn mix(from: Color, to: Color, t: f32) -> Color {
     Color { r: lerp(from.r, to.r), g: lerp(from.g, to.g), b: lerp(from.b, to.b), a: lerp(from.a, to.a) }
 }
 
-fn dec(v: f32) -> f32 { rune::color::extended_srgb_decode(v) }
-fn enc(v: f32) -> f32 { rune::color::extended_srgb_encode(v) }
+fn dec(v: f32) -> f32 {
+    rune::color::extended_srgb_decode(v)
+}
+fn enc(v: f32) -> f32 {
+    rune::color::extended_srgb_encode(v)
+}
 
 /// Composite in sRGB as the window does, over an opaque backdrop.
 pub fn over(layer: Color, bg: Color) -> Color {
@@ -754,23 +839,35 @@ fn ratio(a: Color, b: Color) -> f32 {
 }
 
 fn toward(color: Color, fallback: Color, good: impl Fn(Color) -> bool) -> Color {
-    if good(color) { return color; }
-    if !good(fallback) { return fallback; }
+    if good(color) {
+        return color;
+    }
+    if !good(fallback) {
+        return fallback;
+    }
     let (mut lo, mut hi) = (0.0, 1.0);
     for _ in 0..14 {
         let mid = (lo + hi) * 0.5;
-        if good(mix(color, fallback, mid)) { hi = mid; } else { lo = mid; }
+        if good(mix(color, fallback, mid)) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
     }
     mix(color, fallback, hi)
 }
 
-fn ink(dark: bool) -> Color { if dark { c("#FAFAFA") } else { c("#101010") } }
+fn ink(dark: bool) -> Color {
+    if dark { c("#FAFAFA") } else { c("#101010") }
+}
 
 fn readable(color: Color, dark: bool, backgrounds: &[Color], target: f32) -> Color {
-    let fits = |fg: Color, target| backgrounds.iter().all(|&bg| {
-        (if dark { fg.luminance() > bg.luminance() } else { fg.luminance() < bg.luminance() })
-            && ratio(fg, bg) >= target
-    });
+    let fits = |fg: Color, target| {
+        backgrounds.iter().all(|&bg| {
+            (if dark { fg.luminance() > bg.luminance() } else { fg.luminance() < bg.luminance() })
+                && ratio(fg, bg) >= target
+        })
+    };
     let fallback = ink(dark);
     // If a tint cannot reach the requested higher ratio, still take the highest safe contrast.
     toward(color.alpha(1.0), fallback, |fg| fits(fg, target))
@@ -781,7 +878,9 @@ fn readable(color: Color, dark: bool, backgrounds: &[Color], target: f32) -> Col
 fn hued(color: Color, dark: bool, backgrounds: &[Color], target: f32) -> Color {
     let color = color.alpha(1.0);
     let fits = |fg: Color| readable(fg, dark, backgrounds, target) == fg;
-    if fits(color) { return color; }
+    if fits(color) {
+        return color;
+    }
     let [l, a, b, _] = color.to_oklab();
     let (chroma, hue) = (a.hypot(b), b.atan2(a).to_degrees());
     let end = ink(dark).to_oklab()[0];
@@ -789,7 +888,11 @@ fn hued(color: Color, dark: bool, backgrounds: &[Color], target: f32) -> Color {
     let (mut lo, mut hi) = (0.0, 1.0);
     for _ in 0..12 {
         let mid = (lo + hi) * 0.5;
-        if fits(at(mid)) { hi = mid; } else { lo = mid; }
+        if fits(at(mid)) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
     }
     let found = at(hi);
     if fits(found) { found } else { readable(color, dark, backgrounds, target) }
@@ -812,15 +915,23 @@ pub(crate) fn parse_color(value: &str) -> Option<Color> {
         }
         6 | 8 => {
             let decode = |v: u8| dec(f32::from(v) / 255.0);
-            Some(Color { r: decode(byte(0)?), g: decode(byte(2)?), b: decode(byte(4)?),
-                a: if digits.len() == 8 { f32::from(byte(6)?) / 255.0 } else { 1.0 } })
+            Some(Color {
+                r: decode(byte(0)?),
+                g: decode(byte(2)?),
+                b: decode(byte(4)?),
+                a: if digits.len() == 8 { f32::from(byte(6)?) / 255.0 } else { 1.0 },
+            })
         }
         _ => None,
     }
 }
 
 fn contrast_target(contrast: Contrast) -> f32 {
-    match contrast { Contrast::Standard => 4.52, Contrast::High => 5.65, Contrast::Maximum => 7.0 }
+    match contrast {
+        Contrast::Standard => 4.52,
+        Contrast::High => 5.65,
+        Contrast::Maximum => 7.0,
+    }
 }
 
 fn glass_tints(dark: bool, opacity: GlassOpacity) -> (f32, f32) {
@@ -839,9 +950,21 @@ fn glass_tints(dark: bool, opacity: GlassOpacity) -> (f32, f32) {
 fn solid_backgrounds(mc: &MollyColors) -> impl Iterator<Item = Color> {
     let layers = [mc.transparent, mc.hover, mc.press];
     let rows = [mc.tray, mc.page_card, mc.card_panel, mc.composer_surface, mc.popover_bg];
-    let plain = [mc.composer_tray, mc.composer_pill, mc.bubble_user, mc.gutter, mc.diff_fold, mc.code_chip, mc.chip_bg, mc.code_well];
+    let plain = [
+        mc.composer_tray,
+        mc.composer_pill,
+        mc.bubble_user,
+        mc.gutter,
+        mc.diff_fold,
+        mc.code_chip,
+        mc.chip_bg,
+        mc.code_well,
+    ];
     let selected = mc.selected;
-    plain.into_iter().chain(rows).chain(rows.map(|bg| over(selected, bg)))
+    plain
+        .into_iter()
+        .chain(rows)
+        .chain(rows.map(|bg| over(selected, bg)))
         .flat_map(move |bg| layers.map(|layer| over(layer, bg)))
 }
 
@@ -849,33 +972,65 @@ fn solid_backgrounds(mc: &MollyColors) -> impl Iterator<Item = Color> {
 fn dim_backgrounds(mc: &MollyColors) -> impl Iterator<Item = Color> {
     let (rest, hover, press) = (mc.transparent, mc.hover, mc.press);
     let page = [mc.page_card, mc.card_panel, mc.composer_tray, mc.gutter, mc.diff_fold, mc.code_well]
-        .into_iter().flat_map(move |bg| [rest, hover, press].map(|layer| over(layer, bg)));
-    page.chain([mc.composer_surface, mc.popover_bg].into_iter().flat_map(move |bg| [rest, hover].map(|layer| over(layer, bg))))
+        .into_iter()
+        .flat_map(move |bg| [rest, hover, press].map(|layer| over(layer, bg)));
+    page.chain(
+        [mc.composer_surface, mc.popover_bg].into_iter().flat_map(move |bg| [rest, hover].map(|layer| over(layer, bg))),
+    )
 }
 
 /// Where the ground's quiet ink may go: the ground over any backdrop, and pages, but no selection.
 fn quiet_backgrounds(mc: &MollyColors) -> impl Iterator<Item = Color> {
     let layers = [mc.transparent, mc.hover, mc.press];
-    [mc.ground_glass, mc.ground_frost].into_iter().flat_map(|ground| [over(ground, Color::WHITE), over(ground, Color::BLACK)])
+    [mc.ground_glass, mc.ground_frost]
+        .into_iter()
+        .flat_map(|ground| [over(ground, Color::WHITE), over(ground, Color::BLACK)])
         .chain(lit_grounds(mc))
-        .chain([mc.tray, mc.page_card, mc.card_panel, mc.composer_surface, mc.composer_tray, mc.composer_pill, mc.popover_bg])
+        .chain([
+            mc.tray,
+            mc.page_card,
+            mc.card_panel,
+            mc.composer_surface,
+            mc.composer_tray,
+            mc.composer_pill,
+            mc.popover_bg,
+        ])
         .flat_map(move |bg| layers.map(|layer| over(layer, bg)))
 }
 
 fn text_backgrounds(mc: &MollyColors) -> impl Iterator<Item = Color> {
     let layers = [mc.transparent, mc.hover, mc.press];
-    [mc.page_card, mc.card_panel, mc.composer_surface, mc.composer_tray, mc.composer_pill, mc.popover_bg, mc.bubble_user,
-        mc.gutter, mc.diff_fold, mc.code_chip, mc.chip_bg, mc.tray]
-        .into_iter()
-        .chain([mc.ground_glass, mc.ground_frost].into_iter().flat_map(|ground| {
-            [over(ground, Color::WHITE), over(ground, Color::BLACK)]
-        }))
-        .chain(lit_grounds(mc))
-        .flat_map(move |bg| [bg, over(mc.selected, bg), over(mc.nav_selected, bg)])
-        .flat_map(move |bg| layers.map(|layer| over(layer, bg)))
+    [
+        mc.page_card,
+        mc.card_panel,
+        mc.composer_surface,
+        mc.composer_tray,
+        mc.composer_pill,
+        mc.popover_bg,
+        mc.bubble_user,
+        mc.gutter,
+        mc.diff_fold,
+        mc.code_chip,
+        mc.chip_bg,
+        mc.tray,
+    ]
+    .into_iter()
+    .chain(
+        [mc.ground_glass, mc.ground_frost]
+            .into_iter()
+            .flat_map(|ground| [over(ground, Color::WHITE), over(ground, Color::BLACK)]),
+    )
+    .chain(lit_grounds(mc))
+    .flat_map(move |bg| [bg, over(mc.selected, bg), over(mc.nav_selected, bg)])
+    .flat_map(move |bg| layers.map(|layer| over(layer, bg)))
 }
 
-fn appearance_colors(dark: bool, contrast: Contrast, opacity: GlassOpacity, imported: Option<&InstalledTheme>) -> MollyColors {
+fn appearance_colors(
+    dark: bool,
+    contrast: Contrast,
+    opacity: GlassOpacity,
+    imported: Option<&InstalledTheme>,
+) -> MollyColors {
     let mut mc = default_colors(dark);
     let theme = imported.filter(|t| t.dark == dark);
     let token = |name: &str| theme.and_then(|t| t.colors.get(name)).and_then(|s| parse_color(s));
@@ -886,15 +1041,23 @@ fn appearance_colors(dark: bool, contrast: Contrast, opacity: GlassOpacity, impo
         // above a dark page, and a well below a light one, however tinted the page is.
         let step = |page: f32, surface: f32, base: f32| dec((enc(page) + enc(surface) - enc(base)).clamp(0.0, 1.0));
         let page = mc.page_card;
-        let stepped = |s: Color| Color { r: step(page.r, s.r, base.r), g: step(page.g, s.g, base.g), b: step(page.b, s.b, base.b), a: 1.0 };
+        let stepped = |s: Color| Color {
+            r: step(page.r, s.r, base.r),
+            g: step(page.g, s.g, base.g),
+            b: step(page.b, s.b, base.b),
+            a: 1.0,
+        };
         // What is as white as Molly's light page (the chat box, menus) is lighter than a tinted one.
-        let tint = |surface: Color| if !dark && surface == base { tone(page, Color::WHITE, 0.55) } else { stepped(surface) };
+        let tint =
+            |surface: Color| if !dark && surface == base { tone(page, Color::WHITE, 0.55) } else { stepped(surface) };
         mc.card_panel = tint(mc.card_panel);
         mc.composer_surface = tint(mc.composer_surface);
         mc.composer_tray = tint(mc.composer_tray);
         mc.composer_pill = tint(mc.composer_pill);
         mc.popover_bg = tint(mc.popover_bg);
-        if !dark { mc.segment_thumb = mc.popover_bg; }
+        if !dark {
+            mc.segment_thumb = mc.popover_bg;
+        }
         mc.bubble_user = tint(mc.bubble_user);
         mc.code_chip = tint(mc.code_chip);
         mc.code_well = tint(mc.code_well);
@@ -913,13 +1076,24 @@ fn appearance_colors(dark: bool, contrast: Contrast, opacity: GlassOpacity, impo
     // Keep the untinted material under a predictable range even with an imported surface.
     let tint = if theme.is_some() { mix(default_colors(dark).tray, mc.tray, 0.50) } else { mc.tray };
     let material = if theme.is_some() {
-        match opacity { GlassOpacity::Low => 0.86, GlassOpacity::Standard => 0.90, GlassOpacity::High => 0.95, GlassOpacity::Opaque => 1.0 }
-    } else { material };
+        match opacity {
+            GlassOpacity::Low => 0.86,
+            GlassOpacity::Standard => 0.90,
+            GlassOpacity::High => 0.95,
+            GlassOpacity::Opaque => 1.0,
+        }
+    } else {
+        material
+    };
     mc.ground_glass = tint.alpha(material);
     mc.ground_frost = tint.alpha(blur);
     let backgrounds = text_backgrounds(&mc).collect::<Vec<_>>();
     let high = contrast_target(contrast);
-    let emphasis = match contrast { Contrast::Standard => 0.0, Contrast::High => 0.27, Contrast::Maximum => 0.58 };
+    let emphasis = match contrast {
+        Contrast::Standard => 0.0,
+        Contrast::High => 0.27,
+        Contrast::Maximum => 0.58,
+    };
     let adjusted = |color| readable(mix(color, ink(dark), emphasis), dark, &backgrounds, high);
     mc.text = adjusted(token("editor.foreground").unwrap_or(mc.text));
     let muted = token("descriptionForeground").unwrap_or(mc.text_muted);
@@ -929,7 +1103,8 @@ fn appearance_colors(dark: bool, contrast: Contrast, opacity: GlassOpacity, impo
     // An imported theme has no third level of its own: it's its second, further toward the page.
     let dim = if theme.is_some() { tone(mc.page_card, mc.text_muted, 0.68) } else { mc.text_dim };
     mc.text_dim = within(dim, &dim_backgrounds(&mc).collect::<Vec<_>>());
-    mc.text_quiet = within(token("sideBar.foreground").unwrap_or(mc.text_quiet), &quiet_backgrounds(&mc).collect::<Vec<_>>());
+    mc.text_quiet =
+        within(token("sideBar.foreground").unwrap_or(mc.text_quiet), &quiet_backgrounds(&mc).collect::<Vec<_>>());
     let status = |color, on: &[Color]| hued(mix(color, ink(dark), emphasis), dark, on, high);
     mc.ground_danger = status(mc.danger_text, &backgrounds);
     // The rest sit on solid surfaces only. Checked against the glass too, they'd all go white.
@@ -940,23 +1115,38 @@ fn appearance_colors(dark: bool, contrast: Contrast, opacity: GlassOpacity, impo
     mc.danger_text = status(mc.danger_text, &solid);
     mc.success_text = status(mc.success_text, &solid);
     mc.merged_text = status(mc.merged_text, &solid);
-    mc.disabled_send_fg = readable(if theme.is_some() { mc.text_muted } else { mc.disabled_send_fg }, dark, &[mc.disabled_send_bg], high);
+    mc.disabled_send_fg =
+        readable(if theme.is_some() { mc.text_muted } else { mc.disabled_send_fg }, dark, &[mc.disabled_send_bg], high);
     (mc.diff_add_text, mc.diff_remove_text) = (mc.success_text, mc.danger_text);
     // Marks sit on pane cards and their row states only; checking them against every glass
     // tint would wash their colour toward the ink.
-    let card = [mc.page_card, over(mc.hover, mc.page_card), over(mc.press, mc.page_card), over(mc.selected, mc.page_card)];
+    let card =
+        [mc.page_card, over(mc.hover, mc.page_card), over(mc.press, mc.page_card), over(mc.selected, mc.page_card)];
     mc.mark_running = readable(mix(mc.mark_running, ink(dark), emphasis), dark, &card, 3.0);
     // The dot also sits on the sidebar, where the chat that waits may be the chosen one.
     let rows = [mc.page_card, over(mc.selected, mc.page_card), mc.tray, over(mc.nav_selected, mc.tray)];
     mc.attention = readable(mc.attention, dark, &rows, 3.0);
     let edge = token("panel.border").unwrap_or(mc.card_edge);
     let edge = readable(edge, dark, &[mc.tray, mc.page_card], 2.0);
-    let extra = match contrast { Contrast::Standard => 0.0, Contrast::High => 0.14, Contrast::Maximum => 0.27 };
+    let extra = match contrast {
+        Contrast::Standard => 0.0,
+        Contrast::High => 0.14,
+        Contrast::Maximum => 0.27,
+    };
     let edge_alpha = (token("panel.border").map_or(mc.card_edge.a, |c| c.a.min(0.22)) + extra).min(1.0);
     mc.card_edge = edge.alpha(edge_alpha);
-    let outline = match contrast { Contrast::Standard => 1.6, Contrast::High => 3.1, Contrast::Maximum => 4.5 };
-    mc.composer_edge = readable(over(mc.card_edge, mc.composer_surface), dark, &[mc.page_card, mc.composer_surface], outline);
-    mc.box_edge = if contrast == Contrast::Standard { edge.alpha((edge_alpha + 0.05).max(mc.box_edge.a)) } else { mc.composer_edge };
+    let outline = match contrast {
+        Contrast::Standard => 1.6,
+        Contrast::High => 3.1,
+        Contrast::Maximum => 4.5,
+    };
+    mc.composer_edge =
+        readable(over(mc.card_edge, mc.composer_surface), dark, &[mc.page_card, mc.composer_surface], outline);
+    mc.box_edge = if contrast == Contrast::Standard {
+        edge.alpha((edge_alpha + 0.05).max(mc.box_edge.a))
+    } else {
+        mc.composer_edge
+    };
     mc.divider = edge.alpha((edge_alpha + 0.04).max(mc.divider.a));
     let seam = [mc.tray, mc.page_card];
     mc.grip = readable(mix(mc.grip, ink(dark), emphasis), dark, &seam, 2.0);
@@ -1016,35 +1206,46 @@ fn over_picture(mc: MollyColors, dark: bool, contrast: Contrast) -> MollyColors 
 /// `mc` with changed lines in the colours chosen for them.
 fn with_changed_lines(mut mc: MollyColors, dark: bool, contrast: Contrast, lines: ChangedLines) -> MollyColors {
     mc.changed_lines = lines;
-    if lines == ChangedLines::GreenRed { return mc; }
-    let [add, remove, add_text, remove_text] = if dark { ["#4C9BFF", "#F59A23", "#8FC1FF", "#FFB866"] }
-        else { ["#2F8CFF", "#FF9A1A", "#0B57B8", "#8F4700"] }.map(c);
+    if lines == ChangedLines::GreenRed {
+        return mc;
+    }
+    let [add, remove, add_text, remove_text] =
+        if dark { ["#4C9BFF", "#F59A23", "#8FC1FF", "#FFB866"] } else { ["#2F8CFF", "#FF9A1A", "#0B57B8", "#8F4700"] }
+            .map(c);
     // Counts sit on pages and cards, never on a chosen row.
     let under = dim_backgrounds(&mc).collect::<Vec<_>>();
     let read = |color| hued(color, dark, &under, contrast_target(contrast));
-    MollyColors { diff_add: add, diff_remove: remove, diff_add_text: read(add_text), diff_remove_text: read(remove_text), ..mc }
+    MollyColors {
+        diff_add: add,
+        diff_remove: remove,
+        diff_add_text: read(add_text),
+        diff_remove_text: read(remove_text),
+        ..mc
+    }
 }
 
 impl MollyColors {
     /// The line around the raised part of a segmented control.
-    pub fn thumb_edge(&self) -> Color { if self.chosen_edge.a > 0.0 { self.chosen_edge } else { self.card_edge } }
+    pub fn thumb_edge(&self) -> Color {
+        if self.chosen_edge.a > 0.0 { self.chosen_edge } else { self.card_edge }
+    }
 }
 
 /// What's chosen among its neighbours: `fill`, and with more contrast a line all the way round.
 /// Borders take no space, so choosing moves nothing.
-pub fn chosen(e: El, fill: Color, mc: &MollyColors) -> El { e.fill(fill).border(1.0, mc.chosen_edge) }
+pub fn chosen(e: El, fill: Color, mc: &MollyColors) -> El {
+    e.fill(fill).border(1.0, mc.chosen_edge)
+}
 
 /// [`chosen`] if it is `on`. A row, tab or key that can be.
-pub fn choice(e: El, on: bool, mc: &MollyColors) -> El { if on { chosen(e, mc.selected, mc) } else { e.fill(mc.transparent) } }
+pub fn choice(e: El, on: bool, mc: &MollyColors) -> El {
+    if on { chosen(e, mc.selected, mc) } else { e.fill(mc.transparent) }
+}
 
 /// Text inks per theme: (base, muted, faint). Muted and faint hold >= 4.5:1 on every surface
 /// above, at rest and under hover and selected (see the contrast test below).
 fn inks(dark: bool) -> (Color, Color, Color) {
-    if dark {
-        (c("#F4F2EF"), c("#BCB8B2"), c("#BCB8B2"))
-    } else {
-        (c("#1B1A18"), c("#4F4C47"), c("#4F4C47"))
-    }
+    if dark { (c("#F4F2EF"), c("#BCB8B2"), c("#BCB8B2")) } else { (c("#1B1A18"), c("#4F4C47"), c("#4F4C47")) }
 }
 
 /// Molly's type scale: 13pt UI, 14pt body on a 22pt line, 12pt small labels, 13pt mono.
@@ -1066,7 +1267,9 @@ fn type_scale(k: &mut Kit) {
 }
 
 /// An answer's words: the body size on a taller line, since its lines run about 100 characters.
-pub fn prose(k: &Kit) -> TextStyle { k.ty.body.lh(24.0) }
+pub fn prose(k: &Kit) -> TextStyle {
+    k.ty.body.lh(24.0)
+}
 
 /// An answer's headings, from its title down to a label on a few lines.
 pub fn prose_heading(level: u8) -> TextStyle {
@@ -1090,7 +1293,11 @@ pub fn code_to_copy(k: &Kit) -> TextStyle {
 
 /// A new chat's heading, the largest words in the app; a step smaller in a narrow pane.
 pub fn launch_title(narrow: bool) -> TextStyle {
-    if narrow { TextStyle::new(24.0, 500.0).lh(30.0).tracking(-0.55) } else { TextStyle::new(34.0, 500.0).lh(42.0).tracking(-1.1) }
+    if narrow {
+        TextStyle::new(24.0, 500.0).lh(30.0).tracking(-0.55)
+    } else {
+        TextStyle::new(34.0, 500.0).lh(42.0).tracking(-1.1)
+    }
 }
 
 /// "Welcome to", over a wordmark `mark` points wide (`onboarding/arrival.rs`).
@@ -1144,7 +1351,16 @@ pub fn context_ink(mc: &MollyColors) -> ContextInk {
 
 /// The colours an attachment's small document mark comes in (`pages/attachments.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mark { Grey, Blue, Teal, Red, Green, Purple, Slate, Orange }
+pub enum Mark {
+    Grey,
+    Blue,
+    Teal,
+    Red,
+    Green,
+    Purple,
+    Slate,
+    Orange,
+}
 
 /// A mark's fill and the glyph on it. One set for both themes: each fill holds 3:1 under white.
 pub fn mark_ink(mark: Mark) -> (Color, Color) {
@@ -1217,10 +1433,11 @@ pub fn kit(dark: bool, reduced_motion: bool) -> Kit {
     // Palette derivation is independent of window state; only motion changes per frame.
     static DARK: LazyLock<Kit> = LazyLock::new(|| base_kit(true, default_colors(true)));
     static LIGHT: LazyLock<Kit> = LazyLock::new(|| base_kit(false, default_colors(false)));
-    let mut k = FRAME.with_borrow(|frame| frame.as_ref().map_or_else(
-        || if dark { DARK.clone() } else { LIGHT.clone() },
-        |f| f.kits[usize::from(dark)].clone(),
-    ));
+    let mut k = FRAME.with_borrow(|frame| {
+        frame
+            .as_ref()
+            .map_or_else(|| if dark { DARK.clone() } else { LIGHT.clone() }, |f| f.kits[usize::from(dark)].clone())
+    });
     if reduced_motion {
         k.motion.control = Spring::NONE;
     }
@@ -1265,10 +1482,7 @@ fn base_kit(dark: bool, mc: MollyColors) -> Kit {
     k.c.text_faint = faint;
     k.c.text_accent = mc.link;
     k.radius.md = RADIUS_ROW;
-    k.metrics.field = Some(rune_kit::FieldMetrics {
-        filled_focus: true,
-        ..rune_kit::FieldMetrics::kit(&k)
-    });
+    k.metrics.field = Some(rune_kit::FieldMetrics { filled_focus: true, ..rune_kit::FieldMetrics::kit(&k) });
     k.radius.xl = RADIUS_PANEL;
     type_scale(&mut k);
     k
@@ -1319,24 +1533,55 @@ fn default_terminal(dark: bool) -> TermPalette {
 fn appearance_terminal(dark: bool, contrast: Contrast, imported: Option<&InstalledTheme>) -> TermPalette {
     let mut p = default_terminal(dark);
     let Some(theme) = imported.filter(|t| t.dark == dark) else {
-        if contrast != Contrast::Standard { p.fg = color_bytes(ink(dark)); }
+        if contrast != Contrast::Standard {
+            p.fg = color_bytes(ink(dark));
+        }
         return p;
     };
     let token = |name: &str| theme.colors.get(name).and_then(|s| parse_color(s));
-    let from_bytes = |[r, g, b]: [u8; 3]| Color { r: dec(f32::from(r) / 255.0), g: dec(f32::from(g) / 255.0), b: dec(f32::from(b) / 255.0), a: 1.0 };
+    let from_bytes = |[r, g, b]: [u8; 3]| Color {
+        r: dec(f32::from(r) / 255.0),
+        g: dec(f32::from(g) / 255.0),
+        b: dec(f32::from(b) / 255.0),
+        a: 1.0,
+    };
     let base = from_bytes(p.bg);
     let bg = token("terminal.background").map_or(base, |bg| bounded_surface(bg, base, dark));
-    let colors = ["ansiBlack", "ansiRed", "ansiGreen", "ansiYellow", "ansiBlue", "ansiMagenta", "ansiCyan", "ansiWhite",
-        "ansiBrightBlack", "ansiBrightRed", "ansiBrightGreen", "ansiBrightYellow", "ansiBrightBlue",
-        "ansiBrightMagenta", "ansiBrightCyan", "ansiBrightWhite"];
-    let selection = token("terminal.selectionBackground").map_or(from_bytes(p.selection), |selection| {
-        bounded_surface(selection, from_bytes(p.selection), dark)
-    });
+    let colors = [
+        "ansiBlack",
+        "ansiRed",
+        "ansiGreen",
+        "ansiYellow",
+        "ansiBlue",
+        "ansiMagenta",
+        "ansiCyan",
+        "ansiWhite",
+        "ansiBrightBlack",
+        "ansiBrightRed",
+        "ansiBrightGreen",
+        "ansiBrightYellow",
+        "ansiBrightBlue",
+        "ansiBrightMagenta",
+        "ansiBrightCyan",
+        "ansiBrightWhite",
+    ];
+    let selection = token("terminal.selectionBackground")
+        .map_or(from_bytes(p.selection), |selection| bounded_surface(selection, from_bytes(p.selection), dark));
     let bg_states = [bg, selection];
     p.bg = color_bytes(bg);
     p.selection = color_bytes(selection);
-    p.fg = color_bytes(readable(token("terminal.foreground").unwrap_or(from_bytes(p.fg)), dark, &bg_states, contrast_target(contrast)));
-    p.cursor = color_bytes(readable(token("terminalCursor.foreground").unwrap_or(from_bytes(p.cursor)), dark, &bg_states, 4.55));
+    p.fg = color_bytes(readable(
+        token("terminal.foreground").unwrap_or(from_bytes(p.fg)),
+        dark,
+        &bg_states,
+        contrast_target(contrast),
+    ));
+    p.cursor = color_bytes(readable(
+        token("terminalCursor.foreground").unwrap_or(from_bytes(p.cursor)),
+        dark,
+        &bg_states,
+        4.55,
+    ));
     for (key, color) in colors.into_iter().zip(&mut p.ansi) {
         let imported = token(&format!("terminal.{key}")).unwrap_or(from_bytes(*color));
         *color = color_bytes(readable(imported, dark, &bg_states, 4.55));
@@ -1397,9 +1642,18 @@ mod tests {
                 ("diff_fold", mc.diff_fold),
             ];
             for (name, surface) in surfaces {
-                for (state, layer) in [("rest", mc.transparent), ("hover", mc.hover), ("selected", mc.selected), ("press", mc.press)] {
+                for (state, layer) in
+                    [("rest", mc.transparent), ("hover", mc.hover), ("selected", mc.selected), ("press", mc.press)]
+                {
                     let bg = over(layer, surface);
-                    for (ink, color) in [("base", base), ("muted", muted), ("faint", faint), ("danger", mc.danger_text), ("success", mc.success_text), ("merged", mc.merged_text)] {
+                    for (ink, color) in [
+                        ("base", base),
+                        ("muted", muted),
+                        ("faint", faint),
+                        ("danger", mc.danger_text),
+                        ("success", mc.success_text),
+                        ("merged", mc.merged_text),
+                    ] {
                         let r = ratio(color, bg);
                         assert!(r >= 4.5, "dark={dark}: {ink} on {name}/{state} is {r:.2}:1");
                     }
@@ -1414,12 +1668,27 @@ mod tests {
         for dark in [false, true] {
             for contrast in Contrast::OPTIONS {
                 let mc = appearance_colors(dark, contrast, GlassOpacity::Standard, None);
-                for bg in solid_backgrounds(&mc) { assert!(ratio(mc.text_muted, bg) >= 4.5, "dark={dark} {contrast:?}: muted is {:.2}:1", ratio(mc.text_muted, bg)); }
-                for bg in dim_backgrounds(&mc) { assert!(ratio(mc.text_dim, bg) >= 4.5, "dark={dark} {contrast:?}: dim is {:.2}:1", ratio(mc.text_dim, bg)); }
+                for bg in solid_backgrounds(&mc) {
+                    assert!(
+                        ratio(mc.text_muted, bg) >= 4.5,
+                        "dark={dark} {contrast:?}: muted is {:.2}:1",
+                        ratio(mc.text_muted, bg)
+                    );
+                }
+                for bg in dim_backgrounds(&mc) {
+                    assert!(
+                        ratio(mc.text_dim, bg) >= 4.5,
+                        "dark={dark} {contrast:?}: dim is {:.2}:1",
+                        ratio(mc.text_dim, bg)
+                    );
+                }
             }
             let mc = colors(dark);
             let [text, muted, dim] = [mc.text, mc.text_muted, mc.text_dim].map(|ink| ratio(ink, mc.page_card));
-            assert!(text / muted > 1.35 && muted / dim > 1.2 && text / dim > 2.0, "dark={dark}: {text:.1}, {muted:.1}, {dim:.1}");
+            assert!(
+                text / muted > 1.35 && muted / dim > 1.2 && text / dim > 2.0,
+                "dark={dark}: {text:.1}, {muted:.1}, {dim:.1}"
+            );
         }
     }
 
@@ -1440,7 +1709,11 @@ mod tests {
                                 for selection in [mc.transparent, mc.selected, mc.nav_selected] {
                                     let bg = over(state, over(selection, glass));
                                     for ink in [mc.text, mc.ground_muted] {
-                                        assert!(ratio(ink, bg) >= 4.5, "{dark} {contrast:?} {opacity:?} {look:?}: {}", ratio(ink, bg));
+                                        assert!(
+                                            ratio(ink, bg) >= 4.5,
+                                            "{dark} {contrast:?} {opacity:?} {look:?}: {}",
+                                            ratio(ink, bg)
+                                        );
                                     }
                                 }
                             }
@@ -1448,11 +1721,15 @@ mod tests {
                     }
                 }
             }
-            let [standard, high, max] = Contrast::OPTIONS.map(|c| appearance_colors(dark, c, GlassOpacity::Standard, None));
+            let [standard, high, max] =
+                Contrast::OPTIONS.map(|c| appearance_colors(dark, c, GlassOpacity::Standard, None));
             for (a, b) in [(standard, high), (high, max)] {
                 assert!(ratio(b.text, b.page_card) > ratio(a.text, a.page_card));
                 assert!(ratio(b.text_muted, b.page_card) > ratio(a.text_muted, a.page_card));
-                assert!(ratio(over(b.card_edge, b.page_card), b.page_card) > ratio(over(a.card_edge, a.page_card), a.page_card));
+                assert!(
+                    ratio(over(b.card_edge, b.page_card), b.page_card)
+                        > ratio(over(a.card_edge, a.page_card), a.page_card)
+                );
             }
         }
     }
@@ -1460,14 +1737,29 @@ mod tests {
     #[test]
     fn imported_theme_maps_ui_and_terminal_tokens_and_falls_back_to_readable_inks() {
         for dark in [false, true] {
-            let (surface, sidebar, accent) = if dark { ("#282039", "#19162b", "#bfd0ff") } else { ("#fffaf5", "#faeedd", "#302454") };
+            let (surface, sidebar, accent) =
+                if dark { ("#282039", "#19162b", "#bfd0ff") } else { ("#fffaf5", "#faeedd", "#302454") };
             let theme = InstalledTheme {
-                id: "test".into(), package: "test.theme".into(), label: "Test".into(), dark,
-                colors: [("editor.background", surface), ("sideBar.background", sidebar),
-                    ("editor.foreground", surface), ("sideBar.foreground", sidebar), ("descriptionForeground", surface),
-                    ("focusBorder", accent), ("button.background", accent), ("button.foreground", accent),
-                    ("terminal.background", surface), ("terminal.foreground", surface), ("terminal.ansiBlue", accent)]
-                    .into_iter().map(|(k, v)| (k.into(), v.into())).collect(),
+                id: "test".into(),
+                package: "test.theme".into(),
+                label: "Test".into(),
+                dark,
+                colors: [
+                    ("editor.background", surface),
+                    ("sideBar.background", sidebar),
+                    ("editor.foreground", surface),
+                    ("sideBar.foreground", sidebar),
+                    ("descriptionForeground", surface),
+                    ("focusBorder", accent),
+                    ("button.background", accent),
+                    ("button.foreground", accent),
+                    ("terminal.background", surface),
+                    ("terminal.foreground", surface),
+                    ("terminal.ansiBlue", accent),
+                ]
+                .into_iter()
+                .map(|(k, v)| (k.into(), v.into()))
+                .collect(),
                 code: Default::default(),
             };
             for contrast in Contrast::OPTIONS {
@@ -1476,18 +1768,53 @@ mod tests {
                     assert_eq!(mc.page_card, parse_color(surface).unwrap());
                     assert_ne!(mc.tray, default_colors(dark).tray);
                     assert_eq!(mc.focus_edge, parse_color(accent).unwrap());
-                    for bg in solid_backgrounds(&mc) { assert!(ratio(mc.text_muted, bg) >= 4.5, "{dark} {contrast:?} {opacity:?}: {}", ratio(mc.text_muted, bg)); }
-                    for bg in dim_backgrounds(&mc) { assert!(ratio(mc.text_dim, bg) >= 4.5, "{dark} {contrast:?} {opacity:?}: {}", ratio(mc.text_dim, bg)); }
-                    for bg in quiet_backgrounds(&mc) { assert!(ratio(mc.text_quiet, bg) >= 4.5, "{dark} {contrast:?} {opacity:?}: {}", ratio(mc.text_quiet, bg)); }
+                    for bg in solid_backgrounds(&mc) {
+                        assert!(
+                            ratio(mc.text_muted, bg) >= 4.5,
+                            "{dark} {contrast:?} {opacity:?}: {}",
+                            ratio(mc.text_muted, bg)
+                        );
+                    }
+                    for bg in dim_backgrounds(&mc) {
+                        assert!(
+                            ratio(mc.text_dim, bg) >= 4.5,
+                            "{dark} {contrast:?} {opacity:?}: {}",
+                            ratio(mc.text_dim, bg)
+                        );
+                    }
+                    for bg in quiet_backgrounds(&mc) {
+                        assert!(
+                            ratio(mc.text_quiet, bg) >= 4.5,
+                            "{dark} {contrast:?} {opacity:?}: {}",
+                            ratio(mc.text_quiet, bg)
+                        );
+                    }
                     for bg in text_backgrounds(&mc) {
                         let picture = over_picture(mc, dark, contrast);
-                        for ink in [mc.text, mc.ground_muted, mc.ground_danger, picture.link, picture.success_text, picture.merged_text, picture.diff_add_text, picture.diff_remove_text] {
-                            assert!(ratio(ink, bg) >= 4.5, "{dark} {contrast:?} {opacity:?} {ink:?}: {}", ratio(ink, bg));
+                        for ink in [
+                            mc.text,
+                            mc.ground_muted,
+                            mc.ground_danger,
+                            picture.link,
+                            picture.success_text,
+                            picture.merged_text,
+                            picture.diff_add_text,
+                            picture.diff_remove_text,
+                        ] {
+                            assert!(
+                                ratio(ink, bg) >= 4.5,
+                                "{dark} {contrast:?} {opacity:?} {ink:?}: {}",
+                                ratio(ink, bg)
+                            );
                         }
                     }
                     for bg in solid_backgrounds(&mc) {
                         for ink in [mc.link, mc.danger_text, mc.success_text, mc.merged_text] {
-                            assert!(ratio(ink, bg) >= 4.5, "{dark} {contrast:?} {opacity:?} {ink:?}: {}", ratio(ink, bg));
+                            assert!(
+                                ratio(ink, bg) >= 4.5,
+                                "{dark} {contrast:?} {opacity:?} {ink:?}: {}",
+                                ratio(ink, bg)
+                            );
                         }
                     }
                     for fill in [mc.primary_key, mc.primary_key_hover, mc.primary_key_press] {
@@ -1514,10 +1841,19 @@ mod tests {
                 let k = base_kit(theme.dark, mc);
                 let code = themed_code(&k, &mc, contrast, Some(&theme));
                 let own = parse_color(&theme.code["keyword"]).unwrap();
-                let hue = |c: Color| { let [_, a, b, _] = c.to_oklab(); b.atan2(a) };
-                assert!((hue(code.color(Syntax::Keyword)) - hue(own)).abs() < 0.35, "{}: keywords changed hue", theme.label);
+                let hue = |c: Color| {
+                    let [_, a, b, _] = c.to_oklab();
+                    b.atan2(a)
+                };
+                assert!(
+                    (hue(code.color(Syntax::Keyword)) - hue(own)).abs() < 0.35,
+                    "{}: keywords changed hue",
+                    theme.label
+                );
                 for (kind, name, _) in crate::vsx_themes::CODE {
-                    for fill in diff_look(&k, &mc).code_fills().into_iter().chain([mc.card_panel, mc.code_well, mc.page_card]) {
+                    for fill in
+                        diff_look(&k, &mc).code_fills().into_iter().chain([mc.card_panel, mc.code_well, mc.page_card])
+                    {
                         let r = ratio(code.color(*kind), fill);
                         assert!(r >= 4.5, "{} {contrast:?}: {name} is {r:.2}:1", theme.label);
                     }
@@ -1531,10 +1867,17 @@ mod tests {
     fn links_keep_their_colour_on_a_page() {
         for theme in crate::vsx_themes::scene_themes().iter().map(Some).chain([None]) {
             for dark in [false, true] {
-                if theme.is_some_and(|t| t.dark != dark) { continue; }
+                if theme.is_some_and(|t| t.dark != dark) {
+                    continue;
+                }
                 let mc = appearance_colors(dark, Contrast::Standard, GlassOpacity::Standard, theme);
                 let [_, a, b, _] = mc.link.to_oklab();
-                assert!(a.hypot(b) >= 0.07, "dark={dark} {}: a link's chroma is {:.3}", theme.map_or("Molly", |t| &t.label), a.hypot(b));
+                assert!(
+                    a.hypot(b) >= 0.07,
+                    "dark={dark} {}: a link's chroma is {:.3}",
+                    theme.map_or("Molly", |t| &t.label),
+                    a.hypot(b)
+                );
             }
         }
     }
@@ -1548,7 +1891,12 @@ mod tests {
                 let (key, tray) = (mc.disabled_send_bg, mc.composer_tray);
                 assert_eq!(key.r > key.b, tray.r > tray.b, "{}", theme.label);
                 assert_eq!(key.luminance() > tray.luminance(), theme.dark, "{}", theme.label);
-                assert!(ratio(mc.disabled_send_fg, key) >= 4.5, "{}: {:.2}:1", theme.label, ratio(mc.disabled_send_fg, key));
+                assert!(
+                    ratio(mc.disabled_send_fg, key) >= 4.5,
+                    "{}: {:.2}:1",
+                    theme.label,
+                    ratio(mc.disabled_send_fg, key)
+                );
                 assert!(ratio(mc.on_badge, mc.badge_bg) >= 4.5, "{}", theme.label);
             }
         }
@@ -1561,7 +1909,9 @@ mod tests {
             let mc = appearance_colors(theme.dark, Contrast::Standard, GlassOpacity::Standard, Some(&theme));
             let light = |c: Color| c.luminance();
             if theme.dark {
-                assert!(light(mc.page_card) < light(mc.card_panel) && light(mc.card_panel) < light(mc.composer_surface));
+                assert!(
+                    light(mc.page_card) < light(mc.card_panel) && light(mc.card_panel) < light(mc.composer_surface)
+                );
                 assert!(light(mc.composer_surface) < light(mc.popover_bg));
             } else {
                 assert!(light(mc.card_panel) < light(mc.page_card) && light(mc.page_card) < light(mc.composer_surface));
@@ -1582,10 +1932,14 @@ mod tests {
             for layer in [mc.hover, mc.press] {
                 for surface in [mc.tray, mc.page_card, mc.card_panel, mc.composer_surface, mc.popover_bg] {
                     let bg = over(layer, over(mc.selected, surface));
-                    for ink in [base, muted, faint] { assert!(ratio(ink, bg) >= 4.5); }
+                    for ink in [base, muted, faint] {
+                        assert!(ratio(ink, bg) >= 4.5);
+                    }
                 }
                 let nav = over(layer, over(mc.nav_selected, mc.tray));
-                for ink in [base, mc.ground_muted] { assert!(ratio(ink, nav) >= 4.5); }
+                for ink in [base, mc.ground_muted] {
+                    assert!(ratio(ink, nav) >= 4.5);
+                }
             }
         }
     }
@@ -1620,7 +1974,9 @@ mod tests {
     /// step apart: the page, the box's outline, a control on it.
     #[test]
     fn attachment_marks_and_the_chat_boxs_layers_read() {
-        for mark in [Mark::Grey, Mark::Blue, Mark::Teal, Mark::Red, Mark::Green, Mark::Purple, Mark::Slate, Mark::Orange] {
+        for mark in
+            [Mark::Grey, Mark::Blue, Mark::Teal, Mark::Red, Mark::Green, Mark::Purple, Mark::Slate, Mark::Orange]
+        {
             let (fill, glyph) = mark_ink(mark);
             assert!(ratio(glyph, fill) >= 3.0, "{mark:?} is {:.2}:1", ratio(glyph, fill));
         }
@@ -1631,7 +1987,11 @@ mod tests {
             // The box is one piece, so its line is what sets it off the page, more than a hairline would.
             assert_eq!(mc.composer_surface, mc.composer_tray, "dark={dark}");
             let line = |edge| ratio(over(edge, mc.composer_tray), mc.page_card);
-            assert!(line(mc.box_edge) >= 1.3, "dark={dark}: the box blends into the page at {:.2}:1", line(mc.box_edge));
+            assert!(
+                line(mc.box_edge) >= 1.3,
+                "dark={dark}: the box blends into the page at {:.2}:1",
+                line(mc.box_edge)
+            );
             assert!(line(mc.box_edge) > line(mc.card_edge), "dark={dark}");
             assert!(ratio(mc.composer_pill, mc.composer_tray) >= 1.08, "dark={dark}: a pill blends into the tray");
         }
@@ -1708,9 +2068,14 @@ mod tests {
         for dark in [false, true] {
             for contrast in Contrast::OPTIONS {
                 let mc = appearance_colors(dark, contrast, GlassOpacity::Opaque, None);
-                let row = |ground| [ground, over(if ground == mc.tray { mc.nav_selected } else { mc.selected }, ground)];
+                let row =
+                    |ground| [ground, over(if ground == mc.tray { mc.nav_selected } else { mc.selected }, ground)];
                 for on in row(mc.tray).into_iter().chain(row(mc.page_card)) {
-                    assert!(ratio(mc.attention, on) >= 3.0, "dark={dark} {contrast:?}: the dot is {:.2}:1", ratio(mc.attention, on));
+                    assert!(
+                        ratio(mc.attention, on) >= 3.0,
+                        "dark={dark} {contrast:?}: the dot is {:.2}:1",
+                        ratio(mc.attention, on)
+                    );
                 }
             }
         }
@@ -1729,7 +2094,11 @@ mod tests {
                 assert_eq!(mc.thumb_edge(), mc.chosen_edge);
                 for ground in [mc.tray, mc.page_card, mc.card_panel, mc.popover_bg] {
                     for on in [ground, over(mc.nav_selected, ground)] {
-                        assert!(ratio(mc.chosen_edge, on) >= 3.0, "dark={dark} {contrast:?}: {:.2}:1", ratio(mc.chosen_edge, on));
+                        assert!(
+                            ratio(mc.chosen_edge, on) >= 3.0,
+                            "dark={dark} {contrast:?}: {:.2}:1",
+                            ratio(mc.chosen_edge, on)
+                        );
                     }
                 }
             }
@@ -1752,8 +2121,10 @@ mod tests {
                 assert!(ratio(hover, surface) >= 1.5, "dark={dark}: resize hover blends in");
                 assert!(ratio(active, hover) >= 1.25, "dark={dark}: resize active looks like hover");
                 assert!(ratio(mc.grip, surface) >= 2.0, "dark={dark}: the grip blends in");
-                assert!(ratio(mc.grip_firm, surface) >= 3.0 && ratio(mc.grip_firm, mc.grip) >= 1.6,
-                    "dark={dark}: a held grip looks like one at rest");
+                assert!(
+                    ratio(mc.grip_firm, surface) >= 3.0 && ratio(mc.grip_firm, mc.grip) >= 1.6,
+                    "dark={dark}: a held grip looks like one at rest"
+                );
             }
         }
         let mc = colors(true);
@@ -1771,9 +2142,20 @@ mod tests {
                 let k = base_kit(dark, mc);
                 let look = diff_look(&k, &mc);
                 let code = look.code_colors(&k);
-                for kind in [Syntax::Keyword, Syntax::String, Syntax::Number, Syntax::Comment, Syntax::Type, Syntax::Function,
-                    Syntax::Property, Syntax::Punctuation, Syntax::Operator, Syntax::Regex, Syntax::Attribute, Syntax::Variable]
-                {
+                for kind in [
+                    Syntax::Keyword,
+                    Syntax::String,
+                    Syntax::Number,
+                    Syntax::Comment,
+                    Syntax::Type,
+                    Syntax::Function,
+                    Syntax::Property,
+                    Syntax::Punctuation,
+                    Syntax::Operator,
+                    Syntax::Regex,
+                    Syntax::Attribute,
+                    Syntax::Variable,
+                ] {
                     for (i, fill) in look.code_fills().into_iter().enumerate() {
                         let r = ratio(code.color(kind), fill);
                         assert!(r >= 4.5, "dark={dark} {contrast:?}: {kind:?} on fill {i} is {r:.2}:1");
@@ -1795,16 +2177,22 @@ mod tests {
             [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
             [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
         ];
-        let apart = |a: Color, b: Color| SEEN.iter().map(|m| {
-            let seen = |c: Color| {
-                let [r, g, b] = m.map(|row| (row[0] * c.r + row[1] * c.g + row[2] * c.b).clamp(0.0, 1.0));
-                Color { r, g, b, a: 1.0 }.to_oklab()
-            };
-            seen(a).iter().zip(seen(b)).map(|(x, y)| (x - y).powi(2)).sum::<f32>().sqrt()
-        }).fold(f32::MAX, f32::min);
+        let apart = |a: Color, b: Color| {
+            SEEN.iter()
+                .map(|m| {
+                    let seen = |c: Color| {
+                        let [r, g, b] = m.map(|row| (row[0] * c.r + row[1] * c.g + row[2] * c.b).clamp(0.0, 1.0));
+                        Color { r, g, b, a: 1.0 }.to_oklab()
+                    };
+                    seen(a).iter().zip(seen(b)).map(|(x, y)| (x - y).powi(2)).sum::<f32>().sqrt()
+                })
+                .fold(f32::MAX, f32::min)
+        };
         for theme in crate::vsx_themes::scene_themes().iter().map(Some).chain([None]) {
             for dark in [false, true] {
-                if theme.is_some_and(|t| t.dark != dark) { continue; }
+                if theme.is_some_and(|t| t.dark != dark) {
+                    continue;
+                }
                 for contrast in Contrast::OPTIONS {
                     let plain = appearance_colors(dark, contrast, GlassOpacity::Standard, theme);
                     let mc = with_changed_lines(plain, dark, contrast, ChangedLines::BlueOrange);
@@ -1813,16 +2201,31 @@ mod tests {
                     let [_, _, add, add_word, del, del_word] = look.code_fills();
                     let [_, _, green, _, red, _] = diff_look(&k, &plain).code_fills();
                     let at = format!("dark={dark} {contrast:?} {}", theme.map_or("Molly", |t| &t.label));
-                    assert!(apart(add, del) >= 0.05 && apart(add, del) > 1.5 * apart(green, red), "{at}: lines are {:.3} apart, green and red {:.3}", apart(add, del), apart(green, red));
+                    assert!(
+                        apart(add, del) >= 0.05 && apart(add, del) > 1.5 * apart(green, red),
+                        "{at}: lines are {:.3} apart, green and red {:.3}",
+                        apart(add, del),
+                        apart(green, red)
+                    );
                     assert!(apart(add_word, del_word) > apart(add, del), "{at}: words");
-                    assert!(apart(mc.diff_add_text, mc.diff_remove_text) >= 0.08, "{at}: counts are {:.3} apart", apart(mc.diff_add_text, mc.diff_remove_text));
-                    for (number, gutter) in look.number_pairs() { assert!(ratio(number, gutter) >= 4.5, "{at}: a line number"); }
+                    assert!(
+                        apart(mc.diff_add_text, mc.diff_remove_text) >= 0.08,
+                        "{at}: counts are {:.3} apart",
+                        apart(mc.diff_add_text, mc.diff_remove_text)
+                    );
+                    for (number, gutter) in look.number_pairs() {
+                        assert!(ratio(number, gutter) >= 4.5, "{at}: a line number");
+                    }
                     for bg in dim_backgrounds(&mc) {
-                        for ink in [mc.diff_add_text, mc.diff_remove_text] { assert!(ratio(ink, bg) >= 4.5, "{at}: a count is {:.2}:1", ratio(ink, bg)); }
+                        for ink in [mc.diff_add_text, mc.diff_remove_text] {
+                            assert!(ratio(ink, bg) >= 4.5, "{at}: a count is {:.2}:1", ratio(ink, bg));
+                        }
                     }
                     let code = themed_code(&k, &mc, contrast, theme);
                     for (kind, name, _) in crate::vsx_themes::CODE {
-                        for fill in look.code_fills() { assert!(ratio(code.color(*kind), fill) >= 4.5, "{at}: {name}"); }
+                        for fill in look.code_fills() {
+                            assert!(ratio(code.color(*kind), fill) >= 4.5, "{at}: {name}");
+                        }
                     }
                 }
             }
@@ -1838,15 +2241,22 @@ mod tests {
             let k = base_kit(dark, mc);
             let code = diff_look(&k, &mc).code_colors(&k);
             let (name, comment) = (code.color(Syntax::Variable), code.color(Syntax::Comment));
-            assert!(ratio(name, mc.page_card) >= 1.3 * ratio(comment, mc.page_card),
-                "dark={dark}: a name is {:.2}:1 and a comment {:.2}:1", ratio(name, mc.page_card), ratio(comment, mc.page_card));
+            assert!(
+                ratio(name, mc.page_card) >= 1.3 * ratio(comment, mc.page_card),
+                "dark={dark}: a name is {:.2}:1 and a comment {:.2}:1",
+                ratio(name, mc.page_card),
+                ratio(comment, mc.page_card)
+            );
         }
     }
 
     /// The page stands off the ground in light as it does in dark.
     #[test]
     fn the_page_stands_off_the_ground_in_both_modes() {
-        let step = |dark| { let mc = colors(dark); ratio(mc.page_card, mc.tray) };
+        let step = |dark| {
+            let mc = colors(dark);
+            ratio(mc.page_card, mc.tray)
+        };
         assert!(step(false) >= 1.1 && step(true) >= 1.1, "light {:.3}, dark {:.3}", step(false), step(true));
     }
 
@@ -1858,7 +2268,9 @@ mod tests {
             let ground = board_ground(&mc);
             let step = ratio(mc.composer_surface, ground);
             assert!(step >= 1.1, "dark={dark}: a card stands off by {step:.3}");
-            for tone in Tone::ALL { assert!(ratio(toned(tone, &mc, dark).ink, ground) >= 4.5, "dark={dark}: {} on the page", tone.name()); }
+            for tone in Tone::ALL {
+                assert!(ratio(toned(tone, &mc, dark).ink, ground) >= 4.5, "dark={dark}: {} on the page", tone.name());
+            }
         }
     }
 
@@ -1871,9 +2283,13 @@ mod tests {
                 let mc = appearance_colors(dark, contrast, GlassOpacity::Opaque, None);
                 [board_ground(&mc), mc.card_panel].map(|on| ratio(over(mc.pick_edge, on), on))
             };
-            for seen in line(Contrast::Standard) { assert!((1.4..2.5).contains(&seen), "{seen} dark={dark}"); }
+            for seen in line(Contrast::Standard) {
+                assert!((1.4..2.5).contains(&seen), "{seen} dark={dark}");
+            }
             for contrast in [Contrast::High, Contrast::Maximum] {
-                for seen in line(contrast) { assert!(seen >= 3.0, "{seen} dark={dark}"); }
+                for seen in line(contrast) {
+                    assert!(seen >= 3.0, "{seen} dark={dark}");
+                }
             }
         }
     }

@@ -41,12 +41,22 @@ pub const SHORTCUTS: &[Shortcut] = &[
     sc("Chat", "Switch pane", "Focus the previous or next chat in the split", &["⌥⌘←", "⌥⌘→"]),
     sc("Chat", "Switch chat", "Open the previous or next visible chat in sidebar order", &["⌥⌘↑", "⌥⌘↓"]),
     sc("Chat", "Find", "Find words in this chat, or on its board", &["⌘F"]),
-    sc("Chat", "Open a chat by its number", "One of the first nine in the sidebar. Hold the key a moment to see their numbers", &["⌘1–9"]),
+    sc(
+        "Chat",
+        "Open a chat by its number",
+        "One of the first nine in the sidebar. Hold the key a moment to see their numbers",
+        &["⌘1–9"],
+    ),
     sc("Chat", "Next chat that needs you", "Open a chat waiting for your answer, or one that finished", &["⌘J"]),
     sc("Chat", "Scroll conversation", "Move one page up or down", &["PgUp", "PgDn"]),
     sc("Chat", "Your messages", "Go to your previous or next message in this chat", &["⌥↑", "⌥↓"]),
     sc("Chat", "Switch to the board", "Show the chat's board, or go back to the chat", &["⌥⌘B"]),
-    sc("Chat", "Focus the message box", "Put the cursor in the message box, with the words picked in the chat", &["⌘L"]),
+    sc(
+        "Chat",
+        "Focus the message box",
+        "Put the cursor in the message box, with the words picked in the chat",
+        &["⌘L"],
+    ),
     sc("Chat", "Stop the agent", "Stop the turn running in this chat", &["⌘."]),
     sc("Composer", "Send message", "Send it, or let it wait while the agent works", &["Enter"]),
     sc("Composer", "Send and stay", "Start a chat from New chat, and stay there to start another", &["⌘Enter"]),
@@ -66,9 +76,19 @@ pub const SHORTCUTS: &[Shortcut] = &[
     sc("Board", "Next or previous", "Go through what's on the board", &["Tab", "⇧Tab"]),
     sc("Board", "Open or edit", "Write in a note, or open a file or chat", &["Enter"]),
     sc("Board", "Open as a page", "Write in the selected note with more room", &["⌘Enter"]),
-    sc("Board", "Go through a design", "While editing one: the next or previous part, or what a part is in", &["↓", "↑", "←"]),
+    sc(
+        "Board",
+        "Go through a design",
+        "While editing one: the next or previous part, or what a part is in",
+        &["↓", "↑", "←"],
+    ),
     sc("Board", "Pick several", "Keep what's selected as Tab goes on, or let go of it", &["⇧Enter"]),
-    sc("Board", "Tools", "Select, note, text, shape, oval, arrow, pen or design", &["V", "N", "T", "R", "O", "A", "P", "D"]),
+    sc(
+        "Board",
+        "Tools",
+        "Select, note, text, shape, oval, arrow, pen or design",
+        &["V", "N", "T", "R", "O", "A", "P", "D"],
+    ),
     sc("Board", "Add a chat", "Find a chat to put on the board", &["C"]),
     sc("Board", "Move", "Move the selection; with ⇧, a point at a time", &["↑", "↓", "←", "→"]),
     sc("Board", "Add the next one", "Put another beside the selection, with an arrow to it", &["⌘↑", "⌘↓", "⌘←", "⌘→"]),
@@ -89,7 +109,12 @@ pub const SHORTCUTS: &[Shortcut] = &[
     sc("Board", "Scroll the board", "Move one page up or down", &["PgUp", "PgDn"]),
     sc("Board", "Drag the page", "Hold it and drag from anywhere", &["Space"]),
     sc("Notes", "Headings, lists and more", "Choose what a line is, and go on writing", &["/"]),
-    sc("Notes", "Bold, italic and strikethrough", "Around the picked words, or what you type next", &["⌘B", "⌘I", "⇧⌘X"]),
+    sc(
+        "Notes",
+        "Bold, italic and strikethrough",
+        "Around the picked words, or what you type next",
+        &["⌘B", "⌘I", "⇧⌘X"],
+    ),
     sc("Notes", "Code", "Show the picked words as code", &["⌘E"]),
     sc("Notes", "Link", "Link the picked words, or paste an address over them", &["⌘K"]),
     sc("Notes", "Nest in a list", "Put an item under the one above, or back out", &["Tab", "⇧Tab"]),
@@ -114,7 +139,8 @@ pub const SHORTCUTS: &[Shortcut] = &[
 /// The keys a row has now, as this desktop writes them; the terminal's own take Shift off macOS
 /// (plain Ctrl is the shell's).
 pub fn shortcut_keys(sh: &Shortcut, keymap: &Keymap) -> Vec<String> {
-    let now: Vec<&str> = sh.keys.iter().filter_map(|key| if changeable(sh, key) { keymap.now(key) } else { Some(*key) }).collect();
+    let now: Vec<&str> =
+        sh.keys.iter().filter_map(|key| if changeable(sh, key) { keymap.now(key) } else { Some(*key) }).collect();
     crate::keys::table(&now, sh.group == "Terminal")
 }
 
@@ -145,7 +171,13 @@ pub fn keycaps(keys: &[&str], k: &Kit, mc: &theme::MollyColors) -> El {
 
 /// One keycap.
 pub fn cap(keys: String, k: &Kit, mc: &theme::MollyColors) -> El {
-    row().h(22.0).px(6.0).center_y().radius(theme::RADIUS_MARK).fill(mc.hover).child(text(keys).font(k.ty.text_xsmall).color(mc.text))
+    row()
+        .h(22.0)
+        .px(6.0)
+        .center_y()
+        .radius(theme::RADIUS_MARK)
+        .fill(mc.hover)
+        .child(text(keys).font(k.ty.text_xsmall).color(mc.text))
 }
 
 #[cfg(test)]
@@ -161,7 +193,8 @@ mod tests {
         let Key::Command(c) = ev.key else { unreachable!("only ⌘ chords are swept") };
         // Off macOS Rune holds `ctrl` with every Ctrl chord: it is the ⌘ itself, not a ⌃ beside it.
         let extra_ctrl = m.ctrl && cfg!(target_os = "macos");
-        let mut s: String = [(extra_ctrl, '⌃'), (m.alt, '⌥'), (m.shift, '⇧')].iter().filter(|(on, _)| *on).map(|(_, g)| *g).collect();
+        let mut s: String =
+            [(extra_ctrl, '⌃'), (m.alt, '⌥'), (m.shift, '⇧')].iter().filter(|(on, _)| *on).map(|(_, g)| *g).collect();
         s.push('⌘');
         s.push(match c {
             '{' => '[',
@@ -175,7 +208,9 @@ mod tests {
     /// terminal's own shortcuts take Shift).
     fn listed(group: &[&str], keys: &str) -> bool {
         let keys = crate::keys::label(keys);
-        SHORTCUTS.iter().any(|s| group.contains(&s.group) && crate::keys::table(s.keys, s.group == "Terminal").contains(&keys))
+        SHORTCUTS
+            .iter()
+            .any(|s| group.contains(&s.group) && crate::keys::table(s.keys, s.group == "Terminal").contains(&keys))
     }
 
     type Handler = fn(&mut Molly, &KeyEvent, &mut Tx) -> bool;
@@ -248,8 +283,14 @@ mod tests {
         // Chords the sweep can't reach from a resting state: Esc over a dialog, ⌘. mid-turn, ⌘Z.
         let mut s = crate::tests::hermetic();
         s.overlay = Some(Overlay::CommandPalette);
-        assert!(crate::shell::on_key(&mut s, &KeyEvent { key: Key::Escape, mods: Mods::default() }, &mut Tx::default()));
-        for (group, keys) in [("App", "Esc"), ("Chat", "⌘."), ("App", "⌘Z"), ("Composer", "Enter"), ("Composer", "⇧Enter")] {
+        assert!(crate::shell::on_key(
+            &mut s,
+            &KeyEvent { key: Key::Escape, mods: Mods::default() },
+            &mut Tx::default()
+        ));
+        for (group, keys) in
+            [("App", "Esc"), ("Chat", "⌘."), ("App", "⌘Z"), ("Composer", "Enter"), ("Composer", "⇧Enter")]
+        {
             assert!(listed(&[group], keys), "{keys} belongs in {group}");
         }
     }
@@ -262,7 +303,11 @@ mod tests {
         for k in ["⌘T", "⌘W", "⇧⌘[", "⇧⌘]"] {
             assert!(terminal.contains(&k), "{k} in {terminal:?}");
         }
-        assert!(matching("Terminal", &none).iter().all(|(_, s)| s.group == "Terminal" || s.name.contains("Terminal") || s.desc.contains("Terminal")));
+        assert!(
+            matching("Terminal", &none)
+                .iter()
+                .all(|(_, s)| s.group == "Terminal" || s.name.contains("Terminal") || s.desc.contains("Terminal"))
+        );
         assert_eq!(matching("⌘K", &none).iter().map(|(_, s)| s.name).collect::<Vec<_>>(), ["Search chats", "Link"]);
         let names = |q: &str| matching(q, &none).iter().map(|(_, s)| s.name).collect::<Vec<_>>();
         assert!(matching("no such shortcut", &none).is_empty());

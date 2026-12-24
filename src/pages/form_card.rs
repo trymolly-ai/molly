@@ -1,8 +1,8 @@
 //! A form an MCP server or the agent asks the user to fill in (an elicitation): a flat
 //! hairline card with its fields while it waits, then one compact line saying what was sent.
 
-use rune::{El, TextEdit, col, icon, row};
 use crate::streamer::{self, one_line, text};
+use rune::{El, TextEdit, col, icon, row};
 use rune_kit::{Kit, TextInput};
 
 use crate::agent::forms::draft_key;
@@ -62,7 +62,8 @@ fn shown(s: &Molly, thread_id: usize, item: &Item, k: &Kit, mc: &MollyColors, da
     }
 
     let draft = s.form_drafts.get(&draft_key(thread_id, request_id));
-    let headline = if url.is_some() { format!("{source} asks you to open a page") } else { format!("{source} needs details") };
+    let headline =
+        if url.is_some() { format!("{source} asks you to open a page") } else { format!("{source} needs details") };
     let mut body = col().w_full().gap(12.0);
     if !message.trim().is_empty() {
         body = body.child(text(message.clone()).font(k.ty.ui).color(c.text_base).wrap().selectable(true));
@@ -77,9 +78,14 @@ fn shown(s: &Molly, thread_id: usize, item: &Item, k: &Kit, mc: &MollyColors, da
 
     let mut buttons = row().w_full().gap(8.0).justify_end().flex_wrap();
     let rid = request_id.clone();
-    buttons = buttons.child(button(format!("form-{request_id}-decline"), "Decline".into(), false, k, mc, move |s: &mut Molly| {
-        s.decline_form(thread_id, &rid)
-    }));
+    buttons = buttons.child(button(
+        format!("form-{request_id}-decline"),
+        "Decline".into(),
+        false,
+        k,
+        mc,
+        move |s: &mut Molly| s.decline_form(thread_id, &rid),
+    ));
     let rid = request_id.clone();
     buttons = if url.is_some() {
         buttons.child(
@@ -87,9 +93,14 @@ fn shown(s: &Molly, thread_id: usize, item: &Item, k: &Kit, mc: &MollyColors, da
                 .on_press_tx(move |s: &mut Molly, tx| s.open_form_page(thread_id, &rid, tx)),
         )
     } else {
-        buttons.child(button(format!("form-{request_id}-send"), "Send details".into(), true, k, mc, move |s: &mut Molly| {
-            s.submit_form(thread_id, &rid)
-        }))
+        buttons.child(button(
+            format!("form-{request_id}-send"),
+            "Send details".into(),
+            true,
+            k,
+            mc,
+            move |s: &mut Molly| s.submit_form(thread_id, &rid),
+        ))
     };
 
     Some(
@@ -100,7 +111,16 @@ fn shown(s: &Molly, thread_id: usize, item: &Item, k: &Kit, mc: &MollyColors, da
     )
 }
 
-fn field(s: &Molly, tid: usize, rid: &str, f: &FormField, error: Option<String>, k: &Kit, mc: &MollyColors, dark: bool) -> El {
+fn field(
+    s: &Molly,
+    tid: usize,
+    rid: &str,
+    f: &FormField,
+    error: Option<String>,
+    k: &Kit,
+    mc: &MollyColors,
+    dark: bool,
+) -> El {
     let c = &k.c;
     let mut label = row().gap(4.0).center_y().child(text(f.title.clone()).font(k.ty.ui_medium).color(c.text_base));
     if !f.required && !matches!(f.kind, FieldKind::Bool) {
@@ -142,11 +162,9 @@ fn field(s: &Molly, tid: usize, rid: &str, f: &FormField, error: Option<String>,
                 .on_submit(move |s: &mut Molly, _| s.submit_form(tid, &r2))
                 .build(k);
             if f.secret {
-                col()
-                    .w_full()
-                    .gap(4.0)
-                    .child(input)
-                    .child(text("Sent to the agent; only a mask is kept in this chat.").font(k.ty.small).color(c.text_muted))
+                col().w_full().gap(4.0).child(input).child(
+                    text("Sent to the agent; only a mask is kept in this chat.").font(k.ty.small).color(c.text_muted),
+                )
             } else {
                 input
             }
@@ -167,15 +185,19 @@ fn field(s: &Molly, tid: usize, rid: &str, f: &FormField, error: Option<String>,
                                 .grow(1.0)
                                 .gap(2.0)
                                 .child(text(f.title.clone()).font(k.ty.ui_medium).color(c.text_base))
-                                .children((!f.description.is_empty()).then(|| {
-                                    text(f.description.clone()).font(k.ty.ui).color(c.text_muted).wrap()
-                                })),
+                                .children(
+                                    (!f.description.is_empty())
+                                        .then(|| text(f.description.clone()).font(k.ty.ui).color(c.text_muted).wrap()),
+                                ),
                         )
-                        .child(
-                            molly_switch(format!("form-{rid}-{}", f.key), f.title.clone(), on, k, dark, move |s: &mut Molly| {
-                                s.set_form_value(tid, &r, &key, FieldValue::Bool(!on))
-                            }),
-                        ),
+                        .child(molly_switch(
+                            format!("form-{rid}-{}", f.key),
+                            f.title.clone(),
+                            on,
+                            k,
+                            dark,
+                            move |s: &mut Molly| s.set_form_value(tid, &r, &key, FieldValue::Bool(!on)),
+                        )),
                 )
                 .children(error.map(|e| text(e).font(k.ty.ui).color(mc.danger_text)));
         }
@@ -223,7 +245,9 @@ fn field(s: &Molly, tid: usize, rid: &str, f: &FormField, error: Option<String>,
         .w_full()
         .gap(4.0)
         .child(label)
-        .children((!f.description.is_empty()).then(|| text(f.description.clone()).font(k.ty.ui).color(c.text_muted).wrap()))
+        .children(
+            (!f.description.is_empty()).then(|| text(f.description.clone()).font(k.ty.ui).color(c.text_muted).wrap()),
+        )
         .child(control)
         .children(error.map(|e| text(e).font(k.ty.ui).color(mc.danger_text)))
 }

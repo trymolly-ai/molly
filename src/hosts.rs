@@ -26,9 +26,7 @@ impl HostId {
 fn fresh_id() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     format!("{:x}-{:x}-{:x}", stamp, std::process::id(), N.fetch_add(1, Ordering::Relaxed))
 }
 
@@ -81,7 +79,10 @@ pub struct Endpoint {
 
 impl std::fmt::Debug for Endpoint {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Endpoint").field("provider", &self.provider).field("folder", &self.folder).finish_non_exhaustive()
+        f.debug_struct("Endpoint")
+            .field("provider", &self.provider)
+            .field("folder", &self.folder)
+            .finish_non_exhaustive()
     }
 }
 
@@ -98,7 +99,10 @@ pub fn answer(id: &HostId, access: HostAccess) -> Value {
 /// The offer in a message, with its code.
 pub fn read_offer(v: &Value) -> Option<(HostId, String)> {
     let p = &v["pair"];
-    Some((HostId { id: p["id"].as_str()?.to_owned(), name: p["name"].as_str()?.to_owned() }, p["code"].as_str()?.to_owned()))
+    Some((
+        HostId { id: p["id"].as_str()?.to_owned(), name: p["name"].as_str()?.to_owned() },
+        p["code"].as_str()?.to_owned(),
+    ))
 }
 
 /// The answer in a message, with the access given.
@@ -120,17 +124,25 @@ pub fn pair(address: &Path, id: &HostId, code: &str) -> Result<PairedHost, Strin
     conn.set_read_timeout(std::time::Duration::from_secs(15)).map_err(|e| e.to_string())?;
     conn.reply(&offer(id, code).to_string()).map_err(|e| e.to_string())?;
     let line = conn.read_line().map_err(|e| match e.kind() {
-        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => "No answer after 15 seconds. Check that molly host is running.".to_owned(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => {
+            "No answer after 15 seconds. Check that molly host is running.".to_owned()
+        }
         _ => format!("The connection closed before pairing finished. {e}"),
     })?;
-    if line.is_empty() { return Err("The host closed the connection. Restart molly host and try again.".into()); }
-    let reply: Value = serde_json::from_str(&line).map_err(|_| "Unexpected response. Check that this is the address from molly host.")?;
+    if line.is_empty() {
+        return Err("The host closed the connection. Restart molly host and try again.".into());
+    }
+    let reply: Value = serde_json::from_str(&line)
+        .map_err(|_| "Unexpected response. Check that this is the address from molly host.")?;
     if let Some(reason) = reply["refused"].as_str() {
         return Err(reason.to_owned());
     }
     let (host, access) = read_answer(&reply).ok_or_else(|| "That machine's answer wasn't a pairing.".to_owned())?;
-    let endpoint = reply.get("endpoint").map(|v| serde_json::from_value(v.clone()))
-        .transpose().map_err(|_| "The host sent an incomplete agent configuration.")?;
+    let endpoint = reply
+        .get("endpoint")
+        .map(|v| serde_json::from_value(v.clone()))
+        .transpose()
+        .map_err(|_| "The host sent an incomplete agent configuration.")?;
     Ok(PairedHost { id: host.id, name: host.name, address: address.to_string_lossy().into_owned(), access, endpoint })
 }
 
@@ -139,15 +151,20 @@ pub enum Pairing {
     #[default]
     Idle,
     Waiting,
-    Failed { message: String, reveal: bool },
+    Failed {
+        message: String,
+        reveal: bool,
+    },
 }
 
 impl Molly {
     pub fn reveal_pairing_failure(&mut self, tx: &mut rune::Tx) {
         if let Pairing::Failed { reveal, .. } = &mut self.pairing
-            && std::mem::take(reveal) && self.route == Route::Settings(SettingsSection::Providers) {
-                tx.scroll_into_view_in("settings-scroll-Agents", "host-error");
-            }
+            && std::mem::take(reveal)
+            && self.route == Route::Settings(SettingsSection::Providers)
+        {
+            tx.scroll_into_view_in("settings-scroll-Agents", "host-error");
+        }
     }
 
     fn fail_pairing(&mut self, message: String) {
@@ -155,7 +172,9 @@ impl Molly {
     }
 
     pub fn pair_host(&mut self) {
-        if matches!(self.pairing, Pairing::Waiting) { return; }
+        if matches!(self.pairing, Pairing::Waiting) {
+            return;
+        }
         let address = self.host_address.text.trim().to_owned();
         let code = self.host_code.text.trim().to_owned();
         if address.is_empty() || code.is_empty() {
@@ -174,10 +193,21 @@ impl Molly {
                         s.forget_gone(|gone| matches!(gone, Gone::Machine(h) if h.id == host.id));
                         let paired = format!("Paired with {}", host.name);
                         // Its row is right there, unless you went elsewhere while it paired.
-                        if s.route == crate::state::Route::Settings(crate::state::SettingsSection::Providers) { s.say(paired); } else { s.notify_activity(paired); }
-                        let waiting: Vec<_> = s.threads.iter().filter(|t| !t.archived && t.host.as_ref() == Some(&host.id) && t.remote.is_some()).map(|t| t.id).collect();
+                        if s.route == crate::state::Route::Settings(crate::state::SettingsSection::Providers) {
+                            s.say(paired);
+                        } else {
+                            s.notify_activity(paired);
+                        }
+                        let waiting: Vec<_> = s
+                            .threads
+                            .iter()
+                            .filter(|t| !t.archived && t.host.as_ref() == Some(&host.id) && t.remote.is_some())
+                            .map(|t| t.id)
+                            .collect();
                         s.hosts.push(host);
-                        for id in waiting { s.reconnect(id); }
+                        for id in waiting {
+                            s.reconnect(id);
+                        }
                         s.host_address = rune::TextEdit::default();
                         s.pairing = Pairing::Idle;
                         s.show_pairing = false;
@@ -195,12 +225,17 @@ impl Molly {
 
     /// The paired machines, with those just forgotten still in their places and marked.
     pub fn listed_hosts(&self) -> Vec<(&PairedHost, bool)> {
-        self.with_gone(&self.hosts, |gone| match gone { Gone::Machine(host) => Some(host), _ => None })
+        self.with_gone(&self.hosts, |gone| match gone {
+            Gone::Machine(host) => Some(host),
+            _ => None,
+        })
     }
 
     /// Drops a paired machine.
     pub fn forget_host(&mut self, id: &str) {
-        if self.host_at_work(id) { return; }
+        if self.host_at_work(id) {
+            return;
+        }
         let Some(at) = self.listed_hosts().iter().position(|(h, gone)| !gone && h.id == id) else { return };
         let Some(i) = self.hosts.iter().position(|h| h.id == id) else { return };
         let host = self.hosts.remove(i);
@@ -211,7 +246,10 @@ impl Molly {
 
     /// Lists a machine that was just forgotten again. It's still paired: nothing told it otherwise.
     pub fn undo_forget_host(&mut self, id: &str) {
-        let Some((at, Gone::Machine(host))) = self.take_gone(|gone| matches!(gone, Gone::Machine(h) if h.id == id)) else { return };
+        let Some((at, Gone::Machine(host))) = self.take_gone(|gone| matches!(gone, Gone::Machine(h) if h.id == id))
+        else {
+            return;
+        };
         self.hosts.insert(at.min(self.hosts.len()), host);
         let at = self.listed_hosts().iter().position(|(h, _)| h.id == id).unwrap_or(at);
         self.next_focus = Some(format!("host-forget-{at}"));

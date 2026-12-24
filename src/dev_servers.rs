@@ -21,19 +21,50 @@ const READ: Duration = Duration::from_millis(600);
 /// A folder holding one of these is a project, named under the server's title.
 #[cfg(any(not(windows), test))]
 const MARKERS: &[&str] = &[
-    "package.json", "Cargo.toml", "pyproject.toml", "requirements.txt", "manage.py", "go.mod",
-    "Gemfile", "composer.json", "deno.json", "deno.jsonc", "index.html", "Trunk.toml", "mix.exs",
-    "pom.xml", "build.gradle", ".git",
+    "package.json",
+    "Cargo.toml",
+    "pyproject.toml",
+    "requirements.txt",
+    "manage.py",
+    "go.mod",
+    "Gemfile",
+    "composer.json",
+    "deno.json",
+    "deno.jsonc",
+    "index.html",
+    "Trunk.toml",
+    "mix.exs",
+    "pom.xml",
+    "build.gradle",
+    ".git",
 ];
 /// Words in a command line that name the tool serving the page.
 #[cfg(any(not(windows), test))]
 const TOOLS: &[(&str, &str)] = &[
-    ("vite", "Vite"), ("next", "Next.js"), ("astro", "Astro"), ("nuxt", "Nuxt"), ("nuxi", "Nuxt"),
-    ("remix", "Remix"), ("webpack", "webpack"), ("webpack-dev-server", "webpack"), ("parcel", "Parcel"),
-    ("storybook", "Storybook"), ("svelte-kit", "SvelteKit"), ("react-scripts", "Create React App"),
-    ("rails", "Rails"), ("manage.py", "Django"), ("flask", "Flask"), ("uvicorn", "Uvicorn"),
-    ("http.server", "Python"), ("hugo", "Hugo"), ("jekyll", "Jekyll"), ("trunk", "Trunk"),
-    ("wrangler", "Wrangler"), ("expo", "Expo"), ("eleventy", "Eleventy"), ("gatsby", "Gatsby"),
+    ("vite", "Vite"),
+    ("next", "Next.js"),
+    ("astro", "Astro"),
+    ("nuxt", "Nuxt"),
+    ("nuxi", "Nuxt"),
+    ("remix", "Remix"),
+    ("webpack", "webpack"),
+    ("webpack-dev-server", "webpack"),
+    ("parcel", "Parcel"),
+    ("storybook", "Storybook"),
+    ("svelte-kit", "SvelteKit"),
+    ("react-scripts", "Create React App"),
+    ("rails", "Rails"),
+    ("manage.py", "Django"),
+    ("flask", "Flask"),
+    ("uvicorn", "Uvicorn"),
+    ("http.server", "Python"),
+    ("hugo", "Hugo"),
+    ("jekyll", "Jekyll"),
+    ("trunk", "Trunk"),
+    ("wrangler", "Wrangler"),
+    ("expo", "Expo"),
+    ("eleventy", "Eleventy"),
+    ("gatsby", "Gatsby"),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,7 +132,8 @@ impl Molly {
             agents.extend(crate::agent::conn::probes());
             let list = scan(&agents, &probes, &mut seen);
             Box::new(move |s: &mut Molly| {
-                s.dev_servers = DevServers { list, scanned: true, running: false, at: Some(Instant::now()), probes: seen };
+                s.dev_servers =
+                    DevServers { list, scanned: true, running: false, at: Some(Instant::now()), probes: seen };
             })
         });
     }
@@ -123,7 +155,8 @@ fn agents_own(pid: u32, agents: &[u32], processes: &BTreeMap<u32, (u32, String)>
 fn scan(agents: &[u32], probes: &Probes, seen: &mut Probes) -> Vec<DevServer> {
     let Some(out) = run("lsof", &["-nP", "+c", "0", "-iTCP", "-sTCP:LISTEN", "-Fpcn"]) else { return Vec::new() };
     let mine = std::process::id();
-    let listening: BTreeMap<u32, (String, Vec<u16>)> = listeners(&out).into_iter().filter(|(pid, _)| *pid != mine).collect();
+    let listening: BTreeMap<u32, (String, Vec<u16>)> =
+        listeners(&out).into_iter().filter(|(pid, _)| *pid != mine).collect();
     if listening.is_empty() {
         return Vec::new();
     }
@@ -138,8 +171,12 @@ fn scan(agents: &[u32], probes: &Probes, seen: &mut Probes) -> Vec<DevServer> {
         if built_in(line) || agents_own(pid, agents, &processes) {
             continue;
         }
-        let folder = cwds.get(&pid).filter(|cwd| project_folder(Path::new(cwd), home.as_deref()))
-            .and_then(|cwd| Path::new(cwd).file_name()).map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        let folder = cwds
+            .get(&pid)
+            .filter(|cwd| project_folder(Path::new(cwd), home.as_deref()))
+            .and_then(|cwd| Path::new(cwd).file_name())
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let tool = tool(line).unwrap_or(command.trim_end_matches(".exe"));
         for port in ports {
             if out.iter().any(|s| s.port == port) {
@@ -184,8 +221,14 @@ fn netstat_listeners(out: &str) -> BTreeMap<u32, Vec<u16>> {
     let mut map: BTreeMap<u32, Vec<u16>> = BTreeMap::new();
     for line in out.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
-        let (Some(proto), Some(local), Some(remote), Some(pid)) = (words.first(), words.get(1), words.get(2), words.last()) else { continue };
-        if !proto.eq_ignore_ascii_case("tcp") && !proto.eq_ignore_ascii_case("tcpv6") || !matches!(*remote, "0.0.0.0:0" | "[::]:0") {
+        let (Some(proto), Some(local), Some(remote), Some(pid)) =
+            (words.first(), words.get(1), words.get(2), words.last())
+        else {
+            continue;
+        };
+        if !proto.eq_ignore_ascii_case("tcp") && !proto.eq_ignore_ascii_case("tcpv6")
+            || !matches!(*remote, "0.0.0.0:0" | "[::]:0")
+        {
             continue;
         }
         let Some((host, port)) = local.rsplit_once(':') else { continue };
@@ -239,7 +282,11 @@ fn listeners(out: &str) -> BTreeMap<u32, (String, Vec<u16>)> {
         let (tag, value) = (line.get(..1).unwrap_or(""), line.get(1..).unwrap_or(""));
         match tag {
             "p" => pid = value.parse().ok(),
-            "c" => if let Some(p) = pid { map.entry(p).or_default().0 = value.to_owned() },
+            "c" => {
+                if let Some(p) = pid {
+                    map.entry(p).or_default().0 = value.to_owned()
+                }
+            }
             "n" => {
                 let Some(p) = pid else { continue };
                 let Some((host, port)) = value.rsplit_once(':') else { continue };
@@ -296,7 +343,9 @@ fn project_folder(dir: &Path, home: Option<&Path>) -> bool {
     if dir == Path::new("/") || Some(dir) == home || system.iter().any(|s| dir.starts_with(s)) {
         return false;
     }
-    if home.is_some_and(|h| dir.starts_with(h.join("Library"))) || dir.ancestors().any(|a| a.extension().is_some_and(|e| e == "app")) {
+    if home.is_some_and(|h| dir.starts_with(h.join("Library")))
+        || dir.ancestors().any(|a| a.extension().is_some_and(|e| e == "app"))
+    {
         return false;
     }
     MARKERS.iter().any(|m| dir.join(m).exists())
@@ -318,7 +367,9 @@ fn probe(port: u16) -> Option<String> {
         return None;
     }
     let page = title(&body);
-    if page.is_empty() && let Some(next) = location.filter(|l| l.starts_with('/') && !l.starts_with("//")) {
+    if page.is_empty()
+        && let Some(next) = location.filter(|l| l.starts_with('/') && !l.starts_with("//"))
+    {
         return Some(fetch(port, &next).map(|(_, _, body, _)| title(&body)).unwrap_or_default());
     }
     Some(page)
@@ -331,7 +382,9 @@ fn fetch(port: u16, path: &str) -> Option<(u16, bool, String, Option<String>)> {
         .find_map(|addr| TcpStream::connect_timeout(addr, CONNECT).ok())?;
     stream.set_read_timeout(Some(READ)).ok()?;
     stream.set_write_timeout(Some(READ)).ok()?;
-    let request = format!("GET {path} HTTP/1.1\r\nHost: localhost:{port}\r\nAccept: text/html\r\nUser-Agent: Molly\r\nConnection: close\r\n\r\n");
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: localhost:{port}\r\nAccept: text/html\r\nUser-Agent: Molly\r\nConnection: close\r\n\r\n"
+    );
     stream.write_all(request.as_bytes()).ok()?;
     let mut raw = Vec::new();
     let _ = stream.take(64 * 1024).read_to_end(&mut raw);
@@ -366,7 +419,11 @@ fn title(html: &str) -> String {
     let Some(start) = lower[open..].find('>').map(|i| open + i + 1) else { return String::new() };
     let Some(end) = lower[start..].find("</title").map(|i| start + i) else { return String::new() };
     let raw = text[start..end]
-        .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'");
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'");
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -382,7 +439,8 @@ mod tests {
         assert_eq!(map[&11].1, [7000]);
         assert!(!map.contains_key(&12), "an address on the network isn't localhost");
         assert_eq!(cwds("p10\nfcwd\nn/Users/me/site\n")[&10], "/Users/me/site");
-        let ps = processes("   10     1 node /Users/me/site/node_modules/.bin/vite --port 5173\n  522   10 opencode acp\n");
+        let ps =
+            processes("   10     1 node /Users/me/site/node_modules/.bin/vite --port 5173\n  522   10 opencode acp\n");
         assert_eq!(ps[&10], (1, "node /Users/me/site/node_modules/.bin/vite --port 5173".to_owned()));
         assert!(descends_from(522, 10, &ps) && !descends_from(10, 522, &ps));
     }
@@ -392,7 +450,9 @@ mod tests {
         // Molly (1) runs an agent (10), whose node (11) serves a page (12); Molly's terminal
         // shell (20) runs a server the person started (21).
         let ps: BTreeMap<u32, (u32, String)> = [(10, 1), (11, 10), (12, 11), (20, 1), (21, 20)]
-            .into_iter().map(|(pid, parent)| (pid, (parent, String::new()))).collect();
+            .into_iter()
+            .map(|(pid, parent)| (pid, (parent, String::new())))
+            .collect();
         assert!(agents_own(10, &[10], &ps) && agents_own(12, &[10], &ps), "the agent and what it started");
         assert!(!agents_own(21, &[10], &ps), "a server typed into Molly's terminal is the person's");
         assert!(!agents_own(12, &[], &ps), "with no agents running, nothing is theirs");
@@ -428,15 +488,27 @@ mod tests {
     fn system_services_and_app_internals_stay_out() {
         assert!(built_in("/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter"));
         assert!(built_in("/usr/libexec/rapportd"));
-        assert!(built_in("/Applications/Some Editor (Nightly).app/Contents/MacOS/Some Editor (Nightly) --require /Applications/x.js"));
+        assert!(built_in(
+            "/Applications/Some Editor (Nightly).app/Contents/MacOS/Some Editor (Nightly) --require /Applications/x.js"
+        ));
         assert!(!built_in("/opt/homebrew/bin/opencode serve --service"));
-        assert!(!built_in("/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python -m http.server"), "Python's runtime bundle");
-        assert!(!built_in("node /Users/me/app/node_modules/.bin/electron /Users/me/app/dist/Thing.app/Contents/x"), "an argument isn't the executable");
+        assert!(
+            !built_in(
+                "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python -m http.server"
+            ),
+            "Python's runtime bundle"
+        );
+        assert!(
+            !built_in("node /Users/me/app/node_modules/.bin/electron /Users/me/app/dist/Thing.app/Contents/x"),
+            "an argument isn't the executable"
+        );
     }
 
     #[test]
     fn only_pages_count_and_titles_skip_comments() {
-        let page = response("HTTP/1.1 302 Found\r\nContent-Type: text/html\r\nLocation: /web/index.html\r\n\r\nRedirecting").unwrap();
+        let page =
+            response("HTTP/1.1 302 Found\r\nContent-Type: text/html\r\nLocation: /web/index.html\r\n\r\nRedirecting")
+                .unwrap();
         assert_eq!((page.0, page.1, page.3.as_deref()), (302, true, Some("/web/index.html")));
         let api = response("HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\n\r\n{}").unwrap();
         assert!(!(200..400).contains(&api.0) && !api.1, "a JSON 404 is an API, not a page");
@@ -483,9 +555,17 @@ mod tests {
         let s = server(port, page, "Vite", "site");
         assert_eq!((s.title.as_str(), s.url()), ("Molly & Site", format!("http://localhost:{port}")));
         assert_eq!(s.detail, format!("localhost:{port} · Vite · site"));
-        assert_eq!(server(port, String::new(), "node", "site").detail, format!("localhost:{port} · node"), "the folder titles it once");
+        assert_eq!(
+            server(port, String::new(), "node", "site").detail,
+            format!("localhost:{port} · node"),
+            "the folder titles it once"
+        );
         let named = server(8080, String::new(), "model-proxy", "");
-        assert_eq!((named.title.as_str(), named.detail.as_str()), ("model-proxy", "localhost:8080"), "outside a project the program names it");
+        assert_eq!(
+            (named.title.as_str(), named.detail.as_str()),
+            ("model-proxy", "localhost:8080"),
+            "outside a project the program names it"
+        );
     }
 
     #[test]
@@ -494,14 +574,30 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("molly-chat-pages-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let wrote = |name: &str, state| Item::Tool {
-            id: name.into(), name: "Write".into(), summary: name.into(), state, output: String::new(), steps: Vec::new(),
+            id: name.into(),
+            name: "Write".into(),
+            summary: name.into(),
+            state,
+            output: String::new(),
+            steps: Vec::new(),
             diffs: vec![FileDiff { path: name.into(), patch: "@@ -0,0 +1 @@\n+<h1>Tea</h1>\n".into() }],
         };
         let mut s = crate::tests::hermetic();
         let mut chat = crate::thread::Thread::new(1, "Tea".into(), None);
         chat.cwd = Some(dir.to_string_lossy().into_owned());
-        chat.push(Item::User { text: "A page about tea".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
-        for (name, state) in [("tea.html", ToolState::Done), ("notes.md", ToolState::Done), ("menu.html", ToolState::Done), ("tea.html", ToolState::Done), ("lost.html", ToolState::Failed)] {
+        chat.push(Item::User {
+            text: "A page about tea".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
+        for (name, state) in [
+            ("tea.html", ToolState::Done),
+            ("notes.md", ToolState::Done),
+            ("menu.html", ToolState::Done),
+            ("tea.html", ToolState::Done),
+            ("lost.html", ToolState::Failed),
+        ] {
             chat.push(wrote(name, state));
         }
         s.threads.push(chat);
@@ -510,14 +606,24 @@ mod tests {
         s.rail_tab = crate::state::RailTab::Browser;
         s.dev_servers.scanned = true;
         s.browser.host.set_mock_status(browser_pane::EngineStatus::Ready);
-        assert_eq!(s.chat_pages(), ["tea.html", "menu.html"].map(|name| dir.join(name).to_string_lossy().into_owned()), "each once, the last one first");
+        assert_eq!(
+            s.chat_pages(),
+            ["tea.html", "menu.html"].map(|name| dir.join(name).to_string_lossy().into_owned()),
+            "each once, the last one first"
+        );
         std::fs::write(dir.join("menu.html"), "<h1>Menu</h1>").unwrap();
         let mut rt = rune::Runtime::new(s, crate::shell::view, (1240.0, 780.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
-        assert!(rt.find("chat-page-0").is_some() && rt.find("chat-page-2").is_none() && rt.find("browser-empty").is_none());
+        assert!(
+            rt.find("chat-page-0").is_some() && rt.find("chat-page-2").is_none() && rt.find("browser-empty").is_none()
+        );
         crate::tests::snap_window(&mut rt, "chat-pages");
         rt.click("chat-page-1");
-        assert_eq!(rt.take_path_requests().into_iter().map(|r| r.path).collect::<Vec<_>>(), [dir.join("menu.html")], "with no browser set up that's in the computer's own");
+        assert_eq!(
+            rt.take_path_requests().into_iter().map(|r| r.path).collect::<Vec<_>>(),
+            [dir.join("menu.html")],
+            "with no browser set up that's in the computer's own"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -534,8 +640,12 @@ mod tests {
             assert!(rt.find("browser-empty").is_none(), "nothing it might take back while it looks");
             rt.update(|s, _| s.dev_servers.scanned = true);
             rt.frame(0.0);
-            let said = |rt: &Runtime<Molly>, words: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(words));
-            assert!(rt.find("browser-empty").is_some() && !said(&rt, "Local servers"), "nobody without one has to know what a server is");
+            let said =
+                |rt: &Runtime<Molly>, words: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(words));
+            assert!(
+                rt.find("browser-empty").is_some() && !said(&rt, "Local servers"),
+                "nobody without one has to know what a server is"
+            );
             crate::tests::snap_window(&mut rt, &format!("dev-servers-none-{dark}"));
             rt.update(|s, _| {
                 s.dev_servers.scanned = true;
@@ -547,16 +657,25 @@ mod tests {
             rt.frame(0.0);
             assert!(rt.find("dev-server-5173").is_some() && rt.find("dev-server-3000").is_some());
             assert!(rt.find("browser-detect-server").is_none(), "no search button");
-            let [_, first_top, _, _] = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("dev-server-5173")).unwrap().rect;
-            let [_, address_top, _, address_h] = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(crate::browser::ADDRESS_KEY)).unwrap().rect;
+            let [_, first_top, _, _] =
+                rt.elements().into_iter().find(|e| e.key.as_deref() == Some("dev-server-5173")).unwrap().rect;
+            let [_, address_top, _, address_h] =
+                rt.elements().into_iter().find(|e| e.key.as_deref() == Some(crate::browser::ADDRESS_KEY)).unwrap().rect;
             assert!(rt.find("browser-empty").is_none() && said(&rt, "Local servers"));
-            assert!(first_top - (address_top + address_h) < 80.0, "it sits under the address bar, not mid-pane: {first_top}");
+            assert!(
+                first_top - (address_top + address_h) < 80.0,
+                "it sits under the address bar, not mid-pane: {first_top}"
+            );
             crate::tests::snap_window(&mut rt, &format!("dev-servers-{dark}"));
             let (x, y) = rt.find("dev-server-5173").unwrap();
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
             rt.frame(0.0);
-            assert!(rt.state.browser.address.text.starts_with("http://localhost:5173"), "{}", rt.state.browser.address.text);
+            assert!(
+                rt.state.browser.address.text.starts_with("http://localhost:5173"),
+                "{}",
+                rt.state.browser.address.text
+            );
             assert!(rt.state.browser.active.is_some(), "it opens in a tab");
         }
     }
@@ -574,7 +693,10 @@ mod tests {
             let mut rt = Runtime::new(s, crate::shell::view, (1240.0, 780.0), Env::new(dark, 1.0));
             rt.frame(0.0);
             assert!(rt.find("browser-setup").is_none(), "the list shows instead of a dead end");
-            assert!(rt.find("browser-no-engine").is_some() && rt.find("browser-retry").is_some(), "it says why, with a next step");
+            assert!(
+                rt.find("browser-no-engine").is_some() && rt.find("browser-retry").is_some(),
+                "it says why, with a next step"
+            );
             crate::tests::snap_window(&mut rt, &format!("dev-servers-no-engine-{dark}"));
             let (x, y) = rt.find("dev-server-5173").unwrap();
             rt.pointer_down(x, y);
@@ -592,12 +714,18 @@ mod tests {
     #[test]
     #[ignore = "reads this Mac's processes; run by hand"]
     fn finds_a_server_started_in_a_project_folder() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("molly-scan-{}", std::process::id()));
+        let dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("molly-scan-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("package.json"), "{}").unwrap();
         std::fs::write(dir.join("index.html"), "<title>Scan check</title>").unwrap();
-        let mut child = crate::desktop::command("python3").args(["-m", "http.server", "47123", "--bind", "127.0.0.1"])
-            .current_dir(&dir).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        let mut child = crate::desktop::command("python3")
+            .args(["-m", "http.server", "47123", "--bind", "127.0.0.1"])
+            .current_dir(&dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
         std::thread::sleep(Duration::from_millis(1500));
         let found = scan(&[], &Probes::default(), &mut Probes::default());
         let _ = child.kill();

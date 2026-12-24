@@ -23,12 +23,24 @@ fn stock(s: &mut Molly) {
         ("claude-opus-5", "Opus 5", "The previous Opus", 200_000),
         ("claude-sonnet-5", "Sonnet 5", "The previous Sonnet", 200_000),
     ];
-    let mut out: Vec<ModelOption> = claude.iter().enumerate().map(|(i, (id, name, about, max))| ModelOption {
-        id: (*id).into(), name: (*name).into(), about: (*about).into(), provider: "claude", provider_default: i == 0,
-        efforts: if i == 3 { Vec::new() } else { levels(&["low", "medium", "high", "xhigh", "max"]) },
-        default_effort: Some("high".into()), fast_tier: (i < 2).then(|| "fast".into()),
-        thinking_off: i == 3, ultracode: i < 3, context_max: Some(*max), ..Default::default()
-    }).collect();
+    let mut out: Vec<ModelOption> = claude
+        .iter()
+        .enumerate()
+        .map(|(i, (id, name, about, max))| ModelOption {
+            id: (*id).into(),
+            name: (*name).into(),
+            about: (*about).into(),
+            provider: "claude",
+            provider_default: i == 0,
+            efforts: if i == 3 { Vec::new() } else { levels(&["low", "medium", "high", "xhigh", "max"]) },
+            default_effort: Some("high".into()),
+            fast_tier: (i < 2).then(|| "fast".into()),
+            thinking_off: i == 3,
+            ultracode: i < 3,
+            context_max: Some(*max),
+            ..Default::default()
+        })
+        .collect();
     let codex = [
         ("gpt-6.2-astra", "6.2 Astra", "Frontier model for complex work across a codebase"),
         ("gpt-6.2-sol", "6.2 Sol", "Balances speed and depth for daily tasks"),
@@ -37,30 +49,67 @@ fn stock(s: &mut Molly) {
     ];
     for source in ["main", "work"] {
         out.extend(codex.iter().enumerate().map(|(i, (id, name, about))| ModelOption {
-            id: format!("{source}/{id}"), name: format!("{source} / {name}"), about: (*about).into(), provider: "codex", provider_default: i == 0 && source == "main",
-            efforts: levels(if i == 0 { &["minimal", "low", "medium", "high", "xhigh", "max", "ultra"] } else { &["low", "medium", "high"] }),
-            default_effort: Some("medium".into()), context_max: Some(872_000), fast_tier: Some("priority".into()),
-            tiers: vec![ServiceTier { id: "priority".into(), name: "Fast".into(), description: "Quicker replies".into() }], ..Default::default()
+            id: format!("{source}/{id}"),
+            name: format!("{source} / {name}"),
+            about: (*about).into(),
+            provider: "codex",
+            provider_default: i == 0 && source == "main",
+            efforts: levels(if i == 0 {
+                &["minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+            } else {
+                &["low", "medium", "high"]
+            }),
+            default_effort: Some("medium".into()),
+            context_max: Some(872_000),
+            fast_tier: Some("priority".into()),
+            tiers: vec![ServiceTier {
+                id: "priority".into(),
+                name: "Fast".into(),
+                description: "Quicker replies".into(),
+            }],
+            ..Default::default()
         }));
     }
     for (source, names) in [
         ("OpenCode", &["Muse Ember", "Grok Code", "Pickle"][..]),
-        ("Nebius Token Factory", &["Kimi K3", "GLM 5.1", "DeepSeek V4", "Qwen 4 Coder 480B Instruct Extended", "MiniMax M3", "Nemotron 4 Ultra", "Devstral 3"][..]),
+        (
+            "Nebius Token Factory",
+            &[
+                "Kimi K3",
+                "GLM 5.1",
+                "DeepSeek V4",
+                "Qwen 4 Coder 480B Instruct Extended",
+                "MiniMax M3",
+                "Nemotron 4 Ultra",
+                "Devstral 3",
+            ][..],
+        ),
         ("SubQ", &["SubQ Large", "SubQ Small"][..]),
     ] {
         out.extend(names.iter().map(|name| ModelOption {
-            id: format!("opencode:{}/{}", source.to_lowercase(), name.to_lowercase()), name: format!("{source} / {name}"), provider: "opencode",
-            efforts: if source == "SubQ" { Vec::new() } else { levels(&["low", "high"]) }, ..Default::default()
+            id: format!("opencode:{}/{}", source.to_lowercase(), name.to_lowercase()),
+            name: format!("{source} / {name}"),
+            provider: "opencode",
+            efforts: if source == "SubQ" { Vec::new() } else { levels(&["low", "high"]) },
+            ..Default::default()
         }));
     }
     out.extend(["Gemini 4 Pro", "Gemini 4 Flash"].map(|name| ModelOption {
-        id: format!("antigravity:{}", name.to_lowercase()), name: name.into(), provider: "antigravity",
-        efforts: levels(&["low", "medium", "high"]), ..Default::default()
+        id: format!("antigravity:{}", name.to_lowercase()),
+        name: name.into(),
+        provider: "antigravity",
+        efforts: levels(&["low", "medium", "high"]),
+        ..Default::default()
     }));
     s.models.splice(0..0, out);
-    for (n, provider, model) in [(1, "codex", "main/gpt-6.2-astra"), (2, "claude", "claude-sonnet-5-5"), (3, "opencode", "opencode:nebius token factory/kimi k3")] {
+    for (n, provider, model) in [
+        (1, "codex", "main/gpt-6.2-astra"),
+        (2, "claude", "claude-sonnet-5-5"),
+        (3, "opencode", "opencode:nebius token factory/kimi k3"),
+    ] {
         let mut t = crate::thread::Thread::new(n, "Tidy the checkout page".into(), None);
-        (t.provider, t.model, t.updated_at) = (provider.into(), Some(model.into()), crate::thread::now_secs().saturating_sub(n as u64 * 600));
+        (t.provider, t.model, t.updated_at) =
+            (provider.into(), Some(model.into()), crate::thread::now_secs().saturating_sub(n as u64 * 600));
         s.threads.push(t);
     }
     s.next_thread_id = 4;
@@ -93,7 +142,12 @@ pub fn pinned(s: &mut Molly) {
 pub fn in_chat(s: &mut Molly) {
     stock(s);
     s.settings.backdrop.source = crate::backdrop::Source::Off;
-    s.threads[1].push(crate::thread::Item::User { text: "The total jumps when a code is applied. Can you steady it?".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+    s.threads[1].push(crate::thread::Item::User {
+        text: "The total jumps when a code is applied. Can you steady it?".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
     s.threads[1].push(crate::thread::Item::Assistant { text: "The total is laid out after the discount row, so it moves when the row arrives. I'll give the row its height from the start.".into() });
     s.open_chat(2);
     s.toggle_model_menu(false);
@@ -107,10 +161,23 @@ pub fn streamer_chat(s: &mut Molly) {
     let t = &mut s.threads[1];
     t.title = "Invite ada@example.com to the beta".into();
     t.push(Item::User { text: "Send the invite to ada.lovelace@example.com and copy robin@example.org. The remote is git@github.com:example/site.".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
-    t.push(Item::Tool { id: "log".into(), name: "Bash".into(), summary: "git log -1 --author=ada.lovelace@example.com".into(), state: ToolState::Done,
-        output: "commit 1f0c2ab\nAuthor: Ada Lovelace <ada.lovelace@example.com>\n\n    Bump react@19.2.0 and @types/node".into(), diffs: Vec::new(), steps: Vec::new() });
+    t.push(Item::Tool {
+        id: "log".into(),
+        name: "Bash".into(),
+        summary: "git log -1 --author=ada.lovelace@example.com".into(),
+        state: ToolState::Done,
+        output:
+            "commit 1f0c2ab\nAuthor: Ada Lovelace <ada.lovelace@example.com>\n\n    Bump react@19.2.0 and @types/node"
+                .into(),
+        diffs: Vec::new(),
+        steps: Vec::new(),
+    });
     t.push(Item::Assistant { text: "The invite for **ada.lovelace@example.com** is ready, with `robin@example.org` copied in. Replies go to <hello@studio.example.org>, and it still installs `react@19.2.0`.\n\n| Person | Address |\n| --- | --- |\n| Ada | ada.lovelace@example.com |\n| Robin | robin@example.org |\n\n```toml\n[invite]\nto = \"ada.lovelace@example.com\"\nremote = \"git@github.com:example/site\"\n```\n\nA long address wraps with the words around it, as this one does when it reaches the edge: ada.lovelace+analytical.engine@mathematics.example.com is still hidden.".into() });
-    t.push(Item::Notice { text: "Couldn’t reach the mail server as hello@studio.example.org.".into(), error: true, action: None });
+    t.push(Item::Notice {
+        text: "Couldn’t reach the mail server as hello@studio.example.org.".into(),
+        error: true,
+        action: None,
+    });
     s.agent_accounts.insert("codex", "robin.fairweather@example.com".into());
     s.open_chat(2);
 }
@@ -121,7 +188,12 @@ pub fn streamer_shapes(s: &mut Molly) {
     streamer_chat(s);
     let t = &mut s.threads[1];
     t.items.clear();
-    t.push(Item::User { text: "Where is each address used?".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+    t.push(Item::User {
+        text: "Where is each address used?".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
     t.push(Item::Assistant { text: SHAPES.into() });
 }
 
@@ -144,7 +216,8 @@ pub fn streamer_changes(s: &mut Molly) {
     crate::scene_changes(s);
     let old = "[package]\nname = \"site\"\nauthors = [\"Ada <ada@example.com>\"]\n\n[dependencies]\nreact = \"react@19.2.0\"\n";
     let new = "[package]\nname = \"site\"\nauthors = [\"Ada <ada.lovelace@example.com>\"]\nsupport = \"robin@example.org\"\n\n[dependencies]\nreact = \"react@19.2.0\"\nremote = \"git@github.com:example/site\"\n";
-    let files = vec![FileDiff::from_texts("site.toml", old, new), FileDiff::from_texts("src/main.rs", "one\n", "two\n")];
+    let files =
+        vec![FileDiff::from_texts("site.toml", old, new), FileDiff::from_texts("src/main.rs", "one\n", "two\n")];
     let here = s.auto_refresh.root.clone().unwrap_or_default();
     s.land_changes(s.rail_req, &here, "ada@example.com/site".into(), files, 2, Vec::new());
 }
@@ -153,7 +226,9 @@ pub fn streamer_changes(s: &mut Molly) {
 pub fn streamer_paths(s: &mut Molly) {
     use rune_kit::diff::{FileDiff, FileStatus};
     streamer_changes(s);
-    let lines = |name: &str| (1..=24).map(|n| format!("  \"field_{n}\": \"{}\",\n", if n == 20 { name } else { "same" })).collect::<String>();
+    let lines = |name: &str| {
+        (1..=24).map(|n| format!("  \"field_{n}\": \"{}\",\n", if n == 20 { name } else { "same" })).collect::<String>()
+    };
     let mut edited = FileDiff::from_texts("accounts/ada@example.com.json", &lines("old"), &lines("new"));
     edited.hunks[0].section = "\"owner\": \"robin@example.org\"".into();
     let mut moved = FileDiff::from_texts("accounts/robin@example.org.json", &lines("one"), &lines("two"));
@@ -197,17 +272,34 @@ pub fn no_match(s: &mut Molly) {
 /// A hundred models, for frame times.
 pub fn hundred(s: &mut Molly) {
     stock(s);
-    s.models.splice(0..0, (1..=70).map(|n| ModelOption {
-        id: format!("opencode:hub/model-{n}"), name: format!("Model Hub / Open model {n:02}"), provider: "opencode", ..Default::default()
-    }));
+    s.models.splice(
+        0..0,
+        (1..=70).map(|n| ModelOption {
+            id: format!("opencode:hub/model-{n}"),
+            name: format!("Model Hub / Open model {n:02}"),
+            provider: "opencode",
+            ..Default::default()
+        }),
+    );
     s.toggle_model_menu(false);
 }
 
 /// Codex with four accounts, running as the third.
 pub fn accounts(s: &mut Molly) {
     stock(s);
-    let account = |n: usize, label: &str| crate::state::Account { id: format!("codex-{n}"), label: label.into(), dir: format!("/accounts/codex-{n}") };
-    s.settings.provider_accounts.insert("codex".into(), vec![account(1, "work"), account(2, "robin.fairweather@example.com"), account(3, "Studio (hello@studio.example.org)")]);
+    let account = |n: usize, label: &str| crate::state::Account {
+        id: format!("codex-{n}"),
+        label: label.into(),
+        dir: format!("/accounts/codex-{n}"),
+    };
+    s.settings.provider_accounts.insert(
+        "codex".into(),
+        vec![
+            account(1, "work"),
+            account(2, "robin.fairweather@example.com"),
+            account(3, "Studio (hello@studio.example.org)"),
+        ],
+    );
     s.choose_account_model("codex", Some("codex-2".into()), "main/gpt-6.2-astra");
     s.toggle_model_menu(false);
 }
@@ -215,7 +307,9 @@ pub fn accounts(s: &mut Molly) {
 /// Those accounts in Settings.
 pub fn account_settings(s: &mut Molly) {
     accounts(s);
-    for (id, name) in [("claude", "ada.lovelace@example.com"), ("codex", "robin.fairweather@example.com")] { s.agent_accounts.insert(id, name.into()); }
+    for (id, name) in [("claude", "ada.lovelace@example.com"), ("codex", "robin.fairweather@example.com")] {
+        s.agent_accounts.insert(id, name.into());
+    }
     s.provider_focus = Some("codex");
     s.open_settings(crate::state::SettingsSection::Providers);
 }

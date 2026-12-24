@@ -3,9 +3,9 @@
 use rune::{Env, Key, Mods, Runtime};
 
 use super::{composer_scenes as scenes, send_button};
-use crate::theme;
 use crate::state::{InteractionMode, Molly};
 use crate::tests::press;
+use crate::theme;
 
 fn open(scene: fn(&mut Molly), size: (f32, f32)) -> Runtime<Molly> {
     let mut s = crate::tests::hermetic();
@@ -18,7 +18,11 @@ fn open(scene: fn(&mut Molly), size: (f32, f32)) -> Runtime<Molly> {
 }
 
 fn rect(rt: &Runtime<Molly>, key: &str) -> [f32; 4] {
-    rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key} isn't drawn")).rect
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("{key} isn't drawn"))
+        .rect
 }
 
 fn drawn(rt: &Runtime<Molly>, key: &str) -> bool {
@@ -32,9 +36,16 @@ fn nothing_beside_a_pill_moves_as_it_comes_and_goes() {
         rt.update(|s, _| s.permission = crate::state::Permission::AcceptEdits);
         rt.settle_all();
         rt.frame(0.0);
-        let places = |rt: &Runtime<Molly>| ["composer-writing", "composer-add", "permission", "composer-model", "composer-effort", "composer-send"].map(|key| rect(rt, key));
+        let places = |rt: &Runtime<Molly>| {
+            ["composer-writing", "composer-add", "permission", "composer-model", "composer-effort", "composer-send"]
+                .map(|key| rect(rt, key))
+        };
         let all_on = places(&rt);
-        for off in [|s: &mut Molly| s.ultracode = false, |s: &mut Molly| s.fast = false, |s: &mut Molly| s.mode = InteractionMode::Chat] {
+        for off in [
+            |s: &mut Molly| s.ultracode = false,
+            |s: &mut Molly| s.fast = false,
+            |s: &mut Molly| s.mode = InteractionMode::Chat,
+        ] {
             rt.update(move |s, _| off(s));
             rt.frame(1.0 / 60.0);
             assert_eq!(places(&rt), all_on, "{size:?}");
@@ -59,8 +70,16 @@ fn pills_without_room_for_their_words_all_stay_in_sight() {
 fn a_long_model_name_leaves_room_for_the_rest() {
     for size in [(560.0, 600.0), (1240.0, 780.0)] {
         let rt = open(scenes::long_model, size);
-        let (tray, plan, model, send) = (rect(&rt, "composer-controls"), rect(&rt, "composer-mode-pill"), rect(&rt, "composer-model"), rect(&rt, "composer-send"));
-        assert!(plan[0] + plan[2] <= model[0] && model[0] + model[2] < send[0] && send[0] + send[2] <= tray[0] + tray[2], "{size:?}");
+        let (tray, plan, model, send) = (
+            rect(&rt, "composer-controls"),
+            rect(&rt, "composer-mode-pill"),
+            rect(&rt, "composer-model"),
+            rect(&rt, "composer-send"),
+        );
+        assert!(
+            plan[0] + plan[2] <= model[0] && model[0] + model[2] < send[0] && send[0] + send[2] <= tray[0] + tray[2],
+            "{size:?}"
+        );
     }
 }
 
@@ -78,7 +97,9 @@ fn the_box_says_a_permission_that_lets_more_happen_and_the_plus_has_the_careful_
     rt.try_click("composer-add").unwrap();
     rt.settle_all();
     rt.try_click("permission").unwrap();
-    for _ in 0..36 { rt.frame(1.0 / 60.0); }
+    for _ in 0..36 {
+        rt.frame(1.0 / 60.0);
+    }
     rt.try_click("perm-accept-edits").unwrap();
     rt.settle_all();
     assert!(rt.state.asks(rt.state.active_thread) == Permission::AcceptEdits && drawn(&rt, "permission"));
@@ -96,13 +117,23 @@ fn a_box_whose_agent_acts_unasked_says_so_in_words_at_every_width() {
         for scene in [scenes::running as fn(&mut Molly), scenes::long_model] {
             for (w, panel) in [(420.0, false), (620.0, false), (1240.0, true), (1240.0, false)] {
                 let mut rt = open(scene, (w, 780.0));
-                rt.update(|s, _| { s.permission = perm; s.mode = InteractionMode::Chat; if panel { s.rail.toggle(); } });
+                rt.update(|s, _| {
+                    s.permission = perm;
+                    s.mode = InteractionMode::Chat;
+                    if panel {
+                        s.rail.toggle();
+                    }
+                });
                 rt.settle_all();
                 rt.frame(0.0);
                 let at = format!("{perm:?} at {w}, panel {panel}");
-                let (may, model, send) = (words(&rt, "permission"), words(&rt, "composer-model"), rect(&rt, "composer-controls"));
+                let (may, model, send) =
+                    (words(&rt, "permission"), words(&rt, "composer-model"), rect(&rt, "composer-controls"));
                 assert!(may[1] >= perm.label().len() as f32 * 5.0, "{at}: its words are cut, {may:?}");
-                assert!(may[0] + may[1] <= model[0] && model[0] + model[1] <= send[0] + send[2], "{at}: {may:?} {model:?}");
+                assert!(
+                    may[0] + may[1] <= model[0] && model[0] + model[1] <= send[0] + send[2],
+                    "{at}: {may:?} {model:?}"
+                );
                 assert!(model[1] >= 28.0, "{at}: the model keeps its mark");
             }
         }
@@ -111,7 +142,9 @@ fn a_box_whose_agent_acts_unasked_says_so_in_words_at_every_width() {
     let mut rt = open(scenes::running_empty, (840.0, 600.0));
     rt.update(|s, _| s.models.retain(|m| m.auto));
     rt.frame(0.0);
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("composer-model") && e.label.as_deref() == Some("Choose model · Claude Code")));
+    assert!(rt.elements().iter().any(
+        |e| e.key.as_deref() == Some("composer-model") && e.label.as_deref() == Some("Choose model · Claude Code")
+    ));
     // The chats beside the open one have a box of one line each.
     let mut rt = open(scenes::panes, (1440.0, 900.0));
     assert!(!drawn(&rt, "pane-3-permission"));
@@ -123,11 +156,22 @@ fn a_box_whose_agent_acts_unasked_says_so_in_words_at_every_width() {
 #[test]
 fn a_double_press_on_a_menus_row_picks_nothing_from_the_list_it_opens() {
     use crate::state::{ComposerMenuKind, Overlay, Permission};
-    let down_up = |rt: &mut Runtime<Molly>, at: (f32, f32)| { rt.pointer_down(at.0, at.1); rt.pointer_up(at.0, at.1); rt.frame(0.0); };
-    for (scene, size) in [(scenes::running as fn(&mut Molly), (1240.0, 780.0)), (scenes::running, (420.0, 780.0)), (scenes::new_chat_pills, (1240.0, 780.0))] {
+    let down_up = |rt: &mut Runtime<Molly>, at: (f32, f32)| {
+        rt.pointer_down(at.0, at.1);
+        rt.pointer_up(at.0, at.1);
+        rt.frame(0.0);
+    };
+    for (scene, size) in [
+        (scenes::running as fn(&mut Molly), (1240.0, 780.0)),
+        (scenes::running, (420.0, 780.0)),
+        (scenes::new_chat_pills, (1240.0, 780.0)),
+    ] {
         for (row, list) in [("permission", "popover-permission"), ("composer-env", "popover-env")] {
             let mut rt = open(scene, size);
-            rt.update(|s, _| { s.permission = Permission::Supervised; s.overlay = Some(Overlay::ComposerMenu(ComposerMenuKind::Add)); });
+            rt.update(|s, _| {
+                s.permission = Permission::Supervised;
+                s.overlay = Some(Overlay::ComposerMenu(ComposerMenuKind::Add));
+            });
             rt.settle_all();
             rt.frame(0.0);
             let Some(at) = rt.find(row) else {
@@ -139,19 +183,26 @@ fn a_double_press_on_a_menus_row_picks_nothing_from_the_list_it_opens() {
             let was = (rt.state.asks(rt.state.active_thread), rt.state.env_mode);
             // The second press lands where the first did, give or take a hurried hand, and may be a
             // tap that goes down and up at once.
-            for (dx, dy) in [(0.0, 0.0), (0.0, 5.0), (0.0, -5.0), (5.0, 0.0), (-5.0, 0.0)] { down_up(&mut rt, (at.0 + dx, at.1 + dy)); }
+            for (dx, dy) in [(0.0, 0.0), (0.0, 5.0), (0.0, -5.0), (5.0, 0.0), (-5.0, 0.0)] {
+                down_up(&mut rt, (at.0 + dx, at.1 + dy));
+            }
             assert!(drawn(&rt, list), "{row}: the list stays");
             assert_eq!((rt.state.asks(rt.state.active_thread), rt.state.env_mode), was, "{row}: nothing was picked");
         }
     }
     // A press after that picks, as in any list.
     let mut rt = open(scenes::running, (1240.0, 780.0));
-    rt.update(|s, _| { s.permission = Permission::Supervised; s.overlay = Some(Overlay::ComposerMenu(ComposerMenuKind::Add)); });
+    rt.update(|s, _| {
+        s.permission = Permission::Supervised;
+        s.overlay = Some(Overlay::ComposerMenu(ComposerMenuKind::Add));
+    });
     rt.settle_all();
     rt.frame(0.0);
     let at = rt.find("permission").unwrap();
     down_up(&mut rt, at);
-    for _ in 0..36 { rt.frame(1.0 / 60.0); }
+    for _ in 0..36 {
+        rt.frame(1.0 / 60.0);
+    }
     let at = rt.find("perm-full-access").unwrap();
     down_up(&mut rt, at);
     assert_eq!(rt.state.asks(rt.state.active_thread), Permission::FullAccess);
@@ -160,7 +211,11 @@ fn a_double_press_on_a_menus_row_picks_nothing_from_the_list_it_opens() {
 #[test]
 fn backspace_steps_from_the_words_onto_the_tiles_and_takes_them_out() {
     let mut rt = open(scenes::page_context, (1240.0, 780.0));
-    let focused = |rt: &mut Runtime<Molly>| { let mut key = None; rt.update(|_, tx| key = tx.focused().map(str::to_owned)); key };
+    let focused = |rt: &mut Runtime<Molly>| {
+        let mut key = None;
+        rt.update(|_, tx| key = tx.focused().map(str::to_owned));
+        key
+    };
     rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, true));
     rt.frame(0.0);
     press(&mut rt, Key::Backspace, Mods::default());
@@ -170,7 +225,11 @@ fn backspace_steps_from_the_words_onto_the_tiles_and_takes_them_out() {
     assert_eq!(rt.state.composer_context.len(), 8);
     assert_eq!(focused(&mut rt).as_deref(), Some("composer-context-7"), "and the next one has the keyboard");
     press(&mut rt, Key::Left, Mods::default());
-    assert_eq!(focused(&mut rt).as_deref(), Some("composer-context-6"), "arrows go from tile to tile, past their remove keys");
+    assert_eq!(
+        focused(&mut rt).as_deref(),
+        Some("composer-context-6"),
+        "arrows go from tile to tile, past their remove keys"
+    );
 }
 
 #[test]
@@ -178,22 +237,36 @@ fn holding_command_widens_the_send_key_over_its_neighbours() {
     let mut rt = open(scenes::running, (1240.0, 780.0));
     rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, true));
     rt.frame(0.0);
-    let hold = |rt: &mut Runtime<Molly>, down: bool| rt.update(move |s, tx| {
-        send_button::modifiers(s, Mods { cmd: down, ctrl: down && !cfg!(target_os = "macos"), ..Mods::default() }, tx);
-    });
-    let neighbours = |rt: &Runtime<Molly>| ["composer-model", "composer-stop", "composer-writing"].map(|key| rect(rt, key));
+    let hold = |rt: &mut Runtime<Molly>, down: bool| {
+        rt.update(move |s, tx| {
+            send_button::modifiers(
+                s,
+                Mods { cmd: down, ctrl: down && !cfg!(target_os = "macos"), ..Mods::default() },
+                tx,
+            );
+        })
+    };
+    let neighbours =
+        |rt: &Runtime<Molly>| ["composer-model", "composer-stop", "composer-writing"].map(|key| rect(rt, key));
     let (round, still) = (rect(&rt, "composer-send"), neighbours(&rt));
     assert_eq!((round[2], round[3]), (28.0, 28.0));
     hold(&mut rt, true);
     rt.frame(0.1);
     assert_eq!(rect(&rt, "composer-send"), round, "a quick shortcut doesn't flash it");
-    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
     let wide = rect(&rt, "composer-send");
-    assert!(wide[2] > 60.0 && (wide[0] + wide[2] - round[0] - round[2]).abs() < 0.5, "it grows left from its right edge: {wide:?}");
+    assert!(
+        wide[2] > 60.0 && (wide[0] + wide[2] - round[0] - round[2]).abs() < 0.5,
+        "it grows left from its right edge: {wide:?}"
+    );
     assert!(drawn(&rt, "send-says-Send now"));
     assert_eq!(neighbours(&rt), still, "nothing makes way");
     hold(&mut rt, false);
-    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
     assert_eq!(rect(&rt, "composer-send"), round);
 }
 
@@ -206,7 +279,10 @@ fn command_enter_starts_a_chat_and_stays_for_the_next_one() {
     let folder = std::env::temp_dir().join(format!("molly-send-and-stay-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     rt.state.projects[0].path = folder.to_string_lossy().into_owned();
-    rt.update(|s, tx| { s.env_mode = crate::state::EnvMode::Worktree; tx.focus(crate::browser::COMPOSER_KEY, true); });
+    rt.update(|s, tx| {
+        s.env_mode = crate::state::EnvMode::Worktree;
+        tx.focus(crate::browser::COMPOSER_KEY, true);
+    });
     rt.frame(0.0);
     press(&mut rt, Key::Enter, command);
     rt.frame(0.0);
@@ -232,11 +308,23 @@ fn command_enter_starts_a_chat_and_stays_for_the_next_one() {
 #[test]
 fn one_switch_gives_a_new_chat_its_own_copy() {
     use crate::state::EnvMode;
-    let says = |rt: &Runtime<Molly>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("launch-own-copy")).and_then(|e| e.label.clone()).unwrap_or_default();
+    let says = |rt: &Runtime<Molly>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("launch-own-copy"))
+            .and_then(|e| e.label.clone())
+            .unwrap_or_default()
+    };
     for width in [420.0, 1240.0] {
         let mut rt = open(scenes::new_chat_company, (width, 780.0));
-        let (place, switch, controls) = (rect(&rt, "launch-project"), rect(&rt, "launch-own-copy"), rect(&rt, "composer-controls"));
-        assert!(place[0] + place[2] <= switch[0] && switch[1] >= controls[1] && switch[1] + switch[3] <= controls[1] + controls[3], "{width}: beside the folder, on the box");
+        let (place, switch, controls) =
+            (rect(&rt, "launch-project"), rect(&rt, "launch-own-copy"), rect(&rt, "composer-controls"));
+        assert!(
+            place[0] + place[2] <= switch[0]
+                && switch[1] >= controls[1]
+                && switch[1] + switch[3] <= controls[1] + controls[3],
+            "{width}: beside the folder, on the box"
+        );
         assert_eq!(says(&rt), "Own copy, separate from 2 others");
         assert_eq!(switch[2] > 200.0, width > 1000.0, "it says why where there's room");
         for on in [EnvMode::Worktree, EnvMode::Local] {
@@ -253,7 +341,11 @@ fn one_switch_gives_a_new_chat_its_own_copy() {
         assert!((takes..takes + 5.0).contains(&given), "{given} for {takes}");
     };
     fits(&rt);
-    let done = |s: &mut Molly, n: usize| for t in s.threads.iter_mut().take(n) { t.preparing = None };
+    let done = |s: &mut Molly, n: usize| {
+        for t in s.threads.iter_mut().take(n) {
+            t.preparing = None
+        }
+    };
     rt.update(|s, _| done(s, 1));
     rt.frame(0.0);
     assert_eq!(says(&rt), "Own copy, separate from 1 other");
@@ -278,7 +370,10 @@ fn a_folder_folded_to_its_glyph_leaves_its_arrow_out_of_its_neighbours() {
         seen[usize::from(arrow)] = true;
         if arrow {
             let arrow = rect(&rt, "launch-project-arrow");
-            assert!(arrow[0] + arrow[2] <= place[0] + place[2] && place[0] + place[2] <= switch[0], "{width}: the arrow is inside its key");
+            assert!(
+                arrow[0] + arrow[2] <= place[0] + place[2] && place[0] + place[2] <= switch[0],
+                "{width}: the arrow is inside its key"
+            );
         }
     }
     assert_eq!(seen, [true; 2], "with room and without");
@@ -311,16 +406,26 @@ fn the_plus_starts_a_design_and_says_when_an_agent_cant_make_one() {
     assert_eq!(rt.state.composer.text, "");
 }
 
-const DRAFT_KEYS: [&str; 6] = ["draft-previous", "composer-drafts", "draft-next", "draft-new", "draft-to-board", "draft-delete"];
+const DRAFT_KEYS: [&str; 6] =
+    ["draft-previous", "composer-drafts", "draft-next", "draft-new", "draft-to-board", "draft-delete"];
 
-fn chord() -> Mods { Mods { alt: true, cmd: true, ..Mods::default() } }
+fn chord() -> Mods {
+    Mods { alt: true, cmd: true, ..Mods::default() }
+}
 
 #[test]
 fn writing_changes_nothing_in_the_box_and_the_plus_keeps_a_draft() {
     for size in [(360.0, 700.0), (560.0, 600.0), (1400.0, 900.0)] {
         let mut rt = open(scenes::keep, size);
         assert!(!drawn(&rt, "draft-keys") && !drawn(&rt, "composer-place"));
-        let near = ["composer-surface", "composer-writing", "composer-add", "composer-model", "composer-effort", "composer-send"];
+        let near = [
+            "composer-surface",
+            "composer-writing",
+            "composer-add",
+            "composer-model",
+            "composer-effort",
+            "composer-send",
+        ];
         let with = near.map(|key| rt.presented(key).unwrap());
         for words in ["", "t"] {
             rt.update(|s, _| s.composer = rune::TextEdit::new(words));
@@ -342,7 +447,10 @@ fn the_strip_rises_from_behind_a_box_that_holds_still() {
     let mut rt = open(scenes::keep, (1000.0, 760.0));
     rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, true));
     rt.frame(0.0);
-    let bottom = |rt: &Runtime<Molly>| { let [x, y, w, h] = rect(rt, "composer-surface"); (x, y + h, w) };
+    let bottom = |rt: &Runtime<Molly>| {
+        let [x, y, w, h] = rect(rt, "composer-surface");
+        (x, y + h, w)
+    };
     let still = bottom(&rt);
     let box_top = rect(&rt, "composer-surface")[1];
     rt.update(|s, _| s.new_draft());
@@ -355,7 +463,10 @@ fn the_strip_rises_from_behind_a_box_that_holds_still() {
     }
     rt.settle_all();
     let rest = rt.find("draft-next").unwrap().1;
-    assert!(tops[0] > rest + 4.0 && tops.windows(2).all(|t| t[1] <= t[0] + 1.0), "it comes up from behind: {tops:?} to {rest}");
+    assert!(
+        tops[0] > rest + 4.0 && tops.windows(2).all(|t| t[1] <= t[0] + 1.0),
+        "it comes up from behind: {tops:?} to {rest}"
+    );
     let strip = rect(&rt, "composer-place");
     assert_eq!((strip[1] + strip[3], strip[3]), (box_top, 32.0));
     assert_eq!(rt.state.draft_place(), (2, 2));
@@ -389,7 +500,11 @@ fn every_draft_key_has_its_size_its_name_and_its_work() {
     }
     let strip = rect(&rt, "composer-place");
     assert!(strip[0] + strip[2] - end <= 8.0, "at the strip's right end");
-    let mut tap = |key: &str| { rt.try_click(key).unwrap(); rt.frame(0.0); (rt.state.draft_place(), rt.state.composer.text.clone()) };
+    let mut tap = |key: &str| {
+        rt.try_click(key).unwrap();
+        rt.frame(0.0);
+        (rt.state.draft_place(), rt.state.composer.text.clone())
+    };
     assert_eq!(tap("draft-next").0, (3, 3));
     assert_eq!(tap("draft-next").0, (1, 3));
     assert_eq!(tap("draft-previous").0, (3, 3));
@@ -422,13 +537,17 @@ fn an_empty_box_offers_neither_a_new_draft_nor_the_board() {
 #[test]
 fn a_narrow_box_keeps_the_way_through_and_its_menu_has_the_rest() {
     let mut rt = open(scenes::drafts, (400.0, 700.0));
-    for (n, key) in DRAFT_KEYS.iter().enumerate() { assert_eq!(drawn(&rt, key), n < 3, "{key}"); }
+    for (n, key) in DRAFT_KEYS.iter().enumerate() {
+        assert_eq!(drawn(&rt, key), n < 3, "{key}");
+    }
     rt.try_click("composer-drafts").unwrap();
     rt.frame(0.0);
     rt.settle_all();
     let [x, _, w, _] = rect(&rt, "popover-drafts");
     assert!(x >= 0.0 && x + w <= 400.0);
-    for key in ["menu-new-draft", "menu-draft-to-board", "menu-delete-draft"] { assert!(drawn(&rt, key), "{key}"); }
+    for key in ["menu-new-draft", "menu-draft-to-board", "menu-delete-draft"] {
+        assert!(drawn(&rt, key), "{key}");
+    }
     rt.try_click("menu-delete-draft").unwrap();
     rt.frame(0.0);
     assert_eq!((rt.state.draft_place(), rt.state.overlay), ((2, 2), None));
@@ -445,9 +564,15 @@ fn the_count_opens_every_draft_with_this_one_checked() {
     rt.frame(0.0);
     rt.settle_all();
     assert!(!drawn(&rt, "menu-delete-draft"), "the strip has those");
-    let row = |rt: &Runtime<Molly>, n: usize| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&format!("draft-{n}"))).unwrap();
+    let row = |rt: &Runtime<Molly>, n: usize| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&format!("draft-{n}"))).unwrap()
+    };
     assert_eq!(row(&rt, 1).label.as_deref(), Some("Draft 2: Steady the discount row first, before anything else"));
-    let focused = |rt: &mut Runtime<Molly>| { let mut key = None; rt.update(|_, tx| key = tx.focused().map(str::to_owned)); key };
+    let focused = |rt: &mut Runtime<Molly>| {
+        let mut key = None;
+        rt.update(|_, tx| key = tx.focused().map(str::to_owned));
+        key
+    };
     assert_eq!(focused(&mut rt).as_deref(), Some("draft-1"));
     press(&mut rt, Key::Down, Mods::default());
     press(&mut rt, Key::Enter, Mods::default());
@@ -462,12 +587,16 @@ fn the_count_opens_every_draft_with_this_one_checked() {
 fn a_long_list_opens_at_the_draft_in_the_box() {
     let mut rt = open(scenes::keep, (1000.0, 760.0));
     rt.update(|s, _| {
-        for n in 0..49 { s.add_draft(crate::drafts::Draft { text: format!("Idea {n}"), ..Default::default() }); }
+        for n in 0..49 {
+            s.add_draft(crate::drafts::Draft { text: format!("Idea {n}"), ..Default::default() });
+        }
         s.open_draft(30);
     });
     rt.frame(0.0);
     rt.try_click("composer-drafts").unwrap();
-    for _ in 0..4 { rt.frame(1.0 / 60.0); }
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
     rt.settle_all();
     let (list, row) = (rect(&rt, "drafts-list"), rect(&rt, "draft-30"));
     assert!(list[3] <= 11.0 * 34.0, "ten or so at a time: {list:?}");
@@ -505,11 +634,15 @@ fn the_shortcuts_move_and_add_from_the_keyboard() {
     let place = rt.state.draft_place();
     rt.update(|s, _| s.overlay = Some(crate::state::Overlay::ConfirmArchive));
     rt.frame(0.0);
-    for c in [']', '[', 'n'] { press(&mut rt, Key::Command(c), chord()); }
+    for c in [']', '[', 'n'] {
+        press(&mut rt, Key::Command(c), chord());
+    }
     assert_eq!(rt.state.draft_place(), place);
     rt.update(|s, _| s.open_settings(crate::state::SettingsSection::General));
     rt.frame(0.0);
-    for c in [']', '[', 'n'] { press(&mut rt, Key::Command(c), chord()); }
+    for c in [']', '[', 'n'] {
+        press(&mut rt, Key::Command(c), chord());
+    }
     assert_eq!(rt.state.draft_place(), place);
 }
 
@@ -517,9 +650,13 @@ fn the_shortcuts_move_and_add_from_the_keyboard() {
 fn a_new_chats_strip_shares_its_line_with_the_project() {
     for width in [420.0, 760.0, 1400.0] {
         let rt = open(scenes::drafts_new_chat, (width, 700.0));
-        let (strip, project, keys) = (rect(&rt, "composer-place"), rect(&rt, "launch-project"), rect(&rt, "draft-keys"));
+        let (strip, project, keys) =
+            (rect(&rt, "composer-place"), rect(&rt, "launch-project"), rect(&rt, "draft-keys"));
         assert_eq!(strip[3], 32.0);
-        assert!(project[0] >= strip[0] && project[0] + project[2] <= keys[0] && keys[0] + keys[2] <= strip[0] + strip[2], "{width}: {project:?} {keys:?} in {strip:?}");
+        assert!(
+            project[0] >= strip[0] && project[0] + project[2] <= keys[0] && keys[0] + keys[2] <= strip[0] + strip[2],
+            "{width}: {project:?} {keys:?} in {strip:?}"
+        );
     }
 }
 
@@ -527,12 +664,16 @@ fn a_new_chats_strip_shares_its_line_with_the_project() {
 fn a_read_only_chat_moves_between_drafts_and_changes_none() {
     let mut s = crate::tests::hermetic();
     crate::scene_newer_workspace(&mut s);
-    for words in ["a", "b"] { s.add_draft(crate::drafts::Draft { text: words.into(), ..Default::default() }); }
+    for words in ["a", "b"] {
+        s.add_draft(crate::drafts::Draft { text: words.into(), ..Default::default() });
+    }
     let mut rt = Runtime::new(s, crate::shell::view, (1240.0, 780.0), Env::new(false, 1.0));
     rt.poll = Some(crate::poll);
     rt.frame(0.0);
     rt.settle_all();
-    for (n, key) in DRAFT_KEYS.iter().enumerate() { assert_eq!(drawn(&rt, key), n < 3, "{key}"); }
+    for (n, key) in DRAFT_KEYS.iter().enumerate() {
+        assert_eq!(drawn(&rt, key), n < 3, "{key}");
+    }
     assert!(drawn(&rt, "copy-draft"));
     rt.try_click("draft-previous").unwrap();
     assert_eq!(rt.state.composer.text, "a");
@@ -545,7 +686,9 @@ fn a_read_only_chat_moves_between_drafts_and_changes_none() {
 #[test]
 fn every_kind_of_attachment_has_its_name_and_kind_in_words() {
     let rt = open(scenes::attachments, (1240.0, 780.0));
-    let label = |rt: &Runtime<Molly>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.label);
+    let label = |rt: &Runtime<Molly>, key: &str| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.label)
+    };
     for file in rt.state.composer_files.clone() {
         let said = label(&rt, &format!("file-{}", file.path)).unwrap_or_default();
         assert!(said.contains(&file.name) && said.len() > file.name.len(), "{said:?}");
@@ -560,11 +703,18 @@ fn a_new_chats_box_and_words_go_to_their_places_in_the_chat() {
     rt.frame(1.0 / 60.0);
     let moved = rt.matched_handovers();
     assert_eq!(moved.len(), 2, "the box and the words: {moved:?}");
-    assert!(moved.iter().any(|m| (m.from_rect[1] - from[1]).abs() < 1.0) && moved.iter().any(|m| (m.from_rect[1] - words[1]).abs() < 1.0),
-        "each starts where it was: {moved:?}");
-    for _ in 0..3 { rt.frame(1.0 / 60.0); }
+    assert!(
+        moved.iter().any(|m| (m.from_rect[1] - from[1]).abs() < 1.0)
+            && moved.iter().any(|m| (m.from_rect[1] - words[1]).abs() < 1.0),
+        "each starts where it was: {moved:?}"
+    );
+    for _ in 0..3 {
+        rt.frame(1.0 / 60.0);
+    }
     assert!(!drawn(&rt, "launch-heading"), "the page it left is gone before the box has arrived");
-    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
     assert!(rect(&rt, "composer-surface")[1] > from[1] + 100.0 && rect(&rt, "msg-0-prompt")[1] < words[1] - 100.0);
 }
 
@@ -580,10 +730,18 @@ fn opening_another_chat_moves_no_box() {
 #[test]
 fn every_attached_file_shows_the_key_that_takes_it_out() {
     let mut rt = open(scenes::twenty_attachments, (1100.0, 720.0));
-    let seen = |rt: &Runtime<Molly>, key: &str| rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key} isn't drawn")).opacity;
+    let seen = |rt: &Runtime<Molly>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("{key} isn't drawn"))
+            .opacity
+    };
     let files: Vec<String> = rt.state.composer_files.iter().map(|f| f.path.clone()).collect();
     let cross = |n: usize| format!("file-remove-{}", files[n]);
-    for n in 0..files.len() { assert_eq!(seen(&rt, &cross(n)), 1.0, "file {n}"); }
+    for n in 0..files.len() {
+        assert_eq!(seen(&rt, &cross(n)), 1.0, "file {n}");
+    }
     // Clearing them all is less often wanted, so that waits.
     assert_eq!(seen(&rt, "composer-clear-attachments"), 0.0);
 
@@ -611,14 +769,26 @@ fn clear_all_is_never_cut_by_the_end_of_the_row() {
         for _ in 0..14 {
             let strip = rect(&rt, "attachment-strip");
             rt.pointer_move(strip[0] + 30.0, strip[1] + strip[3] / 2.0);
-            for _ in 0..30 { rt.frame(1.0 / 60.0); }
-            let clear = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some("composer-clear-attachments")).unwrap();
+            for _ in 0..30 {
+                rt.frame(1.0 / 60.0);
+            }
+            let clear = rt
+                .elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some("composer-clear-attachments"))
+                .unwrap();
             if clear.opacity > 0.0 {
                 shown += 1;
-                assert!(clear.rect[0] + clear.rect[2] <= strip[0] + strip[2] + 1.0, "{width}: {:?} past {strip:?}", clear.rect);
+                assert!(
+                    clear.rect[0] + clear.rect[2] <= strip[0] + strip[2] + 1.0,
+                    "{width}: {:?} past {strip:?}",
+                    clear.rect
+                );
             }
             rt.wheel_xy(strip[0] + 30.0, strip[1] + strip[3] / 2.0, -90.0, 0.0);
-            for _ in 0..30 { rt.frame(1.0 / 60.0); }
+            for _ in 0..30 {
+                rt.frame(1.0 / 60.0);
+            }
         }
         assert!(shown > 0, "{width}: the end of the row has it");
     }
@@ -640,7 +810,12 @@ fn clear_all_is_never_cut_by_the_end_of_the_row() {
 
 #[test]
 fn a_full_box_leaves_the_chat_its_room() {
-    for (size, scene) in [((1100.0, 720.0), scenes::full as fn(&mut Molly)), ((480.0, 420.0), scenes::full), ((480.0, 420.0), scenes::long_text), ((1100.0, 720.0), scenes::full_pane)] {
+    for (size, scene) in [
+        ((1100.0, 720.0), scenes::full as fn(&mut Molly)),
+        ((480.0, 420.0), scenes::full),
+        ((480.0, 420.0), scenes::long_text),
+        ((1100.0, 720.0), scenes::full_pane),
+    ] {
         let mut rt = open(scene, size);
         // The page's height is known from the frame before.
         rt.frame(0.0);
@@ -657,11 +832,16 @@ fn a_full_box_leaves_the_chat_its_room() {
 #[test]
 fn an_empty_box_doesnt_say_to_write_a_message_when_the_pointer_rests_on_send() {
     let mut rt = open(scenes::one_attachment, (1100.0, 720.0));
-    rt.update(|s, _| { s.clear_composer_attachments(); s.composer = rune::TextEdit::new(""); });
+    rt.update(|s, _| {
+        s.clear_composer_attachments();
+        s.composer = rune::TextEdit::new("");
+    });
     rt.settle_all();
     let [x, y, w, h] = rect(&rt, "composer-send");
     rt.pointer_move(x + w / 2.0, y + h / 2.0);
-    for _ in 0..90 { rt.frame(1.0 / 60.0); }
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+    }
     let send = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("composer-send")).unwrap();
     assert_eq!(send.label.as_deref(), Some("Send message · Write a message first"), "a screen reader still hears why");
     assert_eq!(rt.help_tooltip().map(|(said, _)| said.to_owned()), None, "nothing over the box");
@@ -672,7 +852,12 @@ fn an_empty_box_doesnt_say_to_write_a_message_when_the_pointer_rests_on_send() {
 fn a_turn_that_began_without_asking_says_so_until_it_ends() {
     use crate::state::Permission::{FullAccess, Supervised};
     let mut rt = open(scenes::panes, (1440.0, 900.0));
-    let label = |rt: &Runtime<Molly>, key: &str| rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).map(|e| e.label.or(e.text).unwrap_or_default());
+    let label = |rt: &Runtime<Molly>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .map(|e| e.label.or(e.text).unwrap_or_default())
+    };
     rt.update(|s, _| {
         s.permission = Supervised;
         s.threads.iter_mut().find(|t| t.id == 3).unwrap().turn_access = Some((FullAccess, false));
@@ -682,11 +867,19 @@ fn a_turn_that_began_without_asking_says_so_until_it_ends() {
     rt.update(|s, _| s.focus_pane(3));
     rt.settle_all();
     rt.frame(0.0);
-    assert!(label(&rt, "permission").is_some_and(|says| says.contains("Never asks this turn")), "{:?}", label(&rt, "permission"));
+    assert!(
+        label(&rt, "permission").is_some_and(|says| says.contains("Never asks this turn")),
+        "{:?}",
+        label(&rt, "permission")
+    );
     // A plan's turn does its work the way it began too, once the plan is approved.
     rt.update(|s, _| s.threads.iter_mut().find(|t| t.id == 3).unwrap().turn_access = Some((FullAccess, true)));
     rt.frame(0.0);
-    assert!(label(&rt, "permission").is_some_and(|says| says.contains("Never asks this turn")), "{:?}", label(&rt, "permission"));
+    assert!(
+        label(&rt, "permission").is_some_and(|says| says.contains("Never asks this turn")),
+        "{:?}",
+        label(&rt, "permission")
+    );
     rt.update(|s, _| s.agents.close(3));
     rt.settle_all();
     rt.frame(0.0);
@@ -702,10 +895,21 @@ fn a_chat_beside_the_open_one_says_the_mode_of_an_agent_with_its_own() {
         let t = s.threads.iter_mut().find(|t| t.id == 3).unwrap();
         t.provider = "grok".into();
         let mode = |value: &str| Choice { value: value.into(), name: value.into(), description: String::new() };
-        t.controls = vec![Control { id: "mode".into(), name: "Mode".into(), kind: ControlKind::Mode, current: "Yolo".into(), choices: vec![mode("Ask"), mode("Yolo")], boolean: false }];
+        t.controls = vec![Control {
+            id: "mode".into(),
+            name: "Mode".into(),
+            kind: ControlKind::Mode,
+            current: "Yolo".into(),
+            choices: vec![mode("Ask"), mode("Yolo")],
+            boolean: false,
+        }];
     });
     rt.frame(0.0);
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("pane-3-permission") && e.text.as_deref() == Some("Yolo")));
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some("pane-3-permission") && e.text.as_deref() == Some("Yolo"))
+    );
 }
 
 /// Beside the side panel, and in a small window, what the agent may do alone is said whole, and
@@ -720,23 +924,47 @@ fn in_the_narrowest_boxes_an_agents_own_mode_covers_nothing() {
             let t = s.threads.iter_mut().find(|t| Some(t.id) == at).unwrap();
             t.provider = "grok".into();
             let mode = |value: &str| Choice { value: value.into(), name: value.into(), description: String::new() };
-            t.controls = vec![Control { id: "mode".into(), name: "Mode".into(), kind: ControlKind::Mode, current: "Bypass permissions".into(), choices: vec![mode("Ask"), mode("Bypass permissions")], boolean: false }];
-            if panel { s.rail.toggle(); }
+            t.controls = vec![Control {
+                id: "mode".into(),
+                name: "Mode".into(),
+                kind: ControlKind::Mode,
+                current: "Bypass permissions".into(),
+                choices: vec![mode("Ask"), mode("Bypass permissions")],
+                boolean: false,
+            }];
+            if panel {
+                s.rail.toggle();
+            }
         });
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(0.0);
         let (mode, model) = (rect(&rt, "composer-mode"), rect(&rt, "composer-model"));
         assert!(model[2] >= 28.0, "{w}: {model:?}");
-        assert!(mode[0] + mode[2] <= model[0] + 0.5 || mode[1] + mode[3] <= model[1] + 0.5, "{w}: {mode:?} over {model:?}");
+        assert!(
+            mode[0] + mode[2] <= model[0] + 0.5 || mode[1] + mode[3] <= model[1] + 0.5,
+            "{w}: {mode:?} over {model:?}"
+        );
     }
 }
 
 #[test]
 fn in_the_narrowest_boxes_the_permission_is_said_and_covers_nothing() {
     use crate::state::Permission::{self, AcceptEdits, Auto, FullAccess, Supervised};
-    let sizes = [(340.0, false), (360.0, false), (400.0, false), (480.0, false), (800.0, true), (860.0, true), (930.0, true), (940.0, true), (1000.0, true), (1100.0, true)];
-    let begun: [(Permission, Option<Permission>); 4] = [(FullAccess, None), (AcceptEdits, None), (Auto, None), (Supervised, Some(FullAccess))];
+    let sizes = [
+        (340.0, false),
+        (360.0, false),
+        (400.0, false),
+        (480.0, false),
+        (800.0, true),
+        (860.0, true),
+        (930.0, true),
+        (940.0, true),
+        (1000.0, true),
+        (1100.0, true),
+    ];
+    let begun: [(Permission, Option<Permission>); 4] =
+        [(FullAccess, None), (AcceptEdits, None), (Auto, None), (Supervised, Some(FullAccess))];
     for (asked, began) in begun {
         for scene in [scenes::running as fn(&mut Molly), scenes::long_model, scenes::worktree] {
             for (w, panel) in sizes {
@@ -744,19 +972,42 @@ fn in_the_narrowest_boxes_the_permission_is_said_and_covers_nothing() {
                 rt.update(|s, _| {
                     s.permission = asked;
                     s.mode = InteractionMode::Chat;
-                    if let Some(id) = s.active_thread.filter(|_| began.is_some()) { s.agents.scene_turn(id, "claude"); }
-                    if let Some(t) = s.threads.iter_mut().find(|t| Some(t.id) == s.active_thread) { t.turn_access = began.map(|may| (may, false)); }
-                    if panel { s.rail.toggle(); }
+                    if let Some(id) = s.active_thread.filter(|_| began.is_some()) {
+                        s.agents.scene_turn(id, "claude");
+                    }
+                    if let Some(t) = s.threads.iter_mut().find(|t| Some(t.id) == s.active_thread) {
+                        t.turn_access = began.map(|may| (may, false));
+                    }
+                    if panel {
+                        s.rail.toggle();
+                    }
                 });
                 rt.frame(0.0);
                 rt.settle_all();
                 rt.frame(0.0);
-                let keys: Vec<_> = ["composer-add", "permission", "composer-model", "composer-effort", "composer-stop", "composer-send"].into_iter()
-                    .filter(|key| drawn(&rt, key)).map(|key| (key, rect(&rt, key))).collect();
+                let keys: Vec<_> = [
+                    "composer-add",
+                    "permission",
+                    "composer-model",
+                    "composer-effort",
+                    "composer-stop",
+                    "composer-send",
+                ]
+                .into_iter()
+                .filter(|key| drawn(&rt, key))
+                .map(|key| (key, rect(&rt, key)))
+                .collect();
                 let at = format!("{asked:?} after {began:?} at {w}, panel {panel}: {keys:?}");
                 assert!(keys.iter().all(|(_, [_, _, w, _])| *w >= 28.0), "{at}");
-                let apart = |a: [f32; 4], b: [f32; 4]| a[0] + a[2] <= b[0] + 0.5 || b[0] + b[2] <= a[0] + 0.5 || a[1] + a[3] <= b[1] + 0.5 || b[1] + b[3] <= a[1] + 0.5;
-                for (n, a) in keys.iter().enumerate() { assert!(keys[n + 1..].iter().all(|b| apart(a.1, b.1)), "{at}"); }
+                let apart = |a: [f32; 4], b: [f32; 4]| {
+                    a[0] + a[2] <= b[0] + 0.5
+                        || b[0] + b[2] <= a[0] + 0.5
+                        || a[1] + a[3] <= b[1] + 0.5
+                        || b[1] + b[3] <= a[1] + 0.5
+                };
+                for (n, a) in keys.iter().enumerate() {
+                    assert!(keys[n + 1..].iter().all(|b| apart(a.1, b.1)), "{at}");
+                }
                 {
                     let (surface, says) = (rect(&rt, "composer-surface"), rect(&rt, "permission"));
                     assert!(says[0] >= surface[0] && says[0] + says[2] <= surface[0] + surface[2], "{at}");
@@ -777,25 +1028,41 @@ fn a_folders_name_isnt_cut_beside_empty_room() {
             rt.update(|s, _| {
                 s.threads.clear();
                 s.projects[0].name = "garden-app".into();
-                if long { s.choose_model("claude-opus-5-5"); }
+                if long {
+                    s.choose_model("claude-opus-5-5");
+                }
                 s.permission = crate::state::Permission::Supervised;
             });
             rt.frame(0.0);
             rt.settle_all();
             rt.frame(0.0);
-            let (place, copy, model) = (rect(&rt, "launch-project"), rect(&rt, "launch-own-copy"), rect(&rt, "composer-model"));
-            if whole == 0.0 { (whole, named) = (place[2], model[2]); }
+            let (place, copy, model) =
+                (rect(&rt, "launch-project"), rect(&rt, "launch-own-copy"), rect(&rt, "composer-model"));
+            if whole == 0.0 {
+                (whole, named) = (place[2], model[2]);
+            }
             let free = model[0] - copy[0] - copy[2];
             assert!(free >= 0.0, "{w}: the model is clear of the switch");
-            assert!(place[2] <= 28.0 || model[2] >= named - 0.5, "{w}: the model is cut to {} of {named} for the folder", model[2]);
-            assert!(place[2] >= whole || free <= whole - place[2] + 40.0, "{w}: {} of {whole} with {free} free", place[2]);
+            assert!(
+                place[2] <= 28.0 || model[2] >= named - 0.5,
+                "{w}: the model is cut to {} of {named} for the folder",
+                model[2]
+            );
+            assert!(
+                place[2] >= whole || free <= whole - place[2] + 40.0,
+                "{w}: {} of {whole} with {free} free",
+                place[2]
+            );
         }
     }
 }
 
 #[test]
 fn a_chat_and_its_box_share_one_pair_of_edges() {
-    let edges = |rt: &Runtime<Molly>, key: &str| { let [x, _, w, _] = rect(rt, key); (x, x + w) };
+    let edges = |rt: &Runtime<Molly>, key: &str| {
+        let [x, _, w, _] = rect(rt, key);
+        (x, x + w)
+    };
     for size in [(1240.0, 780.0), (760.0, 640.0), (480.0, 640.0)] {
         let rt = open(scenes::attachments, size);
         let (chat, surface, page) = (edges(&rt, "timeline"), edges(&rt, "composer-surface"), edges(&rt, "main"));
@@ -816,27 +1083,48 @@ fn every_box_says_what_its_own_chat_may_do_without_asking() {
     use crate::state::Permission::{FullAccess, Supervised};
     let mut rt = open(scenes::panes, (1440.0, 900.0));
     // The third is at work; the fourth's agent may only read, whatever the answer.
-    let says = |rt: &Runtime<Molly>| [1, 2, 3].map(|id| {
-        let key = if rt.state.active_thread == Some(id) { "permission".to_owned() } else { format!("pane-{id}-permission") };
-        drawn(rt, &key)
-    });
+    let says = |rt: &Runtime<Molly>| {
+        [1, 2, 3].map(|id| {
+            let key = if rt.state.active_thread == Some(id) {
+                "permission".to_owned()
+            } else {
+                format!("pane-{id}-permission")
+            };
+            drawn(rt, &key)
+        })
+    };
     for (first, second) in [(FullAccess, Supervised), (Supervised, FullAccess)] {
         for open in [1, 2] {
             for usual in [Supervised, FullAccess] {
                 rt.update(|s, _| {
                     s.permission = usual;
-                    for (id, asks) in [(1, first), (2, second), (3, Supervised)] { s.set_asks(Some(id), asks); }
+                    for (id, asks) in [(1, first), (2, second), (3, Supervised)] {
+                        s.set_asks(Some(id), asks);
+                    }
                     s.focus_pane(open);
                 });
                 rt.settle_all();
                 rt.frame(0.0);
-                assert_eq!(says(&rt), [first == FullAccess, second == FullAccess, false], "chat {open} open, new chats {usual:?}");
+                assert_eq!(
+                    says(&rt),
+                    [first == FullAccess, second == FullAccess, false],
+                    "chat {open} open, new chats {usual:?}"
+                );
             }
         }
     }
     // The next chat's box says how it starts, not how the last one did.
-    for (usual, pick, says) in [(Supervised, None, false), (FullAccess, None, true), (FullAccess, Some(Supervised), false), (Supervised, Some(FullAccess), true)] {
-        rt.update(|s, _| { s.permission = usual; s.start_new_chat(); s.new_chat_asks = pick; });
+    for (usual, pick, says) in [
+        (Supervised, None, false),
+        (FullAccess, None, true),
+        (FullAccess, Some(Supervised), false),
+        (Supervised, Some(FullAccess), true),
+    ] {
+        rt.update(|s, _| {
+            s.permission = usual;
+            s.start_new_chat();
+            s.new_chat_asks = pick;
+        });
         rt.settle_all();
         rt.frame(0.0);
         assert_eq!(drawn(&rt, "permission"), says, "new chats {usual:?}, this one {pick:?}");
@@ -846,7 +1134,10 @@ fn every_box_says_what_its_own_chat_may_do_without_asking() {
 /// The plus says when the open chat's agent asks, not how new chats start.
 #[test]
 fn the_plus_says_when_this_chats_agent_asks() {
-    use crate::state::{ComposerMenuKind, Overlay, Permission::{FullAccess, Supervised}};
+    use crate::state::{
+        ComposerMenuKind, Overlay,
+        Permission::{FullAccess, Supervised},
+    };
     let mut rt = open(scenes::one_attachment, (1100.0, 720.0));
     rt.update(|s, _| {
         crate::tests::agents_on(s);
@@ -864,6 +1155,10 @@ fn the_plus_says_when_this_chats_agent_asks() {
 fn chats_side_by_side_start_their_words_on_the_same_line() {
     let rt = open(scenes::full_pane, (1240.0, 780.0));
     let inset = |words: &str, surface: &str| rect(&rt, words)[0] - rect(&rt, surface)[0];
-    let other = rt.state.panes.tree.as_ref().unwrap().ids().into_iter().find(|&id| Some(id) != rt.state.active_thread).unwrap();
-    assert_eq!(inset("composer-input", "composer-surface"), inset(&format!("pane-{other}-composer-input"), &format!("pane-{other}-composer")));
+    let other =
+        rt.state.panes.tree.as_ref().unwrap().ids().into_iter().find(|&id| Some(id) != rt.state.active_thread).unwrap();
+    assert_eq!(
+        inset("composer-input", "composer-surface"),
+        inset(&format!("pane-{other}-composer-input"), &format!("pane-{other}-composer"))
+    );
 }

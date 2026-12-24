@@ -30,31 +30,52 @@ pub(super) fn build(s: &Molly, key: BoardKey, ui: &BoardUi, c: &Card, k: &Kit, d
     let [w, h] = [ui.size.get()[0] / LARGER, (ui.size.get()[1] - ui.dock.get()).max(1.0) / LARGER];
     let words = cards::open_note(s, key, c, WIDE.min(w - 2.0 * BESIDE).max(1.0), k, &mc);
     // What scrolls is larger as a whole, not what's in it: the caret is followed in its points.
-    col().key(PAPER).role("group").label(streamer::plain(&format!("Note: {}", cards::title(s, c))))
-        .absolute(0.0, 0.0).size(w, h).origin(0.0, 0.0).scale(LARGER)
+    col()
+        .key(PAPER)
+        .role("group")
+        .label(streamer::plain(&format!("Note: {}", cards::title(s, c))))
+        .absolute(0.0, 0.0)
+        .size(w, h)
+        .origin(0.0, 0.0)
+        .scale(LARGER)
         .clip_soft(theme::GUTTER)
-        .scroll(ScrollSpec::default()).scroll_margin(3.0 * theme::GUTTER)
-        .child(col().w_full().min_h(h).pt(OVER).pb(UNDER).items_center().child(words)
-            // Beside the words, and under them, is as good a place to go on writing.
-            .preserve_focus_on_press(true).cursor(rune::Cursor::Text)
-            .on_press_tx(move |s: &mut Molly, tx| cards::write_near(s, key, id, tx))
-            // It's paper, not a button without a name.
-            .role("none"))
+        .scroll(ScrollSpec::default())
+        .scroll_margin(3.0 * theme::GUTTER)
+        .child(
+            col()
+                .w_full()
+                .min_h(h)
+                .pt(OVER)
+                .pb(UNDER)
+                .items_center()
+                .child(words)
+                // Beside the words, and under them, is as good a place to go on writing.
+                .preserve_focus_on_press(true)
+                .cursor(rune::Cursor::Text)
+                .on_press_tx(move |s: &mut Molly, tx| cards::write_near(s, key, id, tx))
+                // It's paper, not a button without a name.
+                .role("none"),
+        )
 }
 
 /// Goes back to the board, where the board has Add.
 pub(super) fn done(key: BoardKey, k: &Kit, mc: &theme::MollyColors) -> El {
-    view::strip_key("board-paper-close", "Back to the board", &["Esc"], mc).px(theme::GUTTER)
+    view::strip_key("board-paper-close", "Back to the board", &["Esc"], mc)
+        .px(theme::GUTTER)
         .child(text("Done").font(k.ty.ui_medium).color(mc.text))
         .on_press_tx(move |s: &mut Molly, tx| close(s, key, tx))
 }
 
 /// Opens a note on a page of its own, to write in.
 pub(crate) fn open(s: &mut Molly, key: BoardKey, id: CardId) {
-    if !s.board(key).and_then(|b| b.get(id)).is_some_and(|c| matches!(c.kind, Kind::Note { .. })) { return; }
+    if !s.board(key).and_then(|b| b.get(id)).is_some_and(|c| matches!(c.kind, Kind::Note { .. })) {
+        return;
+    }
     cards::finish_editing(s, key);
     // Left without a word, it went.
-    if s.board(key).is_none_or(|b| b.get(id).is_none()) { return; }
+    if s.board(key).is_none_or(|b| b.get(id).is_none()) {
+        return;
+    }
     let ui = s.boards.entry(key).or_default();
     ui.let_go();
     (ui.selected, ui.cursor, ui.paper) = ([id].into(), Some(id), Some(id));
@@ -63,7 +84,10 @@ pub(crate) fn open(s: &mut Molly, key: BoardKey, id: CardId) {
 
 /// `open`, for the one note that's selected.
 pub(crate) fn open_selected(s: &mut Molly, key: BoardKey, _: &mut Tx) {
-    if let Some(id) = s.boards.get(&key).and_then(|ui| ui.selected.first().copied().filter(|_| ui.selected.len() == 1)) { open(s, key, id); }
+    if let Some(id) = s.boards.get(&key).and_then(|ui| ui.selected.first().copied().filter(|_| ui.selected.len() == 1))
+    {
+        open(s, key, id);
+    }
 }
 
 /// Goes back to the board, with the note selected and in sight.

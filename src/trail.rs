@@ -45,18 +45,25 @@ impl<'a> Call<'a> {
         Some(Call { at, id, name, summary, state: *state, output, diffs, steps, refused: false, unanswered: false })
     }
 
-    pub fn failed(&self) -> bool { self.state == ToolState::Failed && !self.refused }
+    pub fn failed(&self) -> bool {
+        self.state == ToolState::Failed && !self.refused
+    }
 
     /// The lines it added and removed.
     pub fn stats(&self) -> (usize, usize) {
-        if self.refused { return (0, 0); }
+        if self.refused {
+            return (0, 0);
+        }
         self.diffs.iter().map(FileDiff::stats).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
     }
 
     pub fn kind(&self) -> Kind {
-        if self.area().is_some() { return Kind::Other; }
+        if self.area().is_some() {
+            return Kind::Other;
+        }
         match self.name.to_ascii_lowercase().as_str() {
-            "read" | "view" | "view image" | "notebookread" | "read_file" | "grep" | "glob" | "search" | "ls" | "find" => Kind::Look,
+            "read" | "view" | "view image" | "notebookread" | "read_file" | "grep" | "glob" | "search" | "ls"
+            | "find" => Kind::Look,
             "edit" | "write" | "multiedit" | "notebookedit" | "delete" | "move" | "apply_patch" => Kind::Edit,
             "bash" | "shell" | "powershell" => Kind::Command,
             "webfetch" | "websearch" | "web search" | "fetch" => Kind::Web,
@@ -66,21 +73,31 @@ impl<'a> Call<'a> {
     }
 
     /// What one of Molly's own tools worked on.
-    pub fn area(&self) -> Option<Area> { ours::of(self).map(|o| o.area) }
+    pub fn area(&self) -> Option<Area> {
+        ours::of(self).map(|o| o.area)
+    }
 
     /// A script that hasn't said which tools it uses: OpenCode 2's `execute`, while its code is written
     /// or when it only worked something out.
-    fn script(&self) -> bool { self.name == "Tool" && self.summary == "execute" }
+    fn script(&self) -> bool {
+        self.name == "Tool" && self.summary == "execute"
+    }
 
     /// It gave an agent in a chat of its own a task, or asked after one.
-    pub fn asks_agent(&self) -> bool { ours::of(self).is_some_and(|o| o.area == Area::Agents && o.what == "another agent") }
+    pub fn asks_agent(&self) -> bool {
+        ours::of(self).is_some_and(|o| o.area == Area::Agents && o.what == "another agent")
+    }
 
     /// Called by what it did, because its own name says nothing to a person.
-    pub fn plain(&self) -> bool { self.area().is_some() || self.script() }
+    pub fn plain(&self) -> bool {
+        self.area().is_some() || self.script()
+    }
 
     /// The number of the chat it gave a task to or asked after, once it has its reply.
     pub fn asked_chat(&self) -> Option<usize> {
-        if !self.asks_agent() || self.state != ToolState::Done { return None; }
+        if !self.asks_agent() || self.state != ToolState::Done {
+            return None;
+        }
         let (_, rest) = self.output.split_once("taskId")?;
         // Agents keep the reply as it came, or quoted once more.
         let rest = rest.trim_start_matches(['\\', '"', ':', ' ']);
@@ -100,22 +117,41 @@ impl<'a> Call<'a> {
 
     /// Looking for something, in the files or on the web, rather than opening it.
     pub fn searches(&self) -> bool {
-        matches!(self.name.to_ascii_lowercase().as_str(), "grep" | "glob" | "search" | "ls" | "find" | "websearch" | "web search")
+        matches!(
+            self.name.to_ascii_lowercase().as_str(),
+            "grep" | "glob" | "search" | "ls" | "find" | "websearch" | "web search"
+        )
     }
 }
 
 /// One step of a trail, in the order it happened.
 #[derive(Clone, Debug)]
 pub enum Step<'a> {
-    Thought { at: usize, part: usize, thought: Thought },
-    Calls { kind: Kind, calls: Vec<Call<'a>> },
-    Plan { at: usize, entries: &'a [PlanEntry] },
+    Thought {
+        at: usize,
+        part: usize,
+        thought: Thought,
+    },
+    Calls {
+        kind: Kind,
+        calls: Vec<Call<'a>>,
+    },
+    Plan {
+        at: usize,
+        entries: &'a [PlanEntry],
+    },
     /// The conversation was compacted, or a request was answered.
-    Note { at: usize },
+    Note {
+        at: usize,
+    },
     /// Something went wrong, or was stopped (`trouble.rs`). Last, it is how the turn ended.
-    Trouble { at: usize },
+    Trouble {
+        at: usize,
+    },
     /// What the agent said between its steps.
-    Words { at: usize },
+    Words {
+        at: usize,
+    },
 }
 
 /// A thought's own heading, or its first words, and the rest of it.
@@ -146,7 +182,12 @@ fn heading(line: &str) -> Option<&str> {
         return (!inner.trim().is_empty() && !inner.contains("**")).then(|| inner.trim());
     }
     let inner = line.trim_start_matches('#');
-    (1..=6).contains(&(line.len() - inner.len())).then(|| inner.strip_prefix(' ')).flatten().map(str::trim).filter(|l| !l.is_empty())
+    (1..=6)
+        .contains(&(line.len() - inner.len()))
+        .then(|| inner.strip_prefix(' '))
+        .flatten()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
 }
 
 /// Splits reasoning at its own headings; without any it is one thought titled by its first words.
@@ -161,20 +202,25 @@ pub fn thoughts(text: &str) -> Vec<Thought> {
             body.push('\n');
         }
     }
-    parts.into_iter().filter_map(|(head, body)| {
-        let body = body.trim().to_owned();
-        let words = plain(&body);
-        if let Some(h) = head {
-            return Some(Thought { title: plain_line(h), rest: words, body, headed: true });
-        }
-        let (title, rest) = first_words(&words);
-        (!title.is_empty()).then_some(Thought { title, rest, body, headed: false })
-    }).collect()
+    parts
+        .into_iter()
+        .filter_map(|(head, body)| {
+            let body = body.trim().to_owned();
+            let words = plain(&body);
+            if let Some(h) = head {
+                return Some(Thought { title: plain_line(h), rest: words, body, headed: true });
+            }
+            let (title, rest) = first_words(&words);
+            (!title.is_empty()).then_some(Thought { title, rest, body, headed: false })
+        })
+        .collect()
 }
 
 /// A short first sentence and what follows it, or the start of a long one.
 fn first_words(text: &str) -> (String, String) {
-    let end = text.char_indices().find(|&(i, c)| matches!(c, '.' | '!' | '?') && text[i + 1..].starts_with(' '))
+    let end = text
+        .char_indices()
+        .find(|&(i, c)| matches!(c, '.' | '!' | '?') && text[i + 1..].starts_with(' '))
         .map_or(text.len(), |(i, _)| i + 1);
     let first = &text[..end];
     if first.chars().count() <= TITLE_CHARS {
@@ -182,12 +228,18 @@ fn first_words(text: &str) -> (String, String) {
     }
     let mut title = String::new();
     for word in first.split_whitespace() {
-        if title.chars().count() + word.chars().count() >= TITLE_CHARS - 1 { break; }
-        if !title.is_empty() { title.push(' '); }
+        if title.chars().count() + word.chars().count() >= TITLE_CHARS - 1 {
+            break;
+        }
+        if !title.is_empty() {
+            title.push(' ');
+        }
         title.push_str(word);
     }
     // One endless word still needs a title.
-    if title.is_empty() { title = first.chars().take(TITLE_CHARS - 1).collect(); }
+    if title.is_empty() {
+        title = first.chars().take(TITLE_CHARS - 1).collect();
+    }
     title.push('…');
     (title, String::new())
 }
@@ -204,19 +256,26 @@ fn is_answered(item: &Item) -> bool {
 
 /// Whether the person let one step go ahead, and nothing more.
 fn allowed_once(item: &Item) -> bool {
-    let Item::Approval { tool, options, state: state @ ApprovalState::Allowed, choice, .. } = item else { return false };
+    let Item::Approval { tool, options, state: state @ ApprovalState::Allowed, choice, .. } = item else {
+        return false;
+    };
     crate::pages::choices::answered(tool, options, *state, choice.as_deref()) == crate::pages::choices::ALLOWED_ONCE
 }
 
 /// Part of a trail, rather than something to show on its own.
 pub fn is_work(item: &Item) -> bool {
-    matches!(item, Item::Thought { .. } | Item::Tool { .. } | Item::Plan { .. }) || is_compaction(item) || is_answered(item) || crate::trouble::is(item)
+    matches!(item, Item::Thought { .. } | Item::Tool { .. } | Item::Plan { .. })
+        || is_compaction(item)
+        || is_answered(item)
+        || crate::trouble::is(item)
 }
 
 /// What a request asked for, when the answer was no, or never came. Keeping on planning and
 /// skipping a question refuse nothing.
 fn refusal(item: &Item) -> Option<(&str, &str)> {
-    let Item::Approval { tool, summary, state: ApprovalState::Denied | ApprovalState::Expired, .. } = item else { return None };
+    let Item::Approval { tool, summary, state: ApprovalState::Denied | ApprovalState::Expired, .. } = item else {
+        return None;
+    };
     (!matches!(tool.as_str(), "ExitPlanMode" | "AskUserQuestion")).then_some((tool, summary))
 }
 
@@ -226,10 +285,25 @@ fn refusals(items: &[Item], from: usize, to: usize) -> Vec<(usize, usize)> {
     let mut out: Vec<(usize, usize)> = Vec::new();
     for (asked, item) in items.iter().enumerate().take(to).skip(from) {
         let Some((tool, summary)) = refusal(item) else { continue };
-        let of = Call { at: asked, id: "", name: tool, summary, state: ToolState::Failed, output: "", diffs: &[], steps: &[], refused: true, unanswered: false };
+        let of = Call {
+            at: asked,
+            id: "",
+            name: tool,
+            summary,
+            state: ToolState::Failed,
+            output: "",
+            diffs: &[],
+            steps: &[],
+            refused: true,
+            unanswered: false,
+        };
         let ours = matches!(tool, "Molly" | "Board" | "Browser");
-        let could: Vec<Call<'_>> = (from..asked).rev().filter_map(|at| Call::of(at, &items[at]))
-            .filter(|c| matches!(c.state, ToolState::Failed | ToolState::Stopped) && !out.iter().any(|(at, _)| *at == c.at))
+        let could: Vec<Call<'_>> = (from..asked)
+            .rev()
+            .filter_map(|at| Call::of(at, &items[at]))
+            .filter(|c| {
+                matches!(c.state, ToolState::Failed | ToolState::Stopped) && !out.iter().any(|(at, _)| *at == c.at)
+            })
             .filter(|c| if ours { c.area().is_some() } else { c.kind() == of.kind() })
             .collect();
         out.extend(could.iter().find(|c| c.summary == summary).or(could.first()).map(|c| (c.at, asked)));
@@ -237,7 +311,9 @@ fn refusals(items: &[Item], from: usize, to: usize) -> Vec<(usize, usize)> {
     out
 }
 
-fn unanswered(item: &Item) -> bool { matches!(item, Item::Approval { state: ApprovalState::Expired, .. }) }
+fn unanswered(item: &Item) -> bool {
+    matches!(item, Item::Approval { state: ApprovalState::Expired, .. })
+}
 
 /// Whether what ends `items` is something the person didn't allow, with nothing said about it since.
 pub fn ends_refused(items: &[Item]) -> bool {
@@ -259,12 +335,23 @@ pub fn steps(items: &[Item], from: usize, to: usize) -> Vec<Step<'_>> {
     for (at, item) in items.iter().enumerate().take(to).skip(from) {
         match item {
             Item::Thought { text } => {
-                out.extend(thoughts(text).into_iter().enumerate().map(|(part, thought)| Step::Thought { at, part, thought }));
+                out.extend(thoughts(text).into_iter().enumerate().map(|(part, thought)| Step::Thought {
+                    at,
+                    part,
+                    thought,
+                }));
             }
             Item::Tool { .. } => {
                 let call = Call::of(at, item).expect("a tool item");
                 let asked = refused.iter().find(|(call, _)| *call == at).map(|(_, asked)| *asked);
-                push_call(&mut out, Call { refused: asked.is_some(), unanswered: asked.is_some_and(|asked| unanswered(&items[asked])), ..call });
+                push_call(
+                    &mut out,
+                    Call {
+                        refused: asked.is_some(),
+                        unanswered: asked.is_some_and(|asked| unanswered(&items[asked])),
+                        ..call
+                    },
+                );
             }
             Item::Plan { entries } if !entries.is_empty() => out.push(Step::Plan { at, entries }),
             Item::Assistant { text } if !text.trim().is_empty() => out.push(Step::Words { at }),
@@ -282,7 +369,21 @@ pub fn steps(items: &[Item], from: usize, to: usize) -> Vec<Step<'_>> {
 pub fn nested(calls: &[ToolStep]) -> Vec<Step<'_>> {
     let mut out = Vec::new();
     for (at, s) in calls.iter().enumerate() {
-        push_call(&mut out, Call { at, id: &s.id, name: &s.name, summary: &s.summary, state: s.state, output: "", diffs: &[], steps: &[], refused: false, unanswered: false });
+        push_call(
+            &mut out,
+            Call {
+                at,
+                id: &s.id,
+                name: &s.name,
+                summary: &s.summary,
+                state: s.state,
+                output: "",
+                diffs: &[],
+                steps: &[],
+                refused: false,
+                unanswered: false,
+            },
+        );
     }
     out
 }
@@ -335,13 +436,19 @@ pub(crate) fn files<'a>(call: &Call<'a>) -> Vec<&'a str> {
     if !call.diffs.is_empty() {
         return call.diffs.iter().map(|d| d.path.as_str()).collect();
     }
-    if call.kind() == Kind::Edit { call.summary.split(", ").filter(|p| !p.is_empty()).collect() } else { vec![call.summary] }
+    if call.kind() == Kind::Edit {
+        call.summary.split(", ").filter(|p| !p.is_empty()).collect()
+    } else {
+        vec![call.summary]
+    }
 }
 
 fn distinct<'a>(of: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
     let mut seen = Vec::new();
     for s in of {
-        if !seen.contains(&s) { seen.push(s); }
+        if !seen.contains(&s) {
+            seen.push(s);
+        }
     }
     seen
 }
@@ -349,12 +456,21 @@ fn distinct<'a>(of: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
 /// Everyday commands by what they are for.
 fn known_command(words: &[&str]) -> Option<&'static str> {
     let (a, b) = (words.first().copied().unwrap_or(""), words.get(1).copied().unwrap_or(""));
-    let script = if matches!(a, "npm" | "pnpm" | "yarn" | "bun") && b == "run" { words.get(2).copied().unwrap_or("") } else { "" };
+    let script = if matches!(a, "npm" | "pnpm" | "yarn" | "bun") && b == "run" {
+        words.get(2).copied().unwrap_or("")
+    } else {
+        ""
+    };
     let runner = matches!(a, "npm" | "pnpm" | "yarn" | "bun");
     Some(match (a, b) {
-        ("cargo", "test" | "nextest") | ("go" | "swift" | "make" | "deno", "test") | ("pytest" | "vitest" | "jest" | "rspec", _) => "the tests",
+        ("cargo", "test" | "nextest")
+        | ("go" | "swift" | "make" | "deno", "test")
+        | ("pytest" | "vitest" | "jest" | "rspec", _) => "the tests",
         _ if runner && (b == "test" || script == "test") => "the tests",
-        ("cargo", "build" | "check") | ("go" | "swift", "build") | ("tsc" | "xcodebuild", _) | ("make", "" | "build" | "all") => "the build",
+        ("cargo", "build" | "check")
+        | ("go" | "swift", "build")
+        | ("tsc" | "xcodebuild", _)
+        | ("make", "" | "build" | "all") => "the build",
         _ if runner && (script == "build" || (b == "build" && a != "bun")) => "the build",
         ("cargo", "clippy") | ("eslint" | "swiftlint", _) | ("ruff", "check") => "the linter",
         _ if runner && (b == "lint" || script == "lint") => "the linter",
@@ -369,12 +485,17 @@ fn command_words(command: &str) -> Vec<&str> {
     let line = command.trim().lines().next().unwrap_or("");
     let mut part = line;
     while let Some((first, rest)) = part.split_once("&&") {
-        if !first.trim_start().starts_with("cd ") { break; }
+        if !first.trim_start().starts_with("cd ") {
+            break;
+        }
         part = rest;
     }
     let part = part.split(['|', ';', '&', '>']).next().unwrap_or(part);
     let mut words: Vec<&str> = part.split_whitespace().collect();
-    while words.first().is_some_and(|w| matches!(*w, "sudo" | "time" | "nice" | "env" | "npx" | "bunx") || (w.contains('=') && !w.starts_with(['-', '"', '\'']))) {
+    while words.first().is_some_and(|w| {
+        matches!(*w, "sudo" | "time" | "nice" | "env" | "npx" | "bunx")
+            || (w.contains('=') && !w.starts_with(['-', '"', '\'']))
+    }) {
         words.remove(0);
     }
     words
@@ -391,7 +512,9 @@ pub fn chained(command: &str) -> bool {
             (Some(_), _) => {}
             (None, '"' | '\'') if last != '\\' => quote = Some(c),
             // `2>&1` and `&>` are where the words go, not another command.
-            (None, ';' | '\n' | '&') if last != '\\' && !(c == '&' && (last == '>' || command.trim()[at + 1..].starts_with('>'))) => {
+            (None, ';' | '\n' | '&')
+                if last != '\\' && !(c == '&' && (last == '>' || command.trim()[at + 1..].starts_with('>'))) =>
+            {
                 parts += count(&command.trim()[start..at]);
                 start = at + 1;
             }
@@ -411,7 +534,10 @@ pub fn short_command(command: &str) -> String {
     let words = command_words(command);
     let Some(program) = words.first() else { return command.trim().to_owned() };
     let program = file_name(program);
-    match words.get(1).filter(|w| w.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | ':' | '_')) && !w.starts_with('-')) {
+    match words
+        .get(1)
+        .filter(|w| w.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | ':' | '_')) && !w.starts_with('-'))
+    {
         Some(verb) => format!("{program} {verb}"),
         None => program.to_owned(),
     }
@@ -446,9 +572,13 @@ pub fn sites(calls: &[Call<'_>]) -> Vec<Site> {
             None => out.push(Site { host: h.to_owned(), url: url.to_owned(), title: title.to_owned() }),
         }
     };
-    for c in calls.iter().filter(|c| !c.searches()) { add(c.summary.trim(), ""); }
+    for c in calls.iter().filter(|c| !c.searches()) {
+        add(c.summary.trim(), "");
+    }
     for c in calls.iter().filter(|c| c.searches()) {
-        for (title, url) in links(c.output) { add(&url, &title); }
+        for (title, url) in links(c.output) {
+            add(&url, &title);
+        }
     }
     out
 }
@@ -459,7 +589,10 @@ pub(crate) fn links(output: &str) -> Vec<(String, String)> {
         let json = &output[at + "Links: ".len()..];
         let list = serde_json::Deserializer::from_str(json).into_iter::<serde_json::Value>().next();
         if let Some(Ok(serde_json::Value::Array(list))) = list {
-            return list.iter().filter_map(|l| Some((l["title"].as_str().unwrap_or("").to_owned(), l["url"].as_str()?.to_owned()))).collect();
+            return list
+                .iter()
+                .filter_map(|l| Some((l["title"].as_str().unwrap_or("").to_owned(), l["url"].as_str()?.to_owned())))
+                .collect();
         }
     }
     use pulldown_cmark::{Event, Parser, Tag, TagEnd};
@@ -467,7 +600,11 @@ pub(crate) fn links(output: &str) -> Vec<(String, String)> {
     for event in Parser::new(output) {
         match event {
             Event::Start(Tag::Link { dest_url, .. }) => open = Some((String::new(), dest_url.to_string())),
-            Event::Text(t) | Event::Code(t) => if let Some((title, _)) = &mut open { title.push_str(&t) },
+            Event::Text(t) | Event::Code(t) => {
+                if let Some((title, _)) = &mut open {
+                    title.push_str(&t)
+                }
+            }
             Event::End(TagEnd::Link) => found.extend(open.take()),
             _ => {}
         }
@@ -518,8 +655,19 @@ pub fn title(kind: Kind, calls: &[Call<'_>], now: bool, cwd: Option<&str>) -> Ti
                 (files, true) => Title::new(say("Read", "Reading"), format!("{} files", files.len())),
                 (files, false) => {
                     let n = files.len();
-                    let read = format!("{} {}", say("Read", "Reading"), if n == 1 { file_name(files[0]).to_owned() } else { format!("{n} files") });
-                    Title::new(format!("{read}, {} {}", say("searched", "searching"), if looked.len() == 1 { "once".into() } else { times(looked.len()) }), "")
+                    let read = format!(
+                        "{} {}",
+                        say("Read", "Reading"),
+                        if n == 1 { file_name(files[0]).to_owned() } else { format!("{n} files") }
+                    );
+                    Title::new(
+                        format!(
+                            "{read}, {} {}",
+                            say("searched", "searching"),
+                            if looked.len() == 1 { "once".into() } else { times(looked.len()) }
+                        ),
+                        "",
+                    )
                 }
             }
         }
@@ -543,7 +691,14 @@ pub fn title(kind: Kind, calls: &[Call<'_>], now: bool, cwd: Option<&str>) -> Ti
             match same {
                 Some(n) if one => Title::new(format!("{verb} {n}"), ""),
                 Some(n) => Title::new(format!("{verb} {n} {}", times(calls.len())), ""),
-                None if one => Title::new(verb, if first.summary.is_empty() || chained(first.summary) { "a command".to_owned() } else { short_command(first.summary) }),
+                None if one => Title::new(
+                    verb,
+                    if first.summary.is_empty() || chained(first.summary) {
+                        "a command".to_owned()
+                    } else {
+                        short_command(first.summary)
+                    },
+                ),
                 None => Title::new(verb, format!("{} commands", calls.len())),
             }
         }
@@ -559,7 +714,10 @@ pub fn title(kind: Kind, calls: &[Call<'_>], now: bool, cwd: Option<&str>) -> Ti
                 (0, Some(what)) => Title::new(say("Read", "Reading"), what),
                 (0 | 1, None) => Title::new(say("Searched the web", "Searching the web"), ""),
                 (n, None) => Title::new(format!("{} the web {}", say("Searched", "Searching"), times(n)), ""),
-                (_, Some(what)) => Title::new(format!("{} the web, {} {what}", say("Searched", "Searching"), say("read", "reading")), ""),
+                (_, Some(what)) => Title::new(
+                    format!("{} the web, {} {what}", say("Searched", "Searching"), say("read", "reading")),
+                    "",
+                ),
             }
         }
         Kind::Agent => match plain_line(first.summary) {
@@ -569,9 +727,12 @@ pub fn title(kind: Kind, calls: &[Call<'_>], now: bool, cwd: Option<&str>) -> Ti
         },
         Kind::Other if calls.iter().all(|c| c.area().is_some()) => {
             // What failed changed nothing: only the rest is said to be done.
-            let mut told: Vec<_> = calls.iter().filter(|c| c.state != ToolState::Failed && !c.refused).filter_map(ours::of).collect();
+            let mut told: Vec<_> =
+                calls.iter().filter(|c| c.state != ToolState::Failed && !c.refused).filter_map(ours::of).collect();
             let failed = told.is_empty();
-            if failed { told = calls.iter().filter_map(ours::of).collect(); }
+            if failed {
+                told = calls.iter().filter_map(ours::of).collect();
+            }
             let (verb, what) = ours::title(&told, now || failed, times);
             Title::new(verb, what)
         }
@@ -581,11 +742,20 @@ pub fn title(kind: Kind, calls: &[Call<'_>], now: bool, cwd: Option<&str>) -> Ti
             match tool {
                 Some(tool) if one => Title::new(format!("{} {from}", say("Used", "Using")), tool),
                 Some(_) => Title::new(format!("{} {from} {}", say("Used", "Using"), times(calls.len())), ""),
-                None if from == "Artifact" && one && !first.summary.is_empty() => Title::new(say("Published", "Publishing"), file_name(first.summary)),
+                None if from == "Artifact" && one && !first.summary.is_empty() => {
+                    Title::new(say("Published", "Publishing"), file_name(first.summary))
+                }
                 None if from == "Think" => Title::new(say("Thought", "Thinking"), ""),
-                None if one => Title::new(from.clone(), if first.summary.eq_ignore_ascii_case(&from) { "" } else { trim_cwd(first.summary, cwd) }),
-                None if from == "Tool" => Title::new(format!("{} tools {}", say("Used", "Using"), times(calls.len())), ""),
-                None if calls.iter().all(|c| c.name == first.name) => Title::new(format!("{} {from} {}", say("Used", "Using"), times(calls.len())), ""),
+                None if one => Title::new(
+                    from.clone(),
+                    if first.summary.eq_ignore_ascii_case(&from) { "" } else { trim_cwd(first.summary, cwd) },
+                ),
+                None if from == "Tool" => {
+                    Title::new(format!("{} tools {}", say("Used", "Using"), times(calls.len())), "")
+                }
+                None if calls.iter().all(|c| c.name == first.name) => {
+                    Title::new(format!("{} {from} {}", say("Used", "Using"), times(calls.len())), "")
+                }
                 None => Title::new(say("Used", "Using"), format!("{} tools", calls.len())),
             }
         }
@@ -594,7 +764,9 @@ pub fn title(kind: Kind, calls: &[Call<'_>], now: bool, cwd: Option<&str>) -> Ti
 
 /// How a call reads as a chip or a row in its step: the file, pattern, command or tool.
 pub fn call_label(call: &Call<'_>, cwd: Option<&str>) -> String {
-    if let Some(o) = ours::of(call) { return format!("{} {}", o.did, o.what); }
+    if let Some(o) = ours::of(call) {
+        return format!("{} {}", o.did, o.what);
+    }
     match call.kind() {
         Kind::Look if !call.searches() => file_name(call.summary).to_owned(),
         Kind::Edit => match files(call).as_slice() {
@@ -604,7 +776,9 @@ pub fn call_label(call: &Call<'_>, cwd: Option<&str>) -> String {
         Kind::Command => short_command(call.summary),
         Kind::Web if !call.searches() => host(call.summary).unwrap_or(call.summary).to_owned(),
         Kind::Other if call.script() => "Worked on it".to_owned(),
-        Kind::Other => server(call.name).1.unwrap_or_else(|| if call.summary.is_empty() { call.name.to_owned() } else { trim_cwd(call.summary, cwd).to_owned() }),
+        Kind::Other => server(call.name).1.unwrap_or_else(|| {
+            if call.summary.is_empty() { call.name.to_owned() } else { trim_cwd(call.summary, cwd).to_owned() }
+        }),
         _ => plain_line(trim_cwd(call.summary, cwd)),
     }
 }
@@ -622,7 +796,11 @@ pub fn now(steps: &[Step<'_>], cwd: Option<&str>) -> Option<String> {
     busy.retain(|c| (c.kind(), c.area()) == (kind, area));
     // Their steps say which: this only says who is at work.
     if kind == Kind::Agent {
-        return Some(if busy.len() == 1 { "Running a subagent".to_owned() } else { format!("Running {} subagents", busy.len()) });
+        return Some(if busy.len() == 1 {
+            "Running a subagent".to_owned()
+        } else {
+            format!("Running {} subagents", busy.len())
+        });
     }
     Some(title(kind, &busy, true, cwd).line())
 }
@@ -650,20 +828,35 @@ pub struct Outcome {
 
 pub fn outcome(steps: &[Step<'_>], cwd: Option<&str>) -> Outcome {
     let mut out = Outcome { recovered: true, ..Outcome::default() };
-    let calls: Vec<&Call<'_>> = steps.iter().filter_map(|s| match s { Step::Calls { calls, .. } => Some(calls), _ => None }).flatten().collect();
+    let calls: Vec<&Call<'_>> = steps
+        .iter()
+        .filter_map(|s| match s {
+            Step::Calls { calls, .. } => Some(calls),
+            _ => None,
+        })
+        .flatten()
+        .collect();
     for (n, c) in calls.iter().enumerate() {
         if c.refused {
-            if c.unanswered { out.unanswered.push((c.kind(), call_label(c, cwd))) } else { out.refused.push(call_label(c, cwd)) }
+            if c.unanswered {
+                out.unanswered.push((c.kind(), call_label(c, cwd)))
+            } else {
+                out.refused.push(call_label(c, cwd))
+            }
             continue;
         }
         let (added, removed) = c.stats();
         out.added += added;
         out.removed += removed;
         for d in c.diffs {
-            if !out.files.contains(&d.path) { out.files.push(d.path.clone()); }
+            if !out.files.contains(&d.path) {
+                out.files.push(d.path.clone());
+            }
         }
         if c.failed() {
-            out.recovered &= calls[n + 1..].iter().any(|later| later.state == ToolState::Done && (later.name, later.summary) == (c.name, c.summary));
+            out.recovered &= calls[n + 1..]
+                .iter()
+                .any(|later| later.state == ToolState::Done && (later.name, later.summary) == (c.name, c.summary));
             // It reads "Changing the board failed", and a script has no name to say it with.
             out.failure = match ours::of(c) {
                 Some(o) => format!("{} {}", o.doing, o.what),
@@ -673,7 +866,13 @@ pub fn outcome(steps: &[Step<'_>], cwd: Option<&str>) -> Outcome {
             out.failed += 1;
         }
     }
-    out.plan = steps.iter().rev().find_map(|s| match s { Step::Plan { entries, .. } => Some(progress(entries)), _ => None })
+    out.plan = steps
+        .iter()
+        .rev()
+        .find_map(|s| match s {
+            Step::Plan { entries, .. } => Some(progress(entries)),
+            _ => None,
+        })
         .filter(|(done, all)| done < all);
     out
 }
@@ -707,11 +906,18 @@ pub fn summary(steps: &[Step<'_>], cwd: Option<&str>) -> String {
         return thought.cloned().unwrap_or_else(|| if noted { "Made a plan" } else { "Worked" }.to_owned());
     }
     // A file it changed was read first: that goes without saying.
-    let edited: Vec<_> = kinds.iter().filter(|((kind, _), _)| *kind == Kind::Edit).flat_map(|(_, calls)| calls)
-        .flat_map(|c| c.diffs.iter().map(|d| d.path.as_str()).chain([c.summary])).map(|path| crate::shown::resolve(path, cwd)).collect();
+    let edited: Vec<_> = kinds
+        .iter()
+        .filter(|((kind, _), _)| *kind == Kind::Edit)
+        .flat_map(|(_, calls)| calls)
+        .flat_map(|c| c.diffs.iter().map(|d| d.path.as_str()).chain([c.summary]))
+        .map(|path| crate::shown::resolve(path, cwd))
+        .collect();
     if !edited.is_empty() {
         for ((kind, _), calls) in &mut kinds {
-            if *kind == Kind::Look { calls.retain(|c| !edited.contains(&crate::shown::resolve(c.summary, cwd))); }
+            if *kind == Kind::Look {
+                calls.retain(|c| !edited.contains(&crate::shown::resolve(c.summary, cwd)));
+            }
         }
         kinds.retain(|(_, calls)| !calls.is_empty());
     }
@@ -719,7 +925,10 @@ pub fn summary(steps: &[Step<'_>], cwd: Option<&str>) -> String {
     for ((kind, _), calls) in &kinds {
         // A subagent's own description names it well alone, but not in the middle of a list.
         let part = if *kind == Kind::Agent && kinds.len() > 1 {
-            format!("Ran {}", if calls.len() == 1 { "a subagent".to_owned() } else { format!("{} subagents", calls.len()) })
+            format!(
+                "Ran {}",
+                if calls.len() == 1 { "a subagent".to_owned() } else { format!("{} subagents", calls.len()) }
+            )
         } else {
             title(*kind, calls, false, cwd).line()
         };
@@ -751,44 +960,84 @@ mod tests {
     use super::*;
 
     fn call(id: &str, name: &str, summary: &str, state: ToolState) -> Item {
-        Item::Tool { id: id.into(), name: name.into(), summary: summary.into(), state, output: String::new(), diffs: Vec::new(), steps: Vec::new() }
+        Item::Tool {
+            id: id.into(),
+            name: name.into(),
+            summary: summary.into(),
+            state,
+            output: String::new(),
+            diffs: Vec::new(),
+            steps: Vec::new(),
+        }
     }
 
-    fn done(name: &str, summary: &str) -> Item { call(summary, name, summary, ToolState::Done) }
+    fn done(name: &str, summary: &str) -> Item {
+        call(summary, name, summary, ToolState::Done)
+    }
 
     fn edit(path: &str, added: usize) -> Item {
         let diff = FileDiff { path: path.into(), patch: "+line\n".repeat(added) };
-        Item::Tool { id: path.into(), name: "Edit".into(), summary: path.into(), state: ToolState::Done, output: String::new(), diffs: vec![diff], steps: Vec::new() }
+        Item::Tool {
+            id: path.into(),
+            name: "Edit".into(),
+            summary: path.into(),
+            state: ToolState::Done,
+            output: String::new(),
+            diffs: vec![diff],
+            steps: Vec::new(),
+        }
     }
 
     fn titles(items: &[Item]) -> Vec<String> {
-        steps(items, 0, items.len()).iter().map(|s| match s {
-            Step::Thought { thought, .. } => thought.title.clone(),
-            Step::Calls { kind, calls } => title(*kind, calls, false, Some("/w")).line(),
-            Step::Plan { .. } => "Plan".into(),
-            Step::Note { .. } => "Note".into(),
-            Step::Trouble { .. } => "Trouble".into(),
-            Step::Words { .. } => "Words".into(),
-        }).collect()
+        steps(items, 0, items.len())
+            .iter()
+            .map(|s| match s {
+                Step::Thought { thought, .. } => thought.title.clone(),
+                Step::Calls { kind, calls } => title(*kind, calls, false, Some("/w")).line(),
+                Step::Plan { .. } => "Plan".into(),
+                Step::Note { .. } => "Note".into(),
+                Step::Trouble { .. } => "Trouble".into(),
+                Step::Words { .. } => "Words".into(),
+            })
+            .collect()
     }
 
     #[test]
     fn a_chain_is_more_than_one_command() {
-        for one in ["", "ls", "cd app && ls -a", "cat a | grep b", "echo 'a && b; c'", "make 2>&1", "make &> log", "find . -exec rm {} \\;"] { assert!(!chained(one), "{one}"); }
-        for many in ["rm -rf dist && ls", "cd app && rm a; ls", "a || b", "a\nb"] { assert!(chained(many), "{many}"); }
+        for one in [
+            "",
+            "ls",
+            "cd app && ls -a",
+            "cat a | grep b",
+            "echo 'a && b; c'",
+            "make 2>&1",
+            "make &> log",
+            "find . -exec rm {} \\;",
+        ] {
+            assert!(!chained(one), "{one}");
+        }
+        for many in ["rm -rf dist && ls", "cd app && rm a; ls", "a || b", "a\nb"] {
+            assert!(chained(many), "{many}");
+        }
     }
 
     #[test]
     fn calls_of_one_kind_in_a_row_are_one_step() {
         let items = [
-            done("Read", "/w/src/a.rs"), done("Read", "/w/src/b.rs"), done("Read", "/w/src/a.rs"), done("Grep", "fetch"),
+            done("Read", "/w/src/a.rs"),
+            done("Read", "/w/src/b.rs"),
+            done("Read", "/w/src/a.rs"),
+            done("Grep", "fetch"),
             done("Edit", "/w/src/a.rs"),
             done("Bash", "cargo test -p net"),
             done("Read", "/w/src/c.rs"),
             Item::Assistant { text: "Now the callers.".into() },
             done("Read", "/w/src/d.rs"),
         ];
-        assert_eq!(titles(&items), ["Read 2 files, searched once", "Edited a.rs", "Ran the tests", "Read c.rs", "Words", "Read d.rs"]);
+        assert_eq!(
+            titles(&items),
+            ["Read 2 files, searched once", "Edited a.rs", "Ran the tests", "Read c.rs", "Words", "Read d.rs"]
+        );
         let all = steps(&items, 0, items.len());
         assert_eq!(summary(&all, Some("/w")), "Read 3 files, searched once, edited a.rs, ran the tests");
     }
@@ -801,15 +1050,22 @@ mod tests {
         assert_eq!(titles(&[done("molly · terminal_read", "")]), ["Read the terminal"]);
         // Reading the board and looking at it are how it's changed.
         let items = [
-            opencode("molly_board_read"), opencode("molly_board_edit"), opencode("molly_board_look"), opencode("molly_board_edit"),
-            opencode("molly_browser_navigate"), opencode("molly_browser_snapshot"),
+            opencode("molly_board_read"),
+            opencode("molly_board_edit"),
+            opencode("molly_board_look"),
+            opencode("molly_board_edit"),
+            opencode("molly_browser_navigate"),
+            opencode("molly_browser_snapshot"),
             opencode("somewhere_else"),
         ];
         assert_eq!(titles(&items), ["Changed the board twice", "Used the browser twice", "Tool somewhere_else"]);
         let all = steps(&items, 0, items.len());
         assert_eq!(summary(&all, None), "Changed the board twice, used the browser twice, tool somewhere_else");
         let busy = call("b", "Tool", "molly_board_edit", ToolState::Running);
-        assert_eq!(now(&steps(&[opencode("molly_board_read"), busy], 0, 2), None).as_deref(), Some("Changing the board"));
+        assert_eq!(
+            now(&steps(&[opencode("molly_board_read"), busy], 0, 2), None).as_deref(),
+            Some("Changing the board")
+        );
         // A change that failed changed nothing, and says so where the turn is summed up.
         let failed = call("f", "molly · board_edit", "execute", ToolState::Failed);
         let tried = [failed.clone(), done("molly · board_edit", "execute")];
@@ -821,14 +1077,22 @@ mod tests {
         // No tool goes by its code name, whatever is added.
         for tool in crate::browser_agent::tools().as_array().unwrap() {
             let name = format!("mcp__molly__{}", tool["name"].as_str().unwrap());
-            assert!(Call::of(0, &done(&name, "")).unwrap().area().is_some(), "{name} has no plain words in trail/ours.rs");
+            assert!(
+                Call::of(0, &done(&name, "")).unwrap().area().is_some(),
+                "{name} has no plain words in trail/ours.rs"
+            );
         }
     }
 
     #[test]
     fn a_script_without_known_tools_says_it_worked() {
         let script = |id: &str, state| call(id, "Tool", "execute", state);
-        let items = [script("a", ToolState::Done), script("b", ToolState::Done), done("molly · board_read", "execute"), script("c", ToolState::Running)];
+        let items = [
+            script("a", ToolState::Done),
+            script("b", ToolState::Done),
+            done("molly · board_read", "execute"),
+            script("c", ToolState::Running),
+        ];
         let all = steps(&items, 0, items.len());
         assert_eq!(titles(&items), ["Worked on it", "Read the board", "Worked on it"]);
         assert_eq!(summary(&all, None), "Worked on it, read the board");
@@ -840,29 +1104,54 @@ mod tests {
     #[test]
     fn what_was_not_allowed_is_told_apart_from_what_failed() {
         let asked = |tool: &str, summary: &str, state| Item::Approval {
-            request_id: summary.into(), tool: tool.into(), summary: summary.into(), detail: String::new(), state,
-            options: Vec::new(), diffs: Vec::new(), choice: None,
+            request_id: summary.into(),
+            tool: tool.into(),
+            summary: summary.into(),
+            detail: String::new(),
+            state,
+            options: Vec::new(),
+            diffs: Vec::new(),
+            choice: None,
         };
-        let refused = |mut item: Item| { if let Item::Tool { state, .. } = &mut item { *state = ToolState::Failed; } item };
+        let refused = |mut item: Item| {
+            if let Item::Tool { state, .. } = &mut item {
+                *state = ToolState::Failed;
+            }
+            item
+        };
         let items = [
-            edit("/w/a.rs", 2), asked("Edit", "/w/a.rs", ApprovalState::Allowed),
-            refused(edit("/w/b.rs", 5)), asked("Edit", "/w/b.rs", ApprovalState::Denied),
+            edit("/w/a.rs", 2),
+            asked("Edit", "/w/a.rs", ApprovalState::Allowed),
+            refused(edit("/w/b.rs", 5)),
+            asked("Edit", "/w/b.rs", ApprovalState::Denied),
             call("t", "Bash", "cargo test", ToolState::Failed),
         ];
-        assert_eq!(titles(&items), ["Edited a.rs", "Editing b.rs", "Ran the tests"], "a no is told by the step it was about");
+        assert_eq!(
+            titles(&items),
+            ["Edited a.rs", "Editing b.rs", "Ran the tests"],
+            "a no is told by the step it was about"
+        );
         let steps = steps(&items, 0, items.len());
         let sum = outcome(&steps, None);
-        assert_eq!((sum.files.as_slice(), sum.added, sum.refused.as_slice()), (&["/w/a.rs".to_owned()][..], 2, &["b.rs".to_owned()][..]));
+        assert_eq!(
+            (sum.files.as_slice(), sum.added, sum.refused.as_slice()),
+            (&["/w/a.rs".to_owned()][..], 2, &["b.rs".to_owned()][..])
+        );
         assert_eq!((sum.failed, sum.failure.as_str()), (1, "cargo test"));
         assert_eq!(summary(&steps, None), "Edited a.rs, ran the tests");
 
         // One the turn ended on before there was an answer changed nothing either, but nobody said no.
         let mut waiting = edit("/w/c.rs", 4);
-        if let Item::Tool { state, .. } = &mut waiting { *state = ToolState::Stopped; }
+        if let Item::Tool { state, .. } = &mut waiting {
+            *state = ToolState::Stopped;
+        }
         let waiting = [waiting, asked("Edit", "/w/c.rs", ApprovalState::Expired)];
         assert_eq!(titles(&waiting), ["Editing c.rs"]);
         let sum = outcome(&super::steps(&waiting, 0, 2), None);
-        assert_eq!((sum.added, sum.unanswered.as_slice(), sum.refused.len()), (0, &[(Kind::Edit, "c.rs".to_owned())][..], 0));
+        assert_eq!(
+            (sum.added, sum.unanswered.as_slice(), sum.refused.len()),
+            (0, &[(Kind::Edit, "c.rs".to_owned())][..], 0)
+        );
         assert!(!ends_refused(&waiting));
 
         assert!(!ends_refused(&items), "it went on after the no");
@@ -870,13 +1159,24 @@ mod tests {
         // The agent asked before it began, or never began.
         assert!(ends_refused(&[asked("Bash", "rm -r old", ApprovalState::Denied)]));
         assert!(!ends_refused(&[asked("ExitPlanMode", "", ApprovalState::Denied)]), "planning goes on");
-        assert!(!ends_refused(&[asked("Bash", "ls", ApprovalState::Denied), Item::Assistant { text: "All right.".into() }]));
+        assert!(!ends_refused(&[
+            asked("Bash", "ls", ApprovalState::Denied),
+            Item::Assistant { text: "All right.".into() }
+        ]));
     }
 
     #[test]
     fn a_subagent_is_always_a_step_of_its_own() {
-        let items = [done("Task", "Search the net crate"), done("Task", "Search the app crate"), done("docs · search_pages", ""), done("tickets · find", "")];
-        assert_eq!(titles(&items), ["Search the net crate", "Search the app crate", "Used docs search pages", "Used tickets find"]);
+        let items = [
+            done("Task", "Search the net crate"),
+            done("Task", "Search the app crate"),
+            done("docs · search_pages", ""),
+            done("tickets · find", ""),
+        ];
+        assert_eq!(
+            titles(&items),
+            ["Search the net crate", "Search the app crate", "Used docs search pages", "Used tickets find"]
+        );
         assert_eq!(summary(&steps(&items, 0, 2), None), "Ran 2 subagents".to_owned());
     }
 
@@ -889,7 +1189,10 @@ mod tests {
         assert_eq!(one("git status --short"), "Ran git status");
         assert_eq!(one("/usr/local/bin/deploy --now"), "Ran deploy");
         assert_eq!(one(""), "Ran a command");
-        assert_eq!(titles(&[done("Bash", "cargo test -p a"), done("Bash", "cargo test -p b")]), ["Ran the tests twice"]);
+        assert_eq!(
+            titles(&[done("Bash", "cargo test -p a"), done("Bash", "cargo test -p b")]),
+            ["Ran the tests twice"]
+        );
         assert_eq!(titles(&[done("Bash", "cargo test"), done("Bash", "git diff")]), ["Ran 2 commands"]);
     }
 
@@ -903,7 +1206,10 @@ mod tests {
         assert_eq!(line(&[running("WebSearch", "backoff")]).as_deref(), Some("Searching the web"));
         assert_eq!(line(&[running("WebFetch", "https://www.docs.rs/tokio")]).as_deref(), Some("Reading docs.rs"));
         assert_eq!(line(&[running("Bash", "cargo test")]).as_deref(), Some("Running the tests"));
-        assert_eq!(line(&[running("Bash", "rm -rf dist && npm run build && rsync -a dist/ web:/srv")]).as_deref(), Some("Running a command"));
+        assert_eq!(
+            line(&[running("Bash", "rm -rf dist && npm run build && rsync -a dist/ web:/srv")]).as_deref(),
+            Some("Running a command")
+        );
         assert_eq!(line(&[running("Task", "One"), running("Task", "Two")]).as_deref(), Some("Running 2 subagents"));
         // A tool's own name says nothing yet.
         for (name, summary) in [("Shell", "bash"), ("Edit", "write"), ("Read", "read")] {
@@ -913,13 +1219,19 @@ mod tests {
 
     #[test]
     fn thought_titles_are_the_agents_own_words() {
-        let found = thoughts("**Checking the `retry` path**\n\nThe helper calls `get` once.\n\n## Next\nRead the callers.");
-        assert_eq!(found.iter().map(|t| (t.title.as_str(), t.rest.as_str())).collect::<Vec<_>>(),
-            [("Checking the retry path", "The helper calls get once."), ("Next", "Read the callers.")]);
+        let found =
+            thoughts("**Checking the `retry` path**\n\nThe helper calls `get` once.\n\n## Next\nRead the callers.");
+        assert_eq!(
+            found.iter().map(|t| (t.title.as_str(), t.rest.as_str())).collect::<Vec<_>>(),
+            [("Checking the retry path", "The helper calls get once."), ("Next", "Read the callers.")]
+        );
         assert!(found.iter().all(|t| t.headed));
 
         let [plain] = &thoughts("I should look first. Then change it.")[..] else { panic!("one thought") };
-        assert_eq!((plain.title.as_str(), plain.rest.as_str(), plain.headed), ("I should look first", "Then change it.", false));
+        assert_eq!(
+            (plain.title.as_str(), plain.rest.as_str(), plain.headed),
+            ("I should look first", "Then change it.", false)
+        );
 
         let long = "word ".repeat(60);
         let [cut] = &thoughts(&long)[..] else { panic!("one thought") };
@@ -959,26 +1271,65 @@ mod tests {
         let page = done("WebFetch", "https://aws.amazon.com/a");
         let calls = [Call::of(0, &search).unwrap(), Call::of(1, &page).unwrap()];
         let found = sites(&calls);
-        assert_eq!(found.iter().map(|s| (s.host.as_str(), s.title.as_str())).collect::<Vec<_>>(), [("aws.amazon.com", "Backoff"), ("docs.rs", "Tokio")]);
+        assert_eq!(
+            found.iter().map(|s| (s.host.as_str(), s.title.as_str())).collect::<Vec<_>>(),
+            [("aws.amazon.com", "Backoff"), ("docs.rs", "Tokio")]
+        );
         assert_eq!(host("file:///etc/hosts"), None);
-        assert_eq!(links("See [the **docs**](https://docs.rs/x)."), [("the docs".to_owned(), "https://docs.rs/x".to_owned())]);
+        assert_eq!(
+            links("See [the **docs**](https://docs.rs/x)."),
+            [("the docs".to_owned(), "https://docs.rs/x".to_owned())]
+        );
     }
 
     #[test]
     fn a_step_that_was_allowed_is_said_once() {
         let asked = |choice: &str| Item::Approval {
-            request_id: "a".into(), tool: "Edit".into(), summary: "a.rs".into(), detail: String::new(), diffs: Vec::new(), state: ApprovalState::Allowed,
-            choice: Some(choice.into()), options: vec![
-                crate::thread::ApprovalOption { id: "1".into(), label: "Allow once".into(), kind: crate::thread::OptionKind::AllowOnce, rule: None },
-                crate::thread::ApprovalOption { id: "2".into(), label: "Always allow".into(), kind: crate::thread::OptionKind::AllowAlways, rule: None },
+            request_id: "a".into(),
+            tool: "Edit".into(),
+            summary: "a.rs".into(),
+            detail: String::new(),
+            diffs: Vec::new(),
+            state: ApprovalState::Allowed,
+            choice: Some(choice.into()),
+            options: vec![
+                crate::thread::ApprovalOption {
+                    id: "1".into(),
+                    label: "Allow once".into(),
+                    kind: crate::thread::OptionKind::AllowOnce,
+                    rule: None,
+                },
+                crate::thread::ApprovalOption {
+                    id: "2".into(),
+                    label: "Always allow".into(),
+                    kind: crate::thread::OptionKind::AllowAlways,
+                    rule: None,
+                },
             ],
         };
-        let ran = |id: &str| Item::Tool { id: id.into(), name: "Edit".into(), summary: format!("{id}.rs"), state: ToolState::Done, output: String::new(), diffs: Vec::new(), steps: Vec::new() };
+        let ran = |id: &str| Item::Tool {
+            id: id.into(),
+            name: "Edit".into(),
+            summary: format!("{id}.rs"),
+            state: ToolState::Done,
+            output: String::new(),
+            diffs: Vec::new(),
+            steps: Vec::new(),
+        };
         let items = [asked("Allow once"), ran("a"), asked("Allow once"), ran("b")];
-        assert!(matches!(steps(&items, 0, 4).as_slice(), [Step::Calls { calls, .. }] if calls.len() == 2), "the two edits are one step");
-        assert!(matches!(steps(&items, 0, 1).as_slice(), [Step::Note { .. }]), "with no step to say it, the answer does");
+        assert!(
+            matches!(steps(&items, 0, 4).as_slice(), [Step::Calls { calls, .. }] if calls.len() == 2),
+            "the two edits are one step"
+        );
+        assert!(
+            matches!(steps(&items, 0, 1).as_slice(), [Step::Note { .. }]),
+            "with no step to say it, the answer does"
+        );
         let items = [asked("Always allow"), ran("a")];
-        assert!(matches!(steps(&items, 0, 2).as_slice(), [Step::Note { at: 0 }, Step::Calls { .. }]), "an answer that lasts stays in sight");
+        assert!(
+            matches!(steps(&items, 0, 2).as_slice(), [Step::Note { at: 0 }, Step::Calls { .. }]),
+            "an answer that lasts stays in sight"
+        );
     }
 
     #[test]
@@ -989,7 +1340,12 @@ mod tests {
     #[test]
     fn a_task_names_the_chat_it_went_to() {
         let mut item = done("mcp__molly__delegate_task", "");
-        let mut chat = |reply: &str| { if let Item::Tool { output, .. } = &mut item { *output = reply.into(); } Call::of(0, &item).unwrap().asked_chat() };
+        let mut chat = |reply: &str| {
+            if let Item::Tool { output, .. } = &mut item {
+                *output = reply.into();
+            }
+            Call::of(0, &item).unwrap().asked_chat()
+        };
         assert_eq!(chat(r#"{"taskId":12,"status":"accepted"}"#), Some(12));
         assert_eq!(chat("{\n  \"taskId\": 7\n}"), Some(7));
         assert_eq!(chat(r#"[{"text":"{\"taskId\":3}"}]"#), Some(3));

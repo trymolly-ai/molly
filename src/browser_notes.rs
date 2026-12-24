@@ -173,7 +173,9 @@ fn clean(v: &Value, max: usize) -> String {
         .as_str()
         .unwrap_or_default()
         .chars()
-        .filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'))
+        .filter(
+            |c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'),
+        )
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     snippet(&plain, max).replace("</", "< /")
@@ -217,7 +219,17 @@ pub struct Note {
 impl Note {
     fn on(id: u64, url: &str, mark: &Value, text: &str) -> Option<Self> {
         let mark = Mark::read(mark)?;
-        Some(Self { id, url: url.to_owned(), title: String::new(), mark, text: text.to_owned(), on: true, picture: None, place: Place::Here, fresh: 0 })
+        Some(Self {
+            id,
+            url: url.to_owned(),
+            title: String::new(),
+            mark,
+            text: text.to_owned(),
+            on: true,
+            picture: None,
+            place: Place::Here,
+            fresh: 0,
+        })
     }
 }
 
@@ -260,7 +272,18 @@ pub struct Set {
 
 impl Set {
     pub(crate) fn new(tab: u64, chat: Option<usize>) -> Self {
-        Self { tab, chat, on: true, tool: Tool::Point, list: false, notes: Vec::new(), open: None, edit: TextEdit::new(""), lit: None, adding: false }
+        Self {
+            tab,
+            chat,
+            on: true,
+            tool: Tool::Point,
+            list: false,
+            notes: Vec::new(),
+            open: None,
+            edit: TextEdit::new(""),
+            lit: None,
+            adding: false,
+        }
     }
 
     pub fn ticked(&self) -> usize {
@@ -278,8 +301,15 @@ impl Set {
     pub(crate) fn contexts(&self) -> Vec<crate::thread::ContextRef> {
         let writing = self.open.as_ref().map(|open| open.id);
         let begun = self.open.as_ref().and_then(|open| open.new.as_ref()).filter(|_| !self.edit.text.trim().is_empty());
-        self.notes.iter().chain(begun)
-            .map(|n| crate::half_written::with_note(context_ref(n, None), if writing == Some(n.id) { &self.edit.text } else { &n.text }))
+        self.notes
+            .iter()
+            .chain(begun)
+            .map(|n| {
+                crate::half_written::with_note(
+                    context_ref(n, None),
+                    if writing == Some(n.id) { &self.edit.text } else { &n.text },
+                )
+            })
             .collect()
     }
 
@@ -547,9 +577,15 @@ impl Notes {
             set.adding = false;
         }
         // A comment saved while leaving still gets its picture before the page is let go.
-        let set_on = |n: &Self, tab| n.find(tab, chat).is_some_and(|s| s.on || s.notes.iter().any(|note| n.poses.contains(&note.id)));
+        let set_on = |n: &Self, tab| {
+            n.find(tab, chat).is_some_and(|s| s.on || s.notes.iter().any(|note| n.poses.contains(&note.id)))
+        };
         let target = page.filter(|p| p.usable && set_on(self, p.tab));
-        let stale = |l: &Link| target.is_none_or(|p| p.tab != l.tab) || l.chat != chat || l.look.is_some_and(|look| look != self.look.get());
+        let stale = |l: &Link| {
+            target.is_none_or(|p| p.tab != l.tab)
+                || l.chat != chat
+                || l.look.is_some_and(|look| look != self.look.get())
+        };
         if self.link.as_ref().is_some_and(stale) {
             self.unlink(dev);
         }
@@ -558,7 +594,11 @@ impl Notes {
             return out;
         };
         // A comment left open on a page that's gone keeps its words in the list.
-        let left = |s: &&mut Set| !page.loading && s.open.as_ref().is_some_and(|o| !o.in_list) && s.opened().is_some_and(|n| !same_page(&n.url, &page.url));
+        let left = |s: &&mut Set| {
+            !page.loading
+                && s.open.as_ref().is_some_and(|o| !o.in_list)
+                && s.opened().is_some_and(|n| !same_page(&n.url, &page.url))
+        };
         if self.here(Some(page.tab)).filter(left).is_some() {
             self.settle(Some(page.tab), false);
             out.changed = true;
@@ -607,7 +647,10 @@ impl Notes {
             for set in self.sets.iter_mut().filter(|s| s.tab == link.tab) {
                 set.lit = None;
                 let open = set.open.as_mut();
-                let fresh = open.into_iter().filter_map(|o| { o.at = None; o.new.as_mut() });
+                let fresh = open.into_iter().filter_map(|o| {
+                    o.at = None;
+                    o.new.as_mut()
+                });
                 for note in set.notes.iter_mut().chain(fresh) {
                     note.fresh = 0;
                 }
@@ -712,10 +755,21 @@ impl Notes {
                 let at = numbers::<6>(&event["where"], 1e6);
                 let Some(set) = self.here(Some(page.tab)) else { return };
                 if set.notes.len() >= MAX_NOTES {
-                    out.toast = Some(format!("{MAX_NOTES} comments is the most for one page. Add some to the chat first."));
+                    out.toast =
+                        Some(format!("{MAX_NOTES} comments is the most for one page. Add some to the chat first."));
                     return;
                 }
-                let note = Note { id: new_id, url: page.url.clone(), title: page.title.clone(), mark, text: String::new(), on: true, picture: None, place: Place::Here, fresh };
+                let note = Note {
+                    id: new_id,
+                    url: page.url.clone(),
+                    title: page.title.clone(),
+                    mark,
+                    text: String::new(),
+                    on: true,
+                    picture: None,
+                    place: Place::Here,
+                    fresh,
+                };
                 set.open = Some(Open { id: new_id, new: Some(note), at, in_list: false, redrawn: false });
                 set.list = false;
                 set.lit = None;
@@ -761,7 +815,8 @@ impl Notes {
             }
             Some("press") => {
                 // Pressing the pin of the comment that's open goes back to its words.
-                let open = self.here(Some(page.tab)).and_then(|s| s.open.as_ref()).is_some_and(|o| o.id == id && !o.in_list);
+                let open =
+                    self.here(Some(page.tab)).and_then(|s| s.open.as_ref()).is_some_and(|o| o.id == id && !o.in_list);
                 if open || self.edit(page.tab, id, false) {
                     (out.focus, out.pressed) = (true, true);
                 }
@@ -796,7 +851,8 @@ impl Notes {
                     let name = clean(&about["name"], 80);
                     let words = if name.is_empty() { clean(&about["text"], 80) } else { name };
                     let role = clean(&about["role"], 40);
-                    out.say = Some([words, role].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ")).filter(|s| !s.is_empty());
+                    out.say = Some([words, role].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "))
+                        .filter(|s| !s.is_empty());
                 }
                 Ask::Other => {
                     value(reply)?;
@@ -819,7 +875,9 @@ impl Notes {
                     });
                     match png.filter(|png| png.starts_with(b"\x89PNG\r\n\x1a\n")) {
                         Some(png) => {
-                            if let Some(note) = self.sets.iter_mut().flat_map(|s| s.notes.iter_mut()).find(|n| n.id == id) {
+                            if let Some(note) =
+                                self.sets.iter_mut().flat_map(|s| s.notes.iter_mut()).find(|n| n.id == id)
+                            {
                                 note.picture = Some(Picture(png.into()));
                             }
                             self.poses.pop_front();
@@ -1001,7 +1059,9 @@ fn shot(v: &Value) -> Option<Value> {
     }
     let dpr = v["dpr"].as_f64().filter(|d| d.is_finite()).unwrap_or(1.0).clamp(0.25, 8.0);
     let scale = (PICTURE_EDGE / (w.max(h) * dpr)).min(1.0);
-    Some(json!({ "format": "png", "clip": { "x": x, "y": y, "width": w.min(8000.0), "height": h.min(8000.0), "scale": scale } }))
+    Some(
+        json!({ "format": "png", "clip": { "x": x, "y": y, "width": w.min(8000.0), "height": h.min(8000.0), "scale": scale } }),
+    )
 }
 
 impl Browser {
@@ -1082,7 +1142,17 @@ impl Browser {
         }
         let id = self.notes.id();
         if let Some(set) = self.set_here() {
-            let note = Note { id, url: page.url, title: page.title, mark: Mark::page(), text: String::new(), on: true, picture: None, place: Place::Here, fresh: 0 };
+            let note = Note {
+                id,
+                url: page.url,
+                title: page.title,
+                mark: Mark::page(),
+                text: String::new(),
+                on: true,
+                picture: None,
+                place: Place::Here,
+                fresh: 0,
+            };
             set.open = Some(Open { id, new: Some(note), at: None, in_list: false, redrawn: false });
             set.list = false;
         }
@@ -1101,7 +1171,10 @@ impl Browser {
 
     /// Moves the page's outline by keyboard, or puts a comment on what it's around.
     fn walk(&mut self, ev: &KeyEvent) -> bool {
-        if ev.mods != rune::Mods::default() || !self.notes.ready() || self.set_here().is_none_or(|s| s.tool != Tool::Point) {
+        if ev.mods != rune::Mods::default()
+            || !self.notes.ready()
+            || self.set_here().is_none_or(|s| s.tool != Tool::Point)
+        {
             return false;
         }
         let way = match ev.key {
@@ -1275,11 +1348,15 @@ impl Molly {
             set.adding = true;
             return;
         }
-        let remote = self.active_thread.and_then(|id| self.threads.iter().find(|t| t.id == id)).is_some_and(|t| t.host.is_some());
+        let remote = self
+            .active_thread
+            .and_then(|id| self.threads.iter().find(|t| t.id == id))
+            .is_some_and(|t| t.host.is_some());
         let preparing = self.preparing_attachments.len();
         let mut room = crate::agent::MAX_ATTACHMENTS.saturating_sub(self.composer_files.len() + preparing);
         let (mut kept, mut left_out, mut unsaved, mut added) = (0, 0, 0, 0);
-        let ticked: Vec<Note> = self.browser.notes_here().into_iter().flat_map(|s| s.notes.iter()).filter(|n| n.on).cloned().collect();
+        let ticked: Vec<Note> =
+            self.browser.notes_here().into_iter().flat_map(|s| s.notes.iter()).filter(|n| n.on).cloned().collect();
         let mut gone = Vec::new();
         for note in ticked {
             let mut file = None;
@@ -1318,7 +1395,11 @@ impl Molly {
             set.list = false;
         }
         if kept > 0 {
-            self.notify(format!("A message takes {} files, so {} stayed on the page.", crate::agent::MAX_ATTACHMENTS, count(kept)));
+            self.notify(format!(
+                "A message takes {} files, so {} stayed on the page.",
+                crate::agent::MAX_ATTACHMENTS,
+                count(kept)
+            ));
         } else if left_out > 0 {
             self.notify("This chat runs on another machine, so the comments were added without their pictures.");
         } else if unsaved > 0 {

@@ -44,22 +44,30 @@ struct Press {
 impl Pressed {
     /// The button pressed asks or removes something else from now on, under the same key.
     pub(crate) fn asks_anew(&mut self) {
-        if let Some(press) = &mut self.last { press.on = Some(String::new()); }
+        if let Some(press) = &mut self.last {
+            press.on = Some(String::new());
+        }
     }
 }
 
 /// Closes a menu or dialog for Esc or a press beside it.
 pub(crate) fn dismiss(s: &mut Molly) {
-    if !s.pressed.opened { s.overlay = None; }
+    if !s.pressed.opened {
+        s.overlay = None;
+    }
 }
 
 /// [`dismiss`] for a menu of the chat box.
 pub(crate) fn dismiss_composer_menu(s: &mut Molly) {
-    if !s.pressed.opened { s.close_composer_menu(); }
+    if !s.pressed.opened {
+        s.close_composer_menu();
+    }
 }
 
 /// A window, or what fills one, that hears its presses, with the spot that rests over all in it.
-pub(crate) fn over(s: &Molly, window: El, cx: &Cx<Molly>) -> El { resting(s, window.on_any_press(note), cx) }
+pub(crate) fn over(s: &Molly, window: El, cx: &Cx<Molly>) -> El {
+    resting(s, window.on_any_press(note), cx)
+}
 
 /// [`over`] for a menu that fills a window. `beside` says whether a press this far down is on the
 /// line of the button that opens it, where nothing of the menu ever is.
@@ -74,15 +82,24 @@ pub(crate) fn over_menu(s: &Molly, menu: El, beside: fn(&Molly, f32) -> bool, cx
 fn resting(s: &Molly, window: El, cx: &Cx<Molly>) -> El {
     let rests = s.pressed.last.as_ref().filter(|press| press.rests && press.window.as_deref() == cx.window_key());
     window.children(rests.map(|press| {
-        el().key("second-press").paint_order(crate::shell::LIGHTS).pin(Some(press.x - DRIFT), Some(press.y - DRIFT), None, None)
-            .size(2.0 * DRIFT, 2.0 * DRIFT).a11y_hidden().on_background_press(|_: &mut Molly| {})
+        el().key("second-press")
+            .paint_order(crate::shell::LIGHTS)
+            .pin(Some(press.x - DRIFT), Some(press.y - DRIFT), None, None)
+            .size(2.0 * DRIFT, 2.0 * DRIFT)
+            .a11y_hidden()
+            .on_background_press(|_: &mut Molly| {})
     }))
 }
 
 /// Lies over a menu that took another's place, for as long as a double press takes. Its rows are
 /// where that press was, and a quick tap goes down and up before the second press can be let go.
 pub(crate) fn cover(s: &Molly) -> Option<El> {
-    replaced(s).then(|| el().key("menu-rests").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().on_background_press(|_: &mut Molly| {}))
+    replaced(s).then(|| {
+        el().key("menu-rests")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .a11y_hidden()
+            .on_background_press(|_: &mut Molly| {})
+    })
 }
 
 fn replaced(s: &Molly) -> bool {
@@ -90,7 +107,9 @@ fn replaced(s: &Molly) -> bool {
 }
 
 /// Menus and dialogs hear their own: a window hears none behind them.
-pub(crate) fn note(s: &mut Molly, button: PointerButton, p: PointerEvent, tx: &mut Tx) { hear(s, button, p, false, tx); }
+pub(crate) fn note(s: &mut Molly, button: PointerButton, p: PointerEvent, tx: &mut Tx) {
+    hear(s, button, p, false, tx);
+}
 
 /// [`note`] for a menu, which also closes for the second press of the button that opened it.
 pub(crate) fn note_in_menu(s: &mut Molly, button: PointerButton, p: PointerEvent, tx: &mut Tx) {
@@ -100,19 +119,28 @@ pub(crate) fn note_in_menu(s: &mut Molly, button: PointerButton, p: PointerEvent
 
 /// `beside` a menu, a press closes it, however soon it comes after the one that opened it.
 fn hear(s: &mut Molly, button: PointerButton, p: PointerEvent, beside: bool, tx: &mut Tx) {
-    if button != PointerButton::Primary { return; }
+    if button != PointerButton::Primary {
+        return;
+    }
     let (at, window, x, y) = (tx.clock(), tx.window_key().map(str::to_owned), p.window_x, p.window_y);
-    if let Some(first) = s.pressed.last.as_ref().filter(|last| at < last.at + DOUBLE_PRESS && last.window == window
-        && (x - last.x).abs() <= DRIFT && (y - last.y).abs() <= DRIFT)
-    {
+    if let Some(first) = s.pressed.last.as_ref().filter(|last| {
+        at < last.at + DOUBLE_PRESS
+            && last.window == window
+            && (x - last.x).abs() <= DRIFT
+            && (y - last.y).abs() <= DRIFT
+    }) {
         let closes = beside && first.over.is_none();
         s.pressed.opened = s.overlay.is_some() && first.over != s.overlay && !closes;
         // Nothing can lie over what's in a menu, so there the press itself ends.
-        if s.pressed.opened || first.rests && !closes { return tx.cancel_pointer(); }
+        if s.pressed.opened || first.rests && !closes {
+            return tx.cancel_pointer();
+        }
     }
     s.pressed.last = Some(Press { at, window, x, y, on: None, over: s.overlay, rests: false });
     // The button that opened the menu is under this press again once it has closed.
-    if beside { return; }
+    if beside {
+        return;
+    }
     // The board's own presses open and select as they come.
     look(x, y, tx, |press, now| press.on = now.filter(|on| !on.path().contains(CANVAS)).map(|on| name(&on).to_owned()));
     tx.wake_after_key(WAKE, LOOK);
@@ -120,11 +148,15 @@ fn hear(s: &mut Molly, button: PointerButton, p: PointerEvent, beside: bool, tx:
 
 fn look(x: f32, y: f32, tx: &mut Tx, then: impl FnOnce(&mut Press, Option<Picked>) + 'static) {
     tx.element_at_with(x, y, Pick::new().interactive(true), move |s: &mut Molly, found, _| {
-        if let Some(press) = &mut s.pressed.last { then(press, found); }
+        if let Some(press) = &mut s.pressed.last {
+            then(press, found);
+        }
     });
 }
 
-fn name(on: &Picked) -> &str { on.key().unwrap_or(on.path()) }
+fn name(on: &Picked) -> &str {
+    on.key().unwrap_or(on.path())
+}
 
 /// Rests the spot, or lets it go when it's time. Whether that changed.
 pub(crate) fn tick(s: &mut Molly, tx: &mut Tx) -> bool {
@@ -139,7 +171,9 @@ pub(crate) fn tick(s: &mut Molly, tx: &mut Tx) -> bool {
     if press.rests {
         tx.wake_after_key(WAKE, Duration::from_secs_f64(left));
     } else if press.on.is_some() {
-        look(press.x, press.y, tx, |press, now| press.rests = press.on.as_deref().zip(now.as_ref()).is_some_and(|(on, now)| on != name(now)));
+        look(press.x, press.y, tx, |press, now| {
+            press.rests = press.on.as_deref().zip(now.as_ref()).is_some_and(|(on, now)| on != name(now))
+        });
         tx.wake_after_key(WAKE, LOOK);
     }
     false
@@ -151,31 +185,51 @@ mod tests {
 
     use super::*;
 
-    fn menu(s: &Molly) -> bool { s.overlay.is_some() }
+    fn menu(s: &Molly) -> bool {
+        s.overlay.is_some()
+    }
 
     /// Two switches, one under the menu that covers it and one that stays in sight, and files that
     /// close up when one goes.
     fn view(s: &Molly, cx: &mut Cx<Molly>) -> El {
         let button = |key: String| el().key(key).size(100.0, 40.0).focusable(true);
-        let asks = |key: &str| button(key.into()).on_press(|s: &mut Molly| {
-            if s.composer.text.is_empty() { s.pressed.asks_anew(); }
-            let sign = if s.composer.text.is_empty() { "?" } else { "!" };
-            s.composer.text.push_str(sign);
-        });
-        over(s, col().size(300.0, 300.0)
-            .child(button("under".into()).on_press(|s: &mut Molly| s.settings.design = !s.settings.design))
-            .child(button("stays".into()).on_press(|s: &mut Molly| s.ultracode = !s.ultracode))
-            .child(button("opens".into()).on_press(|s: &mut Molly| s.overlay = Some(Overlay::CommandPalette)))
-            .child(asks("asks"))
-            .children(s.composer_files.iter().map(|f| {
-                let path = f.path.clone();
-                button(format!("remove-{path}")).on_press(move |s: &mut Molly| s.remove_attachment(&path))
-            }))
-            .children(menu(s).then(|| col().key("menu").absolute(0.0, 0.0).modal(true, dismiss).on_any_press(note)
-                .child(button("choice".into()).on_press(|s: &mut Molly| s.overlay = None))
-                .child(asks("asks-in-menu"))
-                .child(if s.overlay == Some(Overlay::MergeMethod) { button("further-choice".into()).on_press(|s: &mut Molly| s.overlay = None) }
-                    else { button("further".into()).on_press(|s: &mut Molly| s.overlay = Some(Overlay::MergeMethod)) }))), cx)
+        let asks = |key: &str| {
+            button(key.into()).on_press(|s: &mut Molly| {
+                if s.composer.text.is_empty() {
+                    s.pressed.asks_anew();
+                }
+                let sign = if s.composer.text.is_empty() { "?" } else { "!" };
+                s.composer.text.push_str(sign);
+            })
+        };
+        over(
+            s,
+            col()
+                .size(300.0, 300.0)
+                .child(button("under".into()).on_press(|s: &mut Molly| s.settings.design = !s.settings.design))
+                .child(button("stays".into()).on_press(|s: &mut Molly| s.ultracode = !s.ultracode))
+                .child(button("opens".into()).on_press(|s: &mut Molly| s.overlay = Some(Overlay::CommandPalette)))
+                .child(asks("asks"))
+                .children(s.composer_files.iter().map(|f| {
+                    let path = f.path.clone();
+                    button(format!("remove-{path}")).on_press(move |s: &mut Molly| s.remove_attachment(&path))
+                }))
+                .children(menu(s).then(|| {
+                    col()
+                        .key("menu")
+                        .absolute(0.0, 0.0)
+                        .modal(true, dismiss)
+                        .on_any_press(note)
+                        .child(button("choice".into()).on_press(|s: &mut Molly| s.overlay = None))
+                        .child(asks("asks-in-menu"))
+                        .child(if s.overlay == Some(Overlay::MergeMethod) {
+                            button("further-choice".into()).on_press(|s: &mut Molly| s.overlay = None)
+                        } else {
+                            button("further".into()).on_press(|s: &mut Molly| s.overlay = Some(Overlay::MergeMethod))
+                        })
+                })),
+            cx,
+        )
     }
 
     fn open() -> Runtime<Molly> {
@@ -199,7 +253,9 @@ mod tests {
     }
 
     fn pass(rt: &mut Runtime<Molly>, time: f64) {
-        for _ in 0..(time * 60.0).round() as usize { rt.frame(1.0 / 60.0); }
+        for _ in 0..(time * 60.0).round() as usize {
+            rt.frame(1.0 / 60.0);
+        }
     }
 
     #[test]
@@ -229,7 +285,9 @@ mod tests {
     fn a_second_press_doesnt_confirm_what_the_first_asked_for() {
         for key in ["asks-in-menu", "asks"] {
             let mut rt = open();
-            if key == "asks" { rt.update(|s, _| s.overlay = None); }
+            if key == "asks" {
+                rt.update(|s, _| s.overlay = None);
+            }
             rt.frame(0.5);
             let at = rt.find(key).unwrap();
             press(&mut rt, at, 0.08);
@@ -283,10 +341,27 @@ mod tests {
         use crate::state::SettingsSection;
         type Page = (fn(&mut Molly), &'static [&'static str]);
         let pages: [Page; 4] = [
-            (|s| { crate::pages::model_scenes::many(s); s.overlay = None; },
-                &["composer-model", "composer-effort", "composer-add", "sidebar-help"]),
-            (|s| { crate::pages::model_scenes::in_chat(s); s.overlay = None; },
-                &["composer-model", "composer-effort", "composer-add", "thread-menu-trigger", "sidebar-chats-sort", "sidebar-add-project"]),
+            (
+                |s| {
+                    crate::pages::model_scenes::many(s);
+                    s.overlay = None;
+                },
+                &["composer-model", "composer-effort", "composer-add", "sidebar-help"],
+            ),
+            (
+                |s| {
+                    crate::pages::model_scenes::in_chat(s);
+                    s.overlay = None;
+                },
+                &[
+                    "composer-model",
+                    "composer-effort",
+                    "composer-add",
+                    "thread-menu-trigger",
+                    "sidebar-chats-sort",
+                    "sidebar-add-project",
+                ],
+            ),
             (|s| s.open_settings(SettingsSection::Chats), &["when-agents-ask"]),
             (|s| s.open_settings(SettingsSection::Appearance), &["interface-scale", "appearance-contrast"]),
         ];

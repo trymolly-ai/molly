@@ -12,8 +12,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use rune::{Align, Anim, Color, El, Key, KeyEvent, LineCap, Live, ScrollSpec, Shape, Side, Spring, TextStyle, Transition, Tx, canvas, canvas_with, col, el, row};
 use crate::streamer::{one_line, text};
+use rune::{
+    Align, Anim, Color, El, Key, KeyEvent, LineCap, Live, ScrollSpec, Shape, Side, Spring, TextStyle, Transition, Tx,
+    canvas, canvas_with, col, el, row,
+};
 use rune_kit::{Kit, RollingText};
 
 mod data;
@@ -121,7 +124,9 @@ impl ContextCard {
     }
 }
 
-fn ring_key(chat: usize) -> String { format!("context-ring-{chat}") }
+fn ring_key(chat: usize) -> String {
+    format!("context-ring-{chat}")
+}
 
 fn reading(t: &Thread) -> Option<Reading> {
     t.usage.as_ref().filter(|u| u.used > 0).map(|u| Reading::new(u, &t.context))
@@ -137,8 +142,12 @@ impl Molly {
     fn context_ring_shown(&self, card: &Card) -> bool {
         let there = match &card.window {
             Some(key) => self.detached.get(key) == Some(&card.chat),
-            None => self.route == Route::Chat && self.overlay.is_none()
-                && (self.active_thread == Some(card.chat) || self.live_tree().is_some_and(|tree| tree.ids().contains(&card.chat))),
+            None => {
+                self.route == Route::Chat
+                    && self.overlay.is_none()
+                    && (self.active_thread == Some(card.chat)
+                        || self.live_tree().is_some_and(|tree| tree.ids().contains(&card.chat)))
+            }
         };
         there && self.threads.iter().any(|t| t.id == card.chat && reading(t).is_some())
     }
@@ -176,7 +185,9 @@ impl Molly {
     fn press_context_ring(&mut self, chat: usize, tx: &mut Tx) {
         match &mut self.context_card.card {
             Some(card) if card.chat == chat && !card.leaving => {
-                if card.pinned { return self.dismiss_context_card(tx); }
+                if card.pinned {
+                    return self.dismiss_context_card(tx);
+                }
                 card.pinned = true;
             }
             _ => self.open_context_card(chat, true, tx),
@@ -186,7 +197,9 @@ impl Molly {
     }
 
     /// Whether the open chat can say what is in its context.
-    pub(crate) fn has_context_card(&self) -> bool { self.route == Route::Chat && !self.board_showing() && self.current_thread().and_then(reading).is_some() }
+    pub(crate) fn has_context_card(&self) -> bool {
+        self.route == Route::Chat && !self.board_showing() && self.current_thread().and_then(reading).is_some()
+    }
 
     /// The card, from ⌘K.
     pub(crate) fn show_context_card(&mut self, tx: &mut Tx) {
@@ -198,13 +211,21 @@ impl Molly {
     fn open_context_card(&mut self, chat: usize, pinned: bool, tx: &mut Tx) {
         let window = self.chat_window(tx.window_key()).map(str::to_owned);
         self.context_card.card = Some(Card {
-            chat, window, pinned,
+            chat,
+            window,
+            pinned,
             // With Reduce Motion there is nothing to grow from.
             shown: self.reduced_motion_seen.get(),
             fresh: true,
-            on_ring: !pinned, on_card: false, hot: None, compacting: false,
+            on_ring: !pinned,
+            on_card: false,
+            hot: None,
+            compacting: false,
             running: self.turn_running(chat),
-            leaving: false, gone_at: None, right: None, seen: None,
+            leaving: false,
+            gone_at: None,
+            right: None,
+            seen: None,
         });
         self.ask_context(chat);
         tx.read_layout(ring_key(chat), move |s: &mut Molly, rect, _| {
@@ -271,7 +292,9 @@ impl Molly {
                         tx.animated();
                     }
                     card.seen = now;
-                    if ended { self.ask_context(chat); }
+                    if ended {
+                        self.ask_context(chat);
+                    }
                 }
             }
         }
@@ -284,7 +307,9 @@ impl Molly {
     fn context_card_key(&mut self, ev: &KeyEvent) -> bool {
         let Some(card) = &mut self.context_card.card else { return false };
         let parts = self.threads.iter().find(|t| t.id == card.chat).and_then(reading).map_or(0, |r| r.parts.len());
-        if parts == 0 || ev.mods.cmd || ev.mods.ctrl || ev.mods.alt { return false; }
+        if parts == 0 || ev.mods.cmd || ev.mods.ctrl || ev.mods.alt {
+            return false;
+        }
         card.hot = Some(match (&ev.key, card.hot) {
             (Key::Down, None) => 0,
             (Key::Down, Some(i)) => (i + 1).min(parts - 1),
@@ -310,72 +335,139 @@ fn numbered(s: &Molly, r: &Reading, window: Option<&str>) -> bool {
 /// The ring in a chat's header, once there is something to think about: a chat with room to spare
 /// has its card in ⌘K. `window` is the chat window it's in, if not the main one.
 pub fn ring_button(s: &Molly, t: &Thread, window: Option<&str>, k: &Kit, mc: &MollyColors) -> Option<El> {
-    let r = reading(t).filter(|r| r.share() >= COMPACT_FROM || s.context_card.card.as_ref().is_some_and(|c| c.chat == t.id))?;
+    let r = reading(t)
+        .filter(|r| r.share() >= COMPACT_FROM || s.context_card.card.as_ref().is_some_and(|c| c.chat == t.id))?;
     let ink = theme::context_ink(mc);
     let still = k.motion.control == Spring::NONE;
     let (id, near) = (t.id, r.near());
-    let card = s.context_card.card.as_ref()
+    let card = s
+        .context_card
+        .card
+        .as_ref()
         .filter(|c| c.chat == id && c.window.as_deref() == s.chat_window(window) && s.context_ring_shown(c));
     let said = if r.size > 0 {
         format!("Context: {} used, {} of {} tokens", r.label(), amount(r.used), amount(r.size))
     } else {
         format!("Context: {} tokens used", amount(r.used))
     };
-    let number = RollingText::new(format!("context-share-{id}"), r.label()).font(number_type(PILL_NUMBER, 20.0))
-        .color(if near { ink.warn } else { mc.text_muted }).trailing().duration(0.36).reduced_motion(still).build(k);
-    let face = row().gap(PILL_GAP).center_y().a11y_hidden()
+    let number = RollingText::new(format!("context-share-{id}"), r.label())
+        .font(number_type(PILL_NUMBER, 20.0))
+        .color(if near { ink.warn } else { mc.text_muted })
+        .trailing()
+        .duration(0.36)
+        .reduced_motion(still)
+        .build(k);
+    let face = row()
+        .gap(PILL_GAP)
+        .center_y()
+        .a11y_hidden()
         // The card draws both while it's here, from this exact spot.
-        .opacity(if card.is_some() { 0.0 } else { 1.0 }).opacity_motion(Anim::INSTANT)
+        .opacity(if card.is_some() { 0.0 } else { 1.0 })
+        .opacity_motion(Anim::INSTANT)
         .children(numbered(s, &r, window).then_some(number))
-        .children((r.size > 0).then(|| el().size(PILL_RING, PILL_RING)
-            .child(ring(s, id, &r, &ink, still, |_| 1.0).absolute(0.0, 0.0).origin(0.0, 0.0).scale(PILL_RING / FACE))));
-    Some(row().key(ring_key(id)).role("button").label(said).expanded(card.is_some_and(|c| !c.leaving))
-        .focusable(true).press_on_return().h(PILL).px(PILL_PAD).center_y().shrink_by(0.0).radius(theme::RADIUS_ROW)
-        .hover(mc.hover).press(mc.press)
-        .hover_delays(REST, GRACE)
-        .on_hover_change(move |s: &mut Molly, inside, tx| s.context_ring_hover(id, inside, tx))
-        .on_press_tx(move |s: &mut Molly, tx| s.press_context_ring(id, tx))
-        .child(face))
+        .children((r.size > 0).then(|| {
+            el().size(PILL_RING, PILL_RING).child(
+                ring(s, id, &r, &ink, still, |_| 1.0).absolute(0.0, 0.0).origin(0.0, 0.0).scale(PILL_RING / FACE),
+            )
+        }));
+    Some(
+        row()
+            .key(ring_key(id))
+            .role("button")
+            .label(said)
+            .expanded(card.is_some_and(|c| !c.leaving))
+            .focusable(true)
+            .press_on_return()
+            .h(PILL)
+            .px(PILL_PAD)
+            .center_y()
+            .shrink_by(0.0)
+            .radius(theme::RADIUS_ROW)
+            .hover(mc.hover)
+            .press(mc.press)
+            .hover_delays(REST, GRACE)
+            .on_hover_change(move |s: &mut Molly, inside, tx| s.context_ring_hover(id, inside, tx))
+            .on_press_tx(move |s: &mut Molly, tx| s.press_context_ring(id, tx))
+            .child(face),
+    )
 }
 
 /// The open card, for the root of the window it's in: the header clips what it holds.
 pub fn layer(s: &Molly, window: Option<&str>, (w, h): (f32, f32), zoom: f32, k: &Kit, mc: &MollyColors) -> Option<El> {
     let card = s.context_card.card.as_ref()?;
-    if card.window.as_deref() != s.chat_window(window) || !s.context_ring_shown(card) { return None; }
+    if card.window.as_deref() != s.chat_window(window) || !s.context_ring_shown(card) {
+        return None;
+    }
     let t = s.threads.iter().find(|t| t.id == card.chat)?;
     let r = reading(t)?;
     let still = k.motion.control == Spring::NONE;
     let look = Look { s, t, r: &r, card, k, mc, ink: theme::context_ink(mc), still };
-    let spring = if still { Spring::NONE } else if card.shown { GROW } else { SHRINK };
+    let spring = if still {
+        Spring::NONE
+    } else if card.shown {
+        GROW
+    } else {
+        SHRINK
+    };
     let width = WIDTH.min(w - 2.0 * theme::GUTTER);
     // Where the ring is nearer the window's left edge than the card is wide, the card sits right
     // of it, and shrinks back to where the ring really is.
     let shift = card.right.map_or(0.0, |right| (theme::GUTTER + width - right / zoom).max(0.0));
     let sized = |e: El| if card.shown { e.w(width) } else { e.w(PILL_W).h(PILL) };
-    let surface = el().key("context-card-surface").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(theme::RADIUS_OVERLAY).fill(mc.popover_bg).border(1.0, mc.card_edge)
-        .box_shadow(mc.elevation.modal_contact).box_shadow(mc.elevation.modal_ambient)
+    let surface = el()
+        .key("context-card-surface")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(theme::RADIUS_OVERLAY)
+        .fill(mc.popover_bg)
+        .border(1.0, mc.card_edge)
+        .box_shadow(mc.elevation.modal_contact)
+        .box_shadow(mc.elevation.modal_ambient)
         .opacity(if card.shown { 1.0 } else { 0.0 })
         // Solid as soon as it moves; on the way back it goes last.
         .opacity_motion(look.anim(Spring::new(0.09, 0.0), if card.shown { 0.0 } else { 0.09 }));
     let chat = card.chat;
-    let mut box_ = sized(col().key(CARD)).items_end().mr(if card.shown { 0.0 } else { shift })
+    let mut box_ = sized(col().key(CARD))
+        .items_end()
+        .mr(if card.shown { 0.0 } else { shift })
         // The part the keys are on is lit; the whole card needs no outline.
-        .role("dialog").label("Context").focusable(true).no_focus_ring().focus_return(ring_key(chat)).hit()
+        .role("dialog")
+        .label("Context")
+        .focusable(true)
+        .no_focus_ring()
+        .focus_return(ring_key(chat))
+        .hit()
         .hover_delays(Duration::ZERO, GRACE)
         .on_hover_change(|s: &mut Molly, inside, tx| s.context_card_hover(inside, tx))
-        .on_press(|s: &mut Molly| if let Some(card) = &mut s.context_card.card { card.pinned = !card.leaving })
+        .on_press(|s: &mut Molly| {
+            if let Some(card) = &mut s.context_card.card {
+                card.pinned = !card.leaving
+            }
+        })
         .on_key(|s: &mut Molly, ev, _| s.context_card_key(ev))
         .child(surface)
-        .child(sized(col().key("context-card-clip")).items_end().clip_rounded(theme::RADIUS_OVERLAY)
-            .child(look.body(width, h)));
+        .child(
+            sized(col().key("context-card-clip"))
+                .items_end()
+                .clip_rounded(theme::RADIUS_OVERLAY)
+                .child(look.body(width, h)),
+        );
     if card.shown {
-        box_ = box_.on_escape(|s: &mut Molly, tx| s.dismiss_context_card(tx))
-            .on_any_press(|s: &mut Molly, _, p, tx| if crate::shell::outside(&p) { s.close_context_card(tx) });
+        box_ =
+            box_.on_escape(|s: &mut Molly, tx| s.dismiss_context_card(tx)).on_any_press(|s: &mut Molly, _, p, tx| {
+                if crate::shell::outside(&p) {
+                    s.close_context_card(tx)
+                }
+            });
     }
     // It takes the ring's place in one frame and gives it back in one.
-    let frame = col().key("context-card-frame").w(width).items_end().motion(spring).transition(Transition::none())
-        .anchored(ring_key(chat), Side::Bottom, Align::End, -PILL).child(box_);
+    let frame = col()
+        .key("context-card-frame")
+        .w(width)
+        .items_end()
+        .motion(spring)
+        .transition(Transition::none())
+        .anchored(ring_key(chat), Side::Bottom, Align::End, -PILL)
+        .child(box_);
     // Once it's open, parts that arrive come in on their own.
     Some(if card.shown && !still { frame } else { frame.instant_entrances() })
 }
@@ -394,20 +486,33 @@ fn ring(s: &Molly, chat: usize, r: &Reading, ink: &ContextInk, still: bool, lit:
     let arc = |i: usize, key: String, from: f32, to: f32, color: Color, lit: f32| {
         let at = s.context_card.arc(chat, i, [from / around, to / around]);
         let cut = |shifted: bool| {
-            let arc = canvas(circle(Color { a: 1.0, ..color }, shifted)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+            let arc =
+                canvas(circle(Color { a: 1.0, ..color }, shifted)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
             if still { arc.live_trim(&at) } else { arc.live_trim(at.smooth(SETTLE)) }
         };
-        el().key(key).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(cut(false)).child(cut(true))
-            .opacity(color.a * lit).opacity_motion(if still { Spring::NONE } else { DIM })
+        el().key(key)
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .child(cut(false))
+            .child(cut(true))
+            .opacity(color.a * lit)
+            .opacity_motion(if still { Spring::NONE } else { DIM })
     };
     let pieces = pieces(&lengths, r.size as f64, line, GAP);
     let end = pieces.last().map_or(0.0, |p| p.to);
     let mut ring = el().size(FACE, FACE).shrink_by(0.0);
     if end + GAP < line {
-        ring = ring.child(arc(0, "context-arc-free".into(), end + GAP, line, if r.near() { ink.warn_track } else { ink.track }, 1.0));
+        ring = ring.child(arc(
+            0,
+            "context-arc-free".into(),
+            end + GAP,
+            line,
+            if r.near() { ink.warn_track } else { ink.track },
+            1.0,
+        ));
     }
     for (i, p) in pieces.iter().enumerate() {
-        ring = ring.child(arc(i + 2, format!("context-arc-{i}"), p.from, p.to, piece_color(p, &lengths, r, ink), lit(p)));
+        ring =
+            ring.child(arc(i + 2, format!("context-arc-{i}"), p.from, p.to, piece_color(p, &lengths, r, ink), lit(p)));
     }
     if let Some((p, long)) = newest(&pieces, r, line) {
         ring = ring.child(arc(1, "context-arc-new".into(), p.to - long, p.to, ink.newest, lit(p)));
@@ -417,7 +522,9 @@ fn ring(s: &Molly, chat: usize, r: &Reading, ink: &ContextInk, still: bool, lit:
 
 /// A whole turn from the top, for `live_trim` to cut. Each straight step has soft ends, which show
 /// as hairlines across the stroke; a second circle with its joints `shifted` half a step covers them.
-fn circle(color: Color, shifted: bool) -> Shape { turn(FACE, STROKE, color, shifted) }
+fn circle(color: Color, shifted: bool) -> Shape {
+    turn(FACE, STROKE, color, shifted)
+}
 
 pub(crate) fn turn(across: f32, stroke: f32, color: Color, shifted: bool) -> Shape {
     const STEPS: usize = 48;
@@ -450,7 +557,9 @@ fn lit(p: &Piece, hot: Option<usize>, r: &Reading) -> f32 {
 /// The piece the newest tokens are at the end of, and how much of it they are. Parts that say how
 /// a request was read already set the new ones apart.
 fn newest<'a>(pieces: &'a [Piece], r: &Reading, line: f32) -> Option<(&'a Piece, f32)> {
-    if r.added == 0 || r.since > 0 || r.parts.last().is_some_and(|part| !part.goes) { return None; }
+    if r.added == 0 || r.since > 0 || r.parts.last().is_some_and(|part| !part.goes) {
+        return None;
+    }
     let p = pieces.last()?;
     let long = (r.added as f64 / r.size.max(r.used) as f64) as f32 * line;
     (long >= 1.0).then_some((p, long.min(p.to - p.from)))
@@ -481,8 +590,12 @@ impl Look<'_> {
             self.anim(Spring::new(0.13, 0.0), 0.0)
         };
         let gone = if self.card.shown { 0.0 } else { 1.0 };
-        e.opacity(1.0 - gone).opacity_motion(anim).blur(5.0 * gone).blur_motion(anim)
-            .transition(Transition::blur(5.0).combined(Transition::opacity())).enter_delay(0.016 * step as f32)
+        e.opacity(1.0 - gone)
+            .opacity_motion(anim)
+            .blur(5.0 * gone)
+            .blur_motion(anim)
+            .transition(Transition::blur(5.0).combined(Transition::opacity()))
+            .enter_delay(0.016 * step as f32)
     }
 
     fn body(&self, width: f32, window_h: f32) -> El {
@@ -495,7 +608,10 @@ impl Look<'_> {
         let lines = r.parts.len() + usize::from(cost.is_some());
         if lines > 0 {
             let most = r.parts.iter().map(|p| p.tokens).max().unwrap_or(1).max(1);
-            let mut list = col().key("context-card-parts").w_full().px(INSET)
+            let mut list = col()
+                .key("context-card-parts")
+                .w_full()
+                .px(INSET)
                 .children(r.parts.iter().enumerate().map(|(i, p)| self.veil(i + 2, self.part(i, p, most))))
                 .children(cost);
             // The smallest window, zoomed in, can't hold every row.
@@ -514,45 +630,95 @@ impl Look<'_> {
     /// about beside them.
     fn head(&self) -> El {
         let (k, r, shown) = (self.k, self.r, self.card.shown);
-        let spring = if self.still { Spring::NONE } else if shown { GROW } else { SHRINK };
+        let spring = if self.still {
+            Spring::NONE
+        } else if shown {
+            GROW
+        } else {
+            SHRINK
+        };
         // The model is what sets the size, and its name says whose it is.
         let running = self.s.thread_running(self.t);
         let model = running.split_once(" · ").map_or(running.as_str(), |(_, model)| model).to_owned();
-        let about = self.veil(0, col().grow(1.0).min_w(0.0)
-            .child(text("Context").font(k.ty.ui_medium).color(self.mc.text).h(NUMBER_LINE))
-            .child(one_line(model).font(k.ty.small).color(self.mc.text_muted)));
+        let about = self.veil(
+            0,
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text("Context").font(k.ty.ui_medium).color(self.mc.text).h(NUMBER_LINE))
+                .child(one_line(model).font(k.ty.small).color(self.mc.text_muted)),
+        );
         // How far the middle of each lies from the card's corner, at both sizes.
         let sized = r.size > 0;
         let past = |ring: f32, gap: f32, pad: f32| if sized { pad + ring + gap } else { pad };
-        let number = RollingText::new("context-card-share", r.label()).font(number_type(NUMBER, NUMBER_LINE))
-            .color(if r.near() { self.ink.warn } else if shown { self.mc.text } else { self.mc.text_muted })
-            .trailing().duration(0.36).reduced_motion(self.still).build(k);
-        let number = el().key("context-card-number").child(number).origin(1.0, 0.5)
-            .scale(if shown { 1.0 } else { PILL_NUMBER / NUMBER }).scale_motion(spring)
-            .opacity(if shown || numbered(self.s, r, self.card.window.as_deref()) { 1.0 } else { 0.0 }).opacity_motion(spring)
+        let number = RollingText::new("context-card-share", r.label())
+            .font(number_type(NUMBER, NUMBER_LINE))
+            .color(if r.near() {
+                self.ink.warn
+            } else if shown {
+                self.mc.text
+            } else {
+                self.mc.text_muted
+            })
+            .trailing()
+            .duration(0.36)
+            .reduced_motion(self.still)
+            .build(k);
+        let number = el()
+            .key("context-card-number")
+            .child(number)
+            .origin(1.0, 0.5)
+            .scale(if shown { 1.0 } else { PILL_NUMBER / NUMBER })
+            .scale_motion(spring)
+            .opacity(if shown || numbered(self.s, r, self.card.window.as_deref()) { 1.0 } else { 0.0 })
+            .opacity_motion(spring)
             .offset(
                 if shown { 0.0 } else { past(FACE, NUMBER_GAP, PAD) - past(PILL_RING, PILL_GAP, PILL_PAD) },
                 if shown { 0.0 } else { PILL / 2.0 - TOP - NUMBER_LINE / 2.0 },
-            ).offset_motion(spring);
+            )
+            .offset_motion(spring);
         let of = if sized { format!("{} of {}", amount(r.used), amount(r.size)) } else { "tokens used".to_owned() };
-        let figures = col().items_end().shrink_by(0.0).child(number)
+        let figures = col()
+            .items_end()
+            .shrink_by(0.0)
+            .child(number)
             .child(self.veil(0, text(of).font(k.ty.small).color(self.mc.text_muted)));
-        let ring = sized.then(|| ring(self.s, self.t.id, r, &self.ink, self.still, |p| if self.goes(p) { DIMMED } else { lit(p, self.pointed(), r) }).key("context-card-ring")
-            .scale(if shown { 1.0 } else { PILL_RING / FACE }).scale_motion(spring)
+        let ring = sized.then(|| {
+            ring(self.s, self.t.id, r, &self.ink, self.still, |p| {
+                if self.goes(p) { DIMMED } else { lit(p, self.pointed(), r) }
+            })
+            .key("context-card-ring")
+            .scale(if shown { 1.0 } else { PILL_RING / FACE })
+            .scale_motion(spring)
             .offset(
                 if shown { 0.0 } else { PAD + FACE / 2.0 - PILL_PAD - PILL_RING / 2.0 },
                 if shown { 0.0 } else { PILL / 2.0 - TOP - FACE / 2.0 },
-            ).offset_motion(spring));
+            )
+            .offset_motion(spring)
+        });
         let chat = self.t.id;
         // Where the header's ring is under it, so clicking again puts the card away.
-        let face = row().key("context-card-face").pt(TOP).pr(PAD).gap(NUMBER_GAP).shrink_by(0.0)
+        let face = row()
+            .key("context-card-face")
+            .pt(TOP)
+            .pr(PAD)
+            .gap(NUMBER_GAP)
+            .shrink_by(0.0)
             .on_press_tx(move |s: &mut Molly, tx| s.press_context_ring(chat, tx))
-            .child(figures).children(ring);
-        row().w_full().h(TOP + FACE).pl(PAD).child(row().grow(1.0).min_w(0.0).pt(TOP).pr(NUMBER_GAP).child(about)).child(face)
+            .child(figures)
+            .children(ring);
+        row()
+            .w_full()
+            .h(TOP + FACE)
+            .pl(PAD)
+            .child(row().grow(1.0).min_w(0.0).pt(TOP).pr(NUMBER_GAP).child(about))
+            .child(face)
     }
 
     /// The part that stands out: the one pointed at.
-    fn pointed(&self) -> Option<usize> { self.card.hot.filter(|i| *i < self.r.parts.len()) }
+    fn pointed(&self) -> Option<usize> {
+        self.card.hot.filter(|i| *i < self.r.parts.len())
+    }
 
     /// The pointer is on Compact, and this is what it would replace.
     fn goes(&self, p: &Piece) -> bool {
@@ -569,20 +735,37 @@ impl Look<'_> {
         let settle = if self.still { Spring::NONE } else { SETTLE };
         let mut bar = row().key("context-card-bar").w(line).h(BAR).clip_rounded(BAR / 2.0).a11y_hidden();
         // The box's spring is for the box; what's in the bar moves when the numbers do.
-        if self.card.seen.is_some() && self.card.shown { bar = bar.motion(settle); }
+        if self.card.seen.is_some() && self.card.shown {
+            bar = bar.motion(settle);
+        }
         for (i, p) in pieces.iter().enumerate() {
             let goes = self.goes(p);
             let color = piece_color(p, &lengths, r, ink);
-            let mut piece = block(format!("context-bar-{i}")).w(p.to - p.from).ml(if i == 0 { 0.0 } else { GAP })
-                .clip_soft(0.0).opacity(lit(p, hot, r)).opacity_motion(if self.still { Spring::NONE } else { DIM });
-            piece = piece.child(el().key("fill").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(1.5).fill(color)
-                .opacity(if goes { 0.3 } else { 1.0 }).opacity_motion(self.anim(DIM, 0.0))
-                .children(tip.filter(|(last, _)| *last == p).map(|(_, long)| {
-                    el().key("new").pin(None, Some(0.0), Some(0.0), Some(0.0)).w(long).radius(1.5).fill(ink.newest)
-                })));
+            let mut piece = block(format!("context-bar-{i}"))
+                .w(p.to - p.from)
+                .ml(if i == 0 { 0.0 } else { GAP })
+                .clip_soft(0.0)
+                .opacity(lit(p, hot, r))
+                .opacity_motion(if self.still { Spring::NONE } else { DIM });
+            piece = piece.child(
+                el().key("fill")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .radius(1.5)
+                    .fill(color)
+                    .opacity(if goes { 0.3 } else { 1.0 })
+                    .opacity_motion(self.anim(DIM, 0.0))
+                    .children(tip.filter(|(last, _)| *last == p).map(|(_, long)| {
+                        el().key("new").pin(None, Some(0.0), Some(0.0), Some(0.0)).w(long).radius(1.5).fill(ink.newest)
+                    })),
+            );
             if r.parts.last().is_some_and(|part| part.goes) {
-                piece = piece.child(hatch(color).key("hatch").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .opacity(if goes { 1.0 } else { 0.0 }).opacity_motion(self.anim(DIM, 0.0)));
+                piece = piece.child(
+                    hatch(color)
+                        .key("hatch")
+                        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .opacity(if goes { 1.0 } else { 0.0 })
+                        .opacity_motion(self.anim(DIM, 0.0)),
+                );
             }
             bar = bar.child(piece);
         }
@@ -604,29 +787,62 @@ impl Look<'_> {
         let color = self.ink.part(i, self.r.parts.len());
         let on = hot == Some(i);
         let goes = self.card.compacting && p.goes;
-        let mut line = row().key(format!("context-part-{i}")).w_full().h(ROW).px(theme::GUTTER).gap(theme::GUTTER).center_y()
-            .radius(theme::RADIUS_ROW).shrink_by(0.0).fill(if on { mc.hover } else { mc.transparent })
-            .role("listitem").label(crate::streamer::plain(&format!("{}, about {} tokens", p.name, amount(p.tokens))))
+        let mut line = row()
+            .key(format!("context-part-{i}"))
+            .w_full()
+            .h(ROW)
+            .px(theme::GUTTER)
+            .gap(theme::GUTTER)
+            .center_y()
+            .radius(theme::RADIUS_ROW)
+            .shrink_by(0.0)
+            .fill(if on { mc.hover } else { mc.transparent })
+            .role("listitem")
+            .label(crate::streamer::plain(&format!("{}, about {} tokens", p.name, amount(p.tokens))))
             .on_hover_change(move |s: &mut Molly, inside, _| {
                 if let Some(card) = &mut s.context_card.card {
-                    if inside { card.hot = Some(i) } else if card.hot == Some(i) { card.hot = None }
+                    if inside {
+                        card.hot = Some(i)
+                    } else if card.hot == Some(i) {
+                        card.hot = None
+                    }
                 }
             });
         if let Some(note) = &p.note {
             line = line.help(crate::streamer::plain(note)).help_side(Side::Left);
         }
-        let share = row().w(52.0).h(3.0).radius(theme::RADIUS_FULL).fill(self.ink.track).shrink_by(0.0).clip_rounded(1.5)
+        let share = row()
+            .w(52.0)
+            .h(3.0)
+            .radius(theme::RADIUS_FULL)
+            .fill(self.ink.track)
+            .shrink_by(0.0)
+            .clip_rounded(1.5)
             .child(el().h_full().radius(1.5).fill(color).w((p.tokens as f64 / most as f64 * 52.0).max(1.5) as f32));
-        line.child(row().w_full().gap(theme::GUTTER).center_y().a11y_hidden()
-            .opacity(if goes || hot.is_some() && !on { 0.42 } else { 1.0 }).opacity_motion(self.anim(DIM, 0.0))
-            .child(el().size(8.0, 8.0).radius(2.5).fill(color).shrink_by(0.0))
-            .child(one_line(p.name.clone()).font(k.ty.ui).color(mc.text).grow(1.0).min_w(0.0))
-            .child(share)
-            .child(text(amount(p.tokens)).font(k.ty.small).color(mc.text_muted).align(Align::End).w(36.0)))
+        line.child(
+            row()
+                .w_full()
+                .gap(theme::GUTTER)
+                .center_y()
+                .a11y_hidden()
+                .opacity(if goes || hot.is_some() && !on { 0.42 } else { 1.0 })
+                .opacity_motion(self.anim(DIM, 0.0))
+                .child(el().size(8.0, 8.0).radius(2.5).fill(color).shrink_by(0.0))
+                .child(one_line(p.name.clone()).font(k.ty.ui).color(mc.text).grow(1.0).min_w(0.0))
+                .child(share)
+                .child(text(amount(p.tokens)).font(k.ty.small).color(mc.text_muted).align(Align::End).w(36.0)),
+        )
     }
 
     fn cost(&self, cost: &(f64, String)) -> El {
-        row().key("context-card-cost").w_full().h(ROW).px(theme::GUTTER).gap(theme::GUTTER).center_y().shrink_by(0.0)
+        row()
+            .key("context-card-cost")
+            .w_full()
+            .h(ROW)
+            .px(theme::GUTTER)
+            .gap(theme::GUTTER)
+            .center_y()
+            .shrink_by(0.0)
             .child(text("Cost so far").font(self.k.ty.ui).color(self.mc.text).grow(1.0))
             .child(text(money(cost)).font(self.k.ty.small).color(self.mc.text_muted))
     }
@@ -635,35 +851,60 @@ impl Look<'_> {
         let (k, mc, r) = (self.k, self.mc, self.r);
         let (first, second) = self.outlook();
         let offered = self.s.offers_compact(self.t, r);
-        let mut words = col().grow(1.0).min_w(0.0)
-            .child(one_line(first).font(k.ty.ui).color(if r.near() { self.ink.warn } else { mc.text }));
+        let mut words = col().grow(1.0).min_w(0.0).child(one_line(first).font(k.ty.ui).color(if r.near() {
+            self.ink.warn
+        } else {
+            mc.text
+        }));
         if let Some(second) = second {
             let asked = offered && self.card.compacting;
-            let line = |key: &'static str, words: String, on: bool| one_line(words).key(key).font(k.ty.small).color(mc.text_muted)
-                .pin(Some(0.0), Some(0.0), Some(0.0), None).opacity(if on { 1.0 } else { 0.0 }).opacity_motion(self.anim(DIM, 0.0));
+            let line = |key: &'static str, words: String, on: bool| {
+                one_line(words)
+                    .key(key)
+                    .font(k.ty.small)
+                    .color(mc.text_muted)
+                    .pin(Some(0.0), Some(0.0), Some(0.0), None)
+                    .opacity(if on { 1.0 } else { 0.0 })
+                    .opacity_motion(self.anim(DIM, 0.0))
+            };
             let mut lines = el().key("context-card-pace").w_full().h(16.0).child(line("outlook", second, !asked));
             if offered {
                 lines = lines.child(line("compact", "Summarizes the messages".into(), asked).a11y_hidden());
             }
             words = words.child(match r.pace {
-                Some(pace) => lines.help(format!("Your last turns here added about {} each", amount(pace))).help_side(Side::Left),
+                Some(pace) => {
+                    lines.help(format!("Your last turns here added about {} each", amount(pace))).help_side(Side::Left)
+                }
                 None => lines,
             });
         }
         let chat = self.t.id;
         let compact = offered.then(|| {
             crate::overlays::dialogs::quiet_labeled("context-card-compact", "Compact", k, mc, move |s| {
-                if let Some(card) = &mut s.context_card.card { card.compacting = false; }
+                if let Some(card) = &mut s.context_card.card {
+                    card.compacting = false;
+                }
                 s.compact_thread(chat);
             })
             .label("Compact conversation")
             .shrink_by(0.0)
-            .on_hover_change(|s: &mut Molly, inside, _| if let Some(card) = &mut s.context_card.card { card.compacting = inside })
+            .on_hover_change(|s: &mut Molly, inside, _| {
+                if let Some(card) = &mut s.context_card.card {
+                    card.compacting = inside
+                }
+            })
         });
-        row().key("context-card-foot").w_full().min_h(FOOT).px(PAD).gap(theme::GUTTER).center_y()
+        row()
+            .key("context-card-foot")
+            .w_full()
+            .min_h(FOOT)
+            .px(PAD)
+            .gap(theme::GUTTER)
+            .center_y()
             .mt(if r.parts.is_empty() && r.cost.is_none() { 14.0 } else { theme::GUTTER })
             .border_sides([1.0, 0.0, 0.0, 0.0], mc.card_edge)
-            .child(words).children(compact)
+            .child(words)
+            .children(compact)
     }
 
     /// What's left, and what that's worth in this chat.
@@ -676,20 +917,27 @@ impl Look<'_> {
             return (format!("{} doesn’t say how much fits", crate::agent::provider_name(&self.t.provider)), None);
         }
         let left = r.left();
-        let more = r.messages().filter(|n| *n > 0).map(|n| format!("about {n} message{}", if n == 1 { "" } else { "s" }));
+        let more =
+            r.messages().filter(|n| *n > 0).map(|n| format!("about {n} message{}", if n == 1 { "" } else { "s" }));
         if left == 0 {
-            return (if r.compacts_at.is_some() { "Compacts with the next message" } else { "The context is full" }.into(), None);
+            return (
+                if r.compacts_at.is_some() { "Compacts with the next message" } else { "The context is full" }.into(),
+                None,
+            );
         }
         let room = match r.compacts_at {
             Some(_) => format!("{} until it compacts", amount(left)),
             None => format!("{} left", amount(left)),
         };
         if r.near() {
-            return ("Nearing the limit".into(), Some(match (more, r.compacts_at) {
-                (Some(more), Some(_)) => format!("Compacts in {more}"),
-                (Some(more), None) => format!("{room}, {more}"),
-                (None, _) => room,
-            }));
+            return (
+                "Nearing the limit".into(),
+                Some(match (more, r.compacts_at) {
+                    (Some(more), Some(_)) => format!("Compacts in {more}"),
+                    (Some(more), None) => format!("{room}, {more}"),
+                    (None, _) => room,
+                }),
+            );
         }
         (room, more.map(|more| format!("A{} at this pace", &more[1..])))
     }
@@ -761,12 +1009,24 @@ pub mod scenes {
     }
 
     pub fn total_only(t: &mut Thread) {
-        fill(t, "opencode", Usage { used: 148_200, size: 256_000, cost: Some((0.42, "USD".into())) }, None, &[6_100, 9_300, 7_700]);
+        fill(
+            t,
+            "opencode",
+            Usage { used: 148_200, size: 256_000, cost: Some((0.42, "USD".into())) },
+            None,
+            &[6_100, 9_300, 7_700],
+        );
     }
 
     pub fn near_limit(t: &mut Thread) {
         let parts = claude_parts(123_800, 200_000);
-        fill(t, "claude", Usage { used: 161_000, size: 200_000, cost: None }, parts, &[2_100, 900, 1_600, 1_200, 2_000]);
+        fill(
+            t,
+            "claude",
+            Usage { used: 161_000, size: 200_000, cost: None },
+            parts,
+            &[2_100, 900, 1_600, 1_200, 2_000],
+        );
     }
 
     pub fn just_started(t: &mut Thread) {

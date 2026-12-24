@@ -29,10 +29,17 @@ pub(crate) struct Found {
 /// cards whose names nearly say it.
 pub(crate) fn search(s: &Molly, query: &str) -> (Vec<Found>, usize) {
     let needle = query.trim().to_lowercase();
-    if needle.is_empty() { return Default::default(); }
+    if needle.is_empty() {
+        return Default::default();
+    }
     let here = s.board_key();
-    let mut boards: Vec<_> = s.threads.iter().filter(|t| !t.archived).map(|t| (Some(t.id), t.title.as_str(), t.updated_at, &t.board))
-        .chain([(None, "New chat", u64::MAX, &s.new_board)]).collect();
+    let mut boards: Vec<_> = s
+        .threads
+        .iter()
+        .filter(|t| !t.archived)
+        .map(|t| (Some(t.id), t.title.as_str(), t.updated_at, &t.board))
+        .chain([(None, "New chat", u64::MAX, &s.new_board)])
+        .collect();
     boards.sort_by_key(|(key, _, at, _)| (*key != here, Reverse(*at)));
     let mut found = Vec::new();
     for &(board, chat, _, on) in &boards {
@@ -54,7 +61,18 @@ pub(crate) fn search(s: &Molly, query: &str) -> (Vec<Found>, usize) {
                 let Some((glyph, kind, _)) = about(s, c) else { continue };
                 let title = cards::title(s, c);
                 if wanted.nearly(&title, "") {
-                    found.push((board != here, false, Found { board, card: c.id, glyph, place: format!("{kind} · {chat}"), excerpt: title, nearly: true }));
+                    found.push((
+                        board != here,
+                        false,
+                        Found {
+                            board,
+                            card: c.id,
+                            glyph,
+                            place: format!("{kind} · {chat}"),
+                            excerpt: title,
+                            nearly: true,
+                        },
+                    ));
                 }
             }
         }
@@ -83,13 +101,19 @@ pub(crate) fn open(s: &mut Molly, key: BoardKey, card: CardId) {
         Some(id) => {
             s.open_chat(id);
             // Chats side by side leave no room for a board.
-            for other in s.split_chats().unwrap_or_default() { if other != id { s.close_pane(other); } }
+            for other in s.split_chats().unwrap_or_default() {
+                if other != id {
+                    s.close_pane(other);
+                }
+            }
         }
         None if s.board_key().is_some() || s.route != crate::state::Route::Chat => s.start_new_chat(),
         None => s.overlay = None,
     }
     s.show_board(true);
-    if !s.board_showing() { return; }
+    if !s.board_showing() {
+        return;
+    }
     cards::finish_editing(s, key);
     let ui = s.boards.entry(key).or_default();
     ui.let_go();
@@ -111,7 +135,9 @@ mod tests {
 
     const AT: [f32; 4] = [0.0, 0.0, 240.0, 44.0];
 
-    fn note(said: &str, x: f32) -> (Kind, [f32; 4]) { (Kind::note(said), [x, 0.0, 240.0, 44.0]) }
+    fn note(said: &str, x: f32) -> (Kind, [f32; 4]) {
+        (Kind::note(said), [x, 0.0, 240.0, 44.0])
+    }
 
     fn found(rt: &Runtime<Molly>, query: &str) -> Vec<(String, String)> {
         search(&rt.state, query).0.into_iter().map(|f| (f.place, f.excerpt)).collect()
@@ -121,7 +147,10 @@ mod tests {
     fn seek(rt: &mut Runtime<Molly>, query: &str) {
         rt.update(|s, _| s.open_palette());
         settle(rt);
-        rt.update(|s, _| { s.palette_query = rune::TextEdit::new(query); s.search_messages(); });
+        rt.update(|s, _| {
+            s.palette_query = rune::TextEdit::new(query);
+            s.search_messages();
+        });
         settle(rt);
         press(rt, Key::Enter, Mods::default());
         settle(rt);
@@ -129,19 +158,33 @@ mod tests {
 
     #[test]
     fn every_board_is_searched_the_open_one_first_and_names_before_the_rest() {
-        let mut rt = with(vec![note("Trip to Lisbon\n- Book **the** flights\n- [ ] Ask Ana about the car", 0.0), (Kind::Group { title: "Lisbon ideas".into() }, [0.0, 200.0, 300.0, 200.0])]);
+        let mut rt = with(vec![
+            note("Trip to Lisbon\n- Book **the** flights\n- [ ] Ask Ana about the car", 0.0),
+            (Kind::Group { title: "Lisbon ideas".into() }, [0.0, 200.0, 300.0, 200.0]),
+        ]);
         rt.update(|s, _| {
             s.threads[1].board.add(Kind::note("Ana's birthday"), AT, Author::Agent).unwrap();
             s.new_board.add(Kind::note("Call Ana"), AT, Author::You).unwrap();
         });
         let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
-        assert_eq!(found(&rt, "ANA"), [
-            pair("Trip to Lisbon · Launch", "Ask Ana about the car"),
-            pair("Note · New chat", "Call Ana"),
-            pair("Note · Release notes", "Ana's birthday"),
-        ], "the board that's open first");
-        assert_eq!(found(&rt, "book the flights"), [pair("Trip to Lisbon · Launch", "Book the flights")], "marks don't get in the way");
-        assert_eq!(found(&rt, "lisbon"), [pair("Note · Launch", "Trip to Lisbon"), pair("Group · Launch", "Lisbon ideas")]);
+        assert_eq!(
+            found(&rt, "ANA"),
+            [
+                pair("Trip to Lisbon · Launch", "Ask Ana about the car"),
+                pair("Note · New chat", "Call Ana"),
+                pair("Note · Release notes", "Ana's birthday"),
+            ],
+            "the board that's open first"
+        );
+        assert_eq!(
+            found(&rt, "book the flights"),
+            [pair("Trip to Lisbon · Launch", "Book the flights")],
+            "marks don't get in the way"
+        );
+        assert_eq!(
+            found(&rt, "lisbon"),
+            [pair("Note · Launch", "Trip to Lisbon"), pair("Group · Launch", "Lisbon ideas")]
+        );
         assert_eq!(found(&rt, "birthdya"), [pair("Note · Release notes", "Ana's birthday")], "a slip of the keyboard");
         assert!(found(&rt, " ").is_empty() && found(&rt, "porto").is_empty());
         rt.update(|s, _| s.threads[1].archived = true);
@@ -160,7 +203,10 @@ mod tests {
         seek(&mut rt, "far away");
         assert_eq!((rt.state.active_thread, rt.state.board_showing(), rt.state.overlay), (Some(2), true, None));
         let seen = ui(&rt).seen();
-        assert!(crate::board::model::overlaps(seen, [4000.0, 3000.0, 240.0, 44.0]) && ui(&rt).zoom.scale() == 1.0, "{seen:?}");
+        assert!(
+            crate::board::model::overlaps(seen, [4000.0, 3000.0, 240.0, 44.0]) && ui(&rt).zoom.scale() == 1.0,
+            "{seen:?}"
+        );
         assert_eq!(ui(&rt).selected, [2].into());
         press(&mut rt, Key::Enter, Mods::default());
         settle(&mut rt);
@@ -170,7 +216,10 @@ mod tests {
         press(&mut rt, Key::Text("!".into()), Mods::default());
         seek(&mut rt, "near");
         assert_eq!(ui(&rt).selected, [1].into());
-        assert!(ui(&rt).editing.is_none() && matches!(&rt.state.threads[1].board.get(2).unwrap().kind, Kind::Note { text, .. } if text == "Far away!"));
+        assert!(
+            ui(&rt).editing.is_none()
+                && matches!(&rt.state.threads[1].board.get(2).unwrap().kind, Kind::Note { text, .. } if text == "Far away!")
+        );
         assert!(crate::board::model::overlaps(ui(&rt).seen(), AT));
     }
 
@@ -193,7 +242,8 @@ mod tests {
         let mut rt = with(vec![note("Here", 0.0)]);
         rt.update(|s, _| {
             let b = &mut s.threads[1].board;
-            b.add(Kind::note((1..200).map(|n| format!("- Thing {n}")).collect::<Vec<_>>().join("\n")), AT, Author::You).unwrap();
+            b.add(Kind::note((1..200).map(|n| format!("- Thing {n}")).collect::<Vec<_>>().join("\n")), AT, Author::You)
+                .unwrap();
             b.tidy();
         });
         seek(&mut rt, "thing 150");
@@ -217,7 +267,11 @@ mod tests {
     #[test]
     fn a_note_thats_gone_opens_nothing() {
         let mut rt = with(vec![note("Here", 0.0)]);
-        rt.update(|s, _| { s.open_palette(); s.palette_query = rune::TextEdit::new("here"); s.search_messages(); });
+        rt.update(|s, _| {
+            s.open_palette();
+            s.palette_query = rune::TextEdit::new("here");
+            s.search_messages();
+        });
         rt.update(|s, _| s.threads[0].board.cards.clear());
         settle(&mut rt);
         press(&mut rt, Key::Enter, Mods::default());

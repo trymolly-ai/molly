@@ -18,7 +18,9 @@ use std::path::{Path, PathBuf};
 
 use self::adding::Allow;
 use crate::state::{Molly, Toast};
-use crate::thread::{Checkpoint, Item, NoticeAction, Prompt, Thread, Touched, title_from_prompt, with_context, with_pictures};
+use crate::thread::{
+    Checkpoint, Item, NoticeAction, Prompt, Thread, Touched, title_from_prompt, with_context, with_pictures,
+};
 
 pub(crate) mod adding;
 pub(crate) mod cut_off;
@@ -37,12 +39,21 @@ enum CheckpointFailureChoice {
 fn discard_checkpoint_user_message(t: &mut Thread, prompt: &Prompt, notice: usize) {
     let before = &t.items[..notice];
     let item = match prompt.checkpoint_message {
-        Some(ordinal) => before.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { .. }))
-            .nth(ordinal).map(|(index, _)| index),
-        None if prompt.workflow => t.workflow.as_ref().map(|w| w.start).filter(|&index|
-            matches!(before.get(index), Some(Item::User { text, .. }) if *text == prompt.text)),
-        None => before.iter().rposition(|item| matches!(item, Item::User { text, attachments, context, .. }
-            if with_pictures(attachments, context) == prompt.files && with_context(text, context) == prompt.text)),
+        Some(ordinal) => before
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| matches!(item, Item::User { .. }))
+            .nth(ordinal)
+            .map(|(index, _)| index),
+        None if prompt.workflow => t
+            .workflow
+            .as_ref()
+            .map(|w| w.start)
+            .filter(|&index| matches!(before.get(index), Some(Item::User { text, .. }) if *text == prompt.text)),
+        None => before.iter().rposition(|item| {
+            matches!(item, Item::User { text, attachments, context, .. }
+            if with_pictures(attachments, context) == prompt.files && with_context(text, context) == prompt.text)
+        }),
     };
     let Some(index) = item else {
         t.notice("Message discarded. It wasn’t sent.", false);
@@ -52,7 +63,9 @@ fn discard_checkpoint_user_message(t: &mut Thread, prompt: &Prompt, notice: usiz
     let is_other_message = |p: &Prompt| p.checkpoint_message != Some(ordinal) && p.provider_message != Some(ordinal);
     t.held.retain(is_other_message);
     t.queued.retain(is_other_message);
-    if t.items[index + 1..].iter().take_while(|item| !matches!(item, Item::User { .. }))
+    if t.items[index + 1..]
+        .iter()
+        .take_while(|item| !matches!(item, Item::User { .. }))
         .any(|item| matches!(item, Item::Assistant { .. } | Item::Thought { .. } | Item::Tool { .. }))
     {
         t.notice("Retry discarded. The original message was kept.", false);
@@ -74,8 +87,12 @@ fn discard_checkpoint_user_message(t: &mut Thread, prompt: &Prompt, notice: usiz
         match item {
             Item::User { .. } => newer += 1,
             Item::Notice { action, .. } => match action {
-                Some(NoticeAction::ProviderUnavailable { newer_messages }) if *newer_messages > newer => *newer_messages -= 1,
-                Some(NoticeAction::ProviderUnavailable { newer_messages }) if *newer_messages == newer => *action = None,
+                Some(NoticeAction::ProviderUnavailable { newer_messages }) if *newer_messages > newer => {
+                    *newer_messages -= 1
+                }
+                Some(NoticeAction::ProviderUnavailable { newer_messages }) if *newer_messages == newer => {
+                    *action = None
+                }
                 Some(NoticeAction::SendAgain) if newer == 0 => *action = None,
                 _ => {}
             },
@@ -83,10 +100,15 @@ fn discard_checkpoint_user_message(t: &mut Thread, prompt: &Prompt, notice: usiz
         }
     }
     if retitle {
-        t.title = title_from_prompt(t.items.iter().find_map(|item| match item {
-            Item::User { text, .. } => Some(text.as_str()),
-            _ => None,
-        }).unwrap_or_default());
+        t.title = title_from_prompt(
+            t.items
+                .iter()
+                .find_map(|item| match item {
+                    Item::User { text, .. } => Some(text.as_str()),
+                    _ => None,
+                })
+                .unwrap_or_default(),
+        );
     }
     t.touch();
 }
@@ -124,7 +146,8 @@ pub struct Checkpoints {
 
 impl Checkpoints {
     pub(crate) fn notice_removed(&mut self, thread_id: usize, index: usize) {
-        self.tried = std::mem::take(&mut self.tried).into_iter()
+        self.tried = std::mem::take(&mut self.tried)
+            .into_iter()
             .map(|(id, item)| (id, item - usize::from(id == thread_id && item > index)))
             .collect();
     }
@@ -163,26 +186,42 @@ fn git_with(dir: &Path, args: &[&str], index: Option<&Path>, input: Option<&[u8]
 }
 
 /// Runs git; returns whether it succeeded, its output and its first error line.
-fn run_git(dir: &Path, args: &[&str], index: Option<&Path>, input: Option<&[u8]>) -> Result<(bool, String, String), String> {
+fn run_git(
+    dir: &Path,
+    args: &[&str],
+    index: Option<&Path>,
+    input: Option<&[u8]>,
+) -> Result<(bool, String, String), String> {
     let mut cmd = git_in(dir, args, index);
     // Writing every file of a large project takes a while, and stopping there leaves half.
-    let limit = if args.first() == Some(&"checkout-index") { crate::git_process::COPY_LIMIT } else { crate::git_process::TIMEOUT };
+    let limit = if args.first() == Some(&"checkout-index") {
+        crate::git_process::COPY_LIMIT
+    } else {
+        crate::git_process::TIMEOUT
+    };
     let (deadline, began) = (std::time::Instant::now() + limit, std::time::SystemTime::now());
     let run = |cmd: &mut std::process::Command| crate::git_process::run_until(cmd, input, None, deadline);
     let out = match index {
         Some(index) if args.first() != Some(&"checkout-index") => over_again(index, || run(&mut cmd))?,
         _ => run(&mut cmd)?,
     };
-    if index.is_none() && crate::git_process::crashed(out.status) { crate::git_process::unlock(dir, began); }
+    if index.is_none() && crate::git_process::crashed(out.status) {
+        crate::git_process::unlock(dir, began);
+    }
     Ok(said(&out))
 }
 
 /// Git that reads files into an `index` of Molly's own, which can start over when it crashed on
 /// one that was being written. The crash leaves the index locked.
-fn over_again(index: &Path, mut run: impl FnMut() -> Result<std::process::Output, String>) -> Result<std::process::Output, String> {
+fn over_again(
+    index: &Path,
+    mut run: impl FnMut() -> Result<std::process::Output, String>,
+) -> Result<std::process::Output, String> {
     let mut out = run()?;
     for _ in 1..crate::git_process::TRIES {
-        if !crate::git_process::crashed(out.status) { break; }
+        if !crate::git_process::crashed(out.status) {
+            break;
+        }
         let _ = std::fs::remove_file(index_lock(index));
         out = run()?;
     }
@@ -257,10 +296,13 @@ impl TempIndex {
             let real = Path::new(dir).join(crate::agent::git_path_line(&real));
             match File::open(&real) {
                 Ok(mut source) => {
-                    let (mtime, len) = source.metadata().and_then(|m| Ok((m.modified()?, m.len()))).map_err(|e| e.to_string())?;
+                    let (mtime, len) =
+                        source.metadata().and_then(|m| Ok((m.modified()?, m.len()))).map_err(|e| e.to_string())?;
                     idx.real = Some((mtime, len));
                     let mut copy = File::create(&idx.path).map_err(|e| e.to_string())?;
-                    io::copy(&mut source, &mut copy).and_then(|_| copy.set_modified(mtime)).map_err(|e| e.to_string())?;
+                    io::copy(&mut source, &mut copy)
+                        .and_then(|_| copy.set_modified(mtime))
+                        .map_err(|e| e.to_string())?;
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.to_string()),
@@ -297,7 +339,12 @@ fn within(path: &str, folder: &str) -> bool {
 /// whether there were any.
 fn add_unborn(dir: &str, index: &Path) -> Result<bool, String> {
     let top = toplevel(dir)?;
-    let new = git_with(Path::new(dir), &["ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", "."], Some(index), None)?;
+    let new = git_with(
+        Path::new(dir),
+        &["ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", "."],
+        Some(index),
+        None,
+    )?;
     let mut any = false;
     // Only a repository is listed as a folder.
     for path in new.split('\0').filter_map(|p| p.strip_suffix('/')) {
@@ -319,11 +366,18 @@ fn write_tree(dir: &str, keep: &[String], allow: &Allow) -> Result<String, Strin
     if !keep.is_empty() {
         let top = toplevel(dir)?;
         let staged = git_with(&top, &["ls-files", "--stage", "-z"], Some(&idx.path), None)?;
-        let nested: Vec<&str> = staged.split('\0').filter(|e| e.starts_with("160000 ")).filter_map(|e| Some(e.split_once('\t')?.1)).collect();
+        let nested: Vec<&str> = staged
+            .split('\0')
+            .filter(|e| e.starts_with("160000 "))
+            .filter_map(|e| Some(e.split_once('\t')?.1))
+            .collect();
         // Git refuses the whole list over one path in a nested repository or behind a link.
         // A restore writes to neither.
-        let behind_link = |p: &str| Path::new(p).ancestors().skip(1).any(|a| a != Path::new("") && top.join(a).is_symlink());
-        let kept: Vec<&str> = keep.iter().map(String::as_str)
+        let behind_link =
+            |p: &str| Path::new(p).ancestors().skip(1).any(|a| a != Path::new("") && top.join(a).is_symlink());
+        let kept: Vec<&str> = keep
+            .iter()
+            .map(String::as_str)
             .filter(|p| top.join(p).symlink_metadata().is_ok_and(|m| !m.is_dir()))
             .filter(|p| !nested.iter().any(|n| within(p, n)) && !behind_link(p))
             .collect();
@@ -367,16 +421,24 @@ pub fn snapshot(dir: &str, prefix: &str, allow: &Allow) -> Result<String, String
 fn capture_checkpoint(dir: &str, prefix: &str, allow: &Allow) -> Result<Option<String>, String> {
     match snapshot(dir, prefix, allow) {
         Ok(commit) => Ok(Some(commit)),
-        Err(e) if e.starts_with("fatal: not a git repository (or any of the parent directories): .git")
-            && Path::new(dir).ancestors().all(|p| matches!(
-                p.join(".git").symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound
-            )) => Ok(None),
+        Err(e)
+            if e.starts_with("fatal: not a git repository (or any of the parent directories): .git")
+                && Path::new(dir).ancestors().all(|p| {
+                    matches!(
+                        p.join(".git").symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound
+                    )
+                }) =>
+        {
+            Ok(None)
+        }
         Err(e) => Err(e),
     }
 }
 
 fn exists(dir: &str, commit: &str) -> Result<(), String> {
-    git(dir, &["cat-file", "-e", &format!("{commit}^{{commit}}")]).map(|_| ()).map_err(|_| "The checkpoint is gone.".to_owned())
+    git(dir, &["cat-file", "-e", &format!("{commit}^{{commit}}")])
+        .map(|_| ())
+        .map_err(|_| "The checkpoint is gone.".to_owned())
 }
 
 /// A file longer than this isn't compared.
@@ -386,15 +448,23 @@ const COMPARED: u64 = 1024 * 1024;
 /// checkpoint doesn't have the file (a new or an ignored one), or it isn't plain text.
 fn compare_file(dir: &str, commit: &str, path: &Path) -> Option<crate::thread::FileDiff> {
     let within = path.strip_prefix(dir).ok()?;
-    if within.components().any(|c| !matches!(c, std::path::Component::Normal(_))) || std::fs::metadata(path).ok()?.len() > COMPARED { return None; }
+    if within.components().any(|c| !matches!(c, std::path::Component::Normal(_)))
+        || std::fs::metadata(path).ok()?.len() > COMPARED
+    {
+        return None;
+    }
     let name = within.to_str()?;
     let name = if cfg!(windows) { name.replace('\\', "/") } else { name.to_owned() };
     let before = format!("{commit}:./{name}");
-    if git(dir, &["cat-file", "-s", &before]).ok()?.trim().parse::<u64>().ok()? > COMPARED { return None; }
+    if git(dir, &["cat-file", "-s", &before]).ok()?.trim().parse::<u64>().ok()? > COMPARED {
+        return None;
+    }
     let old = git(dir, &["cat-file", "blob", &before]).ok()?;
     let new = std::fs::read_to_string(path).ok()?;
     // Git LFS keeps a note in the file's place.
-    if old.contains(['\0', '\u{fffd}']) || new.contains('\0') || old.starts_with("version https://git-lfs") { return None; }
+    if old.contains(['\0', '\u{fffd}']) || new.contains('\0') || old.starts_with("version https://git-lfs") {
+        return None;
+    }
     let diff = crate::agent::diff::file_diff(&name, &old, &new);
     (diff.stats() != (0, 0)).then_some(diff)
 }
@@ -406,15 +476,39 @@ const TOUCHED: usize = 100;
 fn touched_since(dir: &str, commit: &str) -> Result<(u64, Vec<Touched>), String> {
     let saved = git(dir, &["show", "-s", "--format=%ct", commit])?.trim().parse().map_err(|_| "no time")?;
     let now = write_tree(dir, &[], &Allow::short())?;
-    let out = git(dir, &["diff", "--relative", "--raw", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "-z", commit, &now, "--", "."])?;
+    let out = git(
+        dir,
+        &[
+            "diff",
+            "--relative",
+            "--raw",
+            "--numstat",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=none",
+            "-z",
+            commit,
+            &now,
+            "--",
+            ".",
+        ],
+    )?;
     let mut files: Vec<Touched> = Vec::new();
     let mut parts = out.split('\0').filter(|p| !p.is_empty());
     while let Some(part) = parts.next() {
         // First `:<mode> <mode> <id> <id> <status>` and the path of each, then `<added>\t<removed>\t<path>`.
         if let Some(entry) = part.strip_prefix(':') {
             let Some(path) = parts.next() else { break };
-            if entry.split(' ').take(2).any(|mode| mode == "160000") { continue; }
-            files.push(Touched { path: path.to_owned(), lines: None, new: entry.ends_with('A'), gone: entry.ends_with('D') });
+            if entry.split(' ').take(2).any(|mode| mode == "160000") {
+                continue;
+            }
+            files.push(Touched {
+                path: path.to_owned(),
+                lines: None,
+                new: entry.ends_with('A'),
+                gone: entry.ends_with('D'),
+            });
         } else if let [added, removed, path] = part.splitn(3, '\t').collect::<Vec<_>>()[..]
             && let Some(file) = files.iter_mut().find(|f| f.path == path)
         {
@@ -425,7 +519,11 @@ fn touched_since(dir: &str, commit: &str) -> Result<(u64, Vec<Touched>), String>
 }
 
 /// The branch, and what changed in the folder since `commit`, as diff files.
-pub(crate) fn read_turn(dir: &str, commit: &str, deadline: std::time::Instant) -> Result<(String, crate::patch_preview::Preview), String> {
+pub(crate) fn read_turn(
+    dir: &str,
+    commit: &str,
+    deadline: std::time::Instant,
+) -> Result<(String, crate::patch_preview::Preview), String> {
     let branch = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"]).map(|b| b.trim().to_owned()).unwrap_or_default();
     let now = write_tree(dir, &[], &Allow::short())?;
     let preview = crate::patch_preview::tracked(dir, &[commit, &now], &["."], deadline)?;
@@ -436,7 +534,10 @@ pub(crate) fn read_turn(dir: &str, commit: &str, deadline: std::time::Instant) -
 /// repository root, whatever the user's `diff.relative`), then the nested repositories that
 /// differ. Files in or in place of one of those aren't listed: neither side has all of them.
 fn compare(dir: &str, from: &str, to: &str) -> Result<(Vec<(bool, String)>, Vec<String>), String> {
-    let out = git(dir, &["diff", "--no-relative", "--raw", "--ignore-submodules=none", "--no-renames", "-z", from, to, "--", "."])?;
+    let out = git(
+        dir,
+        &["diff", "--no-relative", "--raw", "--ignore-submodules=none", "--no-renames", "-z", from, to, "--", "."],
+    )?;
     let mut parts = out.split('\0').filter(|p| !p.is_empty());
     let (mut files, mut nested) = (Vec::new(), Vec::new());
     // `:<mode> <mode> <id> <id> <status>`, then the path.
@@ -457,16 +558,28 @@ fn changed(dir: &str, from: &str, to: &str) -> Result<Vec<(bool, String)>, Strin
 
 /// What a restore says about the nested repositories it left alone.
 fn left_alone(top: &Path, nested: &[String]) -> Option<String> {
-    let (here, gone): (Vec<&str>, Vec<&str>) = nested.iter().map(String::as_str).partition(|n| top.join(n).join(".git").exists());
+    let (here, gone): (Vec<&str>, Vec<&str>) =
+        nested.iter().map(String::as_str).partition(|n| top.join(n).join(".git").exists());
     let say = |paths: &[&str], one: &str, many: &str| match paths {
         [] => None,
         [path] => Some(format!("{path} {one}")),
         [path, rest @ ..] => Some(format!("{path} and {} more {many}", rest.len())),
     };
     let said: Vec<String> = [
-        say(&here, "is its own Git repository, so it was left as it is.", "are their own Git repositories, so they were left as they are."),
-        say(&gone, "was its own Git repository, so there’s no copy of its files to restore.", "were their own Git repositories, so there’s no copy of their files to restore."),
-    ].into_iter().flatten().collect();
+        say(
+            &here,
+            "is its own Git repository, so it was left as it is.",
+            "are their own Git repositories, so they were left as they are.",
+        ),
+        say(
+            &gone,
+            "was its own Git repository, so there’s no copy of its files to restore.",
+            "were their own Git repositories, so there’s no copy of their files to restore.",
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     (!said.is_empty()).then(|| said.join(" "))
 }
 
@@ -494,9 +607,15 @@ fn apply(dir: &str, source: &str, changes: &[(bool, String)]) -> Result<(), Stri
         }
     }
     // What's still in a file's place has no copy (ignored files, say), and git would delete it.
-    let blocked = |p: &str| top.join(p).symlink_metadata().is_ok_and(|m| m.is_dir())
-        || Path::new(p).ancestors().skip(1).any(|a| a != Path::new("") && top.join(a).symlink_metadata().is_ok_and(|m| !m.is_dir()));
-    let (blocked, wanted): (Vec<&str>, Vec<&str>) = changes.iter().filter(|(gone, _)| !gone).map(|(_, p)| p.as_str()).partition(|p| blocked(p));
+    let blocked = |p: &str| {
+        top.join(p).symlink_metadata().is_ok_and(|m| m.is_dir())
+            || Path::new(p)
+                .ancestors()
+                .skip(1)
+                .any(|a| a != Path::new("") && top.join(a).symlink_metadata().is_ok_and(|m| !m.is_dir()))
+    };
+    let (blocked, wanted): (Vec<&str>, Vec<&str>) =
+        changes.iter().filter(|(gone, _)| !gone).map(|(_, p)| p.as_str()).partition(|p| blocked(p));
     if !wanted.is_empty() {
         let idx = TempIndex::new(None)?;
         git_with(&top, &["read-tree", source], Some(&idx.path), None)?;
@@ -516,11 +635,19 @@ pub fn restore(dir: &str, prefix: &str, target: &str) -> Result<Option<Restored>
     let (changes, nested) = compare(dir, &now, target)?;
     let nested = left_alone(&toplevel(dir)?, &nested);
     if changes.is_empty() {
-        return Ok(nested.map(|n| Restored { before: String::new(), expect: String::new(), paths: Vec::new(), nested: Some(n), error: None }));
+        return Ok(nested.map(|n| Restored {
+            before: String::new(),
+            expect: String::new(),
+            paths: Vec::new(),
+            nested: Some(n),
+            error: None,
+        }));
     }
     let before = save(dir, prefix, &now)?;
     let paths: Vec<String> = changes.iter().map(|(_, p)| p.clone()).collect();
-    if !discard::still(dir, &now, &paths)? { return Err(WRITING.to_owned()); }
+    if !discard::still(dir, &now, &paths)? {
+        return Err(WRITING.to_owned());
+    }
     git(dir, &["update-ref", &cut_off::mark(prefix), &before])?;
     let done = finish(dir, &before, target, &changes, paths, nested);
     let _ = git(dir, &["update-ref", "-d", &cut_off::mark(prefix)]);
@@ -531,7 +658,14 @@ pub fn restore(dir: &str, prefix: &str, target: &str) -> Result<Option<Restored>
 const WRITING: &str = "Its files are being changed right now.";
 
 /// Writes `changes` from `target`, and says how `paths` differ from `before` after that.
-fn finish(dir: &str, before: &str, target: &str, changes: &[(bool, String)], paths: Vec<String>, nested: Option<String>) -> Result<Restored, String> {
+fn finish(
+    dir: &str,
+    before: &str,
+    target: &str,
+    changes: &[(bool, String)],
+    paths: Vec<String>,
+    nested: Option<String>,
+) -> Result<Restored, String> {
     let mut error = apply(dir, target, changes).err();
     let recorded = |e| {
         let why = error.as_deref().unwrap_or("Couldn’t verify the restore.");
@@ -541,8 +675,12 @@ fn finish(dir: &str, before: &str, target: &str, changes: &[(bool, String)], pat
     let intended: HashSet<&str> = paths.iter().map(String::as_str).collect();
     let mismatch = error.is_none()
         && changed(dir, &expect, target).map_err(recorded)?.iter().any(|(_, p)| intended.contains(p.as_str()));
-    let paths = changed(dir, before, &expect).map_err(recorded)?.into_iter()
-        .map(|(_, p)| p).filter(|p| intended.contains(p.as_str())).collect();
+    let paths = changed(dir, before, &expect)
+        .map_err(recorded)?
+        .into_iter()
+        .map(|(_, p)| p)
+        .filter(|p| intended.contains(p.as_str()))
+        .collect();
     if mismatch {
         error = Some("Some files still differ from the checkpoint.".to_owned());
     }
@@ -554,7 +692,9 @@ fn undo(dir: &str, prefix: &str, before: &str, expect: &str, paths: &[String]) -
     exists(dir, before)?;
     let now = write_tree(dir, paths, &Allow::default())?;
     let ours: HashSet<&str> = paths.iter().map(String::as_str).collect();
-    let only = |list: Vec<(bool, String)>| -> Vec<(bool, String)> { list.into_iter().filter(|(_, p)| ours.contains(p.as_str())).collect() };
+    let only = |list: Vec<(bool, String)>| -> Vec<(bool, String)> {
+        list.into_iter().filter(|(_, p)| ours.contains(p.as_str())).collect()
+    };
     if !only(changed(dir, &now, expect)?).is_empty() {
         return Err("Its files changed since then.".to_owned());
     }
@@ -615,7 +755,11 @@ impl Molly {
             || "local".to_owned(),
             |s| {
                 // FNV-1a: stable across runs and Rust versions.
-                let h = s.root().to_string_lossy().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+                let h = s
+                    .root()
+                    .to_string_lossy()
+                    .bytes()
+                    .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
                 format!("{:08x}", h as u32)
             },
         );
@@ -626,7 +770,9 @@ impl Molly {
     /// outside any project, or when that folder is gone. A worktree chat never falls back to
     /// its project folder.
     pub fn chat_folder(&self, thread_id: usize) -> Option<String> {
-        if self.chat_away(Some(thread_id)).is_some() { return None; }
+        if self.chat_away(Some(thread_id)).is_some() {
+            return None;
+        }
         let t = self.threads.iter().find(|t| t.id == thread_id)?;
         let dir = if t.worktree_branch.is_some() {
             t.cwd.clone()
@@ -672,7 +818,9 @@ impl Molly {
         let Some((item, _)) = item else {
             return Some(prompt);
         };
-        if matches!(&t.items[item], Item::User { checkpoint: Some(_), .. }) || self.checkpoints.tried.contains(&(thread_id, item)) {
+        if matches!(&t.items[item], Item::User { checkpoint: Some(_), .. })
+            || self.checkpoints.tried.contains(&(thread_id, item))
+        {
             return Some(prompt);
         }
         let mut generation = 0;
@@ -696,8 +844,18 @@ impl Molly {
 
     /// The checkpoint is saved (or the folder isn't a repository): record it on the message and
     /// send what waited, unless Stop cancelled the turn meanwhile (`generation` is behind).
-    fn checkpoint_ready(&mut self, thread_id: usize, item: usize, generation: u64, dir: String, prefix: String, commit: Result<Option<String>, String>) {
-        if commit.as_ref().is_err_and(|e| e == crate::git_process::TOO_LONG) { self.checkpoints.too_large.insert(dir.clone()); }
+    fn checkpoint_ready(
+        &mut self,
+        thread_id: usize,
+        item: usize,
+        generation: u64,
+        dir: String,
+        prefix: String,
+        commit: Result<Option<String>, String>,
+    ) {
+        if commit.as_ref().is_err_and(|e| e == crate::git_process::TOO_LONG) {
+            self.checkpoints.too_large.insert(dir.clone());
+        }
         let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) else {
             // The chat was deleted meanwhile: its checkpoint goes too.
             if let Ok(Some(c)) = commit {
@@ -715,7 +873,9 @@ impl Molly {
                     t.touch();
                 }
             }
-            Ok(None) => { self.checkpoints.tried.insert((thread_id, item)); }
+            Ok(None) => {
+                self.checkpoints.tried.insert((thread_id, item));
+            }
             Err(e) => {
                 self.checkpoint_failed(thread_id, generation, e);
                 return;
@@ -731,7 +891,9 @@ impl Molly {
 
     /// Stop, while a turn waits for its checkpoint.
     pub(crate) fn stop_saving(&mut self, thread_id: usize) {
-        if let Some(cancel) = self.checkpoints.saving.remove(&thread_id) { cancel.cancel(); }
+        if let Some(cancel) = self.checkpoints.saving.remove(&thread_id) {
+            cancel.cancel();
+        }
     }
 
     fn checkpoint_failed(&mut self, thread_id: usize, generation: u64, error: String) {
@@ -769,11 +931,14 @@ impl Molly {
         let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id && !t.archived && !t.held.is_empty()) else {
             return;
         };
-        let Some(Item::Notice { action: action @ Some(NoticeAction::CheckpointFailed), .. }) = t.items.get_mut(notice) else {
+        let Some(Item::Notice { action: action @ Some(NoticeAction::CheckpointFailed), .. }) = t.items.get_mut(notice)
+        else {
             return;
         };
         *action = None;
-        if matches!(choice, CheckpointFailureChoice::Retry) { self.checkpoints.too_large.clear(); }
+        if matches!(choice, CheckpointFailureChoice::Retry) {
+            self.checkpoints.too_large.clear();
+        }
         match choice {
             CheckpointFailureChoice::Discard => {
                 let discarded = t.held.remove(0);
@@ -801,22 +966,35 @@ impl Molly {
         if t.archived {
             if !t.held.is_empty() {
                 t.held.clear();
-                t.push(Item::Notice { text: "Not sent because the chat was archived.".into(), error: false, action: Some(NoticeAction::SendAgain) });
+                t.push(Item::Notice {
+                    text: "Not sent because the chat was archived.".into(),
+                    error: false,
+                    action: Some(NoticeAction::SendAgain),
+                });
             }
             return;
         }
-        if t.worktree_pending && t.host.is_none() && t.delegated_from.is_none()
-            && !t.held.is_empty() && !t.waiting_for_folder() && !t.waiting_for_checkpoint()
+        if t.worktree_pending
+            && t.host.is_none()
+            && t.delegated_from.is_none()
+            && !t.held.is_empty()
+            && !t.waiting_for_folder()
+            && !t.waiting_for_checkpoint()
         {
             self.begin_worktree(thread_id);
             return;
         }
         for _ in 0..t.held.len() {
-            let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id
-                && !t.held.is_empty() && t.preparing.is_none() && !t.waiting_for_checkpoint()) else { break };
+            let Some(t) = self.threads.iter_mut().find(|t| {
+                t.id == thread_id && !t.held.is_empty() && t.preparing.is_none() && !t.waiting_for_checkpoint()
+            }) else {
+                break;
+            };
             let prompt = t.held.remove(0);
             self.dispatch_turn(thread_id, prompt);
-            if self.store.as_ref().is_some_and(|store| store.failed) { break; }
+            if self.store.as_ref().is_some_and(|store| store.failed) {
+                break;
+            }
         }
     }
 
@@ -825,28 +1003,46 @@ impl Molly {
     pub(crate) fn tell_touched(&mut self, thread_id: usize) {
         let Some(dir) = self.chat_folder(thread_id) else { return };
         let Some(t) = self.threads.iter().find(|t| t.id == thread_id && t.host.is_none()) else { return };
-        let Some(Item::User { checkpoint: Some(cp), .. }) = t.items.iter().rev().find(|i| matches!(i, Item::User { .. })) else { return };
-        if cp.dir != dir || !crate::pages::changed::ran_commands(t) { return; }
+        let Some(Item::User { checkpoint: Some(cp), .. }) =
+            t.items.iter().rev().find(|i| matches!(i, Item::User { .. }))
+        else {
+            return;
+        };
+        if cp.dir != dir || !crate::pages::changed::ran_commands(t) {
+            return;
+        }
         let mut others = 0;
-        for other in self.threads.iter().filter(|o| o.id != thread_id && o.host.is_none() && o.delegated_from != Some(thread_id)) {
+        for other in
+            self.threads.iter().filter(|o| o.id != thread_id && o.host.is_none() && o.delegated_from != Some(thread_id))
+        {
             let project = || self.projects.iter().find(|p| Some(p.id) == other.project).map(|p| p.path.as_str());
-            if !other.cwd.as_deref().or_else(project).is_some_and(|c| overlaps(c, &dir)) { continue; }
-            if self.agents.is_running(other.id) { return; }
+            if !other.cwd.as_deref().or_else(project).is_some_and(|c| overlaps(c, &dir)) {
+                continue;
+            }
+            if self.agents.is_running(other.id) {
+                return;
+            }
             others = others.max(other.updated_at);
         }
         let inside = t.cwd.as_ref().is_none_or(|cwd| *cwd == dir);
         let commit = cp.commit.clone();
         self.try_spawn_job(move || {
-            let found = touched_since(&dir, &commit).ok().filter(|(saved, files)| others < *saved && !files.is_empty() && files.len() <= TOUCHED);
+            let found = touched_since(&dir, &commit)
+                .ok()
+                .filter(|(saved, files)| others < *saved && !files.is_empty() && files.len() <= TOUCHED);
             Box::new(move |s: &mut Molly| {
                 let Some((_, mut files)) = found else { return };
                 let Some(t) = s.threads.iter_mut().find(|t| t.id == thread_id) else { return };
                 if !inside {
-                    for file in &mut files { file.path = Path::new(&dir).join(&file.path).to_string_lossy().into_owned(); }
+                    for file in &mut files {
+                        file.path = Path::new(&dir).join(&file.path).to_string_lossy().into_owned();
+                    }
                 }
                 t.touched.insert(commit, files);
                 t.touch();
-                if s.active_thread == Some(thread_id) { s.refresh_git(); }
+                if s.active_thread == Some(thread_id) {
+                    s.refresh_git();
+                }
             })
         });
     }
@@ -856,23 +1052,44 @@ impl Molly {
     pub(crate) fn tell_written(&mut self, thread_id: usize) {
         let Some(dir) = self.chat_folder(thread_id) else { return };
         let Some(t) = self.threads.iter().find(|t| t.id == thread_id && t.host.is_none()) else { return };
-        let Some(Item::User { checkpoint: Some(cp), .. }) = t.items.iter().rev().find(|i| matches!(i, Item::User { .. })) else { return };
-        if cp.dir != dir { return; }
+        let Some(Item::User { checkpoint: Some(cp), .. }) =
+            t.items.iter().rev().find(|i| matches!(i, Item::User { .. }))
+        else {
+            return;
+        };
+        if cp.dir != dir {
+            return;
+        }
         let cwd = t.cwd.clone().unwrap_or_else(|| dir.clone());
-        let written: Vec<_> = crate::pages::changed::untold(t).into_iter().filter_map(|(at, path)| match &t.items[at] {
-            Item::Tool { id, .. } => Some((at, id.clone(), crate::shown::resolve(&path, Some(&cwd)), path)),
-            _ => None,
-        }).collect();
-        if written.is_empty() { return; }
+        let written: Vec<_> = crate::pages::changed::untold(t)
+            .into_iter()
+            .filter_map(|(at, path)| match &t.items[at] {
+                Item::Tool { id, .. } => Some((at, id.clone(), crate::shown::resolve(&path, Some(&cwd)), path)),
+                _ => None,
+            })
+            .collect();
+        if written.is_empty() {
+            return;
+        }
         let commit = cp.commit.clone();
         self.try_spawn_job(move || {
-            let found: Vec<_> = written.into_iter().filter_map(|(at, id, file, path)| {
-                compare_file(&dir, &commit, &file).map(|diff| (at, id, crate::thread::FileDiff { path, ..diff }))
-            }).collect();
+            let found: Vec<_> = written
+                .into_iter()
+                .filter_map(|(at, id, file, path)| {
+                    compare_file(&dir, &commit, &file).map(|diff| (at, id, crate::thread::FileDiff { path, ..diff }))
+                })
+                .collect();
             Box::new(move |s: &mut Molly| {
-                let Some(t) = s.threads.iter_mut().find(|t| t.id == thread_id).filter(|_| !found.is_empty()) else { return };
+                let Some(t) = s.threads.iter_mut().find(|t| t.id == thread_id).filter(|_| !found.is_empty()) else {
+                    return;
+                };
                 for (at, step, diff) in found {
-                    if let Some(Item::Tool { id, diffs, .. }) = t.items.get_mut(at) && *id == step && diffs.is_empty() { diffs.push(diff); }
+                    if let Some(Item::Tool { id, diffs, .. }) = t.items.get_mut(at)
+                        && *id == step
+                        && diffs.is_empty()
+                    {
+                        diffs.push(diff);
+                    }
                 }
                 t.touch();
             })
@@ -906,7 +1123,9 @@ impl Molly {
     /// Shows what the last message changed, beside the chat.
     pub fn review_turn_changes(&mut self) {
         self.route = crate::state::Route::Chat;
-        if !self.rail.is_open() { self.rail.toggle(); }
+        if !self.rail.is_open() {
+            self.rail.toggle();
+        }
         self.rail_tab = crate::state::RailTab::Changes;
         self.set_turn_scope(true);
     }
@@ -960,12 +1179,19 @@ impl Molly {
         let Some(dir) = self.chat_folder(thread_id) else {
             return;
         };
-        let Some((commit, text)) = self.threads.iter().find(|t| t.id == thread_id).and_then(|t| match t.items.get(item) {
-            Some(Item::User { checkpoint: Some(c), text, attachments, .. }) if c.dir == dir => {
-                Some((c.commit.clone(), if text.is_empty() { attachments.first().map(|a| a.name.clone()).unwrap_or_default() } else { text.clone() }))
-            }
-            _ => None,
-        }) else {
+        let Some((commit, text)) =
+            self.threads.iter().find(|t| t.id == thread_id).and_then(|t| match t.items.get(item) {
+                Some(Item::User { checkpoint: Some(c), text, attachments, .. }) if c.dir == dir => Some((
+                    c.commit.clone(),
+                    if text.is_empty() {
+                        attachments.first().map(|a| a.name.clone()).unwrap_or_default()
+                    } else {
+                        text.clone()
+                    },
+                )),
+                _ => None,
+            })
+        else {
             return;
         };
         if let Some(why) = self.restore_blocked(thread_id, &dir) {
@@ -978,7 +1204,13 @@ impl Molly {
         let prefix = self.ref_prefix(thread_id);
         let prompt = quote(&text);
         let step = cut_off::Step::Restore(prompt.clone());
-        let saved = self.restore_begins(cut_off::Underway { thread: thread_id, dir: dir.clone(), to: commit.clone(), paths: Vec::new(), step });
+        let saved = self.restore_begins(cut_off::Underway {
+            thread: thread_id,
+            dir: dir.clone(),
+            to: commit.clone(),
+            paths: Vec::new(),
+            step,
+        });
         self.spawn_job(move || {
             let _ = saved.recv_timeout(SAVE_WAIT);
             let done = restore(&dir, &prefix, &commit);
@@ -1018,8 +1250,15 @@ impl Molly {
             }
             Some(e) => format!("Couldn't restore every file. {e}"),
         };
-        self.checkpoints.undo = (n != 0)
-            .then(|| Undo { thread: thread_id, dir, before: r.before, expect: r.expect, paths: r.paths, message: message.clone(), notice });
+        self.checkpoints.undo = (n != 0).then(|| Undo {
+            thread: thread_id,
+            dir,
+            before: r.before,
+            expect: r.expect,
+            paths: r.paths,
+            message: message.clone(),
+            notice,
+        });
         self.toast = Some(Toast { message, undo: false, open_chat: None, offer: None });
         self.refresh_rail_diff();
     }
@@ -1046,7 +1285,9 @@ impl Molly {
         let cwd = self.threads.iter().find(|t| t.id == thread_id).and_then(|t| t.cwd.as_deref());
         if u.thread == thread_id || cwd.is_some_and(|c| overlaps(c, &u.dir)) {
             // The chat says it from here on.
-            if self.toast.as_ref().is_some_and(|t| self.restore_undo_on(t)) { self.toast = None; }
+            if self.toast.as_ref().is_some_and(|t| self.restore_undo_on(t)) {
+                self.toast = None;
+            }
             self.checkpoints.undo = None;
         }
     }
@@ -1062,7 +1303,8 @@ impl Molly {
     /// Undo. The chat leaves it out until then, so it's said in one place.
     pub(crate) fn told_on_box(&self, t: &crate::thread::Thread, at: usize) -> bool {
         let Some(Undo { thread, notice: Some(notice), .. }) = &self.checkpoints.undo else { return false };
-        *thread == t.id && self.toast.as_ref().is_some_and(|toast| self.restore_undo_on(toast))
+        *thread == t.id
+            && self.toast.as_ref().is_some_and(|toast| self.restore_undo_on(toast))
             && matches!(&t.items[at], Item::Notice { text, .. } if text == notice)
             && !t.items[at + 1..].iter().any(|i| matches!(i, Item::Notice { text, .. } if text == notice))
     }
@@ -1078,7 +1320,13 @@ impl Molly {
             return;
         }
         let step = cut_off::Step::Undo(u.notice.clone());
-        let saved = self.restore_begins(cut_off::Underway { thread: u.thread, dir: u.dir.clone(), to: u.before.clone(), paths: u.paths.clone(), step });
+        let saved = self.restore_begins(cut_off::Underway {
+            thread: u.thread,
+            dir: u.dir.clone(),
+            to: u.before.clone(),
+            paths: u.paths.clone(),
+            step,
+        });
         let prefix = self.ref_prefix(u.thread);
         self.spawn_job(move || {
             let _ = saved.recv_timeout(SAVE_WAIT);
@@ -1095,10 +1343,11 @@ impl Molly {
 
     fn restore_undone(&mut self, thread_id: usize, notice: Option<String>) {
         if let (Some(t), Some(text)) = (self.threads.iter_mut().find(|t| t.id == thread_id), notice)
-            && let Some(at) = t.items.iter().rposition(|i| matches!(i, Item::Notice { text: n, .. } if *n == text)) {
-                t.items.remove(at);
-                t.touch();
-            }
+            && let Some(at) = t.items.iter().rposition(|i| matches!(i, Item::Notice { text: n, .. } if *n == text))
+        {
+            t.items.remove(at);
+            t.touch();
+        }
         self.say("Restore undone");
         self.refresh_rail_diff();
     }
@@ -1146,8 +1395,15 @@ pub fn scene(s: &mut Molly) {
     let mut t = Thread::new(1, "Greet people by name".into(), Some(900));
     t.cwd = s.projects.iter().find(|p| p.id == 900).map(|p| p.path.clone());
     let checkpoint = Checkpoint { commit: "0".repeat(40), dir: t.cwd.clone().unwrap_or_default() };
-    t.push(Item::User { text: "Make the greeting friendlier and add a farewell helper.".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: Some(checkpoint) });
-    t.push(Item::Assistant { text: "Done: `greet` falls back to “there”, and `farewell` lives in `src/farewell.rs`.".into() });
+    t.push(Item::User {
+        text: "Make the greeting friendlier and add a farewell helper.".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: Some(checkpoint),
+    });
+    t.push(Item::Assistant {
+        text: "Done: `greet` falls back to “there”, and `farewell` lives in `src/farewell.rs`.".into(),
+    });
     s.threads.push(t);
     s.next_thread_id = 2;
     s.active_thread = Some(1);
@@ -1220,7 +1476,8 @@ mod tests {
         let r = Repo::new("racy-index");
         r.run(&["config", "core.trustctime", "false"]);
         let stamp = FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(1_000_000_000));
-        let stamp_file = |path: &str| File::options().write(true).open(r.0.join(path)).unwrap().set_times(stamp).unwrap();
+        let stamp_file =
+            |path: &str| File::options().write(true).open(r.0.join(path)).unwrap().set_times(stamp).unwrap();
         stamp_file("kept.txt");
         r.run(&["add", "kept.txt"]);
         stamp_file(".git/index");
@@ -1243,7 +1500,12 @@ mod tests {
         // Git for Windows' default: CRLF on disk, LF in the repository.
         let r = Repo::new("crlf");
         // The person's own git, as they commit with it.
-        let own = |args: &[&str]| assert!(crate::agent::git_command().args(args).current_dir(&r.0).output().unwrap().status.success(), "git {args:?}");
+        let own = |args: &[&str]| {
+            assert!(
+                crate::agent::git_command().args(args).current_dir(&r.0).output().unwrap().status.success(),
+                "git {args:?}"
+            )
+        };
         own(&["config", "core.autocrlf", "true"]);
         r.write("win.txt", "one\r\ntwo\r\n");
         own(&["add", "win.txt"]);
@@ -1254,7 +1516,11 @@ mod tests {
         let cp = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
         r.write("win.txt", "one\r\nthree\r\n");
         restore(r.d(), PREFIX, &cp).unwrap().expect("files differ");
-        assert_eq!(r.read("win.txt").as_deref(), Some("one\r\ntwo\r\n"), "the file Git checked out comes back as it was");
+        assert_eq!(
+            r.read("win.txt").as_deref(),
+            Some("one\r\ntwo\r\n"),
+            "the file Git checked out comes back as it was"
+        );
     }
 
     #[test]
@@ -1330,7 +1596,10 @@ mod tests {
         // Later work: an unrelated new file, then an edit to a restored one.
         r.write("mine.txt", "mine\n");
         r.write("kept.txt", "edited after\n");
-        assert_eq!(undo(r.d(), PREFIX, &done.before, &done.expect, &done.paths), Err("Its files changed since then.".to_owned()));
+        assert_eq!(
+            undo(r.d(), PREFIX, &done.before, &done.expect, &done.paths),
+            Err("Its files changed since then.".to_owned())
+        );
         assert_eq!(r.read("kept.txt").as_deref(), Some("edited after\n"), "nothing reverted");
         // Without the edit, Undo goes ahead and leaves the new file alone.
         r.write("kept.txt", "one\ntwo\n");
@@ -1432,11 +1701,21 @@ mod tests {
         rt.update(|s, _| {
             s.rail.toggle();
             let mut t = crate::thread::Thread::new(1, "Greet".into(), Some(1));
-            let user = Item::User { text: "Greet them".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None };
+            let user = Item::User {
+                text: "Greet them".into(),
+                attachments: Vec::new(),
+                context: Vec::new(),
+                checkpoint: None,
+            };
             t.push(user);
             t.push(Item::Tool {
-                id: "a".into(), name: "Write".into(), summary: "hello.txt".into(), state: crate::thread::ToolState::Done, output: String::new(),
-                diffs: Vec::new(), steps: Vec::new(),
+                id: "a".into(),
+                name: "Write".into(),
+                summary: "hello.txt".into(),
+                state: crate::thread::ToolState::Done,
+                output: String::new(),
+                diffs: Vec::new(),
+                steps: Vec::new(),
             });
             t.push(Item::Assistant { text: "Done.".into() });
             s.threads.push(t);
@@ -1446,15 +1725,22 @@ mod tests {
         let read = |rt: &mut rune::Runtime<Molly>| {
             rt.update(|s, _| s.refresh_git());
             for _ in 0..400 {
-                rt.update(|s, _| { s.drain_jobs(); });
-                if !rt.state.git_reading() { break; }
+                rt.update(|s, _| {
+                    s.drain_jobs();
+                });
+                if !rt.state.git_reading() {
+                    break;
+                }
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
             rt.frame(0.0);
         };
         read(&mut rt);
         click(&mut rt, "msg-2-review");
-        assert!(rt.state.changes_visible() && rt.state.checkpoints.turn_scope, "it opens on what the last message changed");
+        assert!(
+            rt.state.changes_visible() && rt.state.checkpoints.turn_scope,
+            "it opens on what the last message changed"
+        );
         git(r.d(), &["add", "."]).unwrap();
         git(r.d(), &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "greet"]).unwrap();
         read(&mut rt);
@@ -1472,26 +1758,51 @@ mod tests {
         rt.update(|s, _| {
             let mut t = crate::thread::Thread::new(1, "Write".into(), Some(1));
             t.cwd = Some(r.d().to_owned());
-            t.push(Item::User { text: "Write them".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: Some(Checkpoint { commit, dir: r.d().to_owned() }) });
+            t.push(Item::User {
+                text: "Write them".into(),
+                attachments: Vec::new(),
+                context: Vec::new(),
+                checkpoint: Some(Checkpoint { commit, dir: r.d().to_owned() }),
+            });
             for (id, path) in [("a", "kept.txt"), ("b", "twice.log"), ("c", "new.txt"), ("d", "../out.txt")] {
                 t.push(Item::Tool {
-                    id: id.into(), name: "Write".into(), summary: path.into(), state: crate::thread::ToolState::Done, output: String::new(),
-                    diffs: Vec::new(), steps: Vec::new(),
+                    id: id.into(),
+                    name: "Write".into(),
+                    summary: path.into(),
+                    state: crate::thread::ToolState::Done,
+                    output: String::new(),
+                    diffs: Vec::new(),
+                    steps: Vec::new(),
                 });
             }
             t.push(Item::Assistant { text: "Done.".into() });
             s.threads.push(t);
             s.active_thread = Some(1);
             s.agents.fake_busy(1, "opencode");
-            s.apply_agent_event(crate::agent::AgentMsg { thread_id: 1, generation: 0, event: crate::agent::AgentEvent::Idle { through: 0 } });
+            s.apply_agent_event(crate::agent::AgentMsg {
+                thread_id: 1,
+                generation: 0,
+                event: crate::agent::AgentEvent::Idle { through: 0 },
+            });
         });
         assert!(!rt.state.turn_running(1));
-        let counts = |s: &Molly| s.threads[0].items.iter().filter_map(|i| match i {
-            Item::Tool { diffs, .. } => Some(diffs.first().map(|d| d.stats())), _ => None,
-        }).collect::<Vec<_>>();
+        let counts = |s: &Molly| {
+            s.threads[0]
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Tool { diffs, .. } => Some(diffs.first().map(|d| d.stats())),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
         for _ in 0..400 {
-            rt.update(|s, _| { s.drain_jobs(); });
-            if counts(&rt.state)[0].is_some() { break; }
+            rt.update(|s, _| {
+                s.drain_jobs();
+            });
+            if counts(&rt.state)[0].is_some() {
+                break;
+            }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert_eq!(counts(&rt.state), [Some((2, 1)), None, None, None], "what a checkpoint doesn't have stays unknown");
@@ -1514,26 +1825,46 @@ mod tests {
                 let chat = |id: usize| {
                     let mut t = crate::thread::Thread::new(id, "Write".into(), Some(1));
                     t.cwd = Some(r.d().to_owned());
-                    t.push(Item::User { text: "Write them".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: Some(Checkpoint { commit: commit.clone(), dir: r.d().to_owned() }) });
+                    t.push(Item::User {
+                        text: "Write them".into(),
+                        attachments: Vec::new(),
+                        context: Vec::new(),
+                        checkpoint: Some(Checkpoint { commit: commit.clone(), dir: r.d().to_owned() }),
+                    });
                     t
                 };
                 let mut t = chat(1);
                 t.push(Item::Tool {
-                    id: "a".into(), name: command.into(), summary: "./change.sh".into(), state: crate::thread::ToolState::Done, output: String::new(),
-                    diffs: Vec::new(), steps: Vec::new(),
+                    id: "a".into(),
+                    name: command.into(),
+                    summary: "./change.sh".into(),
+                    state: crate::thread::ToolState::Done,
+                    output: String::new(),
+                    diffs: Vec::new(),
+                    steps: Vec::new(),
                 });
                 t.push(Item::Assistant { text: "Done.".into() });
                 s.threads.push(t);
                 s.threads.push(chat(2));
                 s.threads[1].updated_at = 0;
                 s.active_thread = Some(1);
-                if busy { s.agents.fake_busy(2, "claude"); }
+                if busy {
+                    s.agents.fake_busy(2, "claude");
+                }
                 s.agents.fake_busy(1, "opencode");
-                s.apply_agent_event(crate::agent::AgentMsg { thread_id: 1, generation: 0, event: crate::agent::AgentEvent::Idle { through: 0 } });
+                s.apply_agent_event(crate::agent::AgentMsg {
+                    thread_id: 1,
+                    generation: 0,
+                    event: crate::agent::AgentEvent::Idle { through: 0 },
+                });
             });
             for _ in 0..400 {
-                rt.update(|s, _| { s.drain_jobs(); });
-                if !rt.state.threads[0].touched.is_empty() && !rt.state.git_reading() { break; }
+                rt.update(|s, _| {
+                    s.drain_jobs();
+                });
+                if !rt.state.threads[0].touched.is_empty() && !rt.state.git_reading() {
+                    break;
+                }
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
             rt.frame(0.0);
@@ -1541,12 +1872,27 @@ mod tests {
         };
         let rt = after("Bash", false);
         let file = |path: &str, lines, new, gone| Touched { path: path.into(), lines: Some(lines), new, gone };
-        assert_eq!(rt.state.threads[0].touched[&commit], [
-            file("kept.txt", (1, 1), false, false), file("new.md", (1, 0), true, false),
-            file("old.txt", (0, 1), false, true), file("sub/deep.txt", (0, 1), false, false),
-        ]);
-        let listed = |rt: &rune::Runtime<Molly>| rt.elements().into_iter().filter_map(|e| e.label).filter(|l| l.starts_with("Open ") && l.contains('.')).collect::<Vec<_>>();
-        assert_eq!(listed(&rt), ["Open kept.txt", "Open new.md", "Open sub/deep.txt"], "there's nothing to open of a deleted one");
+        assert_eq!(
+            rt.state.threads[0].touched[&commit],
+            [
+                file("kept.txt", (1, 1), false, false),
+                file("new.md", (1, 0), true, false),
+                file("old.txt", (0, 1), false, true),
+                file("sub/deep.txt", (0, 1), false, false),
+            ]
+        );
+        let listed = |rt: &rune::Runtime<Molly>| {
+            rt.elements()
+                .into_iter()
+                .filter_map(|e| e.label)
+                .filter(|l| l.starts_with("Open ") && l.contains('.'))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            listed(&rt),
+            ["Open kept.txt", "Open new.md", "Open sub/deep.txt"],
+            "there's nothing to open of a deleted one"
+        );
         assert!(rt.find("msg-2-review").is_some());
         assert!(listed(&after("Read", false)).is_empty(), "reading changes nothing");
         assert!(listed(&after("Bash", true)).is_empty(), "another chat works in the folder");
@@ -1670,8 +2016,12 @@ mod tests {
         r.write("kept.txt", "changed\n");
         let mut rt = app(&r);
         let mut t = crate::thread::Thread::new(7, "Here".into(), Some(1));
-        t.push(Item::User { text: "Make a site".into(), attachments: Vec::new(), context: Vec::new(),
-            checkpoint: Some(Checkpoint { commit: cp, dir: r.d().to_owned() }) });
+        t.push(Item::User {
+            text: "Make a site".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: Some(Checkpoint { commit: cp, dir: r.d().to_owned() }),
+        });
         rt.state.threads.push(t);
         rt.state.active_thread = Some(7);
         rt.state.restore_message(7, 0);
@@ -1696,8 +2046,12 @@ mod tests {
         r.write("kept.txt", "changed after the checkpoint");
         let mut rt = app(&r);
         let mut t = crate::thread::Thread::new(7, "Here".into(), Some(1));
-        t.push(Item::User { text: "Change files".into(), attachments: Vec::new(), context: Vec::new(),
-            checkpoint: Some(Checkpoint { commit: cp, dir: r.d().to_owned() }) });
+        t.push(Item::User {
+            text: "Change files".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: Some(Checkpoint { commit: cp, dir: r.d().to_owned() }),
+        });
         rt.state.threads.push(t);
         rt.state.active_thread = Some(7);
 
@@ -1713,8 +2067,12 @@ mod tests {
         assert!(r.read("a-new.txt").is_none());
         assert_eq!(r.read("z-locked/extra.txt").as_deref(), Some("cannot remove"));
         assert_eq!(r.read("kept.txt").as_deref(), Some("changed after the checkpoint"));
-        assert!(!rt.state.threads[0].items.iter().any(|i|
-            matches!(i, Item::Notice { text, .. } if text.starts_with("Files restored"))));
+        assert!(
+            !rt.state.threads[0]
+                .items
+                .iter()
+                .any(|i| matches!(i, Item::Notice { text, .. } if text.starts_with("Files restored")))
+        );
 
         rt.state.undo_restore();
         assert_eq!(r.read("a-new.txt").as_deref(), Some("removed before the failure"));
@@ -1748,8 +2106,13 @@ mod tests {
             assert!(rt.state.agents.pending_delivery().is_empty());
             assert!(rt.state.threads[0].waiting_for_checkpoint());
             assert_eq!(rt.state.threads[0].held[0].text, "Keep this message");
-            let failure = rt.state.threads[0].items.iter().position(|i|
-                matches!(i, Item::Notice { action: Some(NoticeAction::CheckpointFailed), error: true, .. })).unwrap();
+            let failure = rt.state.threads[0]
+                .items
+                .iter()
+                .position(|i| {
+                    matches!(i, Item::Notice { action: Some(NoticeAction::CheckpointFailed), error: true, .. })
+                })
+                .unwrap();
             rt.state.resume_held();
             assert!(rt.state.agents.pending_delivery().is_empty());
 
@@ -1776,8 +2139,11 @@ mod tests {
         r.write(".git/refs/molly", "blocks the checkpoint ref");
         let mut rt = app(&r);
         let id = send_with_test_provider(&mut rt, &store, "Discard this");
-        let notice = rt.state.threads[0].items.iter().position(|i|
-            matches!(i, Item::Notice { action: Some(NoticeAction::CheckpointFailed), .. })).unwrap();
+        let notice = rt.state.threads[0]
+            .items
+            .iter()
+            .position(|i| matches!(i, Item::Notice { action: Some(NoticeAction::CheckpointFailed), .. }))
+            .unwrap();
         rt.state.send_to_chat(id, "Keep this".into(), vec![], vec![]);
         assert_eq!(rt.state.threads[0].held.len(), 2);
         rt.state.discard_checkpoint_message(id, notice + 1);
@@ -1817,7 +2183,11 @@ mod tests {
         let id = send_with_test_provider(&mut rt, &store, "Discard this");
         let notice = rt.state.threads[0].items.len() - 1;
         let retry_notice = notice + 1;
-        rt.state.threads[0].push(Item::Notice { text: "Retry".into(), error: true, action: Some(NoticeAction::SendAgain) });
+        rt.state.threads[0].push(Item::Notice {
+            text: "Retry".into(),
+            error: true,
+            action: Some(NoticeAction::SendAgain),
+        });
         rt.state.send_again(id, retry_notice);
         let t = &mut rt.state.threads[0];
         assert_eq!(t.held.len(), 1, "it is already waiting, so sending again adds no copy");
@@ -1848,7 +2218,8 @@ mod tests {
         let mut t = Thread::new(1, "Already sent".into(), Some(1));
         t.provider = "claude".into();
         t.cwd = Some(r.d().to_owned());
-        let original = Item::User { text: "Already sent".into(), attachments: vec![], context: vec![], checkpoint: None };
+        let original =
+            Item::User { text: "Already sent".into(), attachments: vec![], context: vec![], checkpoint: None };
         let reply = Item::Assistant { text: "An answer to the original".into() };
         t.push(original.clone());
         t.push(reply.clone());
@@ -1871,9 +2242,15 @@ mod tests {
     #[test]
     fn discarding_retargets_other_provider_retries_and_revokes_its_own() {
         let mut t = Thread::new(1, "Chat".into(), None);
-        let user = |text: &str| Item::User { text: text.into(), attachments: vec![], context: vec![], checkpoint: None };
-        let retry = |newer_messages| Item::Notice { text: "Retry".into(), error: true, action: Some(NoticeAction::ProviderUnavailable { newer_messages }) };
-        t.items = vec![user("Earlier prompt"), user("Discard this"), retry(1), retry(0), user("Later prompt"), retry(0)];
+        let user =
+            |text: &str| Item::User { text: text.into(), attachments: vec![], context: vec![], checkpoint: None };
+        let retry = |newer_messages| Item::Notice {
+            text: "Retry".into(),
+            error: true,
+            action: Some(NoticeAction::ProviderUnavailable { newer_messages }),
+        };
+        t.items =
+            vec![user("Earlier prompt"), user("Discard this"), retry(1), retry(0), user("Later prompt"), retry(0)];
         let mut discarded = Prompt::new("Discard this", vec![]);
         discarded.checkpoint_message = Some(1);
         let mut later = Prompt::new("Later prompt", vec![]);
@@ -1881,9 +2258,15 @@ mod tests {
         later.provider_message = Some(2);
         t.held.push(later);
         discard_checkpoint_user_message(&mut t, &discarded, 2);
-        assert!(matches!(t.items[2], Item::Notice { action: Some(NoticeAction::ProviderUnavailable { newer_messages: 0 }), .. }));
+        assert!(matches!(
+            t.items[2],
+            Item::Notice { action: Some(NoticeAction::ProviderUnavailable { newer_messages: 0 }), .. }
+        ));
         assert!(matches!(t.items[3], Item::Notice { action: None, .. }));
-        assert!(matches!(t.items[5], Item::Notice { action: Some(NoticeAction::ProviderUnavailable { newer_messages: 0 }), .. }));
+        assert!(matches!(
+            t.items[5],
+            Item::Notice { action: Some(NoticeAction::ProviderUnavailable { newer_messages: 0 }), .. }
+        ));
         assert_eq!(t.held[0].provider_message, Some(1));
         assert_eq!(t.held[0].checkpoint_message, Some(1));
     }
@@ -1902,8 +2285,15 @@ mod tests {
         t.provider = "claude".into();
         t.cwd = Some(r.d().to_owned());
         t.workflow = Some(Workflow {
-            steps: vec!["Run this step".into()], review: true, interval: None, phase: Phase::Ready,
-            cursor: 0, completed: 0, provider: t.provider.clone(), model: None, ..Default::default()
+            steps: vec!["Run this step".into()],
+            review: true,
+            interval: None,
+            phase: Phase::Ready,
+            cursor: 0,
+            completed: 0,
+            provider: t.provider.clone(),
+            model: None,
+            ..Default::default()
         });
         rt.state.threads.push(t);
         rt.state.run_step(1);
@@ -1933,8 +2323,8 @@ mod tests {
         parent.cwd = Some(r.d().to_owned());
         rt.state.threads.push(parent);
         rt.state.next_thread_id = 2;
-        let (call, answers) = crate::browser_agent::Call::new(1, "delegate_task",
-            serde_json::json!({"prompt": "Discard this task"}));
+        let (call, answers) =
+            crate::browser_agent::Call::new(1, "delegate_task", serde_json::json!({"prompt": "Discard this task"}));
         rt.state.start_delegate(call);
         let child = &rt.state.threads[0];
         assert!(child.waiting_for_checkpoint());
@@ -1961,8 +2351,11 @@ mod tests {
         let tid = rt.state.active_thread.unwrap();
         rt.state.send_to_chat(tid, "Second deferred message".into(), vec![], vec![]);
         assert!(rt.state.threads[0].items.iter().all(|i| !matches!(i, Item::User { checkpoint: Some(_), .. })));
-        let notice = rt.state.threads[0].items.iter().position(|i|
-            matches!(i, Item::Notice { action: Some(NoticeAction::ProviderUnavailable { .. }), .. })).unwrap();
+        let notice = rt.state.threads[0]
+            .items
+            .iter()
+            .position(|i| matches!(i, Item::Notice { action: Some(NoticeAction::ProviderUnavailable { .. }), .. }))
+            .unwrap();
         r.write("kept.txt", "edited while waiting for a provider");
         crate::tests::turn_on(rt.state.providers.iter_mut().find(|p| p.id == "claude").unwrap());
         rt.state.send_again(tid, notice);
@@ -2015,7 +2408,10 @@ mod tests {
 
         // While a commit is written it shows all that can go in, and after that the message's changes again.
         rt.state.refresh_git();
-        rt.update(|s, tx| { s.git_step(tx); s.sync_turn_diff(); });
+        rt.update(|s, tx| {
+            s.git_step(tx);
+            s.sync_turn_diff();
+        });
         assert!(rt.state.writing_commit());
         assert_eq!(rt.state.rail_diffs.files().len(), 3);
         rt.frame(0.0);
@@ -2039,7 +2435,8 @@ mod tests {
         assert_eq!(rt.state.toast.as_ref().map(|t| t.message.as_str()), Some("2 files restored"));
 
         // The box says it, so the chat doesn't until that's gone.
-        let says = |rt: &rune::Runtime<Molly>, words: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(words));
+        let says =
+            |rt: &rune::Runtime<Molly>, words: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(words));
         rt.frame(0.0);
         assert!(says(&rt, "2 files restored") && !says(&rt, notice));
         let on_box = rt.state.toast.take();
@@ -2154,7 +2551,10 @@ mod tests {
         rt.state.checkpoint_ready(3, 0, 0, r.d().to_owned(), prefix.clone(), Ok(Some(commit.clone())));
         let t = rt.state.threads.iter().find(|t| t.id == 3).unwrap();
         assert!(t.held.is_empty() && t.preparing.is_none());
-        assert!(matches!(t.items.last(), Some(Item::Notice { action: Some(NoticeAction::SendAgain), .. })), "unsent, with Send message again");
+        assert!(
+            matches!(t.items.last(), Some(Item::Notice { action: Some(NoticeAction::SendAgain), .. })),
+            "unsent, with Send message again"
+        );
 
         rt.state.threads.retain(|t| t.id != 3);
         rt.state.checkpoint_ready(3, 0, 0, r.d().to_owned(), prefix.clone(), Ok(Some(commit)));
@@ -2164,8 +2564,15 @@ mod tests {
     #[test]
     fn checkpoints_saved_before_their_folder_was_recorded_still_load() {
         let old: Item = serde_json::from_str(r#"{"kind":"user","text":"a","checkpoint":"abc"}"#).unwrap();
-        assert!(matches!(old, Item::User { checkpoint: Some(Checkpoint { ref commit, ref dir }), .. } if commit == "abc" && dir.is_empty()));
-        let new = Item::User { text: "a".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: Some(Checkpoint { commit: "abc".into(), dir: "/p".into() }) };
+        assert!(
+            matches!(old, Item::User { checkpoint: Some(Checkpoint { ref commit, ref dir }), .. } if commit == "abc" && dir.is_empty())
+        );
+        let new = Item::User {
+            text: "a".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: Some(Checkpoint { commit: "abc".into(), dir: "/p".into() }),
+        };
         assert_eq!(serde_json::from_str::<Item>(&serde_json::to_string(&new).unwrap()).unwrap(), new);
     }
 
@@ -2179,7 +2586,12 @@ mod tests {
         let mut t = crate::thread::Thread::new(6, "Here".into(), Some(1));
         t.cwd = Some(r.d().to_owned());
         let missing = "0".repeat(40);
-        t.push(Item::User { text: "hi".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: Some(Checkpoint { commit: missing, dir: r.d().to_owned() }) });
+        t.push(Item::User {
+            text: "hi".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: Some(Checkpoint { commit: missing, dir: r.d().to_owned() }),
+        });
         rt.state.threads.push(t);
         rt.state.threads.push(crate::thread::Thread::new(7, "Elsewhere".into(), Some(1)));
         rt.state.active_thread = Some(6);
@@ -2227,7 +2639,12 @@ mod tests {
         t.cwd = Some(wt.clone());
         t.worktree_branch = Some("molly/x".into());
         let commit = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
-        t.push(Item::User { text: "hi".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: Some(Checkpoint { commit: commit.clone(), dir: wt }) });
+        t.push(Item::User {
+            text: "hi".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: Some(Checkpoint { commit: commit.clone(), dir: wt }),
+        });
         rt.state.threads.push(t);
         assert_eq!(rt.state.chat_folder(5), None, "no fall back to the project folder");
         assert_eq!(rt.state.restore_action(5, 0), None);

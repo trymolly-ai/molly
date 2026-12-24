@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use browser_pane::{
-    BrowserHost, ContextMenuCommand, EngineStatus, Fault, PageContextMenu, PermissionDecision,
-    PermissionStore, PreviewSpec, ZoomStore,
+    BrowserHost, ContextMenuCommand, EngineStatus, Fault, PageContextMenu, PermissionDecision, PermissionStore,
+    PreviewSpec, ZoomStore,
 };
 use rune::{Ime, Key, KeyEvent, TextEdit, Tx};
 
@@ -159,7 +159,10 @@ fn molly_shortcut(ev: &KeyEvent) -> bool {
     if ev.mods.alt {
         return c.eq_ignore_ascii_case(&'i');
     }
-    matches!(c.to_ascii_lowercase(), 'k' | ',' | 'n' | '/' | 'b' | 't' | 'w' | 'l' | 'r' | 'f' | '.' | '[' | ']' | '{' | '}')
+    matches!(
+        c.to_ascii_lowercase(),
+        'k' | ',' | 'n' | '/' | 'b' | 't' | 'w' | 'l' | 'r' | 'f' | '.' | '[' | ']' | '{' | '}'
+    )
 }
 
 /// Where the engine keeps its versions, profile and sockets: Molly's own folders
@@ -228,7 +231,10 @@ pub enum Phase {
     /// The page draws.
     Page,
     Starting,
-    Downloading { done: u64, total: Option<u64> },
+    Downloading {
+        done: u64,
+        total: Option<u64>,
+    },
     Verifying,
     Paused(String),
     NotInstalled,
@@ -284,7 +290,9 @@ impl Browser {
             EngineStatus::Unsupported => Phase::Unsupported,
             // No source in this build at all reads as not installed; a source with nothing for
             // this Mac is a failure with its own words and the Mac's browser as the next step.
-            EngineStatus::Failed(f) if matches!(f.fault, Fault::NotPublished) && !BrowserHost::engine_downloadable() => {
+            EngineStatus::Failed(f)
+                if matches!(f.fault, Fault::NotPublished) && !BrowserHost::engine_downloadable() =>
+            {
                 Phase::NotInstalled
             }
             EngineStatus::Failed(f) => Phase::Failed(f.fault),
@@ -328,7 +336,10 @@ impl Browser {
         }
         match self.active.filter(|id| self.host.tab(*id).is_some()) {
             Some(id) => self.host.navigate(id, &url),
-            None if self.at_capacity() => { self.status = Some(TAB_LIMIT.into()); return; }
+            None if self.at_capacity() => {
+                self.status = Some(TAB_LIMIT.into());
+                return;
+            }
             None => {
                 let id = self.host.open_tab(&url);
                 self.adopt(id, None);
@@ -345,9 +356,7 @@ impl Browser {
             self.active = Some(id);
             return;
         }
-        let at = beside
-            .and_then(|b| self.tabs.iter().position(|&t| t == b))
-            .map_or(self.tabs.len(), |i| i + 1);
+        let at = beside.and_then(|b| self.tabs.iter().position(|&t| t == b)).map_or(self.tabs.len(), |i| i + 1);
         self.tabs.insert(at, id);
         self.active = Some(id);
         self.clear_status();
@@ -362,7 +371,9 @@ impl Browser {
     }
 
     pub fn open_beside(&mut self, url: &str, beside: u64) -> bool {
-        if self.at_capacity() { return false; }
+        if self.at_capacity() {
+            return false;
+        }
         let id = self.host.open_tab(url);
         self.adopt(id, Some(beside));
         true
@@ -370,7 +381,9 @@ impl Browser {
 
     /// Opens a closed tab's page again, at the end of the strip.
     pub fn open_again(&mut self, url: &str) -> Option<u64> {
-        if self.at_capacity() { return None; }
+        if self.at_capacity() {
+            return None;
+        }
         let id = self.host.open_tab(url);
         self.adopt(id, None);
         self.sync_address(true);
@@ -384,7 +397,9 @@ impl Browser {
             self.select(open);
             return true;
         }
-        if self.at_capacity() { return false; }
+        if self.at_capacity() {
+            return false;
+        }
         let id = self.host.open_preview_tab(&crate::desktop::file_url(path), file, false);
         self.files.insert(id, OnDisk::new(path));
         self.adopt(id, None);
@@ -400,9 +415,14 @@ impl Browser {
 
     /// Loads the files that changed since their tab showed them, as when the agent works on one.
     pub fn refresh_files(&mut self) {
-        let tabs = self.tabs.iter().filter(|&&tab| self.file_in(tab).is_some_and(|path| self.files[&tab].changed != changed(path)));
+        let tabs = self
+            .tabs
+            .iter()
+            .filter(|&&tab| self.file_in(tab).is_some_and(|path| self.files[&tab].changed != changed(path)));
         for (tab, path) in tabs.map(|&tab| (tab, self.files[&tab].path.clone())).collect::<Vec<_>>() {
-            if let Some(file) = preview(&path) { self.load_file(tab, file, &path); }
+            if let Some(file) = preview(&path) {
+                self.load_file(tab, file, &path);
+            }
         }
     }
 
@@ -431,7 +451,9 @@ impl Browser {
     }
 
     pub fn new_tab(&mut self) -> bool {
-        if self.at_capacity() { return false; }
+        if self.at_capacity() {
+            return false;
+        }
         self.clear_status();
         self.active = None;
         self.address = TextEdit::new("");
@@ -559,7 +581,9 @@ impl Browser {
 
     /// Opens the pop-up the page wasn't allowed to open on its own, in a new tab.
     pub fn open_blocked_popup(&mut self, tab: u64) {
-        if self.at_capacity() { return; }
+        if self.at_capacity() {
+            return;
+        }
         if let Some(url) = self.host.take_blocked_popup_url(tab) {
             self.open_beside(&url, tab);
         }
@@ -604,14 +628,15 @@ impl Browser {
         #[cfg(windows)]
         let drawing_wake = {
             let status = self.host.status();
-            let drawing = status == EngineStatus::Ready
-                || (status.is_hung() && self.drawing.waiting.is_some());
+            let drawing = status == EngineStatus::Ready || (status.is_hung() && self.drawing.waiting.is_some());
             let pending = (shown && drawing)
-                .then(|| self.active_tab()).flatten()
+                .then(|| self.active_tab())
+                .flatten()
                 .filter(|tab| tab.has_engine_tab() && !tab.surface.has_frame())
                 .map(|tab| tab.id);
             let wake = self.drawing.observe(pending, now);
-            let stopped = self.active_tab().is_some_and(|tab| tab.has_engine_tab()) && matches!(status,
+            let stopped = self.active_tab().is_some_and(|tab| tab.has_engine_tab())
+                && matches!(status,
                 EngineStatus::Failed(f) if matches!(f.fault, Fault::Stopped { .. } | Fault::Exited(_) | Fault::Drawing));
             if !self.drawing.failed && (stopped || wake.is_some_and(|wait| wait.is_zero())) {
                 self.drawing.waiting = None;
@@ -720,9 +745,10 @@ impl Browser {
         }
         if self.host.has_copied_images() {
             for item in self.host.drain_copied_images().collect::<Vec<_>>() {
-                let image = item.ok().and_then(|png| {
-                    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, png).ok()
-                }).and_then(rune::ClipboardImage::from_png);
+                let image = item
+                    .ok()
+                    .and_then(|png| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, png).ok())
+                    .and_then(rune::ClipboardImage::from_png);
                 match image {
                     Some(image) => out.copy_images.push(image),
                     None => out.toast = Some("Molly couldn't copy that image.".to_owned()),
@@ -748,7 +774,10 @@ impl Browser {
         }
 
         self.show_tabs(shown);
-        if shown && !self.typing_beside && let Some(id) = self.active {
+        if shown
+            && !self.typing_beside
+            && let Some(id) = self.active
+        {
             changed |= self.host.focus_tab(id);
         }
         let before = self.address_from_page.clone();
@@ -758,7 +787,9 @@ impl Browser {
     }
 
     /// Whether `tab` is one of the strip's, not a page that runs for something else.
-    fn owns(&self, tab: u64) -> bool { self.tabs.contains(&tab) && self.host.tab(tab).is_some() }
+    fn owns(&self, tab: u64) -> bool {
+        self.tabs.contains(&tab) && self.host.tab(tab).is_some()
+    }
 
     /// Only the tab on screen, and the ones `beside` it, render at full speed; the rest wait,
     /// frozen, until they show.
@@ -770,10 +801,8 @@ impl Browser {
     /// IME composition for the page that has the keyboard.
     pub fn ime(&mut self, ime: &Ime) -> bool {
         let Some(id) = self.host.focused_surface_tab_id(SURFACE_KEY) else { return false };
-        let blocked = self
-            .host
-            .tab(id)
-            .is_none_or(|t| t.prompts.dialog.open().is_some() || t.prompts.auth.active().is_some());
+        let blocked =
+            self.host.tab(id).is_none_or(|t| t.prompts.dialog.open().is_some() || t.prompts.auth.active().is_some());
         !blocked && self.host.send_tab_ime_needs_dispatch(id, ime) && self.host.send_tab_ime(id, ime)
     }
 
@@ -822,7 +851,9 @@ fn preview(path: &str) -> Option<PreviewSpec> {
     let file = Path::new(path);
     let (kind, _) = browser_pane::policy::preview::mime_for_path(path);
     let page = match kind {
-        "text/html" => Some(std::fs::read_to_string(file).ok().filter(|html| crate::design::source::outside(html).is_empty())?),
+        "text/html" => {
+            Some(std::fs::read_to_string(file).ok().filter(|html| crate::design::source::outside(html).is_empty())?)
+        }
         "video/webm" | "video/ogg" | "audio/mpeg" | "audio/wav" => None,
         _ => return None,
     };
@@ -838,7 +869,10 @@ fn preview(path: &str) -> Option<PreviewSpec> {
 fn changed(path: &str) -> Vec<Option<std::time::SystemTime>> {
     let at = |file: &Path| std::fs::metadata(file).and_then(|m| m.modified()).ok();
     let file = Path::new(path);
-    let html = Some(file).filter(|f| crate::board::design::is_page_file(f)).and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+    let html = Some(file)
+        .filter(|f| crate::board::design::is_page_file(f))
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .unwrap_or_default();
     let beside = crate::design::source::beside(&html);
     std::iter::once(at(file)).chain(beside.iter().map(|name| at(&file.with_file_name(name)))).collect()
 }
@@ -847,7 +881,9 @@ fn changed(path: &str) -> Vec<Option<std::time::SystemTime>> {
 /// can be one no page should read: a chat without a project works in the home folder.
 fn copied(file: &Path, html: &str, dir: &Path) -> Option<PathBuf> {
     use std::hash::{Hash, Hasher};
-    if !crate::design::source::beside(html).is_empty() { return None; }
+    if !crate::design::source::beside(html).is_empty() {
+        return None;
+    }
     let mut name = std::hash::DefaultHasher::new();
     file.hash(&mut name);
     let dir = dir.join(format!("{:016x}", name.finish()));
@@ -868,7 +904,8 @@ fn pages_made(t: &crate::thread::Thread) -> impl Iterator<Item = String> + '_ {
         let Item::Tool { name, summary, state: ToolState::Done, diffs, .. } = item else { return Vec::new() };
         let made = crate::agent::page_made(name, summary, diffs).into_iter();
         made.chain(diffs.iter().map(|d| d.path.as_str()).filter(|p| crate::board::design::is_page_file(p.as_ref())))
-            .map(|page| crate::shown::resolve(page, t.cwd.as_deref()).to_string_lossy().into_owned()).collect()
+            .map(|page| crate::shown::resolve(page, t.cwd.as_deref()).to_string_lossy().into_owned())
+            .collect()
     })
 }
 
@@ -876,20 +913,32 @@ impl Molly {
     /// Opens a page or a recording on this computer beside the chat, or in the computer's own app
     /// for it when Molly's browser isn't set up or can't show it whole.
     pub fn open_file(&mut self, path: &str, tx: &mut Tx) {
-        if !Path::new(path).is_file() { return self.notify(crate::pages::attachments::FILE_GONE); }
+        if !Path::new(path).is_file() {
+            return self.notify(crate::pages::attachments::FILE_GONE);
+        }
         let Some(file) = self.browser.set_up().then_some(path).and_then(preview) else {
-            if tx.open_path(path).is_err() { return self.notify(format!("Couldn’t open {}.", crate::media::name(path))); }
-            if !crate::board::design::is_page_file(path.as_ref()) { return; }
+            if tx.open_path(path).is_err() {
+                return self.notify(format!("Couldn’t open {}.", crate::media::name(path)));
+            }
+            if !crate::board::design::is_page_file(path.as_ref()) {
+                return;
+            }
             let page = path.to_owned();
             self.try_spawn_job(move || {
                 let opens = crate::desktop::opens("text/html");
-                Box::new(move |s: &mut Molly| if !opens { s.read_page_instead(&page); })
+                Box::new(move |s: &mut Molly| {
+                    if !opens {
+                        s.read_page_instead(&page);
+                    }
+                })
             });
             return;
         };
         self.route = crate::state::Route::Chat;
         self.show_browser();
-        if !self.browser.open_file(file, path) { self.notify(TAB_LIMIT); }
+        if !self.browser.open_file(file, path) {
+            self.notify(TAB_LIMIT);
+        }
     }
 
     /// No app here opens web pages. Molly's own browser can be set up where the page will be; without
@@ -898,10 +947,14 @@ impl Molly {
         self.route = Route::Chat;
         if let Some(file) = BrowserHost::engine_downloadable().then_some(path).and_then(preview) {
             self.show_browser();
-            if !self.browser.open_file(file, path) { self.notify(TAB_LIMIT); }
+            if !self.browser.open_file(file, path) {
+                self.notify(TAB_LIMIT);
+            }
             return;
         }
-        if !self.rail.is_open() { self.rail.toggle(); }
+        if !self.rail.is_open() {
+            self.rail.toggle();
+        }
         self.rail_tab = RailTab::Files;
         self.sync_files();
         self.open_rail_file_at(path, None);
@@ -910,8 +963,12 @@ impl Molly {
 
     /// The page or file open beside the chat, by its path on this computer.
     pub(crate) fn beside(&self) -> Option<&str> {
-        if self.was_beside.is_some() { return self.was_beside.as_deref(); }
-        if !self.rail.is_open() || self.current_thread().is_some_and(|t| t.host.is_some()) { return None; }
+        if self.was_beside.is_some() {
+            return self.was_beside.as_deref();
+        }
+        if !self.rail.is_open() || self.current_thread().is_some_and(|t| t.host.is_some()) {
+            return None;
+        }
         match self.rail_tab {
             RailTab::Browser => self.browser.active.and_then(|tab| self.browser.file_in(tab)),
             RailTab::Files => self.rail_preview.as_ref().map(|file| file.path.as_str()),
@@ -921,10 +978,14 @@ impl Molly {
 
     /// Puts back what was beside the chat when Molly closed, if it's still there.
     pub fn reopen_beside(&mut self) {
-        let Some(path) = self.was_beside.take().filter(|path| self.rail.is_open() && Path::new(path).is_file()) else { return };
+        let Some(path) = self.was_beside.take().filter(|path| self.rail.is_open() && Path::new(path).is_file()) else {
+            return;
+        };
         match self.rail_tab {
             RailTab::Browser if self.browser.set_up() => {
-                if let Some(file) = preview(&path) { self.browser.open_file(file, &path); }
+                if let Some(file) = preview(&path) {
+                    self.browser.open_file(file, &path);
+                }
             }
             RailTab::Files => self.open_rail_file(&path),
             _ => {}
@@ -936,8 +997,12 @@ impl Molly {
         const MOST: usize = 5;
         let mut pages = Vec::new();
         for page in self.current_thread().into_iter().flat_map(pages_made) {
-            if !pages.contains(&page) { pages.push(page); }
-            if pages.len() == MOST { break; }
+            if !pages.contains(&page) {
+                pages.push(page);
+            }
+            if pages.len() == MOST {
+                break;
+            }
         }
         pages
     }
@@ -949,7 +1014,10 @@ impl Molly {
 
     /// Whether the browser is on screen: the chat's rail is open on its Browser tab.
     pub fn browser_shown(&self) -> bool {
-        matches!(self.route, Route::Chat) && self.rail.is_open() && self.rail_tab == RailTab::Browser && !self.onboarding.is_open()
+        matches!(self.route, Route::Chat)
+            && self.rail.is_open()
+            && self.rail_tab == RailTab::Browser
+            && !self.onboarding.is_open()
     }
 
     pub fn poll_browser(&mut self, tx: &mut Tx) -> bool {
@@ -971,9 +1039,12 @@ impl Molly {
         // Someone who cancelled the browser's setup isn't given it by a design either.
         self.designs.live.held = self.browser.setup_cancelled && matches!(self.browser.phase(), Phase::NotInstalled);
         let out = self.designs.live.step(&mut self.browser.host, &self.designs.store, on_screen, self.ui_scale);
-        (self.browser.beside, self.browser.typing_beside) = (self.designs.live.visible(), self.designs.live.has_keyboard());
+        (self.browser.beside, self.browser.typing_beside) =
+            (self.designs.live.visible(), self.designs.live.has_keyboard());
         self.browser.show_tabs(browser_shown);
-        if let Some(wait) = out.wake { tx.wake_after(wait); }
+        if let Some(wait) = out.wake {
+            tx.wake_after(wait);
+        }
         let changed = out.changed || !out.events.is_empty();
         self.design_events(out.events, tx);
         changed
@@ -1005,7 +1076,11 @@ impl Molly {
         }
         match (c.to_ascii_lowercase(), ev.mods.shift) {
             ('t', false) => {
-                if b.new_tab() { tx.focus(ADDRESS_KEY, false); } else { self.notify(TAB_LIMIT); }
+                if b.new_tab() {
+                    tx.focus(ADDRESS_KEY, false);
+                } else {
+                    self.notify(TAB_LIMIT);
+                }
             }
             ('w', false) => match b.active {
                 Some(id) => b.close(id),
@@ -1111,7 +1186,10 @@ mod tests {
         let sale = file("bake sale.html", "<link rel=stylesheet href=sale.css><h1>Bake sale</h1>");
         let Some(spec @ PreviewSpec::Local { .. }) = preview(&sale) else { panic!("{sale} opens here") };
         let PreviewSpec::Local { root, document } = &spec else { unreachable!() };
-        assert_eq!((Path::new(root).canonicalize().unwrap(), document.as_str()), (dir.canonicalize().unwrap(), "bake sale.html"));
+        assert_eq!(
+            (Path::new(root).canonicalize().unwrap(), document.as_str()),
+            (dir.canonicalize().unwrap(), "bake sale.html")
+        );
         assert!(preview(&file("song.mp3", "")).is_some());
         // These open whole somewhere else.
         assert_eq!(preview(&file("web.html", "<script src='https://cdn.example.com/a.js'></script>")), None);
@@ -1227,7 +1305,11 @@ mod tests {
             match listener.accept() {
                 Ok((engine, _)) => break engine,
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    assert!(std::time::Instant::now() < deadline, "no fixture engine connection: {:?}", s.browser.host.status());
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "no fixture engine connection: {:?}",
+                        s.browser.host.status()
+                    );
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(e) => panic!("could not accept the fixture connection: {e}"),
@@ -1255,7 +1337,9 @@ mod tests {
             loop {
                 let mut line = String::new();
                 assert_ne!(engine.read_line(&mut line).unwrap(), 0);
-                if let browser_pane::protocol::HostMsg::Reload { tab_id, ignore_cache } = serde_json::from_str(&line).unwrap() {
+                if let browser_pane::protocol::HostMsg::Reload { tab_id, ignore_cache } =
+                    serde_json::from_str(&line).unwrap()
+                {
                     assert_eq!(tab_id, tab);
                     reloads.push(ignore_cache);
                     break;
@@ -1315,7 +1399,9 @@ mod tests {
         b.find = TextEdit::new("Example");
         b.find_open = true;
         b.find_step(true);
-        until(&mut b, "find's matches", &|b| b.active_tab().is_some_and(|t| t.find.matches().is_some_and(|(_, n)| n >= 1)));
+        until(&mut b, "find's matches", &|b| {
+            b.active_tab().is_some_and(|t| t.find.matches().is_some_and(|(_, n)| n >= 1))
+        });
         b.close_find();
 
         b.close(id);
@@ -1361,7 +1447,11 @@ mod tests {
         assert!(downloaded && verified, "the engine never downloaded");
         let installed = browser_pane::installer::installed().expect("the engine is installed");
         // Its program sits deeper in a macOS app than in a plain folder.
-        let marker = installed.bin.ancestors().find_map(|dir| std::fs::read_to_string(dir.join("trust")).ok()).expect("the version's trust marker");
+        let marker = installed
+            .bin
+            .ancestors()
+            .find_map(|dir| std::fs::read_to_string(dir.join("trust")).ok())
+            .expect("the version's trust marker");
         assert!(marker.starts_with("sha256:"), "{marker}");
         b.shutdown();
     }

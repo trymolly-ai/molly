@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use rune::{El, row, text};
 use rune_kit::Kit;
 
-use crate::git_actions::{commit, dirty_files, git, in_progress, plural, run_until, COMMIT_LIMIT};
+use crate::git_actions::{COMMIT_LIMIT, commit, dirty_files, git, in_progress, plural, run_until};
 use crate::git_process::Cancel;
 use crate::state::{Molly, Project};
 use crate::streamer::{self, one_line};
@@ -40,7 +40,9 @@ enum Stopped {
 }
 
 impl From<String> for Stopped {
-    fn from(why: String) -> Self { Stopped::Failed(why) }
+    fn from(why: String) -> Self {
+        Stopped::Failed(why)
+    }
 }
 
 #[derive(Default)]
@@ -82,12 +84,16 @@ fn uncommitted(copy: &str) -> Option<Vec<String>> {
 fn read(copy: &str, repo: &str) -> Option<Work> {
     let into = branch(repo)?;
     let (mine, theirs) = (head(copy)?, head(repo)?);
-    if in_progress(copy) { return None; }
+    if in_progress(copy) {
+        return None;
+    }
     let mut files = names(&git(copy, &["diff", "--name-only", "-z", &format!("{theirs}...{mine}")])?);
     // Merged some other way already (a squashed pull request): merging again would change nothing.
     // Git before 2.38 can't say, and offers it.
     let tree = || git(copy, &["rev-parse", &format!("{theirs}^{{tree}}")]);
-    if !files.is_empty() && git(copy, &["merge-tree", "--write-tree", &theirs, &mine]).is_some_and(|t| Some(t) == tree()) {
+    if !files.is_empty()
+        && git(copy, &["merge-tree", "--write-tree", &theirs, &mine]).is_some_and(|t| Some(t) == tree())
+    {
         files.clear();
     }
     files.extend(uncommitted(copy)?);
@@ -108,7 +114,12 @@ fn bring(copy: &str, repo: &str, into: &str, title: &str, project: &str) -> Resu
     }
     let before = head(repo).ok_or_else(|| "The project has no commits yet.".to_owned())?;
     if git(copy, &["merge-base", "--is-ancestor", &before, "HEAD"]).is_none() {
-        let merged = run_until(copy, &["-c", "merge.autoStash=false", "merge", "-q", "-m", &format!("Merge {into}"), &before], None, COMMIT_LIMIT);
+        let merged = run_until(
+            copy,
+            &["-c", "merge.autoStash=false", "merge", "-q", "-m", &format!("Merge {into}"), &before],
+            None,
+            COMMIT_LIMIT,
+        );
         if let Err(why) = merged {
             let clash = names(&git(copy, &["diff", "--name-only", "--diff-filter=U", "-z"]).unwrap_or_default());
             // Nothing to undo when it never began.
@@ -118,11 +129,15 @@ fn bring(copy: &str, repo: &str, into: &str, title: &str, project: &str) -> Resu
     }
     let after = head(copy).ok_or_else(|| "The copy has no commits.".to_owned())?;
     // Git refuses when it would lose something in the project that isn't committed.
-    run_until(repo, &["-c", "merge.autoStash=false", "merge", "-q", "--ff-only", &after], None, COMMIT_LIMIT).map_err(|why| {
-        if why.contains("would be overwritten") {
-            format!("{project} has changes to the same files that aren’t committed. Commit them, then try again.")
-        } else { why }
-    })?;
+    run_until(repo, &["-c", "merge.autoStash=false", "merge", "-q", "--ff-only", &after], None, COMMIT_LIMIT).map_err(
+        |why| {
+            if why.contains("would be overwritten") {
+                format!("{project} has changes to the same files that aren’t committed. Commit them, then try again.")
+            } else {
+                why
+            }
+        },
+    )?;
     Ok(Added { repo: repo.to_owned(), into: into.to_owned(), before, after })
 }
 
@@ -138,14 +153,18 @@ fn take_back(added: &Added) -> Result<(), String> {
     run_until(&added.repo, &["reset", "-q", "--keep", &added.before], None, COMMIT_LIMIT).map(|_| ()).map_err(|why| {
         if why.contains("not uptodate") || why.contains("would be overwritten") {
             "The same files have changed since, and those changes aren’t committed.".to_owned()
-        } else { why }
+        } else {
+            why
+        }
     })
 }
 
 impl Molly {
     /// The open chat's copy and its project folder, while both can be used.
     fn copy_and_project(&self) -> Option<(usize, String, &Project)> {
-        let t = self.current_thread().filter(|t| t.host.is_none() && t.worktree_branch.is_some() && !t.worktree_pending && !t.worktree_parked)?;
+        let t = self
+            .current_thread()
+            .filter(|t| t.host.is_none() && t.worktree_branch.is_some() && !t.worktree_pending && !t.worktree_parked)?;
         let copy = self.workspace_root()?;
         let project = self.projects.iter().find(|p| Some(p.id) == t.project)?;
         (copy != project.path && self.project_folders.there(&project.path)).then_some((t.id, copy, project))
@@ -174,11 +193,19 @@ impl Molly {
             let work = read(&copy, &repo);
             let stale = added.filter(moved_on);
             Box::new(move |s: &mut Molly| {
-                if s.copy_back.req != req { return; }
-                if stale.is_some() && s.copy_back.added.get(&id) == stale.as_ref() { s.copy_back.added.remove(&id); }
+                if s.copy_back.req != req {
+                    return;
+                }
+                if stale.is_some() && s.copy_back.added.get(&id) == stale.as_ref() {
+                    s.copy_back.added.remove(&id);
+                }
                 match work {
-                    Some(work) => { s.copy_back.work.insert(id, work); }
-                    None => { s.copy_back.work.remove(&id); }
+                    Some(work) => {
+                        s.copy_back.work.insert(id, work);
+                    }
+                    None => {
+                        s.copy_back.work.remove(&id);
+                    }
                 }
             })
         });
@@ -187,7 +214,9 @@ impl Molly {
     /// What the open chat's copy can add to its project now: never while its agent still works.
     fn work_to_bring(&self) -> Option<(usize, &Work, &Project)> {
         let (id, _, project) = self.copy_and_project()?;
-        if self.turn_running(id) || self.worktrees.removing.contains(&id) { return None; }
+        if self.turn_running(id) || self.worktrees.removing.contains(&id) {
+            return None;
+        }
         Some((id, self.copy_back.work.get(&id)?, project))
     }
 
@@ -197,7 +226,9 @@ impl Molly {
     }
 
     pub(crate) fn add_copy(&mut self) {
-        if self.copy_back.busy.is_some() { return; }
+        if self.copy_back.busy.is_some() {
+            return;
+        }
         let Some((id, work, project)) = self.work_to_bring() else { return };
         let (into, name, repo) = (work.into.clone(), project.name.clone(), project.path.clone());
         let Some((_, copy, _)) = self.copy_and_project() else { return };
@@ -216,7 +247,9 @@ impl Molly {
                         // The same button takes it back now, which a double press didn't ask for.
                         s.pressed.asks_anew();
                     }
-                    Err(Stopped::Clash(files)) => { s.copy_back.clash.insert(id, files); }
+                    Err(Stopped::Clash(files)) => {
+                        s.copy_back.clash.insert(id, files);
+                    }
                     Err(Stopped::Failed(why)) => s.copy_back.trouble = Some((id, why)),
                 }
                 s.refresh_outside_changes();
@@ -225,7 +258,9 @@ impl Molly {
     }
 
     fn take_back(&mut self, id: usize) {
-        if self.copy_back.busy.is_some() { return; }
+        if self.copy_back.busy.is_some() {
+            return;
+        }
         let Some(added) = self.copy_back.added.remove(&id) else { return };
         let copy = self.copy_and_project().map(|(_, copy, _)| copy);
         self.copy_back.busy = Some((id, "Undoing"));
@@ -236,7 +271,9 @@ impl Molly {
             Box::new(move |s: &mut Molly| {
                 s.copy_back.busy = None;
                 match done {
-                    Ok(work) => { s.copy_back.work.extend(work.map(|work| (id, work))); }
+                    Ok(work) => {
+                        s.copy_back.work.extend(work.map(|work| (id, work)));
+                    }
                     Err(why) => {
                         s.copy_back.trouble = Some((id, format!("Couldn’t undo it. {why}")));
                         s.copy_back.added.insert(id, added);
@@ -265,39 +302,79 @@ pub(crate) fn add_word(s: &Molly) -> Option<String> {
     (!s.copy_back.clash.contains_key(&id)).then(|| format!("Add to {}", project.name))
 }
 
-enum Now { Busy(&'static str), Add(String), Added }
+enum Now {
+    Busy(&'static str),
+    Add(String),
+    Added,
+}
 
 fn now(s: &Molly) -> Option<(usize, Now)> {
     let id = s.active_thread?;
-    if let Some((_, word)) = s.copy_back.busy.filter(|(busy, _)| *busy == id) { return Some((id, Now::Busy(word))); }
-    if let Some(word) = add_word(s) { return Some((id, Now::Add(word))); }
+    if let Some((_, word)) = s.copy_back.busy.filter(|(busy, _)| *busy == id) {
+        return Some((id, Now::Busy(word)));
+    }
+    if let Some(word) = add_word(s) {
+        return Some((id, Now::Add(word)));
+    }
     (s.copy_back.added.contains_key(&id) && !s.turn_running(id)).then_some((id, Now::Added))
 }
 
 /// Whether the box says what to do with the copy where it says "Own copy" otherwise.
-pub(crate) fn speaks(s: &Molly) -> bool { now(s).is_some() }
+pub(crate) fn speaks(s: &Molly) -> bool {
+    now(s).is_some()
+}
 
 /// "Own copy" in the box, turned into what to do with it: add its work, then undo that. One place
 /// says it from start to end. It takes about `room`, as `said` counts it, and comes with its width.
-pub(crate) fn control(s: &Molly, room: f32, said: impl Fn(&str) -> f32, k: &Kit, mc: &theme::MollyColors) -> Option<(El, f32)> {
+pub(crate) fn control(
+    s: &Molly,
+    room: f32,
+    said: impl Fn(&str) -> f32,
+    k: &Kit,
+    mc: &theme::MollyColors,
+) -> Option<(El, f32)> {
     let (id, now) = now(s)?;
     let font = k.ty.ui_compact;
-    let base = row().key("copy-back").role("button").focusable(true).h(28.0).px(theme::GUTTER).gap(6.0).shrink_by(0.0).center_y();
+    let base = row()
+        .key("copy-back")
+        .role("button")
+        .focusable(true)
+        .h(28.0)
+        .px(theme::GUTTER)
+        .gap(6.0)
+        .shrink_by(0.0)
+        .center_y();
     let (words, button) = match now {
-        Now::Busy(word) => (word.to_owned(), base.label(word).busy(true).aria_disabled(true).child(text(word).font(font).color(mc.text_muted))),
+        Now::Busy(word) => (
+            word.to_owned(),
+            base.label(word).busy(true).aria_disabled(true).child(text(word).font(font).color(mc.text_muted)),
+        ),
         Now::Add(full) => {
             let work = s.copy_back.work.get(&id)?;
             let help = format!("Commit {} and add to {}", plural(work.files, "changed file"), work.into);
             let word = if said(&full) + 16.0 <= room { full.clone() } else { "Add".to_owned() };
-            (word.clone(), base.label(streamer::plain(&full)).help(streamer::plain(&help)).hover(mc.hover).press(mc.press)
-                .on_press(|s: &mut Molly| s.add_copy()).child(one_line(word).font(font).color(mc.text)))
+            (
+                word.clone(),
+                base.label(streamer::plain(&full))
+                    .help(streamer::plain(&help))
+                    .hover(mc.hover)
+                    .press(mc.press)
+                    .on_press(|s: &mut Molly| s.add_copy())
+                    .child(one_line(word).font(font).color(mc.text)),
+            )
         }
         Now::Added => {
             let both = said("Added Undo") + 22.0 <= room;
-            (if both { "Added Undo." } else { "Undo" }.to_owned(), base.label("Added. Undo").help("Take it out of the project again").hover(mc.hover).press(mc.press)
-                .on_press(move |s: &mut Molly| s.take_back(id))
-                .children(both.then(|| text("Added").font(font).color(mc.text_muted)))
-                .child(text("Undo").font(font).color(mc.text)))
+            (
+                if both { "Added Undo." } else { "Undo" }.to_owned(),
+                base.label("Added. Undo")
+                    .help("Take it out of the project again")
+                    .hover(mc.hover)
+                    .press(mc.press)
+                    .on_press(move |s: &mut Molly| s.take_back(id))
+                    .children(both.then(|| text("Added").font(font).color(mc.text_muted)))
+                    .child(text("Undo").font(font).color(mc.text)),
+            )
         }
     };
     Some((button, said(&words) + 16.0))
@@ -306,17 +383,35 @@ pub(crate) fn control(s: &Molly, room: f32, said: impl Fn(&str) -> f32, k: &Kit,
 /// The line behind the box when it couldn't be added, and what to do when both changed the same lines.
 pub(crate) fn line(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Option<El> {
     let id = s.active_thread?;
-    let shelf = |says: El| row().key("copy-line").role("status").w_full().min_h(28.0).pl(theme::GUTTER).gap(theme::GUTTER).center_y()
-        .child(says.font(k.ty.ui).color(mc.text).min_w(0.0).grow(1.0));
+    let shelf = |says: El| {
+        row()
+            .key("copy-line")
+            .role("status")
+            .w_full()
+            .min_h(28.0)
+            .pl(theme::GUTTER)
+            .gap(theme::GUTTER)
+            .center_y()
+            .child(says.font(k.ty.ui).color(mc.text).min_w(0.0).grow(1.0))
+    };
     if let Some((_, why)) = s.copy_back.trouble.as_ref().filter(|(stuck, _)| *stuck == id) {
         return Some(shelf(streamer::prose(text(why.clone()).wrap(), "copy-trouble", why)).py(4.0));
     }
     let (_, _, project) = s.work_to_bring()?;
     let files = s.copy_back.clash.get(&id)?;
-    let what = match &files[..] { [one] => one.rsplit('/').next().unwrap_or(one).to_owned(), many => plural(many.len(), "file") };
+    let what = match &files[..] {
+        [one] => one.rsplit('/').next().unwrap_or(one).to_owned(),
+        many => plural(many.len(), "file"),
+    };
     let help = format!("Nothing was added yet.\n{}", files.join("\n"));
-    Some(shelf(one_line(format!("{what} also changed in {}", project.name)).help(streamer::plain(&help)))
-        .child(crate::overlays::dialogs::quiet_labeled("copy-combine", "Ask agent to combine", k, mc, move |s| s.ask_to_combine(id)).shrink_by(0.0)))
+    Some(
+        shelf(one_line(format!("{what} also changed in {}", project.name)).help(streamer::plain(&help))).child(
+            crate::overlays::dialogs::quiet_labeled("copy-combine", "Ask agent to combine", k, mc, move |s| {
+                s.ask_to_combine(id)
+            })
+            .shrink_by(0.0),
+        ),
+    )
 }
 
 /// A chat whose copy has work to add (`clash`: that the project changed too).
@@ -331,7 +426,9 @@ pub(crate) fn scene(s: &mut Molly, clash: bool) {
     let id = t.id;
     s.copy_back.looked = Some(id);
     s.copy_back.work.insert(id, Work { files: 3, into: "main".into() });
-    if clash { s.copy_back.clash.insert(id, vec!["src/checkout/total.rs".into()]); }
+    if clash {
+        s.copy_back.clash.insert(id, vec!["src/checkout/total.rs".into()]);
+    }
 }
 
 #[cfg(test)]
@@ -344,7 +441,9 @@ mod tests {
     struct Repo(PathBuf);
 
     impl Drop for Repo {
-        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 
     impl Repo {
@@ -354,8 +453,14 @@ mod tests {
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(root.join("project")).unwrap();
             let r = Repo(root);
-            for args in [&["init", "-q", "-b", "main"][..], &["config", "user.email", "molly@example.invalid"], &["config", "user.name", "Molly"],
-                &["config", "commit.gpgsign", "false"], &["config", "core.autocrlf", "false"], &["config", "core.hooksPath", "/dev/null"]] {
+            for args in [
+                &["init", "-q", "-b", "main"][..],
+                &["config", "user.email", "molly@example.invalid"],
+                &["config", "user.name", "Molly"],
+                &["config", "commit.gpgsign", "false"],
+                &["config", "core.autocrlf", "false"],
+                &["config", "core.hooksPath", "/dev/null"],
+            ] {
                 r.sh("project", args);
             }
             r.write("project/a.txt", "one\n");
@@ -365,17 +470,30 @@ mod tests {
             r
         }
 
-        fn at(&self, dir: &str) -> String { self.0.join(dir).to_string_lossy().into_owned() }
-        fn write(&self, path: &str, body: &str) { std::fs::write(self.0.join(path), body).unwrap(); }
-        fn read(&self, path: &str) -> String { std::fs::read_to_string(self.0.join(path)).unwrap_or_default() }
-        fn save(&self, dir: &str, message: &str) { self.sh(dir, &["add", "-A"]); self.sh(dir, &["commit", "-q", "-m", message]); }
+        fn at(&self, dir: &str) -> String {
+            self.0.join(dir).to_string_lossy().into_owned()
+        }
+        fn write(&self, path: &str, body: &str) {
+            std::fs::write(self.0.join(path), body).unwrap();
+        }
+        fn read(&self, path: &str) -> String {
+            std::fs::read_to_string(self.0.join(path)).unwrap_or_default()
+        }
+        fn save(&self, dir: &str, message: &str) {
+            self.sh(dir, &["add", "-A"]);
+            self.sh(dir, &["commit", "-q", "-m", message]);
+        }
         fn sh(&self, dir: &str, args: &[&str]) -> String {
             let out = crate::desktop::command("git").args(args).current_dir(self.0.join(dir)).output().unwrap();
             assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
             String::from_utf8_lossy(&out.stdout).trim().to_owned()
         }
-        fn look(&self) -> Option<Work> { read(&self.at("copy"), &self.at("project")) }
-        fn bring(&self) -> Result<Added, Stopped> { bring(&self.at("copy"), &self.at("project"), "main", "Fix the login", "Tidewater") }
+        fn look(&self) -> Option<Work> {
+            read(&self.at("copy"), &self.at("project"))
+        }
+        fn bring(&self) -> Result<Added, Stopped> {
+            bring(&self.at("copy"), &self.at("project"), "main", "Fix the login", "Tidewater")
+        }
     }
 
     #[test]
@@ -430,7 +548,10 @@ mod tests {
         let before = r.sh("project", &["rev-parse", "HEAD"]);
         assert_eq!(r.bring(), Err(Stopped::Clash(vec!["a.txt".into()])));
         assert_eq!(r.sh("project", &["rev-parse", "HEAD"]), before);
-        assert_eq!((r.read("project/a.txt").as_str(), r.read("copy/a.txt").as_str()), ("from the project\n", "from the chat\n"));
+        assert_eq!(
+            (r.read("project/a.txt").as_str(), r.read("copy/a.txt").as_str()),
+            ("from the project\n", "from the chat\n")
+        );
         assert!(!in_progress(&r.at("copy")) && !in_progress(&r.at("project")));
         assert!(r.look().is_some(), "still there to add");
     }
@@ -466,7 +587,9 @@ mod tests {
         r.save("project", "The same, squashed");
         let git = r.sh("project", &["--version"]);
         let minor = git.split('.').nth(1).and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
-        if git.contains("version 2.") && minor < 38 { return; }
+        if git.contains("version 2.") && minor < 38 {
+            return;
+        }
         assert_eq!(r.look(), None);
     }
 
@@ -529,7 +652,11 @@ mod tests {
         s.defer_jobs();
         let mut rt = rune::Runtime::new(s, crate::shell::view, (1100.0, 700.0), rune::Env::new(false, 1.0));
         rt.poll = Some(|s, _, tx| crate::second_press::tick(s, tx));
-        let pass = |rt: &mut rune::Runtime<Molly>, frames: usize| for _ in 0..frames { rt.frame(1.0 / 60.0); };
+        let pass = |rt: &mut rune::Runtime<Molly>, frames: usize| {
+            for _ in 0..frames {
+                rt.frame(1.0 / 60.0);
+            }
+        };
         pass(&mut rt, 60);
         let (x, y) = rt.find("copy-back").unwrap();
         for wait in [0, 60] {
@@ -587,11 +714,16 @@ mod tests {
             let mut rt = rune::Runtime::new(s, crate::shell::view, (width, 780.0), rune::Env::new(true, 1.0));
             rt.frame(0.0);
             rt.settle_all();
-            let rect = |rt: &rune::Runtime<Molly>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect);
+            let rect = |rt: &rune::Runtime<Molly>, key: &str| {
+                rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect)
+            };
             let (before, add) = (rect(&rt, "composer-add").unwrap(), rect(&rt, "copy-back").unwrap());
             let send = rect(&rt, "composer-send").unwrap();
             let next = rect(&rt, "permission").or_else(|| rect(&rt, "composer-model")).unwrap();
-            assert!(before[0] + before[2] <= add[0] && add[0] + add[2] <= next[0] && send[0] + send[2] <= width, "{width}: {add:?} {next:?} {send:?}");
+            assert!(
+                before[0] + before[2] <= add[0] && add[0] + add[2] <= next[0] && send[0] + send[2] <= width,
+                "{width}: {add:?} {next:?} {send:?}"
+            );
             assert!(rect(&rt, "composer-env").is_none(), "one place says it");
             // Where the chat works is behind the plus meanwhile.
             crate::tests::click(&mut rt, "composer-add");

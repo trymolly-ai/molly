@@ -33,13 +33,25 @@ fn claude_answer() -> serde_json::Value {
     })
 }
 
-fn names(b: &Breakdown) -> Vec<(&str, u64)> { b.parts.iter().map(|p| (p.name.as_str(), p.tokens)).collect() }
+fn names(b: &Breakdown) -> Vec<(&str, u64)> {
+    b.parts.iter().map(|p| (p.name.as_str(), p.tokens)).collect()
+}
 
 #[test]
 fn claude_parts_are_only_what_the_context_holds() {
     let b = claude(&claude_answer()).unwrap();
-    assert_eq!(names(&b), [("System prompt", 2712), ("Built-in tools", 13494), ("MCP servers", 1755), ("Agents", 282),
-        ("Memory files", 460), ("Skills", 9966), ("Messages", 6935)]);
+    assert_eq!(
+        names(&b),
+        [
+            ("System prompt", 2712),
+            ("Built-in tools", 13494),
+            ("MCP servers", 1755),
+            ("Agents", 282),
+            ("Memory files", 460),
+            ("Skills", 9966),
+            ("Messages", 6935)
+        ]
+    );
     assert_eq!(b.parts.iter().map(|p| p.tokens).sum::<u64>(), b.used);
     assert_eq!((b.used, b.size, b.compacts_at), (35604, 1_000_000, Some(967_000)));
     assert_eq!(b.parts.iter().filter(|p| p.goes).map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Messages"]);
@@ -53,7 +65,9 @@ fn claude_parts_are_only_what_the_context_holds() {
 #[test]
 fn claude_answers_without_kinds_new_parts_and_nonsense_are_safe() {
     let mut old = claude_answer();
-    for c in old["categories"].as_array_mut().unwrap() { c.as_object_mut().unwrap().remove("kind"); }
+    for c in old["categories"].as_array_mut().unwrap() {
+        c.as_object_mut().unwrap().remove("kind");
+    }
     assert_eq!(claude(&old), claude(&claude_answer()));
 
     let mut new = claude_answer();
@@ -77,7 +91,12 @@ fn codex_is_split_only_when_its_counts_add_up() {
     let plain = split(json!({ "inputTokens": 900, "cachedInputTokens": 0, "outputTokens": 100, "reasoningOutputTokens": 0, "totalTokens": 1000 })).unwrap();
     assert_eq!(names(&plain), [("Read new", 900), ("Reply", 100)]);
     // After compacting it sends a total with nothing behind it.
-    assert_eq!(split(json!({ "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "reasoningOutputTokens": 0, "totalTokens": 21000 })), None);
+    assert_eq!(
+        split(
+            json!({ "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "reasoningOutputTokens": 0, "totalTokens": 21000 })
+        ),
+        None
+    );
     assert_eq!(split(json!({ "totalTokens": 21000 })), None);
 }
 
@@ -87,16 +106,27 @@ fn pi_and_muse_say_nothing_until_they_know() {
     assert_eq!(pi(&stats), Some(Usage { used: 60000, size: 200000, cost: Some((0.31, "USD".into())) }));
     assert_eq!(pi(&json!({ "contextUsage": { "tokens": null, "contextWindow": 200000 } })), None);
     assert_eq!(pi(&json!({ "cost": 0.0 })), None);
-    assert_eq!(muse(&json!({ "usedTokens": 5000, "pressure": "normal" })), Some(Usage { used: 5000, size: 0, cost: None }));
+    assert_eq!(
+        muse(&json!({ "usedTokens": 5000, "pressure": "normal" })),
+        Some(Usage { used: 5000, size: 0, cost: None })
+    );
     assert_eq!(muse(&json!({ "usedTokens": 0, "windowTokens": 9 })), None);
 }
 
-fn read(used: u64, size: u64) -> Reading { Reading::new(&Usage { used, size, cost: None }, &Context::default()) }
+fn read(used: u64, size: u64) -> Reading {
+    Reading::new(&Usage { used, size, cost: None }, &Context::default())
+}
 
 #[test]
 fn the_ring_says_a_share_and_never_rounds_to_empty_or_full() {
-    for (used, size, said) in [(148_000, 200_000, "74%"), (300, 200_000, "1%"), (199_900, 200_000, "99%"), (200_000, 200_000, "100%"),
-        (209_000, 200_000, "104%"), (51_200, 0, "51k")] {
+    for (used, size, said) in [
+        (148_000, 200_000, "74%"),
+        (300, 200_000, "1%"),
+        (199_900, 200_000, "99%"),
+        (200_000, 200_000, "100%"),
+        (209_000, 200_000, "104%"),
+        (51_200, 0, "51k"),
+    ] {
         assert_eq!(read(used, size).label(), said);
     }
     assert!(!read(159_999, 200_000).near() && read(160_000, 200_000).near() && !read(160_000, 0).near());
@@ -105,8 +135,18 @@ fn the_ring_says_a_share_and_never_rounds_to_empty_or_full() {
 
 #[test]
 fn counts_and_money_read_at_a_glance() {
-    for (n, said) in [(0, "0"), (640, "640"), (1_000, "1k"), (2_712, "2.7k"), (9_949, "9.9k"), (9_990, "10k"), (153_400, "153k"),
-        (999_499, "999k"), (999_600, "1M"), (1_240_000, "1.2M")] {
+    for (n, said) in [
+        (0, "0"),
+        (640, "640"),
+        (1_000, "1k"),
+        (2_712, "2.7k"),
+        (9_949, "9.9k"),
+        (9_990, "10k"),
+        (153_400, "153k"),
+        (999_499, "999k"),
+        (999_600, "1M"),
+        (1_240_000, "1.2M"),
+    ] {
         assert_eq!(amount(n), said);
     }
     assert_eq!(money(&(0.417, "USD".into())), "$0.42");
@@ -196,7 +236,9 @@ fn chat(fill: fn(&mut Thread), reduced: bool) -> Runtime<Molly> {
 }
 
 fn run(rt: &mut Runtime<Molly>, frames: usize) {
-    for _ in 0..frames { rt.frame(1.0 / 60.0); }
+    for _ in 0..frames {
+        rt.frame(1.0 / 60.0);
+    }
 }
 
 fn rest_on(rt: &mut Runtime<Molly>, key: &str, frames: usize) {
@@ -210,7 +252,9 @@ fn press(rt: &mut Runtime<Molly>, key: Key) {
     run(rt, 1);
 }
 
-fn grown(rt: &Runtime<Molly>) -> bool { rt.state.context_card.card.as_ref().is_some_and(|c| c.shown) }
+fn grown(rt: &Runtime<Molly>) -> bool {
+    rt.state.context_card.card.as_ref().is_some_and(|c| c.shown)
+}
 
 #[test]
 fn the_card_opens_on_a_rest_and_not_in_passing() {
@@ -235,12 +279,19 @@ fn the_card_opens_on_a_rest_and_not_in_passing() {
 #[test]
 fn the_ring_waits_until_the_context_fills_up_and_its_card_never_does() {
     let number = |rt: &Runtime<Molly>| rt.elements().iter().any(|e| e.key.as_deref() == Some("context-share-1"));
-    for (fill, ring, says) in [(scenes::just_started as fn(&mut Thread), false, false), (scenes::with_parts, true, false), (scenes::near_limit, true, true)] {
+    for (fill, ring, says) in [
+        (scenes::just_started as fn(&mut Thread), false, false),
+        (scenes::with_parts, true, false),
+        (scenes::near_limit, true, true),
+    ] {
         let rt = chat(fill, true);
         assert_eq!((rt.find("context-ring-1").is_some(), number(&rt)), (ring, says));
     }
     let mut rt = chat(scenes::just_started, true);
-    rt.update(|s, _| { s.open_palette(); s.palette_query = rune::TextEdit::new("how full"); });
+    rt.update(|s, _| {
+        s.open_palette();
+        s.palette_query = rune::TextEdit::new("how full");
+    });
     run(&mut rt, 2);
     let (x, y) = rt.find("cmd-context").expect("it is in ⌘K");
     rt.pointer_down(x, y);

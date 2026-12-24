@@ -55,16 +55,24 @@ pub struct Preview {
 fn changed_lines(path: &Path) -> Vec<(usize, usize)> {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return Vec::new() };
     let mut git = crate::agent::git_command();
-    git.args(["diff", "HEAD", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--"]).arg(Path::new(".").join(name))
-        .current_dir(dir).env("GIT_OPTIONAL_LOCKS", "0");
+    git.args(["diff", "HEAD", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--"])
+        .arg(Path::new(".").join(name))
+        .current_dir(dir)
+        .env("GIT_OPTIONAL_LOCKS", "0");
     let Ok(out) = crate::git_process::run(&mut git) else { return Vec::new() };
-    if !out.status.success() { return Vec::new(); }
+    if !out.status.success() {
+        return Vec::new();
+    }
     changed_in(&String::from_utf8_lossy(&out.stdout))
 }
 
 fn changed_in(patch: &str) -> Vec<(usize, usize)> {
-    if patch.lines().take_while(|l| !l.starts_with("@@")).any(|l| l == "--- /dev/null") { return Vec::new(); }
-    patch.lines().filter_map(|l| l.strip_prefix("@@ -"))
+    if patch.lines().take_while(|l| !l.starts_with("@@")).any(|l| l == "--- /dev/null") {
+        return Vec::new();
+    }
+    patch
+        .lines()
+        .filter_map(|l| l.strip_prefix("@@ -"))
         .filter_map(|l| {
             let new = l.split_once(" +")?.1.split(' ').next()?;
             let (first, count) = new.split_once(',').unwrap_or((new, "1"));
@@ -80,7 +88,9 @@ pub fn changed_scene(s: &mut Molly, path: &str, text: &str, changed: Vec<(usize,
     s.open_rail_file(path);
     // What reading it from this machine would say is dropped.
     s.rail_preview_req += 1;
-    if !s.rail.is_open() { s.rail.toggle(); }
+    if !s.rail.is_open() {
+        s.rail.toggle();
+    }
     s.rail_tab = RailTab::Files;
     s.rail_alone = Some(path.to_owned());
     if let Some(p) = &mut s.rail_preview {
@@ -137,7 +147,10 @@ impl Preview {
         });
         let part = (self.first > 1 || self.total != Some(last)).then(|| {
             let lines = format!("Lines {}–{}", grouped(self.first), grouped(last));
-            self.total.map_or_else(|| format!("{lines} of a very large file"), |total| format!("{lines} of {}", grouped(total)))
+            self.total.map_or_else(
+                || format!("{lines} of a very large file"),
+                |total| format!("{lines} of {}", grouped(total)),
+            )
         });
         let shortened = self.shortened.then(|| "Long lines are shortened".to_owned());
         let parts: Vec<String> = [missing, part, shortened].into_iter().flatten().collect();
@@ -169,7 +182,8 @@ impl Preview {
         };
         self.line = self.asked.filter(|l| part.as_ref().is_some_and(|p| p.has(*l)));
         if part.is_some() {
-            self.state = PreviewState::Text { missing_line: self.asked.filter(|_| self.line.is_none() && self.page.is_none()) };
+            self.state =
+                PreviewState::Text { missing_line: self.asked.filter(|_| self.line.is_none() && self.page.is_none()) };
         }
         let part = part.unwrap_or_default();
         (self.first, self.total, self.shortened) = (part.first.max(1), part.total, part.shortened);
@@ -199,7 +213,9 @@ pub struct FilesWatch {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PreviewState {
     Loading,
-    Text { missing_line: Option<usize> },
+    Text {
+        missing_line: Option<usize>,
+    },
     /// A picture, or a file with no view of its own (an archive, audio, a binary), shown by what
     /// it is and what opens it.
     Visual,
@@ -241,8 +257,11 @@ fn list_files(root: &Path, prefix: &str, depth: usize, files: &mut Vec<String>) 
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&dir) else {
-            issue = Some(if dir == root { "Can’t read this folder. Check its location and permissions." }
-                else { "Some folders couldn’t be searched. Check their permissions." });
+            issue = Some(if dir == root {
+                "Can’t read this folder. Check its location and permissions."
+            } else {
+                "Some folders couldn’t be searched. Check their permissions."
+            });
             continue;
         };
         for e in rd.flatten() {
@@ -257,7 +276,8 @@ fn list_files(root: &Path, prefix: &str, depth: usize, files: &mut Vec<String>) 
                 Ok(t) if t.is_file() || t.is_symlink() && p.is_file() => {
                     if let Ok(rel) = p.strip_prefix(root) {
                         // With /, as git lists them, on Windows too.
-                        files.push(format!("{prefix}{}", rel.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")));
+                        files
+                            .push(format!("{prefix}{}", rel.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")));
                     }
                 }
                 _ => {}
@@ -278,9 +298,15 @@ fn git_files(root: &Path) -> Option<Vec<String>> {
         .current_dir(root)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
-        .output().ok().filter(|o| o.status.success())?;
-    let mut files: Vec<String> = out.stdout.split(|&b| b == 0).filter(|p| !p.is_empty())
-        .map(|p| String::from_utf8_lossy(p).into_owned()).collect();
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let mut files: Vec<String> = out
+        .stdout
+        .split(|&b| b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .collect();
     files.sort_unstable();
     // A file in a merge conflict is listed once for each side.
     files.dedup();
@@ -313,22 +339,34 @@ pub struct FileIndex {
 impl FromIterator<String> for FileIndex {
     fn from_iter<T: IntoIterator<Item = String>>(files: T) -> Self {
         let paths: Vec<_> = files.into_iter().collect();
-        let mut ranked: Vec<_> = paths.iter().enumerate().map(|(i, path)| {
-            let lower = fold(path);
-            let name = lower.rfind('/').map_or(0, |at| at + 1);
-            (i, lower, name)
-        }).collect();
+        let mut ranked: Vec<_> = paths
+            .iter()
+            .enumerate()
+            .map(|(i, path)| {
+                let lower = fold(path);
+                let name = lower.rfind('/').map_or(0, |at| at + 1);
+                (i, lower, name)
+            })
+            .collect();
         ranked.sort_unstable_by_key(|&(i, _, _)| (paths[i].len(), &paths[i]));
         let mut names: HashMap<String, Vec<usize>> = HashMap::new();
-        for (i, path) in paths.iter().enumerate() { names.entry(split_path(path).0.to_owned()).or_default().push(i); }
+        for (i, path) in paths.iter().enumerate() {
+            names.entry(split_path(path).0.to_owned()).or_default().push(i);
+        }
         Self { paths, ranked, names, ..Default::default() }
     }
 }
 
 impl FileIndex {
-    pub fn len(&self) -> usize { self.paths.len() }
-    pub fn is_empty(&self) -> bool { self.paths.is_empty() }
-    pub fn clear(&mut self) { *self = Self::default(); }
+    pub fn len(&self) -> usize {
+        self.paths.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.paths.is_empty()
+    }
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
 
     /// The one file `path` names, by its whole path or the end of it.
     pub fn named(&self, path: &str) -> Option<&str> {
@@ -337,13 +375,17 @@ impl FileIndex {
     }
 
     pub fn mentions(&self, query: &str) -> Vec<String> {
-        if query.is_empty() { return self.paths.iter().take(8).cloned().collect(); }
+        if query.is_empty() {
+            return self.paths.iter().take(8).cloned().collect();
+        }
         self.search_page(query).0.into_iter().map(str::to_owned).collect()
     }
 
     pub fn search_page(&self, query: &str) -> (Vec<&str>, usize) {
         let q = fold(query.trim());
-        if q.is_empty() { return (Vec::new(), 0); }
+        if q.is_empty() {
+            return (Vec::new(), 0);
+        }
         let mut page = self.page.borrow_mut();
         if page.0 != q {
             let finders: Vec<_> = q.split_whitespace().map(memchr::memmem::Finder::new).collect();
@@ -352,12 +394,19 @@ impl FileIndex {
             let mut total = 0;
             for (id, path, name) in &self.ranked {
                 let bytes = path.as_bytes();
-                let rank = if bytes[*name..].starts_with(q.as_bytes()) { 0 }
-                    else if has(&bytes[*name..]) { 1 }
-                    else if has(bytes) { 2 }
-                    else { continue };
+                let rank = if bytes[*name..].starts_with(q.as_bytes()) {
+                    0
+                } else if has(&bytes[*name..]) {
+                    1
+                } else if has(bytes) {
+                    2
+                } else {
+                    continue;
+                };
                 total += 1;
-                if buckets[rank].len() < MATCH_LIMIT { buckets[rank].push(*id); }
+                if buckets[rank].len() < MATCH_LIMIT {
+                    buckets[rank].push(*id);
+                }
             }
             *page = (q, buckets.into_iter().flatten().take(MATCH_LIMIT).collect(), total);
         }
@@ -367,14 +416,23 @@ impl FileIndex {
     /// [`Self::search_page`], or when no path has `query`, the files whose names nearly do.
     pub fn search(&self, query: &str) -> (Vec<&str>, usize) {
         let exact = self.search_page(query);
-        if exact.1 > 0 { return exact; }
+        if exact.1 > 0 {
+            return exact;
+        }
         let q = fold(query.trim());
         let wanted = crate::fuzzy::Query::new(&q);
-        if !wanted.forgives() { return exact; }
+        if !wanted.forgives() {
+            return exact;
+        }
         let mut near = self.near.borrow_mut();
         if near.0 != q {
-            let ids = self.ranked.iter().filter(|(_, path, name)| wanted.nearly(&path[*name..], ""))
-                .map(|(id, _, _)| *id).take(MATCH_LIMIT).collect();
+            let ids = self
+                .ranked
+                .iter()
+                .filter(|(_, path, name)| wanted.nearly(&path[*name..], ""))
+                .map(|(id, _, _)| *id)
+                .take(MATCH_LIMIT)
+                .collect();
             *near = (q, ids);
         }
         (near.1.iter().map(|&i| self.paths[i].as_str()).collect(), near.1.len())
@@ -426,12 +484,14 @@ pub(crate) fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         let hex = |b: u8| (b as char).to_digit(16);
-        if bytes[i] == b'%' && i + 2 < bytes.len()
-            && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
-                out.push((h * 16 + l) as u8);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+            continue;
+        }
         out.push(bytes[i]);
         i += 1;
     }
@@ -515,9 +575,10 @@ pub fn resolve_link(href: &str, folder: Option<&Path>, home: Option<&Path>) -> L
     let decoded = percent_decode(raw);
     let (path, mut line, mut col) = split_position(&decoded);
     if line.is_none()
-        && let Some((l, c)) = fragment.and_then(fragment_position) {
-            (line, col) = (Some(l), c);
-        }
+        && let Some((l, c)) = fragment.and_then(fragment_position)
+    {
+        (line, col) = (Some(l), c);
+    }
     if path.is_empty() {
         return LinkTarget::Unresolved;
     }
@@ -570,7 +631,8 @@ impl Molly {
         }
         let looking = self.files_shown() && !self.files_filter.text.trim().is_empty()
             || !self.mention_off && crate::pages::composer::mention_query(self).is_some()
-            || self.overlay == Some(crate::state::Overlay::CommandPalette) && !self.palette_query.text.trim().is_empty();
+            || self.overlay == Some(crate::state::Overlay::CommandPalette)
+                && !self.palette_query.text.trim().is_empty();
         let was = std::mem::replace(&mut self.files_watch.looking, looking);
         self.files_watch.stale |= looking && !was;
         if looking && self.files_watch.stale && !self.files_watch.listing {
@@ -585,7 +647,10 @@ impl Molly {
         let root = self.workspace_root();
         // A file already opened from the new folder stays.
         let keep = self.rail_tree_root.is_none()
-            && self.rail_preview.as_ref().is_some_and(|p| root.as_deref().is_some_and(|r| Path::new(&p.path).starts_with(r)));
+            && self
+                .rail_preview
+                .as_ref()
+                .is_some_and(|p| root.as_deref().is_some_and(|r| Path::new(&p.path).starts_with(r)));
         if !keep {
             self.rail_preview_req += 1;
             let open = self.rail_preview.take().map(|p| (p.path, p.asked));
@@ -678,7 +743,9 @@ impl Molly {
                 s.files_watch.checking = false;
                 let same = s.rail_preview_req == req && s.rail_preview.as_ref().is_some_and(|p| p.page == page);
                 if let Some(loaded) = loaded.filter(|_| same) {
-                    if let Some(p) = &mut s.rail_preview { p.changed = changed; }
+                    if let Some(p) = &mut s.rail_preview {
+                        p.changed = changed;
+                    }
                     s.show_newer_file(loaded);
                 }
             })
@@ -703,7 +770,9 @@ impl Molly {
         self.spawn_job(move || {
             let loaded = read(&path, Some(line));
             Box::new(move |s: &mut Molly| {
-                if s.rail_preview_req != req { return; }
+                if s.rail_preview_req != req {
+                    return;
+                }
                 let part = match &loaded.read {
                     Read::Text(part) | Read::Visual { text: Some(part), .. } => part,
                     _ => return s.refresh_rail_preview(),
@@ -765,7 +834,11 @@ impl Molly {
         self.file_note.take_if(|n| n.edit.text.trim().is_empty());
         self.rail_preview = Some(Preview {
             name: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone()),
-            dir: p.parent().and_then(|d| d.strip_prefix(&root).ok()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+            dir: p
+                .parent()
+                .and_then(|d| d.strip_prefix(&root).ok())
+                .map(|d| d.to_string_lossy().into_owned())
+                .unwrap_or_default(),
             path: path.clone(),
             edit: TextEdit::default(),
             state: PreviewState::Loading,
@@ -791,7 +864,9 @@ impl Molly {
             let first = changed.as_ref().and_then(|c| c.first()).map(|c| c.0);
             let loaded = crate::file_kinds::read(Path::new(&path), line.or(first));
             Box::new(move |s: &mut Molly| {
-                if s.rail_preview_req != req { return; }
+                if s.rail_preview_req != req {
+                    return;
+                }
                 if s.workspace_root().unwrap_or_default() != root {
                     s.rail_preview = None;
                     return;
@@ -799,8 +874,11 @@ impl Molly {
                 let Some(preview) = &mut s.rail_preview else { return };
                 preview.show(loaded);
                 preview.changed = changed;
-                if line.is_none() && let Some(first) = first {
-                    (preview.page, preview.place) = ((first > crate::file_kinds::PREVIEW_LINES).then_some(first), Some(first));
+                if line.is_none()
+                    && let Some(first) = first
+                {
+                    (preview.page, preview.place) =
+                        ((first > crate::file_kinds::PREVIEW_LINES).then_some(first), Some(first));
                 }
                 s.rail_reveal_line = preview.line.is_some() || preview.place.is_some();
                 s.load_file_diff();
@@ -810,16 +888,23 @@ impl Molly {
 
     /// Opens a file the agent changed beside its chat: a page as a page, anything else in Files.
     pub fn show_changed_file(&mut self, path: &str, tx: &mut rune::Tx) {
-        if !Path::new(path).is_file() { return self.notify(crate::pages::attachments::FILE_GONE); }
-        if crate::board::design::is_page_file(path.as_ref()) { return self.open_file(path, tx); }
+        if !Path::new(path).is_file() {
+            return self.notify(crate::pages::attachments::FILE_GONE);
+        }
+        if crate::board::design::is_page_file(path.as_ref()) {
+            return self.open_file(path, tx);
+        }
         self.show_in_files(Path::new(path), None, true, tx);
     }
 
     fn show_in_files(&mut self, path: &Path, line: Option<usize>, changes: bool, tx: &mut rune::Tx) {
         self.route = Route::Chat;
         // Whoever has the tools open keeps them. Opened for a file, the panel is about that file.
-        self.rail_alone = (!self.rail.is_open() || self.file_alone().is_some()).then(|| path.to_string_lossy().into_owned());
-        if !self.rail.is_open() { self.rail.toggle(); }
+        self.rail_alone =
+            (!self.rail.is_open() || self.file_alone().is_some()).then(|| path.to_string_lossy().into_owned());
+        if !self.rail.is_open() {
+            self.rail.toggle();
+        }
         self.rail_tab = RailTab::Files;
         // The tree follows the chat's folder first, so it doesn't drop the file opened next.
         self.sync_files();
@@ -829,8 +914,9 @@ impl Molly {
 
     /// The file the panel shows on its own, without the tools: one an answer opened it for.
     pub fn file_alone(&self) -> Option<&Preview> {
-        self.rail_preview.as_ref().filter(|p| self.rail_tab == RailTab::Files && self.rail_alone.as_ref() == Some(&p.path)
-            && self.tools_away().is_none())
+        self.rail_preview.as_ref().filter(|p| {
+            self.rail_tab == RailTab::Files && self.rail_alone.as_ref() == Some(&p.path) && self.tools_away().is_none()
+        })
     }
 
     /// The tree of files, beside the open one or in its place where there's no room for both.
@@ -841,7 +927,9 @@ impl Molly {
 
     /// The panel's own key and shortcut: its tools, whatever file it last showed alone.
     pub fn toggle_tools(&mut self) {
-        if !self.rail.is_open() { self.rail_alone = None; }
+        if !self.rail.is_open() {
+            self.rail_alone = None;
+        }
         self.rail.toggle();
     }
 
@@ -852,7 +940,9 @@ impl Molly {
         let folder = self.chat_folder(thread_id).or_else(|| self.chat_folder_path(thread_id));
         let message = match resolve_link(href, folder.as_deref().map(Path::new), rune::dirs::home().as_deref()) {
             LinkTarget::External(url) => return self.open_link(&url, tx),
-            LinkTarget::File { path, line: None, .. } if self.made_page(thread_id, &path) => return self.open_file(&path.to_string_lossy(), tx),
+            LinkTarget::File { path, line: None, .. } if self.made_page(thread_id, &path) => {
+                return self.open_file(&path.to_string_lossy(), tx);
+            }
             LinkTarget::File { path, line, .. } if path.is_file() => return self.show_in_files(&path, line, false, tx),
             LinkTarget::File { .. } => "That file isn't in this chat's folder",
             // A link within the reply (`#usage`) has nowhere to go.
@@ -865,19 +955,26 @@ impl Molly {
     /// Brings the open file's linked line, or the place `show_file_part` keeps, into view once it
     /// has been read and is on screen (called each poll, since the read finishes in the background).
     pub fn reveal_rail_line(&mut self, tx: &mut rune::Tx) {
-        if self.files_shown() && self.rail_preview.is_some() && std::mem::take(&mut self.rail_reveal_line)
-            && let Some(n) = self.rail_preview.as_mut().and_then(|p| p.place.take().or(p.line)) {
-                self.files_diff.scroll_to_line(0, rune_kit::diff::LineRef::new(rune_kit::diff::Side::New, n as u32), tx);
-            }
+        if self.files_shown()
+            && self.rail_preview.is_some()
+            && std::mem::take(&mut self.rail_reveal_line)
+            && let Some(n) = self.rail_preview.as_mut().and_then(|p| p.place.take().or(p.line))
+        {
+            self.files_diff.scroll_to_line(0, rune_kit::diff::LineRef::new(rune_kit::diff::Side::New, n as u32), tx);
+        }
     }
 
     /// Opens a file ⌘K found in the Files tab, from whatever page is showing.
     pub fn show_indexed_file(&mut self, rel: &str) {
-        if matches!(self.route, Route::Settings(_)) { self.leave_settings(); }
+        if matches!(self.route, Route::Settings(_)) {
+            self.leave_settings();
+        }
         self.route = Route::Chat;
         self.overlay = None;
         self.rail_alone = None;
-        if !self.rail.is_open() { self.rail.toggle(); }
+        if !self.rail.is_open() {
+            self.rail.toggle();
+        }
         self.rail_tab = RailTab::Files;
         self.sync_files();
         self.open_indexed_file(rel);
@@ -921,7 +1018,10 @@ mod tests {
     #[test]
     fn the_filter_ranks_names_before_paths() {
         let index: FileIndex =
-            ["src/main.rs", "src/browser/main_view.rs", "docs/domain.md", "README.md", "src/state.rs"].map(String::from).into_iter().collect();
+            ["src/main.rs", "src/browser/main_view.rs", "docs/domain.md", "README.md", "src/state.rs"]
+                .map(String::from)
+                .into_iter()
+                .collect();
         assert_eq!(index.mentions("main"), vec!["src/main.rs", "src/browser/main_view.rs", "docs/domain.md"]);
         assert_eq!(index.mentions("BROWSER"), vec!["src/browser/main_view.rs"]);
         assert!(index.mentions("  ").is_empty());
@@ -933,7 +1033,11 @@ mod tests {
     fn reply_links_resolve_to_files_in_the_chats_folder_or_go_out() {
         let folder = Path::new("/work/app");
         let home = Path::new("/Users/me");
-        let file = |path: &str, line: Option<usize>, col: Option<usize>| LinkTarget::File { path: PathBuf::from(path), line, col };
+        let file = |path: &str, line: Option<usize>, col: Option<usize>| LinkTarget::File {
+            path: PathBuf::from(path),
+            line,
+            col,
+        };
         let r = |href: &str| resolve_link(href, Some(folder), Some(home));
         assert_eq!(r("src/a.rs:12"), file("/work/app/src/a.rs", Some(12), None));
         assert_eq!(r("./a.rs"), file("/work/app/a.rs", None, None));
@@ -947,7 +1051,11 @@ mod tests {
         assert_eq!(r("mailto:a@b.co"), LinkTarget::External("mailto:a@b.co".into()));
         assert_eq!(r("#usage"), LinkTarget::Unresolved);
         assert_eq!(r("  "), LinkTarget::Unresolved);
-        assert_eq!(resolve_link("src/a.rs", None, Some(home)), LinkTarget::Unresolved, "a chat with no folder resolves no relative path");
+        assert_eq!(
+            resolve_link("src/a.rs", None, Some(home)),
+            LinkTarget::Unresolved,
+            "a chat with no folder resolves no relative path"
+        );
         assert_eq!(resolve_link("/abs/a.rs", None, None), file("/abs/a.rs", None, None));
     }
 

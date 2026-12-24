@@ -5,14 +5,20 @@ use crate::board::input::tests::{at, settle, ui, with};
 use crate::board::model::Author;
 use crate::tests::press;
 
-fn cmd() -> Mods { Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() } }
+fn cmd() -> Mods {
+    Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() }
+}
 
 fn tap(rt: &mut Runtime<Molly>, key: Key, mods: Mods) {
     press(rt, key, mods);
     settle(rt);
 }
 
-fn types(rt: &mut Runtime<Molly>, words: &str) { for c in words.chars() { tap(rt, Key::Text(c.to_string()), Mods::default()); } }
+fn types(rt: &mut Runtime<Molly>, words: &str) {
+    for c in words.chars() {
+        tap(rt, Key::Text(c.to_string()), Mods::default());
+    }
+}
 
 fn click(rt: &mut Runtime<Molly>, (x, y): (f32, f32)) {
     rt.frame(1.0);
@@ -23,7 +29,10 @@ fn click(rt: &mut Runtime<Molly>, (x, y): (f32, f32)) {
     settle(rt);
 }
 
-fn press_key(rt: &mut Runtime<Molly>, key: &str) { let p = rt.find(key).unwrap_or_else(|| panic!("{key} is drawn")); click(rt, p); }
+fn press_key(rt: &mut Runtime<Molly>, key: &str) {
+    let p = rt.find(key).unwrap_or_else(|| panic!("{key} is drawn"));
+    click(rt, p);
+}
 
 fn focused(rt: &mut Runtime<Molly>) -> Option<String> {
     let mut on = None;
@@ -33,7 +42,10 @@ fn focused(rt: &mut Runtime<Molly>) -> Option<String> {
 
 /// What the note says on the board.
 fn says(rt: &Runtime<Molly>) -> String {
-    match rt.state.threads[0].board.get(1).map(|c| &c.kind) { Some(Kind::Note { text, .. }) => text.clone(), other => panic!("{other:?}") }
+    match rt.state.threads[0].board.get(1).map(|c| &c.kind) {
+        Some(Kind::Note { text, .. }) => text.clone(),
+        other => panic!("{other:?}"),
+    }
 }
 
 /// A note that says `said`, open on its own page.
@@ -64,7 +76,9 @@ fn a_note_opens_on_a_page_and_comes_back_with_what_was_written() {
 fn the_caret_stays_in_sight_down_a_long_page() {
     let mut rt = page(&"One line after another\n".repeat(60));
     types(&mut rt, "End");
-    for _ in 0..12 { tap(&mut rt, Key::Enter, Mods::default()); }
+    for _ in 0..12 {
+        tap(&mut rt, Key::Enter, Mods::default());
+    }
     // Both in the page's own points, which are drawn larger.
     let last = ui(&rt).editing.as_ref().unwrap().1.focus;
     let [_, line, _, tall] = rt.text_line(cards::EDITOR, last).expect("the caret shows").rect;
@@ -78,8 +92,18 @@ fn the_chat_box_takes_the_keyboard_and_the_agents_words_show_at_once() {
     types(&mut rt, "s");
     press_key(&mut rt, crate::browser::COMPOSER_KEY);
     types(&mut rt, "shorter");
-    assert_eq!((rt.state.composer.text.as_str(), says(&rt).as_str(), ui(&rt).editing.is_none()), ("shorter", "Plans", true));
-    rt.update(|s, _| s.edit_board(Some(1), Author::Agent, "Edit", |b| if let Some(Kind::Note { text, .. }) = b.get_mut(1).map(|c| &mut c.kind) { *text = "Short".into() }).unwrap());
+    assert_eq!(
+        (rt.state.composer.text.as_str(), says(&rt).as_str(), ui(&rt).editing.is_none()),
+        ("shorter", "Plans", true)
+    );
+    rt.update(|s, _| {
+        s.edit_board(Some(1), Author::Agent, "Edit", |b| {
+            if let Some(Kind::Note { text, .. }) = b.get_mut(1).map(|c| &mut c.kind) {
+                *text = "Short".into()
+            }
+        })
+        .unwrap()
+    });
     settle(&mut rt);
     press_key(&mut rt, cards::EDITOR);
     tap(&mut rt, Key::End, Mods::default());
@@ -112,7 +136,10 @@ fn a_press_beside_or_under_the_words_goes_on_from_the_nearest() {
 
 #[test]
 fn a_note_getting_long_is_offered_a_page() {
-    let mut rt = with(vec![(Kind::note("Short"), [0.0, 0.0, 240.0, 44.0]), (Kind::note("Line\n".repeat(20) + "End"), [300.0, 0.0, 240.0, 44.0])]);
+    let mut rt = with(vec![
+        (Kind::note("Short"), [0.0, 0.0, 240.0, 44.0]),
+        (Kind::note("Line\n".repeat(20) + "End"), [300.0, 0.0, 240.0, 44.0]),
+    ]);
     rt.set_system_reduced_motion(true);
     rt.update(|s, _| cards::start_editing(s, Some(1), 1));
     settle(&mut rt);
@@ -125,7 +152,9 @@ fn a_note_getting_long_is_offered_a_page() {
     assert!(rt.find("board-write-open").is_none() && focused(&mut rt).as_deref() == Some(cards::EDITOR));
     types(&mut rt, "s");
     tap(&mut rt, Key::Escape, Mods::default());
-    assert!(matches!(&rt.state.threads[0].board.get(2).unwrap().kind, Kind::Note { text, .. } if text.ends_with("Endings")));
+    assert!(
+        matches!(&rt.state.threads[0].board.get(2).unwrap().kind, Kind::Note { text, .. } if text.ends_with("Endings"))
+    );
 }
 
 #[test]
@@ -146,8 +175,15 @@ fn a_page_stays_open_while_the_chat_is_looked_at_and_goes_with_its_note() {
 fn a_screen_reader_hears_a_name_for_everything_to_press() {
     fn nameless(n: &serde_json::Value, inside: bool, found: &mut Vec<String>) {
         let inside = inside || n["key"] == PAPER;
-        if inside && matches!(n["role"].as_str(), Some("button" | "check-box")) && n["name"].as_str().is_none_or(str::is_empty) { found.push(n.to_string()); }
-        for c in n["children"].as_array().into_iter().flatten() { nameless(c, inside, found); }
+        if inside
+            && matches!(n["role"].as_str(), Some("button" | "check-box"))
+            && n["name"].as_str().is_none_or(str::is_empty)
+        {
+            found.push(n.to_string());
+        }
+        for c in n["children"].as_array().into_iter().flatten() {
+            nameless(c, inside, found);
+        }
     }
     let rt = page("# Plan\n- [ ] Pack\nThen go");
     let tree = rt.accessibility_json();

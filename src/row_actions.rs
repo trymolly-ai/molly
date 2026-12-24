@@ -111,7 +111,9 @@ impl Molly {
 
     /// The folder a chat runs in, if it still exists.
     pub fn chat_folder_path(&self, id: usize) -> Option<String> {
-        if self.chat_away(Some(id)).is_some() { return None; }
+        if self.chat_away(Some(id)).is_some() {
+            return None;
+        }
         let t = self.threads.iter().find(|t| t.id == id)?;
         t.cwd
             .clone()

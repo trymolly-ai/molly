@@ -17,12 +17,12 @@ pub mod forms;
 mod guard;
 mod login;
 pub mod models;
-pub mod pi;
 mod muse;
 mod opencode_log;
 mod own_login;
-mod terminal;
+pub mod pi;
 pub mod remote;
+mod terminal;
 // Its agents are shell-script stand-ins, so the module runs where a shell runs them.
 #[cfg(all(test, unix))]
 mod tests;
@@ -39,15 +39,15 @@ use serde_json::Value;
 
 use crate::state::{EnvMode, InteractionMode, Leaving, Molly, Permission};
 use crate::thread::{
-    NOT_SAVED,
-    ApprovalOption, ApprovalState, AuthMethod, Control, FileDiff, FormState, Item, NoticeAction, PlanEntry, SlashCommand, Thread,
-    ThreadStatus, ToolState, ToolStep, Usage, title_from_prompt, Attachment, ContextKind, ContextRef, Prompt, PromptDelivery,
+    ApprovalOption, ApprovalState, Attachment, AuthMethod, ContextKind, ContextRef, Control, FileDiff, FormState, Item,
+    NOT_SAVED, NoticeAction, PlanEntry, Prompt, PromptDelivery, SlashCommand, Thread, ThreadStatus, ToolState,
+    ToolStep, Usage, title_from_prompt,
 };
 use conn::{Cmd, Conn, Driver, Process, Wiring};
-pub(crate) use login::{login_path_stale, login_path_unknown, reread_login_path};
-pub use login::warm_login_path;
 #[cfg(all(test, unix))]
 use login::read_login_path_from;
+pub use login::warm_login_path;
+pub(crate) use login::{login_path_stale, login_path_unknown, reread_login_path};
 
 const FRAME_EVENTS: usize = 512;
 pub(crate) const EVENT_QUEUE: usize = FRAME_EVENTS * 4;
@@ -74,13 +74,7 @@ pub struct ProviderSpec {
 }
 
 pub const PROVIDERS: &[ProviderSpec] = &[
-    ProviderSpec {
-        id: "claude",
-        name: "Claude Code",
-        binary: "claude",
-        protocol: Protocol::ClaudeStream,
-        args: &[],
-    },
+    ProviderSpec { id: "claude", name: "Claude Code", binary: "claude", protocol: Protocol::ClaudeStream, args: &[] },
     ProviderSpec {
         id: "codex",
         name: "Codex",
@@ -88,29 +82,17 @@ pub const PROVIDERS: &[ProviderSpec] = &[
         protocol: Protocol::CodexAppServer,
         args: &["app-server"],
     },
-    ProviderSpec {
-        id: "antigravity",
-        name: "Antigravity",
-        binary: "agy",
-        protocol: Protocol::Acp,
-        args: &["acp"],
-    },
-    ProviderSpec {
-        id: "opencode",
-        name: "OpenCode",
-        binary: "opencode",
-        protocol: Protocol::Acp,
-        args: &["acp"],
-    },
-    ProviderSpec {
-        id: "copilot",
-        name: "Copilot CLI",
-        binary: "copilot",
-        protocol: Protocol::Acp,
-        args: &["--acp"],
-    },
+    ProviderSpec { id: "antigravity", name: "Antigravity", binary: "agy", protocol: Protocol::Acp, args: &["acp"] },
+    ProviderSpec { id: "opencode", name: "OpenCode", binary: "opencode", protocol: Protocol::Acp, args: &["acp"] },
+    ProviderSpec { id: "copilot", name: "Copilot CLI", binary: "copilot", protocol: Protocol::Acp, args: &["--acp"] },
     // Cursor until December 2026. Saved chats and settings know it by that id, so the id stays.
-    ProviderSpec { id: "cursor", name: "Grok Build", binary: "grok", protocol: Protocol::Acp, args: &["agent", "stdio"] },
+    ProviderSpec {
+        id: "cursor",
+        name: "Grok Build",
+        binary: "grok",
+        protocol: Protocol::Acp,
+        args: &["agent", "stdio"],
+    },
     ProviderSpec { id: "kiro", name: "Kiro", binary: "kiro-cli", protocol: Protocol::Acp, args: &["acp"] },
     ProviderSpec { id: "fx", name: "fx", binary: "fx", protocol: Protocol::Acp, args: &["acp"] },
     ProviderSpec { id: "pi", name: "Pi", binary: "pi", protocol: Protocol::PiRpc, args: &["--mode", "rpc"] },
@@ -132,7 +114,13 @@ fn older_name(bin: &str) -> Option<&'static str> {
 }
 
 /// `vars` are the agent's own variables, set on it once it's ready to start.
-pub(crate) fn harness(provider: &'static ProviderSpec, bin: &Path, cfg: &SpawnConfig, hub: u64, vars: &[(String, String)]) -> (Command, Box<dyn Driver>) {
+pub(crate) fn harness(
+    provider: &'static ProviderSpec,
+    bin: &Path,
+    cfg: &SpawnConfig,
+    hub: u64,
+    vars: &[(String, String)],
+) -> (Command, Box<dyn Driver>) {
     let (mut cmd, driver): (Command, Box<dyn Driver>) = match provider.protocol {
         Protocol::ClaudeStream => (claude::command(bin, cfg), Box::new(claude::Claude::new(cfg))),
         Protocol::CodexAppServer => (codex::command(bin, cfg), Box::new(codex::Codex::new(cfg))),
@@ -145,7 +133,9 @@ pub(crate) fn harness(provider: &'static ProviderSpec, bin: &Path, cfg: &SpawnCo
     };
     if provider.id == "opencode" {
         cmd.args(opencode_log::ARGS);
-        if let Some(rules) = opencode_rules(cfg.turn.permission, std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref()) {
+        if let Some(rules) =
+            opencode_rules(cfg.turn.permission, std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref())
+        {
             cmd.env("OPENCODE_CONFIG_CONTENT", rules);
         }
     }
@@ -157,7 +147,10 @@ pub(crate) fn harness(provider: &'static ProviderSpec, bin: &Path, cfg: &SpawnCo
 
 /// The model a chat runs, by id: its own pick, else the live session's model control.
 pub(crate) fn running_model(t: &Thread) -> Option<String> {
-    t.model.clone().or_else(|| t.control(crate::thread::ControlKind::Model).map(|c| c.current.clone())).filter(|m| !m.is_empty())
+    t.model
+        .clone()
+        .or_else(|| t.control(crate::thread::ControlKind::Model).map(|c| c.current.clone()))
+        .filter(|m| !m.is_empty())
 }
 
 /// Agents whose own modes are only Plan and Build while Molly enforces the permission at launch
@@ -307,19 +300,11 @@ pub struct ToolPatch {
 
 impl ToolPatch {
     pub fn id(id: String) -> ToolPatch {
-        ToolPatch {
-            id,
-            ..ToolPatch::default()
-        }
+        ToolPatch { id, ..ToolPatch::default() }
     }
 
     pub fn start(id: String, name: String, summary: String) -> ToolPatch {
-        ToolPatch {
-            id,
-            name: Some(name),
-            summary: Some(summary),
-            ..ToolPatch::default()
-        }
+        ToolPatch { id, name: Some(name), summary: Some(summary), ..ToolPatch::default() }
     }
 }
 
@@ -359,8 +344,14 @@ pub enum AgentEvent {
         prompts: Vec<Prompt>,
     },
     /// A paired viewer answered. Form values never enter the replay journal.
-    ApprovalAnswered { request_id: String, option_id: String },
-    FormAnswered { request_id: String, accepted: bool },
+    ApprovalAnswered {
+        request_id: String,
+        option_id: String,
+    },
+    FormAnswered {
+        request_id: String,
+        accepted: bool,
+    },
     /// The agent withdrew an approval request (it no longer needs an answer).
     ApprovalGone {
         request_id: String,
@@ -637,12 +628,7 @@ impl Hub {
 
     fn wiring(&mut self, thread_id: usize) -> Wiring {
         let generation = self.fresh_generation();
-        Wiring {
-            thread_id,
-            generation,
-            events: self.tx.clone(),
-            waker: self.waker.clone(),
-        }
+        Wiring { thread_id, generation, events: self.tx.clone(), waker: self.waker.clone() }
     }
 
     /// Stops every harness process (the app is quitting).
@@ -748,13 +734,14 @@ impl Hub {
         #[cfg(test)]
         self.sent.borrow_mut().push((thread_id, format!("{cmd:?}")));
         if let Some(s) = self.sessions.get(&thread_id)
-            && let Some(link) = &s.remote {
-                return link.command(cmd, Wiring { thread_id, generation: s.generation, events: self.tx.clone(), waker: self.waker.clone() });
-            }
-        self.sessions
-            .get(&thread_id)
-            .and_then(|s| s.conn.as_ref())
-            .is_some_and(|c| c.send(cmd))
+            && let Some(link) = &s.remote
+        {
+            return link.command(
+                cmd,
+                Wiring { thread_id, generation: s.generation, events: self.tx.clone(), waker: self.waker.clone() },
+            );
+        }
+        self.sessions.get(&thread_id).and_then(|s| s.conn.as_ref()).is_some_and(|c| c.send(cmd))
     }
 }
 
@@ -781,11 +768,7 @@ pub(crate) fn tool_dirs() -> Vec<PathBuf> {
         let home = home.map(PathBuf::from).or_else(rune::dirs::home);
         return compose_dirs(login.as_deref(), Some(std::ffi::OsStr::new(&own)), home.as_deref());
     }
-    compose_dirs(
-        login::login_path().as_deref(),
-        std::env::var_os("PATH").as_deref(),
-        rune::dirs::home().as_deref(),
-    )
+    compose_dirs(login::login_path().as_deref(), std::env::var_os("PATH").as_deref(), rune::dirs::home().as_deref())
 }
 
 /// The first `bin` file in [`tool_dirs`].
@@ -808,7 +791,8 @@ pub(crate) fn find_in(dirs: &[PathBuf], bin: &str) -> Option<PathBuf> {
 /// Something in `dir` goes by the name of `bin`, whether or not it can be started.
 pub(crate) fn has_entry(dir: &Path, bin: &str) -> bool {
     let kinds: &[&str] = if cfg!(windows) { &["", ".exe", ".cmd", ".bat", ".com"] } else { &[""] };
-    let there = |name: &str| kinds.iter().any(|kind| std::fs::symlink_metadata(dir.join(format!("{name}{kind}"))).is_ok());
+    let there =
+        |name: &str| kinds.iter().any(|kind| std::fs::symlink_metadata(dir.join(format!("{name}{kind}"))).is_ok());
     there(bin) || older_name(bin).is_some_and(there)
 }
 
@@ -819,7 +803,9 @@ fn runnable(dir: &Path, bin: &str, windows: bool) -> Option<PathBuf> {
     if !windows {
         return Some(dir.join(bin)).filter(|p| executable_file(p));
     }
-    let has_own = Path::new(bin).extension().is_some_and(|e| ["exe", "cmd", "bat", "com"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    let has_own = Path::new(bin)
+        .extension()
+        .is_some_and(|e| ["exe", "cmd", "bat", "com"].iter().any(|x| e.eq_ignore_ascii_case(x)));
     if has_own {
         return Some(dir.join(bin)).filter(|p| p.is_file());
     }
@@ -867,14 +853,16 @@ fn compose_dirs(login: Option<&str>, own: Option<&std::ffi::OsStr>, home: Option
             .map(|d| home.join(d)),
         );
         // Version managers keep each node, and what npm put beside it, apart; newest first.
-        let mut versions = |root: &str, inner: &str| if let Ok(rd) = std::fs::read_dir(home.join(root)) {
-            let version = |p: &PathBuf| -> Vec<u32> {
-                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                name.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
-            };
-            let mut versions: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
-            versions.sort_by_key(|p| std::cmp::Reverse(version(p)));
-            dirs.extend(versions.into_iter().map(|v| v.join(inner)));
+        let mut versions = |root: &str, inner: &str| {
+            if let Ok(rd) = std::fs::read_dir(home.join(root)) {
+                let version = |p: &PathBuf| -> Vec<u32> {
+                    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    name.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
+                };
+                let mut versions: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+                versions.sort_by_key(|p| std::cmp::Reverse(version(p)));
+                dirs.extend(versions.into_iter().map(|v| v.join(inner)));
+            }
         };
         versions(".nvm/versions/node", "bin");
         for root in [".local/share/fnm", "Library/Application Support/fnm", ".fnm"] {
@@ -912,28 +900,41 @@ fn compose_dirs(login: Option<&str>, own: Option<&std::ffi::OsStr>, home: Option
     }
     if cfg!(target_os = "macos") {
         // Kiro's disk image is an app that holds its command, linked nowhere until it's opened.
-        dirs.extend(["/Applications/Kiro CLI.app/Contents/MacOS", "/opt/local/bin", "/nix/var/nix/profiles/default/bin"].map(PathBuf::from));
+        dirs.extend(
+            ["/Applications/Kiro CLI.app/Contents/MacOS", "/opt/local/bin", "/nix/var/nix/profiles/default/bin"]
+                .map(PathBuf::from),
+        );
     }
     if cfg!(target_os = "linux") {
-        dirs.extend(["/home/linuxbrew/.linuxbrew/bin", "/snap/bin", "/run/current-system/sw/bin", "/nix/var/nix/profiles/default/bin"].map(PathBuf::from));
+        dirs.extend(
+            [
+                "/home/linuxbrew/.linuxbrew/bin",
+                "/snap/bin",
+                "/run/current-system/sw/bin",
+                "/nix/var/nix/profiles/default/bin",
+            ]
+            .map(PathBuf::from),
+        );
     }
     if cfg!(windows) {
         // Where npm, pnpm, WinGet, Scoop and Node's installer put commands on Windows, and the
         // folders Codex, Antigravity, Muse Code and Grok Build (as Cursor) make for themselves.
         let var = |k: &str| std::env::var_os(k).map(PathBuf::from);
         dirs.extend(var("APPDATA").map(|d| d.join("npm")));
-        dirs.extend(var("LOCALAPPDATA").into_iter().flat_map(|d| [
-            d.join("pnpm").join("bin"),
-            d.join("pnpm"),
-            d.join("Microsoft").join("WinGet").join("Links"),
-            d.join("Programs").join("OpenAI").join("Codex").join("bin"),
-            d.join("agy").join("bin"),
-            d.join("Programs").join("muse"),
-            d.join("cursor-agent"),
-            d.join("Volta").join("bin"),
-            d.join("Yarn").join("bin"),
-            d.join("vite-plus").join("bin"),
-        ]));
+        dirs.extend(var("LOCALAPPDATA").into_iter().flat_map(|d| {
+            [
+                d.join("pnpm").join("bin"),
+                d.join("pnpm"),
+                d.join("Microsoft").join("WinGet").join("Links"),
+                d.join("Programs").join("OpenAI").join("Codex").join("bin"),
+                d.join("agy").join("bin"),
+                d.join("Programs").join("muse"),
+                d.join("cursor-agent"),
+                d.join("Volta").join("bin"),
+                d.join("Yarn").join("bin"),
+                d.join("vite-plus").join("bin"),
+            ]
+        }));
         dirs.extend(home.map(|h| h.join("scoop").join("shims")));
         dirs.extend(var("ProgramData").map(|d| d.join("chocolatey").join("bin")));
         dirs.extend(var("NVM_SYMLINK"));
@@ -977,7 +978,8 @@ pub(crate) fn git_path_line(output: &str) -> &str {
 fn pick_git(path: &str) -> Option<PathBuf> {
     let first = std::env::split_paths(path).find_map(|d| runnable(&d, "git", cfg!(windows)))?;
     if first.starts_with("/usr/bin") {
-        let brew = ["/opt/homebrew/bin/git", "/usr/local/bin/git"].map(PathBuf::from).into_iter().find(|g| executable_file(g));
+        let brew =
+            ["/opt/homebrew/bin/git", "/usr/local/bin/git"].map(PathBuf::from).into_iter().find(|g| executable_file(g));
         return Some(brew.unwrap_or(first));
     }
     Some(first)
@@ -992,10 +994,22 @@ mod runnable_tests {
         let args = vec!["login".to_owned()];
         let (program, argv) = super::terminal_login_command("agy", &args, &env, status, false);
         assert_eq!((program.as_str(), argv[0].as_str()), ("/bin/sh", "-c"));
-        assert_eq!(argv[1], "export HOME='/home/me'\n'agy' 'login'\ncode=$?\nprintf '%s' \"$code\" > '/tmp/molly-sign-in.status.tmp' && mv -f '/tmp/molly-sign-in.status.tmp' '/tmp/molly-sign-in.status'\nexit $code\n");
-        let (program, argv) = super::terminal_login_command("C:\\bin\\agy.exe", &args, &env[..1], std::path::Path::new("C:\\t\\s.status"), true);
+        assert_eq!(
+            argv[1],
+            "export HOME='/home/me'\n'agy' 'login'\ncode=$?\nprintf '%s' \"$code\" > '/tmp/molly-sign-in.status.tmp' && mv -f '/tmp/molly-sign-in.status.tmp' '/tmp/molly-sign-in.status'\nexit $code\n"
+        );
+        let (program, argv) = super::terminal_login_command(
+            "C:\\bin\\agy.exe",
+            &args,
+            &env[..1],
+            std::path::Path::new("C:\\t\\s.status"),
+            true,
+        );
         assert_eq!(program, "cmd.exe");
-        assert_eq!(argv[4], r#""set "HOME=/home/me" & "C:\bin\agy.exe" "login" & echo !errorlevel!> "C:\t\s.status.tmp" & move /y "C:\t\s.status.tmp" "C:\t\s.status" >nul""#);
+        assert_eq!(
+            argv[4],
+            r#""set "HOME=/home/me" & "C:\bin\agy.exe" "login" & echo !errorlevel!> "C:\t\s.status.tmp" & move /y "C:\t\s.status.tmp" "C:\t\s.status" >nul""#
+        );
     }
 
     #[test]
@@ -1010,7 +1024,9 @@ mod runnable_tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(dir.join("opencode"), std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let found = |bin, windows| super::runnable(&dir, bin, windows).map(|p| p.file_name().unwrap().to_string_lossy().into_owned());
+        let found = |bin, windows| {
+            super::runnable(&dir, bin, windows).map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        };
         assert_eq!(found("opencode", true).as_deref(), Some("opencode.cmd"), "npm's .cmd shim, not its sh script");
         assert_eq!(found("claude", true).as_deref(), Some("claude.exe"), "a real program before a shim");
         assert_eq!(found("codex", true), None, "a lone script without an extension won't start on Windows");
@@ -1093,11 +1109,18 @@ pub fn image_base64(a: &Attachment) -> Option<(String, String)> {
 /// The prompt's words with the attached files and folders the agent should open listed by path
 /// (`skip` names the ones sent another way, like inline pictures).
 pub fn prompt_text(p: &Prompt, skip: &[&Attachment]) -> String {
-    let (folders, files): (Vec<_>, Vec<_>) = p.files.iter().filter(|f| !skip.iter().any(|s| s.path == f.path)).partition(|f| f.is_folder());
+    let (folders, files): (Vec<_>, Vec<_>) =
+        p.files.iter().filter(|f| !skip.iter().any(|s| s.path == f.path)).partition(|f| f.is_folder());
     let mut out = p.text.clone();
-    for (listed, one, many) in [(files, "Attached file:", "Attached files:"), (folders, "Attached folder:", "Attached folders:")] {
-        if listed.is_empty() { continue; }
-        if !out.is_empty() { out.push_str("\n\n"); }
+    for (listed, one, many) in
+        [(files, "Attached file:", "Attached files:"), (folders, "Attached folder:", "Attached folders:")]
+    {
+        if listed.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
         out.push_str(if listed.len() == 1 { one } else { many });
         for f in listed {
             out.push_str("\n- ");
@@ -1110,7 +1133,9 @@ pub fn prompt_text(p: &Prompt, skip: &[&Attachment]) -> String {
 /// One line describing a tool call, and the longer detail an approval card shows.
 pub fn summarize_tool(name: &str, input: &Value, cwd: &str) -> (String, String) {
     let s = |k: &str| input.get(k).and_then(|v| v.as_str()).unwrap_or("");
-    if let Some(page) = published(name, input) { return (relative(page, cwd), arguments(input)); }
+    if let Some(page) = published(name, input) {
+        return (relative(page, cwd), arguments(input));
+    }
     match name {
         "Bash" => (first_line(s("command")), s("command").to_owned()),
         "Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
@@ -1118,7 +1143,8 @@ pub fn summarize_tool(name: &str, input: &Value, cwd: &str) -> (String, String) 
             (path, String::new())
         }
         "Grep" | "Glob" => {
-            let detail = if s("path").is_empty() { String::new() } else { format!("{}\nin {}", s("pattern"), s("path")) };
+            let detail =
+                if s("path").is_empty() { String::new() } else { format!("{}\nin {}", s("pattern"), s("path")) };
             (s("pattern").to_owned(), detail)
         }
         "WebFetch" => (s("url").to_owned(), format!("{}\n\n{}", s("url"), s("prompt")).trim_end().to_owned()),
@@ -1127,10 +1153,7 @@ pub fn summarize_tool(name: &str, input: &Value, cwd: &str) -> (String, String) 
         "ExitPlanMode" => ("Ready to start".to_owned(), s("plan").to_owned()),
         "TodoWrite" => ("Updated the task list".to_owned(), String::new()),
         _ => {
-            let first = input
-                .as_object()
-                .and_then(|o| o.values().find_map(|v| v.as_str()))
-                .unwrap_or("");
+            let first = input.as_object().and_then(|o| o.values().find_map(|v| v.as_str())).unwrap_or("");
             (first_line(first), arguments(input))
         }
     }
@@ -1145,7 +1168,9 @@ fn is_html(path: &str) -> bool {
 fn published<'a>(name: &str, input: &'a Value) -> Option<&'a str> {
     let file = match name {
         "Artifact" if input["action"].as_str().is_none_or(|a| a == "publish") => input["file_path"].as_str(),
-        "mcp__claude-artifacts__publish_files" => input["files"].as_array()?.iter().find(|f| f["as"] == "index.html")?["path"].as_str(),
+        "mcp__claude-artifacts__publish_files" => {
+            input["files"].as_array()?.iter().find(|f| f["as"] == "index.html")?["path"].as_str()
+        }
         _ => None,
     };
     file.filter(|f| is_html(f))
@@ -1154,7 +1179,9 @@ fn published<'a>(name: &str, input: &'a Value) -> Option<&'a str> {
 /// The page a finished tool call left on this computer, as its row names it: one Claude
 /// published, or one written whole. A few changed lines of a page aren't a new one.
 pub fn page_made<'a>(name: &str, summary: &'a str, diffs: &'a [FileDiff]) -> Option<&'a str> {
-    if matches!(name, "Artifact" | "mcp__claude-artifacts__publish_files") { return Some(summary).filter(|s| is_html(s)); }
+    if matches!(name, "Artifact" | "mcp__claude-artifacts__publish_files") {
+        return Some(summary).filter(|s| is_html(s));
+    }
     let whole = |d: &&FileDiff| is_html(&d.path) && d.is_new();
     diffs.iter().rev().find(whole).map(|d| d.path.as_str())
 }
@@ -1233,24 +1260,37 @@ pub(crate) fn slug(title: &str) -> String {
 }
 
 /// Creates `~/.molly/worktrees/<repo>/<slug>-<id>` on a new `molly/<slug>-<id>` branch.
-pub(crate) fn create_worktree(repo: &str, thread_id: usize, title: &str, cancel: &crate::git_process::Cancel) -> Result<(String, String, bool), String> {
+pub(crate) fn create_worktree(
+    repo: &str,
+    thread_id: usize,
+    title: &str,
+    cancel: &crate::git_process::Cancel,
+) -> Result<(String, String, bool), String> {
     let home = rune::dirs::home().ok_or("No home folder.")?;
     create_worktree_in(repo, thread_id, title, &home.join(".molly").join("worktrees"), Some(cancel))
 }
 
-fn create_worktree_in(repo: &str, thread_id: usize, title: &str, worktrees: &Path, cancel: Option<&crate::git_process::Cancel>) -> Result<(String, String, bool), String> {
+fn create_worktree_in(
+    repo: &str,
+    thread_id: usize,
+    title: &str,
+    worktrees: &Path,
+    cancel: Option<&crate::git_process::Cancel>,
+) -> Result<(String, String, bool), String> {
     let deadline = Instant::now() + crate::git_process::COPY_LIMIT;
     let top = crate::git_process::run_until(
-        git_command().args(["rev-parse", "--show-toplevel"]).current_dir(repo), None, cancel, deadline)?;
+        git_command().args(["rev-parse", "--show-toplevel"]).current_dir(repo),
+        None,
+        cancel,
+        deadline,
+    )?;
     if !top.status.success() {
         return Err("This project isn't a Git repository.".to_owned());
     }
     let top = String::from_utf8_lossy(&top.stdout);
     let top = git_path_line(&top);
-    let repo_name = Path::new(top)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "repo".to_owned());
+    let repo_name =
+        Path::new(top).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".to_owned());
     let leaf = format!("{}-{thread_id}", slug(title));
     let path = worktrees.join(repo_name).join(&leaf);
     let branch = format!("molly/{leaf}");
@@ -1261,7 +1301,9 @@ fn create_worktree_in(repo: &str, thread_id: usize, title: &str, worktrees: &Pat
 /// `path` with the home folder written as `~`, for a notice.
 pub(crate) fn tilde(path: &str) -> String {
     match rune::dirs::home().map(|h| h.to_string_lossy().into_owned()) {
-        Some(home) if !home.is_empty() && path.starts_with(&home) && path[home.len()..].starts_with('/') => format!("~{}", &path[home.len()..]),
+        Some(home) if !home.is_empty() && path.starts_with(&home) && path[home.len()..].starts_with('/') => {
+            format!("~{}", &path[home.len()..])
+        }
         _ => path.to_owned(),
     }
 }
@@ -1300,7 +1342,12 @@ fn open_terminal_login(program: &str, args: &[String], env: &[(String, String)],
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))?;
     // `open` returns at once; reap it on the side so the UI never waits on it.
     use std::process::Stdio;
-    let mut opener = crate::desktop::command("/usr/bin/open").arg(&path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let mut opener = crate::desktop::command("/usr/bin/open")
+        .arg(&path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
     std::thread::spawn(move || {
         if !opener.wait().is_ok_and(|s| s.success()) {
             let _ = std::fs::remove_file(&path);
@@ -1313,24 +1360,40 @@ fn open_terminal_login(program: &str, args: &[String], env: &[(String, String)],
 /// a script to (Linux, `windows`): the sign-in with its environment, then its exit code
 /// written to `status` as the macOS script writes it.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-fn terminal_login_command(program: &str, args: &[String], env: &[(String, String)], status: &Path, windows: bool) -> (String, Vec<String>) {
+fn terminal_login_command(
+    program: &str,
+    args: &[String],
+    env: &[(String, String)],
+    status: &Path,
+    windows: bool,
+) -> (String, Vec<String>) {
     let named = |k: &String| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
     let tmp = format!("{}.tmp", status.display());
     if windows {
         // `/v:on` reads `!errorlevel!` when the sign-in has run, not when the line was parsed.
-        let mut line: String = env.iter().filter(|(k, _)| named(k)).map(|(k, v)| format!("set \"{k}={v}\" & ")).collect();
+        let mut line: String =
+            env.iter().filter(|(k, _)| named(k)).map(|(k, v)| format!("set \"{k}={v}\" & ")).collect();
         line.push_str(&format!("\"{program}\""));
         line.extend(args.iter().map(|a| format!(" \"{a}\"")));
         line.push_str(&format!(" & echo !errorlevel!> \"{tmp}\" & move /y \"{tmp}\" \"{}\" >nul", status.display()));
-        return ("cmd.exe".to_owned(), vec!["/d".into(), "/v:on".into(), "/s".into(), "/c".into(), format!("\"{line}\"")]);
+        return (
+            "cmd.exe".to_owned(),
+            vec!["/d".into(), "/v:on".into(), "/s".into(), "/c".into(), format!("\"{line}\"")],
+        );
     }
-    let mut script: String = env.iter().filter(|(k, _)| named(k)).map(|(k, v)| format!("export {k}={}\n", quote(v))).collect();
+    let mut script: String =
+        env.iter().filter(|(k, _)| named(k)).map(|(k, v)| format!("export {k}={}\n", quote(v))).collect();
     script.push_str(&quote(program));
     for a in args {
         script.push(' ');
         script.push_str(&quote(a));
     }
-    script.push_str(&format!("\ncode=$?\nprintf '%s' \"$code\" > {} && mv -f {} {}\nexit $code\n", quote(&tmp), quote(&tmp), quote(&status.to_string_lossy())));
+    script.push_str(&format!(
+        "\ncode=$?\nprintf '%s' \"$code\" > {} && mv -f {} {}\nexit $code\n",
+        quote(&tmp),
+        quote(&tmp),
+        quote(&status.to_string_lossy())
+    ));
     ("/bin/sh".to_owned(), vec!["-c".into(), script])
 }
 
@@ -1338,9 +1401,10 @@ impl Molly {
     /// The installed, enabled agent new chats use: the selected model's, else the first ready.
     pub fn default_provider(&self) -> Option<&'static str> {
         if let Some(m) = self.default_model()
-            && self.provider_ready(m.provider) {
-                return Some(m.provider);
-            }
+            && self.provider_ready(m.provider)
+        {
+            return Some(m.provider);
+        }
         PROVIDERS.iter().map(|p| p.id).find(|id| self.provider_ready(id))
     }
 
@@ -1363,7 +1427,8 @@ impl Molly {
         // Nor which model Claude Code runs when none is picked.
         if provider == "claude" && !models.iter().any(|m| m.provider_default) {
             for m in &mut models {
-                m.provider_default = self.find_model_for(Some(provider), &m.id).is_some_and(|known| known.provider_default);
+                m.provider_default =
+                    self.find_model_for(Some(provider), &m.id).is_some_and(|known| known.provider_default);
             }
         }
         let in_use: Vec<models::ModelOption> = self
@@ -1376,15 +1441,14 @@ impl Molly {
                     || self.threads.iter().any(|t| t.provider == provider && t.model.as_deref() == Some(m.id.as_str()))
             })
             .map(|m| models::ModelOption {
-                id: m.id.clone(), name: m.name.clone(), provider: m.provider, ..Default::default()
+                id: m.id.clone(),
+                name: m.name.clone(),
+                provider: m.provider,
+                ..Default::default()
             })
             .collect();
         self.models.retain(|m| m.provider != provider || m.auto);
-        let at = self
-            .models
-            .iter()
-            .position(|m| m.provider == provider)
-            .unwrap_or(self.models.len());
+        let at = self.models.iter().position(|m| m.provider == provider).unwrap_or(self.models.len());
         for (i, m) in models.into_iter().chain(in_use).enumerate() {
             self.models.insert(at + i, m);
         }
@@ -1430,7 +1494,10 @@ impl Molly {
     /// The model the composer shows: the active thread's, else the default for new chats.
     pub fn composer_model(&self) -> Option<&models::ModelOption> {
         if let Some((provider, _, model)) = self.active_thread.and_then(|id| self.agents.next_agents.get(&id)) {
-            return self.models.iter().find(|m| m.provider == *provider && (model.as_ref() == Some(&m.id) || model.is_none() && m.auto));
+            return self
+                .models
+                .iter()
+                .find(|m| m.provider == *provider && (model.as_ref() == Some(&m.id) || model.is_none() && m.auto));
         }
         match self.current_thread() {
             Some(t) if !t.provider.is_empty() => self.thread_model(t),
@@ -1439,12 +1506,16 @@ impl Molly {
     }
 
     /// The agent chat `id` goes on with from its next message, where that is another one.
-    pub(crate) fn next_agent(&self, id: usize) -> Option<&'static str> { self.agents.next_agents.get(&id).map(|next| next.0) }
+    pub(crate) fn next_agent(&self, id: usize) -> Option<&'static str> {
+        self.agents.next_agents.get(&id).map(|next| next.0)
+    }
 
     /// The account the composer sends as with an agent: the chat's while it's with that agent,
     /// else the one new chats use.
     pub fn composer_account(&self, provider: &str) -> Option<&crate::state::Account> {
-        if let Some((_, account, _)) = self.active_thread.and_then(|id| self.agents.next_agents.get(&id)).filter(|next| next.0 == provider) {
+        if let Some((_, account, _)) =
+            self.active_thread.and_then(|id| self.agents.next_agents.get(&id)).filter(|next| next.0 == provider)
+        {
             return self.accounts_of(provider).iter().find(|a| Some(&a.id) == account.as_ref());
         }
         match self.current_thread() {
@@ -1461,7 +1532,9 @@ impl Molly {
     pub(crate) fn thread_model(&self, t: &Thread) -> Option<&models::ModelOption> {
         // A running session's own model control says what it runs now.
         let live = t.control(crate::thread::ControlKind::Model).map(|c| &c.current);
-        self.models.iter().find(|m| m.provider == t.provider && Some(&m.id) == t.model.as_ref())
+        self.models
+            .iter()
+            .find(|m| m.provider == t.provider && Some(&m.id) == t.model.as_ref())
             .or_else(|| self.models.iter().find(|m| m.provider == t.provider && !m.auto && live == Some(&m.id)))
             .or_else(|| self.models.iter().find(|m| m.auto && m.provider == t.provider))
     }
@@ -1483,13 +1556,17 @@ impl Molly {
 
     /// Whether the chat's agent can compact its conversation on request (it has one going).
     pub fn can_compact(&self, t: &Thread) -> bool {
-        t.session_id.is_some() && (matches!(t.provider.as_str(), "claude" | "codex" | "opencode") || t.commands.iter().any(|c| c.name == "compact"))
+        t.session_id.is_some()
+            && (matches!(t.provider.as_str(), "claude" | "codex" | "opencode")
+                || t.commands.iter().any(|c| c.name == "compact"))
     }
 
     /// Asks the chat's agent to summarize the conversation now, as `/compact` does.
     pub fn compact_thread(&mut self, thread_id: usize) {
         self.dispatch_turn(thread_id, Prompt::new("/compact".to_owned(), Vec::new()));
-        if self.turn_running(thread_id) && let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
+        if self.turn_running(thread_id)
+            && let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id)
+        {
             t.agent_status = Some(COMPACTING.into());
         }
     }
@@ -1510,7 +1587,8 @@ impl Molly {
 
     /// Whether the composer runs `m`: picked by name, or as what its agent runs when none is.
     pub fn is_composer_model(&self, m: &models::ModelOption) -> bool {
-        self.composer_model().is_some_and(|now| now.provider == m.provider && (now.id == m.id || now.auto && m.provider_default))
+        self.composer_model()
+            .is_some_and(|now| now.provider == m.provider && (now.id == m.id || now.auto && m.provider_default))
     }
 
     pub(crate) fn model_caps<'a>(&'a self, m: &'a models::ModelOption) -> Option<&'a models::ModelOption> {
@@ -1564,9 +1642,12 @@ impl Molly {
         if self.settings.codex_tiers.get(&m.id).is_some_and(|id| id == models::STANDARD_TIER) {
             return None;
         }
-        self.settings.codex_tiers.get(&m.id)
+        self.settings
+            .codex_tiers
+            .get(&m.id)
             .filter(|id| m.tiers.iter().any(|t| &t.id == *id))
-            .or(m.default_tier.as_ref()).cloned()
+            .or(m.default_tier.as_ref())
+            .cloned()
     }
 
     /// Turns the composer's model's fast mode on or off. Codex's is saved per model, since some
@@ -1589,7 +1670,9 @@ impl Molly {
     pub fn toggle_pinned_model(&mut self, m: &models::ModelOption) {
         let key = Self::context_key(m);
         match self.settings.pinned_models.iter().position(|k| *k == key) {
-            Some(i) => { self.settings.pinned_models.remove(i); }
+            Some(i) => {
+                self.settings.pinned_models.remove(i);
+            }
             None => self.settings.pinned_models.push(key),
         }
     }
@@ -1607,7 +1690,10 @@ impl Molly {
 
     /// The level the open chat asks for: one an agent picked for it, else the slider's.
     fn wanted_effort(&self) -> &str {
-        let picked = self.active_thread.and_then(|id| self.threads.iter().find(|t| t.id == id)).and_then(|t| t.effort.as_deref());
+        let picked = self
+            .active_thread
+            .and_then(|id| self.threads.iter().find(|t| t.id == id))
+            .and_then(|t| t.effort.as_deref());
         picked.unwrap_or(&self.effort)
     }
 
@@ -1662,7 +1748,9 @@ impl Molly {
         self.set_default_model(provider, id);
         let model = (!auto).then(|| id.to_owned());
         let Some(tid) = self.active_thread else { return };
-        let Some(current) = self.threads.iter().find(|t| t.id == tid && !t.archived).map(|t| (t.provider.clone(), self.thread_key(t))) else {
+        let Some(current) =
+            self.threads.iter().find(|t| t.id == tid && !t.archived).map(|t| (t.provider.clone(), self.thread_key(t)))
+        else {
             return;
         };
         if !current.0.is_empty() && current.1 != crate::accounts::session_key(provider, account.as_deref()) {
@@ -1682,7 +1770,8 @@ impl Molly {
             t.model = model;
             // The chat's list is as old as its last session. A model offered since joins it, or
             // the old choice would be the one shown, and the one the next session goes back to.
-            if !running && !auto
+            if !running
+                && !auto
                 && let Some(list) = t.controls.iter_mut().find(|c| c.kind == crate::thread::ControlKind::Model)
                 && !list.choices.iter().any(|ch| ch.value == id)
             {
@@ -1708,8 +1797,7 @@ impl Molly {
         if !self.agents.sessions.get(&tid).is_some_and(|s| s.conn.is_some()) {
             return false;
         }
-        let Some(control) = self.model_control_for(tid, id)
-        else { return false };
+        let Some(control) = self.model_control_for(tid, id) else { return false };
         self.set_agent_control(tid, &control, id);
         true
     }
@@ -1724,7 +1812,13 @@ impl Molly {
     /// Continues a chat with another agent, or another account of the same one. What it leaves
     /// keeps its own session for a switch back, and the next message carries the conversation so
     /// far (`handoff.rs`).
-    fn switch_account(&mut self, thread_id: usize, provider: &'static str, account: Option<String>, model: Option<String>) {
+    fn switch_account(
+        &mut self,
+        thread_id: usize,
+        provider: &'static str,
+        account: Option<String>,
+        model: Option<String>,
+    ) {
         if self.threads.iter().any(|t| t.id == thread_id && t.host.is_some()) {
             self.notify_activity("This chat uses the agent selected on the host.");
             return;
@@ -1747,9 +1841,10 @@ impl Molly {
                 false
             } else {
                 if !t.provider.is_empty()
-                    && let Some(sid) = t.session_id.take() {
-                        t.sessions.insert(from.clone(), sid);
-                    }
+                    && let Some(sid) = t.session_id.take()
+                {
+                    t.sessions.insert(from.clone(), sid);
+                }
                 t.provider = provider.to_owned();
                 t.account = Some(account.unwrap_or_default());
                 t.session_id = t.sessions.remove(&key);
@@ -1781,7 +1876,9 @@ impl Molly {
     }
 
     pub fn send_composer(&mut self) {
-        if !self.composer_ready() { return; }
+        if !self.composer_ready() {
+            return;
+        }
         let body = self.composer.text.trim().to_owned();
         if body.is_empty() && self.composer_files.is_empty() && self.composer_context.is_empty() {
             return;
@@ -1798,9 +1895,7 @@ impl Molly {
         self.route = crate::state::Route::Chat;
         self.overlay = None;
 
-        let existing = self
-            .active_thread
-            .filter(|id| self.threads.iter().any(|t| t.id == *id && !t.archived));
+        let existing = self.active_thread.filter(|id| self.threads.iter().any(|t| t.id == *id && !t.archived));
         let title_source = if !body.is_empty() {
             body.clone()
         } else if let Some(f) = files.first() {
@@ -1823,9 +1918,13 @@ impl Molly {
     }
 
     pub fn send_followup(&mut self, thread_id: usize, index: usize) {
-        if let Some(reason) = self.draft_protection(Some(thread_id)) { return self.notify(reason); }
+        if let Some(reason) = self.draft_protection(Some(thread_id)) {
+            return self.notify(reason);
+        }
         if let Some(ask) = self.waits_for_drive(Some(thread_id)) {
-            if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) { t.queue_access = None; }
+            if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
+                t.queue_access = None;
+            }
             return self.notify(ask);
         }
         let busy = self.turn_running(thread_id);
@@ -1833,14 +1932,20 @@ impl Molly {
             self.notify_activity("Wait for the host to finish or reconnect to check this turn.");
             return;
         }
-        let files = self.threads.iter().find(|t| t.id == thread_id && !t.archived)
-            .and_then(|t| t.followups.get(index)).map(|d| d.attachments.clone()).unwrap_or_default();
+        let files = self
+            .threads
+            .iter()
+            .find(|t| t.id == thread_id && !t.archived)
+            .and_then(|t| t.followups.get(index))
+            .map(|d| d.attachments.clone())
+            .unwrap_or_default();
         if let Some(name) = self.note_missing(&files) {
             if busy {
                 // Only this message was asked for; the others keep their turn.
                 return self.notify(format!("{name} can’t be found. Put it back, or edit the message."));
             }
-            let text = format!("{name} can’t be found, so queued messages are paused. Put it back, or edit the message.");
+            let text =
+                format!("{name} can’t be found, so queued messages are paused. Put it back, or edit the message.");
             let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) else { return };
             t.queue_access = None;
             if matches!(t.items.last(), Some(Item::Notice { text: last, .. }) if *last == text) {
@@ -1851,8 +1956,12 @@ impl Molly {
             return;
         }
         let access = self.access(thread_id);
-        let wait_for_settings = busy && self.threads.iter().find(|t| t.id == thread_id).is_some_and(|t| self.followup_waits_for_settings(t));
-        let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id && !t.archived && index < t.followups.len()) else { return };
+        let wait_for_settings = busy
+            && self.threads.iter().find(|t| t.id == thread_id).is_some_and(|t| self.followup_waits_for_settings(t));
+        let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id && !t.archived && index < t.followups.len())
+        else {
+            return;
+        };
         let draft = t.followups.remove(index);
         if wait_for_settings {
             t.followups.insert(0, draft);
@@ -1873,22 +1982,35 @@ impl Molly {
         let thread_id = t.id;
         self.agents.next_agents.contains_key(&thread_id)
             || self.agents.next_controls.get(&thread_id).is_some_and(|c| !c.is_empty())
-            || self.agents.sessions.get(&thread_id).and_then(|s| s.turn_settings.as_ref()).is_some_and(|(model, effort)| {
-                let cfg = self.turn_config(t);
-                &cfg.model != model || &cfg.effort != effort
-            })
+            || self.agents.sessions.get(&thread_id).and_then(|s| s.turn_settings.as_ref()).is_some_and(
+                |(model, effort)| {
+                    let cfg = self.turn_config(t);
+                    &cfg.model != model || &cfg.effort != effort
+                },
+            )
     }
 
-    pub(crate) fn followup_behavior_for(&self, id: usize, requested: crate::state::FollowupBehavior) -> crate::state::FollowupBehavior {
+    pub(crate) fn followup_behavior_for(
+        &self,
+        id: usize,
+        requested: crate::state::FollowupBehavior,
+    ) -> crate::state::FollowupBehavior {
         use crate::state::FollowupBehavior::{Queue, Steer};
         if requested == Steer
             && self.agents.sessions.get(&id).is_some_and(|session| {
-                session.busy && !session.stopping && session.conn.is_some()
+                session.busy
+                    && !session.stopping
+                    && session.conn.is_some()
                     && spec(&session.provider).is_some_and(|provider| provider.protocol == Protocol::CodexAppServer)
             })
             && self.threads.iter().find(|t| t.id == id).is_some_and(|t| {
-                t.host.is_none() && t.preparing.is_none()
-                    && t.turn_access == Some((self.permission_for(self.asks_in(t), self.thread_model(t)), self.mode == InteractionMode::Plan))
+                t.host.is_none()
+                    && t.preparing.is_none()
+                    && t.turn_access
+                        == Some((
+                            self.permission_for(self.asks_in(t), self.thread_model(t)),
+                            self.mode == InteractionMode::Plan,
+                        ))
                     && !self.followup_waits_for_settings(t)
             })
         {
@@ -1898,15 +2020,30 @@ impl Molly {
         }
     }
 
-    pub(crate) fn send_to_chat(&mut self, thread_id: usize, body: String, files: Vec<Attachment>, context: Vec<crate::thread::ContextRef>) {
+    pub(crate) fn send_to_chat(
+        &mut self,
+        thread_id: usize,
+        body: String,
+        files: Vec<Attachment>,
+        context: Vec<crate::thread::ContextRef>,
+    ) {
         self.send_with_access(thread_id, body, files, context, None);
     }
 
     /// `access` is what the message may do at most, when it was decided on earlier than now.
-    pub(crate) fn send_with_access(&mut self, thread_id: usize, body: String, files: Vec<Attachment>, context: Vec<crate::thread::ContextRef>, access: Option<(Permission, bool)>) {
+    pub(crate) fn send_with_access(
+        &mut self,
+        thread_id: usize,
+        body: String,
+        files: Vec<Attachment>,
+        context: Vec<crate::thread::ContextRef>,
+        access: Option<(Permission, bool)>,
+    ) {
         self.apply_next_agent(thread_id);
         self.unsettle(thread_id);
-        if body.trim() == "/compact" && files.is_empty() && context.is_empty()
+        if body.trim() == "/compact"
+            && files.is_empty()
+            && context.is_empty()
             && self.threads.iter().any(|t| t.id == thread_id && self.can_compact(t))
         {
             return self.compact_thread(thread_id);
@@ -1918,32 +2055,54 @@ impl Molly {
             let (was_agent, was) = t.ran.as_ref()?;
             let handoff = *was_agent != self.thread_key(t);
             let switched = handoff || matches!((&t.ran_model, running_model(t)), (Some(a), Some(b)) if *a != b);
-            (!t.provider.is_empty() && switched).then(|| Item::Switch { from: was.clone(), to: self.thread_running(t), handoff })
+            (!t.provider.is_empty() && switched).then(|| Item::Switch {
+                from: was.clone(),
+                to: self.thread_running(t),
+                handoff,
+            })
         });
-        let waiting_for_provider = self.threads.iter().find(|t| t.id == thread_id && t.host.is_none())
+        let waiting_for_provider = self
+            .threads
+            .iter()
+            .find(|t| t.id == thread_id && t.host.is_none())
             .is_some_and(|t| self.turn_provider(t).and_then(|p| self.provider_bin(p)).is_none());
         let message = if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
             let message = t.items.iter().filter(|item| matches!(item, Item::User { .. })).count();
             if let Some(d) = divider {
                 t.push(d);
             }
-            t.push(Item::User { text: body.clone(), attachments: files.clone(), context: context.clone(), checkpoint: None });
+            t.push(Item::User {
+                text: body.clone(),
+                attachments: files.clone(),
+                context: context.clone(),
+                checkpoint: None,
+            });
             Some(message)
-        } else { None };
+        } else {
+            None
+        };
         self.link_sent_prs(thread_id, &context);
         self.user_continued(thread_id);
         // A queued message, or one written on the board: the chat is where its answer is looked for.
         self.meet_design(Some(thread_id), &body);
         let of_board = context.iter().any(|c| c.kind == crate::thread::ContextKind::Board);
-        if of_board || self.asks_for_design(&body) { self.browser_agent.asked_of_board.insert(thread_id); }
-        if let Some(why) = self.design_refusal(Some(thread_id), &body) { return self.push_notice(thread_id, why, Some(NoticeAction::SendAgain)); }
+        if of_board || self.asks_for_design(&body) {
+            self.browser_agent.asked_of_board.insert(thread_id);
+        }
+        if let Some(why) = self.design_refusal(Some(thread_id), &body) {
+            return self.push_notice(thread_id, why, Some(NoticeAction::SendAgain));
+        }
         let sent = self.link_skill(thread_id, &body);
         let mut prompt = Prompt::of(&sent, &files, &context);
         prompt.provider_message = message.filter(|_| waiting_for_provider);
         prompt.checkpoint_message = message;
         prompt.access = access;
         self.dispatch_turn(thread_id, prompt);
-        let ran = self.threads.iter().find(|t| t.id == thread_id && !t.provider.is_empty()).map(|t| (self.thread_key(t), self.thread_running(t)));
+        let ran = self
+            .threads
+            .iter()
+            .find(|t| t.id == thread_id && !t.provider.is_empty())
+            .map(|t| (self.thread_key(t), self.thread_running(t)));
         if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
             let model = running_model(t);
             if ran.as_ref().is_some_and(|(agent, _)| t.ran.as_ref().is_none_or(|(was, _)| was != agent)) {
@@ -1966,8 +2125,12 @@ impl Molly {
     /// into its own `skill` input); any other agent is told to read the file. The
     /// instructions are never pasted in. `/design` is always Molly's once it's added.
     fn link_skill(&self, thread_id: usize, body: &str) -> String {
-        let Some((skill, rest)) = crate::skills::leading(body, self.skills.offered(self.settings.design)) else { return body.to_owned() };
-        if *skill == *crate::skills::DESIGN { return crate::skills::pointer(skill, rest); }
+        let Some((skill, rest)) = crate::skills::leading(body, self.skills.offered(self.settings.design)) else {
+            return body.to_owned();
+        };
+        if *skill == *crate::skills::DESIGN {
+            return crate::skills::pointer(skill, rest);
+        }
         let thread = self.threads.iter().find(|t| t.id == thread_id);
         let known = self.commands_for(thread);
         if known.iter().any(|c| c.name == skill.name) {
@@ -1982,15 +2145,20 @@ impl Molly {
     /// Why no design can be made from this chat, or from a new one. An agent makes one with
     /// Molly's tools, which Pi and Muse don't take and a chat on another machine doesn't have.
     pub(crate) fn no_designs(&self, t: Option<&Thread>) -> Option<String> {
-        if t.is_some_and(|t| t.host.is_some()) { return Some("Designs need a chat on this computer.".into()); }
+        if t.is_some_and(|t| t.host.is_some()) {
+            return Some("Designs need a chat on this computer.".into());
+        }
         let next = t.and_then(|t| self.agents.next_agents.get(&t.id)).map(|(provider, ..)| *provider);
         let agent = spec(next.or_else(|| t.map_or_else(|| self.composer_agent(), |t| self.turn_provider(t)))?)?;
-        matches!(agent.protocol, Protocol::PiRpc | Protocol::Muse).then(|| format!("{} can’t make designs. Choose another agent.", agent.name))
+        matches!(agent.protocol, Protocol::PiRpc | Protocol::Muse)
+            .then(|| format!("{} can’t make designs. Choose another agent.", agent.name))
     }
 
     /// Why this message can't go to the chat: it asks for a design where none can be made.
     pub(crate) fn design_refusal(&self, thread: Option<usize>, body: &str) -> Option<String> {
-        if !self.asks_for_design(body) { return None; }
+        if !self.asks_for_design(body) {
+            return None;
+        }
         self.no_designs(self.threads.iter().find(|t| Some(t.id) == thread))
     }
 
@@ -2002,13 +2170,19 @@ impl Molly {
     pub(crate) fn design_is_free(&self, t: Option<&Thread>) -> bool {
         let name = crate::skills::DESIGN.name.as_str();
         let theirs = self.commands_for(t).iter().any(|c| c.name.strip_prefix("skill:").unwrap_or(&c.name) == name);
-        !theirs && !self.skills.skills.iter().any(|k| k.name == name) && !self.skills.commands.iter().any(|c| c.name == name)
+        !theirs
+            && !self.skills.skills.iter().any(|k| k.name == name)
+            && !self.skills.commands.iter().any(|c| c.name == name)
     }
 
     /// Someone who writes `/design` before Design is added asks for it, as picking it does.
     fn meet_design(&mut self, thread: Option<usize>, body: &str) {
-        if self.settings.design || crate::skills::leading(body, [&*crate::skills::DESIGN]).is_none() { return; }
-        if self.design_is_free(self.threads.iter().find(|t| Some(t.id) == thread)) { self.use_design(); }
+        if self.settings.design || crate::skills::leading(body, [&*crate::skills::DESIGN]).is_none() {
+            return;
+        }
+        if self.design_is_free(self.threads.iter().find(|t| Some(t.id) == thread)) {
+            self.use_design();
+        }
     }
 
     /// Adds the Design skill. Choosing Design anywhere is asking for it.
@@ -2037,19 +2211,41 @@ impl Molly {
 
     /// Sends `text` to chat `key`, or starts a chat with it when the page is still a new one. What's
     /// in the chat box stays there. The chat it went to.
-    pub(crate) fn tell_chat(&mut self, key: Option<usize>, text: String, context: Vec<crate::thread::ContextRef>) -> Option<usize> {
+    pub(crate) fn tell_chat(
+        &mut self,
+        key: Option<usize>,
+        text: String,
+        context: Vec<crate::thread::ContextRef>,
+    ) -> Option<usize> {
         let Some(id) = key else {
-            if self.active_thread.is_some() { return None; }
-            let kept = (std::mem::replace(&mut self.composer, rune::TextEdit::new(text)), std::mem::take(&mut self.composer_files), std::mem::replace(&mut self.composer_context, context));
+            if self.active_thread.is_some() {
+                return None;
+            }
+            let kept = (
+                std::mem::replace(&mut self.composer, rune::TextEdit::new(text)),
+                std::mem::take(&mut self.composer_files),
+                std::mem::replace(&mut self.composer_context, context),
+            );
             self.send_composer();
             (self.composer, self.composer_files, self.composer_context) = kept;
             return self.active_thread;
         };
-        if !self.threads.iter().any(|t| t.id == id && !t.archived) { return None; }
-        let refused = self.draft_protection(Some(id)).map(|why| why.to_string()).or_else(|| self.waits_for_drive(Some(id)).map(|why| why.to_string()))
+        if !self.threads.iter().any(|t| t.id == id && !t.archived) {
+            return None;
+        }
+        let refused = self
+            .draft_protection(Some(id))
+            .map(|why| why.to_string())
+            .or_else(|| self.waits_for_drive(Some(id)).map(|why| why.to_string()))
             .or_else(|| self.design_refusal(Some(id), &text));
-        if let Some(why) = refused { self.notify(why); return None; }
-        if self.remote_blocked(id) { self.reconnect(id); return None; }
+        if let Some(why) = refused {
+            self.notify(why);
+            return None;
+        }
+        if self.remote_blocked(id) {
+            self.reconnect(id);
+            return None;
+        }
         self.browser_agent.asked_of_board.insert(id);
         if self.turn_running(id) {
             let draft = crate::drafts::Draft { thread: Some(id), text, context, ..Default::default() };
@@ -2067,17 +2263,28 @@ impl Molly {
     }
 
     pub(crate) fn send_draft_with(&mut self, key: &str, thread_id: usize, behavior: crate::state::FollowupBehavior) {
-        if !self.threads.iter().any(|t| t.id == thread_id && !t.archived) { return; }
-        if let Some(reason) = self.draft_protection(Some(thread_id)) { return self.notify(reason); }
-        if self.remote_blocked(thread_id) { self.reconnect(thread_id); return; }
-        if let Some(ask) = self.waits_for_drive(Some(thread_id)) { return self.notify(ask); }
+        if !self.threads.iter().any(|t| t.id == thread_id && !t.archived) {
+            return;
+        }
+        if let Some(reason) = self.draft_protection(Some(thread_id)) {
+            return self.notify(reason);
+        }
+        if self.remote_blocked(thread_id) {
+            self.reconnect(thread_id);
+            return;
+        }
+        if let Some(ask) = self.waits_for_drive(Some(thread_id)) {
+            return self.notify(ask);
+        }
         let text = self.window_text.get(key).map(|edit| edit.text.trim().to_owned()).unwrap_or_default();
         if self.answer_typed(thread_id, &text) {
             self.window_text.insert(key.to_owned(), rune::TextEdit::default());
             return;
         }
         self.meet_design(Some(thread_id), &text);
-        if let Some(why) = self.design_refusal(Some(thread_id), &text) { return self.notify(why); }
+        if let Some(why) = self.design_refusal(Some(thread_id), &text) {
+            return self.notify(why);
+        }
         // A docked pane edits only the text of its chat's draft; the files and context go too.
         let pane = key == crate::panes::text_key(thread_id);
         let (mut attachments, mut context) = (Vec::new(), Vec::new());
@@ -2092,8 +2299,12 @@ impl Molly {
                 return self.notify(format!("{name} can’t be found. Open the chat to remove it, or put it back."));
             }
         }
-        if text.is_empty() && attachments.is_empty() && context.is_empty() { return; }
-        if self.find_agent(Some(thread_id), false) { return; }
+        if text.is_empty() && attachments.is_empty() && context.is_empty() {
+            return;
+        }
+        if self.find_agent(Some(thread_id), false) {
+            return;
+        }
         if let Some(edit) = self.window_text.get_mut(key) {
             *edit = rune::TextEdit::default();
         }
@@ -2105,7 +2316,11 @@ impl Molly {
             }
         }
         if self.turn_running(thread_id) {
-            self.submit_followup_draft(thread_id, crate::drafts::Draft { thread: Some(thread_id), text, attachments, context, ..Default::default() }, behavior);
+            self.submit_followup_draft(
+                thread_id,
+                crate::drafts::Draft { thread: Some(thread_id), text, attachments, context, ..Default::default() },
+                behavior,
+            );
         } else {
             self.send_to_chat(thread_id, text, attachments, context);
         }
@@ -2116,7 +2331,9 @@ impl Molly {
             self.notify(reason);
             return false;
         }
-        if self.host_send_blocked() { return false; }
+        if self.host_send_blocked() {
+            return false;
+        }
         if let Some(ask) = self.waits_for_drive(self.active_thread) {
             self.notify(ask);
             return false;
@@ -2148,7 +2365,9 @@ impl Molly {
                         continue;
                     }
                     let resize = self.settings.resize_image_attachments;
-                    self.prepare_attachment(Some(a.path.clone()), move |dir| crate::attachment_image::prepare_file(a, resize, dir));
+                    self.prepare_attachment(Some(a.path.clone()), move |dir| {
+                        crate::attachment_image::prepare_file(a, resize, dir)
+                    });
                 }
                 Some(a) => {
                     let was_missing = self.missing_attachments.remove(&a.path);
@@ -2191,25 +2410,32 @@ impl Molly {
             Box::new(move |s: &mut Molly| {
                 match result {
                     Ok(mut a) => {
-                        if let Some(source) = &source { s.missing_attachments.remove(source); }
+                        if let Some(source) = &source {
+                            s.missing_attachments.remove(source);
+                        }
                         let Some(into) = s.picture_done(picture) else {
                             return s.discard_unused_image(&a.path);
                         };
-                        if let Some(existing) = into.iter_mut().find(|f| f.path == a.path || source.as_ref() == Some(&f.path)) {
+                        if let Some(existing) =
+                            into.iter_mut().find(|f| f.path == a.path || source.as_ref() == Some(&f.path))
+                        {
                             *existing = a;
                             return;
                         }
                         if source.is_none() {
-                            let name = |n: usize| if n == 1 { "Pasted image".to_owned() } else { format!("Pasted image {n}") };
+                            let name =
+                                |n: usize| if n == 1 { "Pasted image".to_owned() } else { format!("Pasted image {n}") };
                             a.name = (1..).map(name).find(|n| !into.iter().any(|f| f.name == *n)).unwrap_or_default();
                         }
                         into.push(a);
                     }
                     // A draft deleted or cleared meanwhile has no use for the news.
-                    Err(error) => if s.picture_done(picture).is_some() {
-                        s.drop_empty_drafts();
-                        s.notify(error);
-                    },
+                    Err(error) => {
+                        if s.picture_done(picture).is_some() {
+                            s.drop_empty_drafts();
+                            s.notify(error);
+                        }
+                    }
                 }
             })
         }) {
@@ -2245,10 +2471,18 @@ impl Molly {
     /// A log or a whole file would push the message out of its own box, so it goes along as a tile.
     fn paste_long_text(&mut self, words: &str) -> bool {
         let lines = words.trim_end().lines().count();
-        if lines <= LONG_PASTE_LINES && words.chars().nth(LONG_PASTE_CHARS).is_none() { return false; }
+        if lines <= LONG_PASTE_LINES && words.chars().nth(LONG_PASTE_CHARS).is_none() {
+            return false;
+        }
         // A command reads the words after its name.
-        if self.composer.text.is_empty() && words.starts_with('/') || self.composer.text.starts_with('/') { return false; }
-        let title = words.lines().find(|line| !line.trim().is_empty()).map(|line| crate::browser_pick::snippet(line, 60)).unwrap_or_default();
+        if self.composer.text.is_empty() && words.starts_with('/') || self.composer.text.starts_with('/') {
+            return false;
+        }
+        let title = words
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .map(|line| crate::browser_pick::snippet(line, 60))
+            .unwrap_or_default();
         let size = if lines > 1 { format!("{lines} lines") } else { format!("{} characters", words.chars().count()) };
         self.keep_context(ContextRef::new(ContextKind::Pasted, title, size, words), "");
         true
@@ -2256,7 +2490,9 @@ impl Molly {
 
     /// Puts a long paste in the message after all, where the caret is.
     pub(crate) fn unwrap_paste(&mut self, index: usize) {
-        if self.composer_context.get(index).is_none_or(|c| c.kind != ContextKind::Pasted) { return; }
+        if self.composer_context.get(index).is_none_or(|c| c.kind != ContextKind::Pasted) {
+            return;
+        }
         let paste = self.composer_context.remove(index);
         self.composer.insert(&paste.body);
     }
@@ -2270,7 +2506,9 @@ impl Molly {
         }
         t.worktree_pending = self.env_mode == EnvMode::Worktree;
         if !t.worktree_pending {
-            t.cwd = self.current_project().map(|p| p.path.clone())
+            t.cwd = self
+                .current_project()
+                .map(|p| p.path.clone())
                 .or_else(|| rune::dirs::home().map(|h| h.to_string_lossy().into_owned()));
         }
         t.asks = Some(self.new_chat_asks.take().unwrap_or(self.permission));
@@ -2296,7 +2534,11 @@ impl Molly {
     /// it shows, not when it's asked for.
     pub(crate) fn settle_begun(&mut self, t: f64) -> bool {
         let was = self.leaving;
-        self.begun = self.begun.map(|(chat, from)| (chat, from.unwrap_or(t))).filter(|(_, from)| t - from < 1.0).map(|(chat, from)| (chat, Some(from)));
+        self.begun = self
+            .begun
+            .map(|(chat, from)| (chat, from.unwrap_or(t)))
+            .filter(|(_, from)| t - from < 1.0)
+            .map(|(chat, from)| (chat, Some(from)));
         self.leaving = self.leaving.filter(|_| self.begun.is_some()).and_then(|leaving| match leaving {
             Leaving::Sent => Some(Leaving::Drawing(t)),
             Leaving::Drawing(from) if t > from => Some(Leaving::Moving(t)),
@@ -2313,12 +2555,20 @@ impl Molly {
         let id = self.create_thread(body);
         (self.active_thread, self.new_chat_asks) = (open, picked);
         let like = self.threads.iter().find(|t| Some(t.id) == like && t.host.is_none() && !t.provider.is_empty());
-        let Some((project, provider, model, account, effort)) = like.map(|t| (t.project, t.provider.clone(), t.model.clone(), t.account.clone(), t.effort.clone())) else { return id };
+        let Some((project, provider, model, account, effort)) =
+            like.map(|t| (t.project, t.provider.clone(), t.model.clone(), t.account.clone(), t.effort.clone()))
+        else {
+            return id;
+        };
         let folder = self.projects.iter().find(|p| Some(p.id) == project).map(|p| p.path.clone());
         if let Some(t) = self.threads.iter_mut().find(|t| t.id == id) {
             (t.project, t.provider, t.model, t.account, t.effort) = (project, provider, model, account, effort);
-            if !t.worktree_pending { t.cwd = folder.or_else(|| rune::dirs::home().map(|h| h.to_string_lossy().into_owned())); }
-            if project.is_none() { t.worktree_pending = false; }
+            if !t.worktree_pending {
+                t.cwd = folder.or_else(|| rune::dirs::home().map(|h| h.to_string_lossy().into_owned()));
+            }
+            if project.is_none() {
+                t.worktree_pending = false;
+            }
         }
         id
     }
@@ -2377,7 +2627,11 @@ impl Molly {
             return;
         };
         let started = self.agents.sessions.contains_key(&thread_id);
-        if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id && !started && t.preparing.is_none() && t.held.is_empty()) {
+        if let Some(t) = self
+            .threads
+            .iter_mut()
+            .find(|t| t.id == thread_id && !started && t.preparing.is_none() && t.held.is_empty())
+        {
             t.worktree_pending = false;
             t.worktree_title = None;
             t.cwd = Some(path);
@@ -2388,12 +2642,19 @@ impl Molly {
             }
             return;
         }
-        let repo = self.threads.iter().find(|t| t.id == thread_id).and_then(|t| t.project).and_then(|id| self.projects.iter().find(|p| p.id == id)).map(|p| p.path.clone());
+        let repo = self
+            .threads
+            .iter()
+            .find(|t| t.id == thread_id)
+            .and_then(|t| t.project)
+            .and_then(|id| self.projects.iter().find(|p| p.id == id))
+            .map(|p| p.path.clone());
         self.spawn_job(move || {
             if crate::worktrees::park(&path) == crate::worktrees::Parked::Removed
-                && let Some(repo) = repo {
-                    let _ = crate::git_process::run(git_command().args(["branch", "-d", &branch]).current_dir(repo));
-                }
+                && let Some(repo) = repo
+            {
+                let _ = crate::git_process::run(git_command().args(["branch", "-d", &branch]).current_dir(repo));
+            }
             Box::new(|_: &mut Molly| {})
         });
     }
@@ -2428,28 +2689,33 @@ impl Molly {
                 let mut servers = self.enabled_mcp_servers();
                 // Agents get Molly's browser as an MCP server for their chat, so a call can be
                 // shown in that chat and allowed there (browser_agent.rs).
-                if !cfg!(test) && !rune::is_headless()
-                    && let (Some(socket), Ok(exe)) = (crate::browser_agent::socket_path(), std::env::current_exe()) {
-                        servers.push(crate::mcp::McpServer {
-                            name: crate::browser_agent::SERVER.to_owned(),
-                            enabled: true,
-                            transport: crate::mcp::McpTransport::Stdio {
-                                command: exe.to_string_lossy().into_owned(),
-                                args: vec!["--mcp-browser".to_owned()],
-                                env: vec![
-                                    (crate::browser_agent::SOCKET_ENV.to_owned(), socket.to_string_lossy().into_owned()),
-                                    (crate::browser_agent::THREAD_ENV.to_owned(), t.id.to_string()),
-                                ],
-                            },
-                        });
-                    }
+                if !cfg!(test)
+                    && !rune::is_headless()
+                    && let (Some(socket), Ok(exe)) = (crate::browser_agent::socket_path(), std::env::current_exe())
+                {
+                    servers.push(crate::mcp::McpServer {
+                        name: crate::browser_agent::SERVER.to_owned(),
+                        enabled: true,
+                        transport: crate::mcp::McpTransport::Stdio {
+                            command: exe.to_string_lossy().into_owned(),
+                            args: vec!["--mcp-browser".to_owned()],
+                            env: vec![
+                                (crate::browser_agent::SOCKET_ENV.to_owned(), socket.to_string_lossy().into_owned()),
+                                (crate::browser_agent::THREAD_ENV.to_owned(), t.id.to_string()),
+                            ],
+                        },
+                    });
+                }
                 servers
             },
             codex: CodexOptions {
                 summary: self.settings.codex_summary.clone(),
                 verbosity: self.settings.codex_verbosity.clone(),
                 web_search: self.settings.codex_web_search.clone(),
-                context_limit: self.thread_model(t).filter(|m| m.provider == "codex").and_then(|m| self.context_limit(m)),
+                context_limit: self
+                    .thread_model(t)
+                    .filter(|m| m.provider == "codex")
+                    .and_then(|m| self.context_limit(m)),
             },
             saved_controls: t.controls.clone(),
         }
@@ -2459,10 +2725,7 @@ impl Molly {
         if let Some(custom) = self.custom_bin(provider) {
             return self.providers.iter().any(|p| p.id == provider && p.enabled).then_some(custom);
         }
-        self.providers
-            .iter()
-            .find(|p| p.id == provider && p.enabled)
-            .and_then(|p| p.path.clone())
+        self.providers.iter().find(|p| p.id == provider && p.enabled).and_then(|p| p.path.clone())
     }
 
     fn push_notice(&mut self, thread_id: usize, text: String, action: Option<NoticeAction>) {
@@ -2476,7 +2739,13 @@ impl Molly {
 
     /// Makes sure the thread's agent is running with its launch settings, starting (or
     /// restarting, when idle and those changed) it as needed.
-    fn ensure_conn(&mut self, thread_id: usize, provider: &'static ProviderSpec, bin: &Path, cfg: &SpawnConfig) -> std::io::Result<()> {
+    fn ensure_conn(
+        &mut self,
+        thread_id: usize,
+        provider: &'static ProviderSpec,
+        bin: &Path,
+        cfg: &SpawnConfig,
+    ) -> std::io::Result<()> {
         let launch_key = match provider.protocol {
             // Effort, speed, thinking and the context limit are launch flags for Claude Code, and
             // so is being allowed to bypass permissions: entering or leaving Full access restarts
@@ -2499,13 +2768,17 @@ impl Molly {
         let account = match self.threads.iter().find(|t| t.id == thread_id && !t.provider.is_empty()) {
             Some(t) => self.thread_account(t),
             None => self.active_account(provider.id),
-        }.cloned();
+        }
+        .cloned();
         let account_id = account.as_ref().map(|a| &a.id);
         let session = self.agents.sessions.entry(thread_id).or_insert_with(|| Session::new(provider.id));
         // A model without Ultracode runs as well in a session that was started with it off. The other
         // way round it restarts, since the person's own Claude settings may have it on.
-        if cfg.turn.ultracode.is_none() && session.launch_key == ultracode_off { launch_key = ultracode_off; }
-        let restart = session.conn.is_none() || session.provider != provider.id
+        if cfg.turn.ultracode.is_none() && session.launch_key == ultracode_off {
+            launch_key = ultracode_off;
+        }
+        let restart = session.conn.is_none()
+            || session.provider != provider.id
             || (!session.busy && (session.launch_key != launch_key || session.account_id.as_ref() != account_id));
         if !restart {
             return Ok(());
@@ -2541,11 +2814,7 @@ impl Molly {
     }
 
     pub(crate) fn turn_provider(&self, t: &Thread) -> Option<&'static str> {
-        if t.provider.is_empty() {
-            self.default_provider()
-        } else {
-            spec(&t.provider).map(|p| p.id)
-        }
+        if t.provider.is_empty() { self.default_provider() } else { spec(&t.provider).map(|p| p.id) }
     }
 
     fn provider_unavailable(t: &Thread) -> String {
@@ -2557,26 +2826,42 @@ impl Molly {
     }
 
     pub(crate) fn dispatch_turn(&mut self, thread_id: usize, mut prompt: Prompt) {
-        if prompt.delivery == PromptDelivery::Uncertain { return; }
+        if prompt.delivery == PromptDelivery::Uncertain {
+            return;
+        }
         self.apply_next_agent(thread_id);
         // Whatever starts a turn, the chat has gone on: a planned resume would send twice.
         self.user_continued(thread_id);
         if !prompt.workflow {
-            if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id && t.workflow.as_ref().is_some_and(|w| w.phase == crate::workflow::Phase::Joining)) {
+            if let Some(t) = self.threads.iter_mut().find(|t| {
+                t.id == thread_id && t.workflow.as_ref().is_some_and(|w| w.phase == crate::workflow::Phase::Joining)
+            }) {
                 t.interrupt_workflow();
             }
             self.restore_plan_mode(thread_id);
         }
         prompt.access.get_or_insert(self.access(thread_id));
         // Never replay a child into the process directory if checkout creation was interrupted.
-        if self.threads.iter().any(|t| t.id == thread_id && t.delegated_from.is_some() && t.cwd.is_none() && t.preparing.is_none()) {
-            self.push_notice(thread_id, "This subagent never got its own copy to work in. Ask for it again in the chat that started it.".into(), None);
+        if self
+            .threads
+            .iter()
+            .any(|t| t.id == thread_id && t.delegated_from.is_some() && t.cwd.is_none() && t.preparing.is_none())
+        {
+            self.push_notice(
+                thread_id,
+                "This subagent never got its own copy to work in. Ask for it again in the chat that started it.".into(),
+                None,
+            );
             return;
         }
         if self.threads.iter().any(|t| t.id == thread_id && t.host.is_some()) {
             return self.connect_host(thread_id, Some(prompt));
         }
-        if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id && (t.waiting_for_folder() || t.waiting_for_checkpoint())) {
+        if let Some(t) = self
+            .threads
+            .iter_mut()
+            .find(|t| t.id == thread_id && (t.waiting_for_folder() || t.waiting_for_checkpoint()))
+        {
             t.held.push(prompt);
             self.refresh_thread_status(thread_id);
             return;
@@ -2625,7 +2910,10 @@ impl Molly {
                 let notice = if bin.is_some() {
                     "Your message hasn’t been sent. Send it when you’re ready.".into()
                 } else {
-                    format!("{} Your message hasn’t been sent. Connect an agent, then send it from here.", Self::provider_unavailable(t))
+                    format!(
+                        "{} Your message hasn’t been sent. Connect an agent, then send it from here.",
+                        Self::provider_unavailable(t)
+                    )
                 };
                 self.push_notice(thread_id, notice, Some(NoticeAction::ProviderUnavailable { newer_messages }));
             }
@@ -2638,18 +2926,27 @@ impl Molly {
             {
                 t.held.push(prompt);
             }
-            self.push_notice(thread_id, format!("{available} Install an agent or turn one on in Settings › Agents."), Some(NoticeAction::OpenProviders));
+            self.push_notice(
+                thread_id,
+                format!("{available} Install an agent or turn one on in Settings › Agents."),
+                Some(NoticeAction::OpenProviders),
+            );
             return;
         };
         // Its files may have gone while it waited. The agent would be told of a file it can't read.
         if let Some(name) = self.note_missing(&prompt.files) {
-            let messages = self.threads.iter().find(|t| t.id == thread_id)
+            let messages = self
+                .threads
+                .iter()
+                .find(|t| t.id == thread_id)
                 .map_or(0, |t| t.items.iter().filter(|item| matches!(item, Item::User { .. })).count());
             let newer_messages = prompt.checkpoint_message.map_or(0, |n| messages.saturating_sub(n + 1));
             self.cancel_delegate(thread_id, "An attached file can’t be found.");
             self.push_notice(
                 thread_id,
-                format!("{name} can’t be found, so your message hasn’t been sent. Put it back, then send it from here."),
+                format!(
+                    "{name} can’t be found, so your message hasn’t been sent. Put it back, then send it from here."
+                ),
                 Some(NoticeAction::ProviderUnavailable { newer_messages }),
             );
             self.refresh_thread_status(thread_id);
@@ -2674,7 +2971,13 @@ impl Molly {
             t.provider = provider.id.to_owned();
         }
         prompt.delivery = PromptDelivery::Uncertain;
-        self.agents.pending_turns.entry(thread_id).or_default().push_back(PendingTurn { prompt, provider, bin, cfg, saved: None });
+        self.agents.pending_turns.entry(thread_id).or_default().push_back(PendingTurn {
+            prompt,
+            provider,
+            bin,
+            cfg,
+            saved: None,
+        });
         let protected = self.store.as_ref().is_some_and(|store| store.timeline_write_protected(thread_id));
         let saved = if protected {
             let (done, saved) = mpsc::channel();
@@ -2696,7 +2999,11 @@ impl Molly {
             for PendingTurn { mut prompt, .. } in pending.into_iter().rev() {
                 prompt.delivery = PromptDelivery::Unsent;
                 // In the order they were written, with whatever waited already.
-                let at = t.held.iter().position(|p| p.checkpoint_message.is_none_or(|n| Some(n) > prompt.checkpoint_message)).unwrap_or(t.held.len());
+                let at = t
+                    .held
+                    .iter()
+                    .position(|p| p.checkpoint_message.is_none_or(|n| Some(n) > prompt.checkpoint_message))
+                    .unwrap_or(t.held.len());
                 t.held.insert(at, prompt);
             }
         }
@@ -2722,13 +3029,19 @@ impl Molly {
                         self.hold_pending_turns(id);
                         self.agents.unsaved.insert(id);
                         // A disk that is full on and off says it once.
-                        let said = self.threads.iter().any(|t| t.id == id && matches!(t.items.last(), Some(Item::Notice { text, .. }) if text == NOT_SAVED));
-                        if !said { self.push_notice(id, NOT_SAVED.into(), None); }
+                        let said = self.threads.iter().any(|t| {
+                            t.id == id && matches!(t.items.last(), Some(Item::Notice { text, .. }) if text == NOT_SAVED)
+                        });
+                        if !said {
+                            self.push_notice(id, NOT_SAVED.into(), None);
+                        }
                     }
                     Ok(true) => {
                         let pending = self.agents.pending_turns.get_mut(&id).unwrap();
                         let turn = pending.pop_front().unwrap();
-                        if pending.is_empty() { self.agents.pending_turns.remove(&id); }
+                        if pending.is_empty() {
+                            self.agents.pending_turns.remove(&id);
+                        }
                         if let Err(mut prompt) = self.send_saved_turn(id, turn) {
                             self.hold_pending_turns(id);
                             prompt.delivery = PromptDelivery::Unsent;
@@ -2796,11 +3109,7 @@ impl Molly {
             session.turn_settings = Some((cfg.turn.model.clone(), cfg.turn.effort.clone()));
         }
         session.sent += 1;
-        let cmd = Cmd::Prompt {
-            seq: session.sent,
-            prompt,
-            cfg: cfg.turn,
-        };
+        let cmd = Cmd::Prompt { seq: session.sent, prompt, cfg: cfg.turn };
         if session.conn.as_ref().is_some_and(|c| c.send(cmd)) {
             if !session.busy {
                 session.tool_start = tool_start;
@@ -2813,8 +3122,12 @@ impl Molly {
             session.stop_requested_at = None;
             session.last_used = Instant::now();
         } else {
-            let unsent = self.threads.iter_mut().find(|t| t.id == thread_id)
-                .and_then(|t| t.queued.pop()).expect("queued delivery intent");
+            let unsent = self
+                .threads
+                .iter_mut()
+                .find(|t| t.id == thread_id)
+                .and_then(|t| t.queued.pop())
+                .expect("queued delivery intent");
             self.start_failed(thread_id, "The agent disconnected before receiving the message.".into());
             return Err(unsent);
         }
@@ -2828,8 +3141,11 @@ impl Molly {
 
     /// Whether the thread's agent is working on a turn, or the turn is still being set up.
     pub fn turn_running(&self, thread_id: usize) -> bool {
-        self.agents.is_running(thread_id) || self.agents.pending_turns.contains_key(&thread_id)
-            || self.threads.iter().any(|t| t.id == thread_id && (t.preparing.is_some() || t.reconnect.as_ref().is_some_and(|w| w.waits())))
+        self.agents.is_running(thread_id)
+            || self.agents.pending_turns.contains_key(&thread_id)
+            || self.threads.iter().any(|t| {
+                t.id == thread_id && (t.preparing.is_some() || t.reconnect.as_ref().is_some_and(|w| w.waits()))
+            })
     }
 
     /// Whether the chat on screen has a turn Stop would end.
@@ -2848,9 +3164,15 @@ impl Molly {
     pub fn stop_chat(&mut self, thread_id: usize) {
         // The chat first, so its agent doesn't go on from the news that they stopped.
         self.stop_turn(thread_id);
-        let started: Vec<usize> = self.threads.iter()
-            .filter(|t| t.delegated_from == Some(thread_id) && self.turn_running(t.id)).map(|t| t.id).collect();
-        for id in started { self.stop_turn(id); }
+        let started: Vec<usize> = self
+            .threads
+            .iter()
+            .filter(|t| t.delegated_from == Some(thread_id) && self.turn_running(t.id))
+            .map(|t| t.id)
+            .collect();
+        for id in started {
+            self.stop_turn(id);
+        }
     }
 
     /// Asks the thread's agent to stop its turn. Pressed again before the agent stops, or
@@ -2858,7 +3180,9 @@ impl Molly {
     pub fn stop_turn(&mut self, thread_id: usize) {
         // The turn is over already; only the wait to go on with it ends.
         if self.stop_reconnecting(thread_id) && !self.agents.is_running(thread_id) {
-            if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) { t.queue_access = None; }
+            if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
+                t.queue_access = None;
+            }
             return self.refresh_thread_status(thread_id);
         }
         let waiting = self.agents.pending_turns.remove(&thread_id).is_some();
@@ -2874,7 +3198,9 @@ impl Molly {
             self.refresh_thread_status(thread_id);
             return;
         };
-        if session.stopping && session.remote.is_some() { return; }
+        if session.stopping && session.remote.is_some() {
+            return;
+        }
         if session.stopping {
             self.force_stop(thread_id, Halt::Stopped);
             return;
@@ -2992,10 +3318,22 @@ impl Molly {
             let sign_in = own_login::offer(t, &why);
             signed_out = sign_in.is_some();
             let why = why.trim().trim_end_matches('.');
-            let text = if why.is_empty() { format!("Couldn't start {name}.") } else { format!("Couldn't start {name}: {why}.") };
+            let text = if why.is_empty() {
+                format!("Couldn't start {name}.")
+            } else {
+                format!("Couldn't start {name}: {why}.")
+            };
             waits = was_busy && !asked_for && t.connection_lost(&text, step, crate::clock::now());
-            if waits { t.queue_access = queue; } else { t.reconnect = None; }
-            t.push(sign_in.unwrap_or(Item::Notice { text, error: true, action: was_busy.then_some(NoticeAction::SendAgain) }));
+            if waits {
+                t.queue_access = queue;
+            } else {
+                t.reconnect = None;
+            }
+            t.push(sign_in.unwrap_or(Item::Notice {
+                text,
+                error: true,
+                action: was_busy.then_some(NoticeAction::SendAgain),
+            }));
             if !active && !waits {
                 t.unread = true;
             }
@@ -3022,9 +3360,8 @@ impl Molly {
             if thread.is_some_and(|t| t.has_pending_approval() || t.preparing.is_some() || !t.held.is_empty()) {
                 continue;
             }
-            let deadline = s.signing_in.map_or(s.last_used + idle_after, |at| {
-                (at + SIGN_IN_WAIT).max(s.last_used + idle_after)
-            });
+            let deadline =
+                s.signing_in.map_or(s.last_used + idle_after, |at| (at + SIGN_IN_WAIT).max(s.last_used + idle_after));
             let left = deadline.saturating_duration_since(now);
             if left.is_zero() {
                 due.push(tid);
@@ -3061,9 +3398,12 @@ impl Molly {
         let limits = self.agents.watchdog;
         // Windows counts time asleep, when no agent could say a thing. They get their time again.
         if self.agents.watch_due.take().is_some_and(|due| now.saturating_duration_since(due) > OVERSLEPT) {
-            for s in self.agents.sessions.values_mut() { s.last_activity = now; }
+            for s in self.agents.sessions.values_mut() {
+                s.last_activity = now;
+            }
         }
-        let mut busy: Vec<usize> = self.agents.sessions.iter().filter(|(_, s)| s.busy && s.remote.is_none()).map(|(id, _)| *id).collect();
+        let mut busy: Vec<usize> =
+            self.agents.sessions.iter().filter(|(_, s)| s.busy && s.remote.is_none()).map(|(id, _)| *id).collect();
         busy.sort_unstable();
         let mut due = Vec::new();
         let mut next: Option<Duration> = None;
@@ -3071,7 +3411,8 @@ impl Molly {
         for tid in busy {
             let t = self.threads.iter().find(|t| t.id == tid);
             let waiting = t.is_some_and(Thread::has_pending_approval);
-            let tool_running = t.is_some_and(|t| t.items.iter().any(|i| matches!(i, Item::Tool { state: ToolState::Running, .. })));
+            let tool_running =
+                t.is_some_and(|t| t.items.iter().any(|i| matches!(i, Item::Tool { state: ToolState::Running, .. })));
             let Some(s) = self.agents.sessions.get_mut(&tid) else {
                 continue;
             };
@@ -3137,25 +3478,13 @@ impl Molly {
             return;
         }
         self.agents.touch(thread_id);
-        let delivered = self.agents.send(
-            thread_id,
-            Cmd::Answer {
-                request_id: request_id.to_owned(),
-                option_id: option_id.to_owned(),
-            },
-        );
+        let delivered = self
+            .agents
+            .send(thread_id, Cmd::Answer { request_id: request_id.to_owned(), option_id: option_id.to_owned() });
         let mut approved_plan = false;
         if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
             for item in t.items.iter_mut().rev() {
-                if let Item::Approval {
-                    request_id: rid,
-                    state,
-                    options,
-                    choice,
-                    tool,
-                    ..
-                } = item
-                {
+                if let Item::Approval { request_id: rid, state, options, choice, tool, .. } = item {
                     if rid != request_id {
                         continue;
                     }
@@ -3182,7 +3511,10 @@ impl Molly {
 
     /// Changes a session setting the agent exposes (mode, model, effort, other options).
     pub fn set_agent_control(&mut self, thread_id: usize, id: &str, value: &str) {
-        let turn_setting = self.threads.iter().find(|t| t.id == thread_id)
+        let turn_setting = self
+            .threads
+            .iter()
+            .find(|t| t.id == thread_id)
             .and_then(|t| t.controls.iter().find(|c| c.id == id))
             .is_some_and(|c| matches!(c.kind, crate::thread::ControlKind::Model | crate::thread::ControlKind::Effort));
         if turn_setting {
@@ -3200,8 +3532,7 @@ impl Molly {
     }
 
     pub(crate) fn next_control(&self, thread_id: usize, id: &str) -> Option<&str> {
-        self.agents.next_controls.get(&thread_id)?.iter().find(|(key, _)| key == id)
-            .map(|(_, value)| value.as_str())
+        self.agents.next_controls.get(&thread_id)?.iter().find(|(key, _)| key == id).map(|(_, value)| value.as_str())
     }
 
     fn send_agent_control(&mut self, thread_id: usize, id: &str, value: &str) {
@@ -3216,13 +3547,7 @@ impl Molly {
             c.current = value.to_owned();
         }
         self.agents.touch(thread_id);
-        self.agents.send(
-            thread_id,
-            Cmd::SetControl {
-                id: id.to_owned(),
-                value: value.to_owned(),
-            },
-        );
+        self.agents.send(thread_id, Cmd::SetControl { id: id.to_owned(), value: value.to_owned() });
     }
 
     /// Starts one of the agent's own sign-in methods offered on a thread.
@@ -3273,7 +3598,11 @@ impl Molly {
             {
                 let command = terminal_login_command(&program, &args, &env, &status, cfg!(windows));
                 if self.open_terminal_tab(Some(command)).is_none() {
-                    self.push_notice(thread_id, "Couldn't open a terminal to sign in. Open a project folder first.".into(), None);
+                    self.push_notice(
+                        thread_id,
+                        "Couldn't open a terminal to sign in. Open a project folder first.".into(),
+                        None,
+                    );
                     return;
                 }
                 if !self.rail.is_open() {
@@ -3345,7 +3674,9 @@ impl Molly {
         let mut received = 0;
         for msg in self.agents.rx.try_iter().take(FRAME_EVENTS) {
             received += 1;
-            if let Some(prev) = msgs.last_mut().filter(|p| p.thread_id == msg.thread_id && p.generation == msg.generation) {
+            if let Some(prev) =
+                msgs.last_mut().filter(|p| p.thread_id == msg.thread_id && p.generation == msg.generation)
+            {
                 match (&mut prev.event, &msg.event) {
                     (AgentEvent::TextDelta(a), AgentEvent::TextDelta(b))
                     | (AgentEvent::ThoughtDelta(a), AgentEvent::ThoughtDelta(b)) => {
@@ -3358,7 +3689,10 @@ impl Molly {
             msgs.push(msg);
         }
         if received == FRAME_EVENTS
-            && let Some(wake) = &self.agents.waker { wake(); }
+            && let Some(wake) = &self.agents.waker
+        {
+            wake();
+        }
         if msgs.is_empty() {
             return self.poll_turn_intents() | self.mark_active_read();
         }
@@ -3396,11 +3730,10 @@ impl Molly {
 
     /// The chat on screen has no unread replies.
     fn mark_active_read(&mut self) -> bool {
-        if self.route != crate::state::Route::Chat || self.onboarding.is_open() { return false; }
-        let Some(t) = self
-            .active_thread
-            .and_then(|id| self.threads.iter_mut().find(|t| t.id == id))
-        else {
+        if self.route != crate::state::Route::Chat || self.onboarding.is_open() {
+            return false;
+        }
+        let Some(t) = self.active_thread.and_then(|id| self.threads.iter_mut().find(|t| t.id == id)) else {
             return false;
         };
         std::mem::replace(&mut t.unread, false)
@@ -3422,12 +3755,21 @@ impl Molly {
         session.last_activity = Instant::now();
         session.last_used = session.last_activity;
         // Start-up details don't show the turn is under way; anything else does.
-        if !matches!(msg.event, AgentEvent::Models { .. } | AgentEvent::Commands(_) | AgentEvent::Controls(_) | AgentEvent::ModelSelected(_) | AgentEvent::Context(_)) {
+        if !matches!(
+            msg.event,
+            AgentEvent::Models { .. }
+                | AgentEvent::Commands(_)
+                | AgentEvent::Controls(_)
+                | AgentEvent::ModelSelected(_)
+                | AgentEvent::Context(_)
+        ) {
             session.heard = true;
         }
         let current_profile = session.account_id.as_ref() == self.settings.active_account.get(&session.provider);
         if let AgentEvent::Models { models } = msg.event {
-            if !current_profile { return false; }
+            if !current_profile {
+                return false;
+            }
             let Some(provider) = spec(&session.provider) else { return false };
             self.set_agent_models(provider.id, models);
             return true;
@@ -3469,22 +3811,38 @@ impl Molly {
         ) {
             t.agent_status = None;
         }
-        if matches!(msg.event, AgentEvent::TurnDone { .. } | AgentEvent::Exited { .. } | AgentEvent::StartFailed { .. } | AgentEvent::Idle { .. }) {
+        if matches!(
+            msg.event,
+            AgentEvent::TurnDone { .. }
+                | AgentEvent::Exited { .. }
+                | AgentEvent::StartFailed { .. }
+                | AgentEvent::Idle { .. }
+        ) {
             forms::release(t, &mut self.form_drafts, false);
         }
         if t.remote.is_some() && msg.event.ends_remote_run() {
             t.remote = None;
             t.agent_status = None;
         }
-        if matches!(msg.event, AgentEvent::TextDelta(_) | AgentEvent::Text(_) | AgentEvent::ThoughtDelta(_) | AgentEvent::Thought(_)
-            | AgentEvent::Tool(_) | AgentEvent::Approval { .. } | AgentEvent::Form { .. }) {
+        if matches!(
+            msg.event,
+            AgentEvent::TextDelta(_)
+                | AgentEvent::Text(_)
+                | AgentEvent::ThoughtDelta(_)
+                | AgentEvent::Thought(_)
+                | AgentEvent::Tool(_)
+                | AgentEvent::Approval { .. }
+                | AgentEvent::Form { .. }
+        ) {
             t.connection_back();
         }
         // Another chat waits for this one's answer, and is told of its trouble instead.
         let asked_for = self.delegated.contains_key(&t.id);
         match msg.event {
             AgentEvent::Offline(why) => {
-                if t.remote.is_none() || session.remote.is_none() { return false; }
+                if t.remote.is_none() || session.remote.is_none() {
+                    return false;
+                }
                 session.rest();
                 session.generation = 0;
                 t.queue_access = None;
@@ -3507,7 +3865,9 @@ impl Molly {
             AgentEvent::Session(id) => {
                 // An agent or account Molly has since switched away from can't rename the chat's
                 // session.
-                if session.provider == t.provider && session.account_id.as_deref().unwrap_or("") == t.account.as_deref().unwrap_or("") {
+                if session.provider == t.provider
+                    && session.account_id.as_deref().unwrap_or("") == t.account.as_deref().unwrap_or("")
+                {
                     t.session_id = Some(id);
                 }
             }
@@ -3520,7 +3880,9 @@ impl Molly {
                 t.notice(format!("{name} can’t open {lost}, so it carries on from the messages here."), false);
                 // As they were written: sent, one may have had a part of the conversation put before it.
                 let mut written = std::mem::take(&mut t.queued);
-                for prompt in &mut written { prompt.delivery = PromptDelivery::Unsent; }
+                for prompt in &mut written {
+                    prompt.delivery = PromptDelivery::Unsent;
+                }
                 restart = Some(if written.len() == prompts.len() { written } else { prompts });
             }
             AgentEvent::TextDelta(text) => {
@@ -3530,13 +3892,13 @@ impl Molly {
                 }
                 t.streaming.push_str(&text);
             }
-            AgentEvent::Text(text) if text.is_empty() => { t.flush_streams(); }
+            AgentEvent::Text(text) if text.is_empty() => {
+                t.flush_streams();
+            }
             AgentEvent::Text(text) => {
                 if !t.thinking.trim().is_empty() {
                     let thought = std::mem::take(&mut t.thinking);
-                    t.items.push(Item::Thought {
-                        text: thought.trim().to_owned(),
-                    });
+                    t.items.push(Item::Thought { text: thought.trim().to_owned() });
                 }
                 t.thinking.clear();
                 t.streaming.clear();
@@ -3544,28 +3906,15 @@ impl Molly {
             }
             AgentEvent::ThoughtDelta(text) => t.thinking.push_str(&text),
             AgentEvent::Thought(text) => {
-                let text = if text.trim().is_empty() {
-                    std::mem::take(&mut t.thinking)
-                } else {
-                    text
-                };
+                let text = if text.trim().is_empty() { std::mem::take(&mut t.thinking) } else { text };
                 t.thinking.clear();
                 if !text.trim().is_empty() {
-                    t.push(Item::Thought {
-                        text: text.trim().to_owned(),
-                    });
+                    t.push(Item::Thought { text: text.trim().to_owned() });
                 }
             }
             AgentEvent::Tool(patch) => apply_tool(t, session.tool_start, patch),
             AgentEvent::Plan(entries) => apply_plan(t, entries),
-            AgentEvent::Approval {
-                request_id,
-                tool,
-                summary,
-                detail,
-                diffs,
-                options,
-            } => {
+            AgentEvent::Approval { request_id, tool, summary, detail, diffs, options } => {
                 t.flush_streams();
                 chat_toast = Some(if tool == "AskUserQuestion" { "has a question" } else { "needs your approval" });
                 t.push(Item::Approval {
@@ -3583,15 +3932,18 @@ impl Molly {
                 }
             }
             AgentEvent::Commands(list) => {
-                if current_profile && session.remote.is_none()
-                    && let (Some(spec), Some(project)) = (spec(&t.provider), self.projects.iter().find(|p| Some(p.id) == t.project))
+                if current_profile
+                    && session.remote.is_none()
+                    && let (Some(spec), Some(project)) =
+                        (spec(&t.provider), self.projects.iter().find(|p| Some(p.id) == t.project))
                 {
                     commands_news = Some((spec.id, project.path.clone(), list.clone()));
                 }
                 t.commands = list;
             }
             AgentEvent::Controls(list) => {
-                models_news = crate::agent::spec(&t.provider).and_then(|s| controls_models(s.id, &list).map(|m| (s.id, m)));
+                models_news =
+                    crate::agent::spec(&t.provider).and_then(|s| controls_models(s.id, &list).map(|m| (s.id, m)));
                 t.controls = list;
             }
             AgentEvent::ModelSelected(id) => t.model = Some(id),
@@ -3602,7 +3954,10 @@ impl Molly {
                 // The old token count describes the uncompressed context. Wait for a fresh usage update.
                 t.usage = None;
                 t.context = Default::default();
-                t.notice(format!("{} compacted the conversation to free up context.", provider_name(&t.provider)), false);
+                t.notice(
+                    format!("{} compacted the conversation to free up context.", provider_name(&t.provider)),
+                    false,
+                );
             }
             AgentEvent::Usage(mut u) => {
                 // The chat is compacted at its limit, so that is what "full" means for it.
@@ -3647,11 +4002,7 @@ impl Molly {
                     // Still waiting on the same sign-in: refresh the card instead of stacking.
                     *shown = methods;
                 } else {
-                    t.push(Item::SignIn {
-                        provider,
-                        methods,
-                        done: false,
-                    });
+                    t.push(Item::SignIn { provider, methods, done: false });
                 }
             }
             AgentEvent::SignInEnded { error } => {
@@ -3704,7 +4055,9 @@ impl Molly {
             AgentEvent::ApprovalAnswered { request_id, option_id } => {
                 for item in t.items.iter_mut().rev() {
                     if let Item::Approval { request_id: rid, options, choice, state, tool, .. } = item {
-                        if *rid != request_id { continue; }
+                        if *rid != request_id {
+                            continue;
+                        }
                         if matches!(state, ApprovalState::Pending | ApprovalState::Sending) {
                             let confirming = *state == ApprovalState::Sending;
                             let picked = options.iter().find(|o| o.id == option_id);
@@ -3725,10 +4078,14 @@ impl Molly {
             }
             AgentEvent::FormAnswered { request_id, accepted } => {
                 self.form_drafts.remove(&forms::draft_key(t.id, &request_id));
-                if let Some(run) = &mut t.remote { run.forms.remove(&request_id); }
+                if let Some(run) = &mut t.remote {
+                    run.forms.remove(&request_id);
+                }
                 for item in t.items.iter_mut().rev() {
                     if let Item::Form { request_id: rid, state, .. } = item {
-                        if *rid != request_id { continue; }
+                        if *rid != request_id {
+                            continue;
+                        }
                         if matches!(state, FormState::Pending | FormState::Sending) {
                             *state = if accepted { FormState::Sent } else { FormState::Declined };
                             t.touch();
@@ -3739,15 +4096,22 @@ impl Molly {
             }
             AgentEvent::ApprovalGone { request_id } => {
                 self.form_drafts.remove(&forms::draft_key(t.id, &request_id));
-                if let Some(run) = &mut t.remote { run.forms.remove(&request_id); }
+                if let Some(run) = &mut t.remote {
+                    run.forms.remove(&request_id);
+                }
                 for item in t.items.iter_mut().rev() {
                     match item {
-                        Item::Approval { request_id: rid, state, .. } if *rid == request_id && matches!(state, ApprovalState::Pending | ApprovalState::Sending) => {
+                        Item::Approval { request_id: rid, state, .. }
+                            if *rid == request_id
+                                && matches!(state, ApprovalState::Pending | ApprovalState::Sending) =>
+                        {
                             *state = ApprovalState::Expired;
                             t.touch();
                             break;
                         }
-                        Item::Form { request_id: rid, state, .. } if *rid == request_id && matches!(state, FormState::Pending | FormState::Sending) => {
+                        Item::Form { request_id: rid, state, .. }
+                            if *rid == request_id && matches!(state, FormState::Pending | FormState::Sending) =>
+                        {
                             *state = FormState::Expired;
                             t.touch();
                             break;
@@ -3759,7 +4123,9 @@ impl Molly {
             AgentEvent::Form { request_id, source, message, fields, url } => {
                 let key = forms::draft_key(t.id, &request_id);
                 self.form_drafts.remove(&key);
-                if let Some(draft) = t.remote.as_mut()
+                if let Some(draft) = t
+                    .remote
+                    .as_mut()
                     .and_then(|run| run.forms.remove(&request_id))
                     .and_then(|edits| edits.resume(&source, &fields))
                 {
@@ -3793,7 +4159,15 @@ impl Molly {
             AgentEvent::Limit { resets_at } => {
                 // A task another chat waits for has failed by the time its limit resets.
                 let auto = self.settings.resume_after_limit && !self.delegated.contains_key(&t.id);
-                crate::limits::on_limit(t, resets_at, None, auto, crate::clock::now(), self.settings.use_24h_time, &crate::clock::Local);
+                crate::limits::on_limit(
+                    t,
+                    resets_at,
+                    None,
+                    auto,
+                    crate::clock::now(),
+                    self.settings.use_24h_time,
+                    &crate::clock::Local,
+                );
                 t.interrupt_workflow();
                 t.queue_access = None;
             }
@@ -3806,16 +4180,31 @@ impl Molly {
                 if let Some(said) = &limit {
                     let auto = self.settings.resume_after_limit && !self.delegated.contains_key(&t.id);
                     t.settle_turn();
-                    crate::limits::on_limit(t, None, Some(said), auto, crate::clock::now(), self.settings.use_24h_time, &crate::clock::Local);
+                    crate::limits::on_limit(
+                        t,
+                        None,
+                        Some(said),
+                        auto,
+                        crate::clock::now(),
+                        self.settings.use_24h_time,
+                        &crate::clock::Local,
+                    );
                 }
-                let (step, queue) = (t.workflow.as_ref().is_some_and(|w| w.phase == crate::workflow::Phase::Running), t.queue_access);
+                let (step, queue) =
+                    (t.workflow.as_ref().is_some_and(|w| w.phase == crate::workflow::Phase::Running), t.queue_access);
                 if stopped || error.is_some() {
                     t.interrupt_workflow();
                     t.queue_access = None;
                 }
                 t.settle_turn();
-                let lost = error.as_ref().is_some_and(|e| !stopped && limit.is_none() && !asked_for && t.connection_lost(e, step, crate::clock::now()));
-                if lost { t.queue_access = queue; } else { t.reconnect = None; }
+                let lost = error.as_ref().is_some_and(|e| {
+                    !stopped && limit.is_none() && !asked_for && t.connection_lost(e, step, crate::clock::now())
+                });
+                if lost {
+                    t.queue_access = queue;
+                } else {
+                    t.reconnect = None;
+                }
                 if stopped {
                     delegate_error = Some("The subagent was stopped.".to_owned());
                     t.notice("Stopped", false);
@@ -3825,15 +4214,23 @@ impl Molly {
                     delegate_error = Some(e.clone());
                     if limit.is_none() {
                         let sign_in = own_login::offer(t, &e);
-                        if sign_in.is_some() { auth_news = spec(&t.provider).map(|s| (s.id, false)); }
-                        t.push(sign_in.unwrap_or(Item::Notice { text: e, error: true, action: Some(NoticeAction::SendAgain) }));
+                        if sign_in.is_some() {
+                            auth_news = spec(&t.provider).map(|s| (s.id, false));
+                        }
+                        t.push(sign_in.unwrap_or(Item::Notice {
+                            text: e,
+                            error: true,
+                            action: Some(NoticeAction::SendAgain),
+                        }));
                     }
                 }
             }
             AgentEvent::Idle { .. } => {
                 session.rest();
                 delegated_done = true;
-                if let Some(Item::Notice { text, error: true, action }) = t.items.last() && (action.is_some() || !crate::trouble::is_offline(text)) {
+                if let Some(Item::Notice { text, error: true, action }) = t.items.last()
+                    && (action.is_some() || !crate::trouble::is_offline(text))
+                {
                     delegate_error = Some(text.clone());
                 }
                 t.queued.clear();
@@ -3847,7 +4244,8 @@ impl Molly {
                 // A dropped connection is waited out: the turn goes on, with nothing to tell yet.
                 let waits = t.reconnect.as_ref().is_some_and(|w| w.waits());
                 // One whose button is spent was dealt with, however little the agent said to it.
-                let failed = !waits && matches!(t.items.last(), Some(Item::Notice { text, error: true, action })
+                let failed = !waits
+                    && matches!(t.items.last(), Some(Item::Notice { text, error: true, action })
                     if action.is_some() || !crate::trouble::is_offline(text));
                 if needs_sign_in || failed || t.archived || t.has_pending_approval() {
                     t.interrupt_workflow();
@@ -3861,17 +4259,23 @@ impl Molly {
                 // Queued messages go first; the step follows the last of them.
                 advance_workflow = !waits && t.followups.is_empty() && t.workflow.as_ref().is_some_and(|w| w.waiting);
                 joining = t.workflow.as_ref().is_some_and(|w| w.phase == crate::workflow::Phase::Joining);
-                chat_toast = (!waits && !advance_queue && !advance_workflow && !joining && !(refused && t.limit_wait.tries > 1)).then_some(if needs_sign_in {
-                    "needs you to sign in"
-                } else if failed {
-                    "stopped with an error"
-                } else if t.resume_at.is_some() {
-                    crate::limits::WILL_RESUME
-                } else if t.workflow.as_ref().is_some_and(|w| w.phase == crate::workflow::Phase::Review && !w.waiting) {
-                    "needs review before the next step"
-                } else {
-                    "is ready"
-                });
+                chat_toast =
+                    (!waits && !advance_queue && !advance_workflow && !joining && !(refused && t.limit_wait.tries > 1))
+                        .then_some(if needs_sign_in {
+                            "needs you to sign in"
+                        } else if failed {
+                            "stopped with an error"
+                        } else if t.resume_at.is_some() {
+                            crate::limits::WILL_RESUME
+                        } else if t
+                            .workflow
+                            .as_ref()
+                            .is_some_and(|w| w.phase == crate::workflow::Phase::Review && !w.waiting)
+                        {
+                            "needs review before the next step"
+                        } else {
+                            "is ready"
+                        });
             }
             AgentEvent::Exited { code, stderr } => {
                 let queue = t.queue_access.take();
@@ -3885,7 +4289,10 @@ impl Molly {
                     let step = t.workflow.as_ref().is_some_and(|w| w.phase == crate::workflow::Phase::Running);
                     t.interrupt_workflow();
                     let stopping = session.stopping;
-                    delegate_error = Some(if stopping { "The subagent was stopped." } else { "The subagent stopped unexpectedly." }.to_owned());
+                    delegate_error = Some(
+                        if stopping { "The subagent was stopped." } else { "The subagent stopped unexpectedly." }
+                            .to_owned(),
+                    );
                     session.rest();
                     t.settle_turn();
                     if stopping {
@@ -3895,7 +4302,10 @@ impl Molly {
                         let name = provider_name(&session.provider);
                         let why = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
                         let code = code.map(|c| format!(" (exit {c})")).unwrap_or_default();
-                        let text = format!("{name} stopped unexpectedly. {why}{code}").replace(".  (", ". (").trim().to_owned();
+                        let text = format!("{name} stopped unexpectedly. {why}{code}")
+                            .replace(".  (", ". (")
+                            .trim()
+                            .to_owned();
                         if !asked_for && t.connection_lost(&text, step, crate::clock::now()) {
                             t.queue_access = queue;
                         } else {
@@ -3908,16 +4318,20 @@ impl Molly {
         }
         // Skipped for the chat on screen; never replaces an Archive toast's Undo. A child chat
         // whose parent waits on its answer, or is still at work, says nothing: the parent brings it back.
-        let awaited = self.delegated.get(&msg.thread_id).is_some_and(|waiting| !waiting.is_empty()) || self.parent_at_work(msg.thread_id);
+        let awaited = self.delegated.get(&msg.thread_id).is_some_and(|waiting| !waiting.is_empty())
+            || self.parent_at_work(msg.thread_id);
         // Its chat has nothing to read twice either.
         if awaited && chat_toast == Some("is ready") {
-            if let Some(t) = self.threads.iter_mut().find(|t| t.id == msg.thread_id) { t.unread = false; }
+            if let Some(t) = self.threads.iter_mut().find(|t| t.id == msg.thread_id) {
+                t.unread = false;
+            }
         } else if let Some(what) = chat_toast {
             self.notify_chat(msg.thread_id, what);
         }
         // Sign-in state is known now, in Settings and for the model picker too.
         if let Some((id, signed_in)) = auth_news.filter(|_| current_profile) {
-            self.agent_auth.insert(id, crate::pages::welcome::AgentAuth { signed_in: Some(signed_in), checking: false });
+            self.agent_auth
+                .insert(id, crate::pages::welcome::AgentAuth { signed_in: Some(signed_in), checking: false });
             // Point at the model menu once, in the chat where the sign-in happened: the
             // agent's models show up there after this.
             if signed_in && active && self.route == crate::state::Route::Chat {
@@ -3950,7 +4364,9 @@ impl Molly {
             self.cancel_delegate(msg.thread_id, &why);
         } else if delegated_done {
             self.finish_delegate(msg.thread_id);
-            if joining { self.settle_workflow_children(msg.thread_id); }
+            if joining {
+                self.settle_workflow_children(msg.thread_id);
+            }
             if advance_queue {
                 self.send_followup(msg.thread_id, 0);
             } else if advance_workflow {
@@ -3980,11 +4396,17 @@ impl Molly {
     pub(crate) fn can_send_again(&self, t: &Thread, action: NoticeAction) -> bool {
         let available = match action {
             NoticeAction::SendAgain => true,
-            NoticeAction::ProviderUnavailable { .. } => self.turn_provider(t).and_then(|p| self.provider_bin(p)).is_some(),
+            NoticeAction::ProviderUnavailable { .. } => {
+                self.turn_provider(t).and_then(|p| self.provider_bin(p)).is_some()
+            }
             _ => false,
         };
-        available && !t.archived && !self.turn_running(t.id) && !self.remote_blocked(t.id)
-            && self.draft_protection(Some(t.id)).is_none() && self.chat_away(Some(t.id)).is_none()
+        available
+            && !t.archived
+            && !self.turn_running(t.id)
+            && !self.remote_blocked(t.id)
+            && self.draft_protection(Some(t.id)).is_none()
+            && self.chat_away(Some(t.id)).is_none()
     }
 
     /// A failed step of the chat's latest turn, once the agent has stopped.
@@ -3996,46 +4418,62 @@ impl Molly {
 
     /// What the notice at `i` says wasn't allowed, while the agent can still be told to ask again.
     pub(crate) fn not_allowed_step(&self, t: &Thread, i: usize) -> Option<usize> {
-        if !matches!(t.items.get(i), Some(Item::Notice { text, .. }) if text == NOT_ALLOWED) { return None; }
-        t.items[..i].iter().rposition(|item| matches!(item, Item::Tool { state: ToolState::Failed, .. }))
+        if !matches!(t.items.get(i), Some(Item::Notice { text, .. }) if text == NOT_ALLOWED) {
+            return None;
+        }
+        t.items[..i]
+            .iter()
+            .rposition(|item| matches!(item, Item::Tool { state: ToolState::Failed, .. }))
             .filter(|at| self.can_retry_step(t, *at))
     }
 
     /// Asks the agent to try a failed step again. The tools are the agent's, so Molly can't run
     /// one itself.
     pub(crate) fn retry_step(&mut self, thread_id: usize, at: usize) {
-        let Some(t) = self.threads.iter().find(|t| t.id == thread_id).filter(|t| self.can_retry_step(t, at)) else { return };
+        let Some(t) = self.threads.iter().find(|t| t.id == thread_id).filter(|t| self.can_retry_step(t, at)) else {
+            return;
+        };
         let Some(Item::Tool { name, summary, .. }) = t.items.get(at) else { return };
         let refused = crate::trail::steps(&t.items, 0, t.items.len()).iter()
             .any(|step| matches!(step, crate::trail::Step::Calls { calls, .. } if calls.iter().any(|c| c.at == at && c.refused)));
-        let ask = if refused { "Ask me for this again, I pressed the wrong answer" } else { "Try the failed step again" };
+        let ask =
+            if refused { "Ask me for this again, I pressed the wrong answer" } else { "Try the failed step again" };
         let text = format!("{ask}: {name} {summary}");
         self.send_to_chat(thread_id, text.trim_end().to_owned(), Vec::new(), Vec::new());
     }
 
-    pub fn send_again(&mut self, thread_id: usize, notice_index: usize) { self.send_again_as(thread_id, notice_index, None); }
+    pub fn send_again(&mut self, thread_id: usize, notice_index: usize) {
+        self.send_again_as(thread_id, notice_index, None);
+    }
 
     pub(crate) fn send_again_as(&mut self, thread_id: usize, notice_index: usize, access: Option<(Permission, bool)>) {
         let Some(t) = self.threads.iter().find(|t| t.id == thread_id) else { return };
         let Some(Item::Notice { action: Some(action), .. }) = t.items.get(notice_index) else { return };
-        if !self.can_send_again(t, *action) { return; }
+        if !self.can_send_again(t, *action) {
+            return;
+        }
         let (provider_retry, newer_messages) = if let NoticeAction::ProviderUnavailable { newer_messages } = action {
             (true, *newer_messages)
         } else {
             (false, 0)
         };
-        let last = t.items[..notice_index].iter().enumerate().rev().filter_map(|(i, item)| match item {
-            Item::User { text, attachments, context, .. } => {
-                Some((i, text, attachments, context))
-            }
-            _ => None,
-        }).nth(newer_messages);
+        let last = t.items[..notice_index]
+            .iter()
+            .enumerate()
+            .rev()
+            .filter_map(|(i, item)| match item {
+                Item::User { text, attachments, context, .. } => Some((i, text, attachments, context)),
+                _ => None,
+            })
+            .nth(newer_messages);
         let Some((item, text, ..)) = last else { return };
         // Still waiting to go: send that one, not a second copy.
         if Self::still_held(t, item) {
             return self.send_held(thread_id);
         }
-        if let Some(why) = self.design_refusal(Some(thread_id), text) { return self.notify(why); }
+        if let Some(why) = self.design_refusal(Some(thread_id), text) {
+            return self.notify(why);
+        }
         let Some(mut prompt) = self.prompt_again(t, item) else { return };
         prompt.access = access;
         let t = self.threads.iter_mut().find(|t| t.id == thread_id).unwrap();
@@ -4062,9 +4500,13 @@ impl Molly {
     /// it may do at most, when nobody is there to say.
     pub(crate) fn carry_on(&mut self, thread_id: usize, notice: usize, access: Option<(Permission, bool)>) {
         let Some(t) = self.threads.iter().find(|t| t.id == thread_id) else { return };
-        if !crate::trouble::cut_short(t, notice) || !self.can_send_again(t, NoticeAction::SendAgain) { return; }
+        if !crate::trouble::cut_short(t, notice) || !self.can_send_again(t, NoticeAction::SendAgain) {
+            return;
+        }
         let t = self.threads.iter_mut().find(|t| t.id == thread_id).unwrap();
-        if let Item::Notice { action, .. } = &mut t.items[notice] { *action = None; }
+        if let Item::Notice { action, .. } = &mut t.items[notice] {
+            *action = None;
+        }
         t.touch();
         self.go_on_after(thread_id, notice, access);
     }
@@ -4075,7 +4517,8 @@ impl Molly {
         let mut prompt = Prompt::new("Continue where you left off.", Vec::new());
         prompt.access = access;
         // It goes on with the message before it, whose checkpoint stands.
-        prompt.checkpoint_message = t.items[..at].iter().filter(|i| matches!(i, Item::User { .. })).count().checked_sub(1);
+        prompt.checkpoint_message =
+            t.items[..at].iter().filter(|i| matches!(i, Item::User { .. })).count().checked_sub(1);
         self.dispatch_turn(thread_id, prompt);
     }
 
@@ -4097,7 +4540,9 @@ impl Molly {
     /// Sends the message at `item`, which got no answer, once more as it stands in the chat.
     pub(crate) fn resend(&mut self, thread_id: usize, item: usize, access: Option<(Permission, bool)>) {
         let Some(t) = self.threads.iter().find(|t| t.id == thread_id) else { return };
-        if Self::still_held(t, item) { return self.send_held(thread_id); }
+        if Self::still_held(t, item) {
+            return self.send_held(thread_id);
+        }
         let Some(mut prompt) = self.prompt_again(t, item) else { return };
         if let Some(why) = self.design_refusal(Some(thread_id), &prompt.text) {
             return self.push_notice(thread_id, why, Some(NoticeAction::SendAgain));
@@ -4132,13 +4577,15 @@ impl Molly {
     pub fn chat_project_folder(&self, thread_id: usize) -> Option<(String, String)> {
         let t = self.threads.iter().find(|t| t.id == thread_id)?;
         let p = self.projects.iter().find(|p| Some(p.id) == t.project)?;
-        (self.project_away(p.id).is_none() && Path::new(&p.path).is_dir() && t.cwd.as_deref() != Some(p.path.as_str())).then(|| (p.name.clone(), p.path.clone()))
+        (self.project_away(p.id).is_none() && Path::new(&p.path).is_dir() && t.cwd.as_deref() != Some(p.path.as_str()))
+            .then(|| (p.name.clone(), p.path.clone()))
     }
 
     /// Clears the missing-folder notice's buttons once one is used.
     fn settle_folder_notice(&mut self, thread_id: usize, notice: usize) -> bool {
         let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) else { return false };
-        let Some(Item::Notice { action: action @ Some(NoticeAction::FolderMissing), .. }) = t.items.get_mut(notice) else {
+        let Some(Item::Notice { action: action @ Some(NoticeAction::FolderMissing), .. }) = t.items.get_mut(notice)
+        else {
             return false;
         };
         *action = None;
@@ -4153,7 +4600,9 @@ impl Molly {
             self.notify(crate::project_folders::cannot_open(path));
             return;
         }
-        if !self.settle_folder_notice(thread_id, notice) { return; }
+        if !self.settle_folder_notice(thread_id, notice) {
+            return;
+        }
         let path = path.to_string_lossy().into_owned();
         let Some(key) = self.threads.iter().find(|t| t.id == thread_id).map(|t| self.thread_key(t)) else { return };
         let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) else {
@@ -4165,9 +4614,10 @@ impl Molly {
             && let Some(last) = t.items[..notice.min(t.items.len())].iter().rev().find_map(|i| match i {
                 Item::User { text, attachments, context, .. } => Some(Prompt::of(text, attachments, context)),
                 _ => None,
-            }) {
-                t.held.push(last);
-            }
+            })
+        {
+            t.held.push(last);
+        }
         t.notice(format!("This chat works in {} now.", tilde(&path)), false);
         self.send_held(thread_id);
         self.refresh_thread_status(thread_id);
@@ -4213,43 +4663,37 @@ const MAX_STEPS: usize = 300;
 
 fn apply_tool(t: &mut Thread, start: usize, p: ToolPatch) {
     if let Some(parent) = p.parent.clone()
-        && let Some(Item::Tool { steps, .. }) = t.tool_mut(start, &parent) {
-            match steps.iter_mut().rev().find(|s| s.id == p.id) {
-                Some(step) => {
-                    if let Some(n) = p.name {
-                        step.name = n;
-                    }
-                    if let Some(s) = p.summary.filter(|s| !s.is_empty()) {
-                        step.summary = s;
-                    }
-                    if let Some(s) = p.state {
-                        step.state = s;
-                    }
+        && let Some(Item::Tool { steps, .. }) = t.tool_mut(start, &parent)
+    {
+        match steps.iter_mut().rev().find(|s| s.id == p.id) {
+            Some(step) => {
+                if let Some(n) = p.name {
+                    step.name = n;
                 }
-                None => {
-                    steps.push(ToolStep {
-                        id: p.id,
-                        name: p.name.unwrap_or_else(|| "Tool".to_owned()),
-                        summary: p.summary.unwrap_or_default(),
-                        state: p.state.unwrap_or(ToolState::Running),
-                    });
-                    if steps.len() > MAX_STEPS {
-                        steps.drain(..steps.len() - MAX_STEPS);
-                    }
+                if let Some(s) = p.summary.filter(|s| !s.is_empty()) {
+                    step.summary = s;
+                }
+                if let Some(s) = p.state {
+                    step.state = s;
                 }
             }
-            t.touch();
-            return;
+            None => {
+                steps.push(ToolStep {
+                    id: p.id,
+                    name: p.name.unwrap_or_else(|| "Tool".to_owned()),
+                    summary: p.summary.unwrap_or_default(),
+                    state: p.state.unwrap_or(ToolState::Running),
+                });
+                if steps.len() > MAX_STEPS {
+                    steps.drain(..steps.len() - MAX_STEPS);
+                }
+            }
         }
+        t.touch();
+        return;
+    }
     match t.tool_mut(start, &p.id) {
-        Some(Item::Tool {
-            name,
-            summary,
-            state,
-            output,
-            diffs,
-            ..
-        }) => {
+        Some(Item::Tool { name, summary, state, output, diffs, .. }) => {
             if let Some(n) = p.name {
                 *name = n;
             }
@@ -4288,15 +4732,8 @@ fn apply_tool(t: &mut Thread, start: usize, p: ToolPatch) {
 
 /// One plan per turn: updates replace it, an empty plan removes it.
 fn apply_plan(t: &mut Thread, entries: Vec<PlanEntry>) {
-    let since_user = t
-        .items
-        .iter()
-        .rposition(|i| matches!(i, Item::User { .. }))
-        .map_or(0, |p| p + 1);
-    let existing = t.items[since_user..]
-        .iter()
-        .rposition(|i| matches!(i, Item::Plan { .. }))
-        .map(|p| p + since_user);
+    let since_user = t.items.iter().rposition(|i| matches!(i, Item::User { .. })).map_or(0, |p| p + 1);
+    let existing = t.items[since_user..].iter().rposition(|i| matches!(i, Item::Plan { .. })).map(|p| p + since_user);
     match (existing, entries.is_empty()) {
         (Some(at), true) => {
             t.items.remove(at);

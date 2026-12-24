@@ -47,7 +47,9 @@ enum Back {
 }
 
 impl Back {
-    fn waits(self) -> bool { matches!(self, Back::In(_) | Back::At(_)) }
+    fn waits(self) -> bool {
+        matches!(self, Back::In(_) | Back::At(_))
+    }
 }
 
 /// How far one key's icon has turned: 0 is its own, 1 the other.
@@ -74,7 +76,9 @@ impl Place {
         let (now, speed) = MORPH.sample(self.now, self.speed, self.to, dt as f32);
         let landed = still || (now - self.to).abs() < 0.004 && speed.abs() < 0.05;
         (self.now, self.speed) = if landed { (self.to, 0.0) } else { (now, speed) };
-        if landed { self.last = None; }
+        if landed {
+            self.last = None;
+        }
     }
 }
 
@@ -112,7 +116,9 @@ impl Morphs {
             }
             Some(_) => {}
             // It comes on screen in the state it's in.
-            None => { places.insert(key.clone(), Place::at(to)); }
+            None => {
+                places.insert(key.clone(), Place::at(to));
+            }
         }
         drop(places);
         self.draw(key, icons, size, [ink; 2])
@@ -123,7 +129,10 @@ impl Morphs {
         canvas_with_live(&self.board.rev, move |[w, h], _, shape| {
             let now = board.places.borrow().get(&key).map_or(0.0, |place| place.now);
             figure.paint(now, w.min(h), ink[0].mix(ink[1], now.clamp(0.0, 1.0)), shape)
-        }).size(size, size).shrink_by(0.0).a11y_hidden()
+        })
+        .size(size, size)
+        .shrink_by(0.0)
+        .a11y_hidden()
     }
 
     /// `key` did what it says: its icon turns into a check for a moment.
@@ -158,14 +167,22 @@ impl Morphs {
     pub fn tick(&self, t: f64, still: bool, tx: &mut Tx) -> (Option<Overlay>, bool) {
         let mut next = f64::INFINITY;
         let mut due = |back: &mut Back| {
-            if let Back::In(wait) = *back { *back = Back::At(t + wait); }
+            if let Back::In(wait) = *back {
+                *back = Back::At(t + wait);
+            }
             let Back::At(when) = *back else { return false };
-            if t < when { next = next.min(when - t); }
+            if t < when {
+                next = next.min(when - t);
+            }
             t >= when
         };
         let mut menu = None;
         if let Some((overlay, mut back)) = self.menu.take() {
-            if due(&mut back) { menu = Some(overlay); } else { self.menu.set(Some((overlay, back))); }
+            if due(&mut back) {
+                menu = Some(overlay);
+            } else {
+                self.menu.set(Some((overlay, back)));
+            }
         }
         let (mut drawn, mut moving, mut went) = (false, false, false);
         self.board.places.borrow_mut().retain(|_, place| {
@@ -180,7 +197,9 @@ impl Morphs {
             moving |= !place.resting();
             !place.resting() || place.back != Back::Gone
         });
-        if drawn { self.board.rev.bump(); }
+        if drawn {
+            self.board.rev.bump();
+        }
         if moving {
             tx.wake_after_key(CLOCK, FRAME);
         } else if next.is_finite() {
@@ -213,7 +232,9 @@ thread_local! {
 }
 
 fn figure(from: &'static Icon, to: &'static Icon) -> Rc<Figure> {
-    FIGURES.with_borrow_mut(|all| all.entry((from.name, to.name)).or_insert_with(|| Rc::new(Figure::new(from, to))).clone())
+    FIGURES.with_borrow_mut(|all| {
+        all.entry((from.name, to.name)).or_insert_with(|| Rc::new(Figure::new(from, to))).clone()
+    })
 }
 
 impl Figure {
@@ -252,7 +273,13 @@ impl Figure {
         let unit = size / BOX;
         for pair in &self.0 {
             // At rest it is the icon itself, to the point.
-            let end = if now == 0.0 { Some(0) } else if now == 1.0 { Some(1) } else { None };
+            let end = if now == 0.0 {
+                Some(0)
+            } else if now == 1.0 {
+                Some(1)
+            } else {
+                None
+            };
             if let Some(end) = end {
                 if let Some(o) = &pair.drawn[end] {
                     let points: Vec<[f32; 2]> = o.points.iter().map(|p| p.map(|n| n * unit)).collect();
@@ -265,8 +292,13 @@ impl Figure {
                 [Some(_), Some(_)] => 1.0,
                 [Some(_), None] => 1.0 - 2.0 * now,
                 _ => 2.0 * now - 1.0,
-            }.clamp(0.0, 1.0) * WEIGHT * unit;
-            if weight < 0.05 { continue; }
+            }
+            .clamp(0.0, 1.0)
+                * WEIGHT
+                * unit;
+            if weight < 0.05 {
+                continue;
+            }
             let line: Line = std::array::from_fn(|i| toward(pair.line[0][i], pair.line[1][i], now).map(|n| n * unit));
             shape = shape.stroke(corners(&line), weight, ink);
         }
@@ -282,7 +314,9 @@ fn corners(path: &[[f32; 2]]) -> Vec<[f32; 2]> {
         let (from, at, next) = (out[out.len() - 1], path[i], path[i + 1]);
         let (a, b) = ([at[0] - from[0], at[1] - from[1]], [next[0] - at[0], next[1] - at[1]]);
         let straight = (a[0] * b[1] - a[1] * b[0]).abs() < 0.001 * a[0].hypot(a[1]) * b[0].hypot(b[1]) + 1e-6;
-        if !straight || a[0] * b[0] + a[1] * b[1] < 0.0 { out.push(at); }
+        if !straight || a[0] * b[0] + a[1] * b[1] < 0.0 {
+            out.push(at);
+        }
     }
     out.push(path[path.len() - 1]);
     out
@@ -304,7 +338,9 @@ fn middle(points: &[[f32; 2]]) -> [f32; 2] {
 /// The corners of a line in order, back to the first when it's closed.
 fn around(o: &Outline) -> Vec<[f32; 2]> {
     let mut points = o.points.clone();
-    if o.closed { points.extend(o.points.first()); }
+    if o.closed {
+        points.extend(o.points.first());
+    }
     points
 }
 
@@ -321,7 +357,9 @@ fn sample(o: &Outline, start: f32) -> Line {
         let mut left = share * whole;
         for w in points.windows(2) {
             let step = apart(w[0], w[1]);
-            if left <= step { return toward(w[0], w[1], if step > 0.0 { left / step } else { 0.0 }); }
+            if left <= step {
+                return toward(w[0], w[1], if step > 0.0 { left / step } else { 0.0 });
+            }
             left -= step;
         }
         points.last().copied().unwrap_or_default()
@@ -353,17 +391,28 @@ fn outlines(body: &str) -> Vec<Outline> {
             rest.split_once('"').map(|(value, _)| value)
         };
         let number = |name| attr(name).and_then(|n| n.parse::<f32>().ok()).unwrap_or(0.0);
-        if attr("stroke") == Some("none") { continue; }
+        if attr("stroke") == Some("none") {
+            continue;
+        }
         if tag.starts_with("path ") {
             let _ = parse_svg_path(attr("d").unwrap_or_default(), &mut out);
         } else if tag.starts_with("rect ") {
             let (x, y, w, h, r) = (number("x"), number("y"), number("width"), number("height"), number("rx"));
-            let d = format!("M{} {y}h{}a{r} {r} 0 0 1 {r} {r}v{}a{r} {r} 0 0 1 -{r} {r}h{}a{r} {r} 0 0 1 -{r} -{r}v{}a{r} {r} 0 0 1 {r} -{r}Z",
-                x + r, w - 2.0 * r, h - 2.0 * r, 2.0 * r - w, 2.0 * r - h);
+            let d = format!(
+                "M{} {y}h{}a{r} {r} 0 0 1 {r} {r}v{}a{r} {r} 0 0 1 -{r} {r}h{}a{r} {r} 0 0 1 -{r} -{r}v{}a{r} {r} 0 0 1 {r} -{r}Z",
+                x + r,
+                w - 2.0 * r,
+                h - 2.0 * r,
+                2.0 * r - w,
+                2.0 * r - h
+            );
             let _ = parse_svg_path(&d, &mut out);
         } else if tag.starts_with("circle ") {
             let (x, y, r) = (number("cx"), number("cy"), number("r"));
-            let _ = parse_svg_path(&format!("M{} {y}a{r} {r} 0 0 1 {} 0a{r} {r} 0 0 1 -{} 0Z", x - r, 2.0 * r, 2.0 * r), &mut out);
+            let _ = parse_svg_path(
+                &format!("M{} {y}a{r} {r} 0 0 1 {} 0a{r} {r} 0 0 1 -{} 0Z", x - r, 2.0 * r, 2.0 * r),
+                &mut out,
+            );
         }
     }
     out.0.retain(|o| o.points.len() > 1);
@@ -391,16 +440,26 @@ impl Lines {
     }
 
     fn pen(&self) -> [f32; 2] {
-        self.0.last().and_then(|o| if o.closed { o.points.first() } else { o.points.last() }).copied().unwrap_or_default()
+        self.0
+            .last()
+            .and_then(|o| if o.closed { o.points.first() } else { o.points.last() })
+            .copied()
+            .unwrap_or_default()
     }
 }
 
 impl SvgPathSink for Lines {
-    fn is_empty(&self) -> bool { self.0.is_empty() }
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 
-    fn move_to(&mut self, p: [f32; 2]) { self.0.push(Outline { points: vec![p], closed: false }); }
+    fn move_to(&mut self, p: [f32; 2]) {
+        self.0.push(Outline { points: vec![p], closed: false });
+    }
 
-    fn line_to(&mut self, p: [f32; 2]) { self.open().points.push(p); }
+    fn line_to(&mut self, p: [f32; 2]) {
+        self.open().points.push(p);
+    }
 
     fn quad_to(&mut self, c: [f32; 2], p: [f32; 2]) {
         let from = self.pen();
@@ -435,7 +494,9 @@ impl SvgPathSink for Lines {
 
     fn close(&mut self) {
         if let Some(o) = self.0.last_mut() {
-            if o.points.len() > 2 && apart(o.points[0], o.points[o.points.len() - 1]) < 0.01 { o.points.pop(); }
+            if o.points.len() > 2 && apart(o.points[0], o.points[o.points.len() - 1]) < 0.01 {
+                o.points.pop();
+            }
             o.closed = true;
         }
     }
@@ -445,12 +506,18 @@ impl SvgPathSink for Lines {
 mod tests {
     use super::*;
 
-    fn near(a: [f32; 2], b: [f32; 2]) -> bool { apart(a, b) < 0.02 }
+    fn near(a: [f32; 2], b: [f32; 2]) -> bool {
+        apart(a, b) < 0.02
+    }
 
     #[test]
     fn icons_are_read_as_they_are_drawn() {
         let copy = outlines(icons::COPY.body);
-        assert_eq!(copy.iter().map(|o| o.closed).collect::<Vec<_>>(), [true, false], "the front sheet, then the one behind");
+        assert_eq!(
+            copy.iter().map(|o| o.closed).collect::<Vec<_>>(),
+            [true, false],
+            "the front sheet, then the one behind"
+        );
         let x: Vec<f32> = copy[0].points.iter().map(|p| p[0]).collect();
         let span = |v: &[f32]| (v.iter().copied().fold(f32::MAX, f32::min), v.iter().copied().fold(f32::MIN, f32::max));
         assert!(near(span(&x).into(), [5.5, 14.2]), "{:?}", span(&x));
@@ -464,17 +531,30 @@ mod tests {
 
     #[test]
     fn a_figure_starts_as_one_icon_and_ends_as_the_other() {
-        for (from, to) in [(&icons::COPY, &icons::CHECK), (&icons::FILES, &icons::CHECK), (&icons::CODE_FILE, &icons::CHECK), (&icons::REFRESH, &icons::CLOSE)] {
+        for (from, to) in [
+            (&icons::COPY, &icons::CHECK),
+            (&icons::FILES, &icons::CHECK),
+            (&icons::CODE_FILE, &icons::CHECK),
+            (&icons::REFRESH, &icons::CLOSE),
+        ] {
             let f = Figure::new(from, to);
             let (a, b) = (outlines(from.body), outlines(to.body));
             assert_eq!(f.0.len(), a.len().max(b.len()));
             for pair in &f.0 {
                 if let Some(o) = &pair.drawn[1] {
-                    assert!(near(pair.line[1][0], o.points[0]) && near(pair.line[1][POINTS - 1], *o.points.last().unwrap()), "{}", to.name);
+                    assert!(
+                        near(pair.line[1][0], o.points[0]) && near(pair.line[1][POINTS - 1], *o.points.last().unwrap()),
+                        "{}",
+                        to.name
+                    );
                 }
                 if let Some(o) = &pair.drawn[0] {
                     let ends = [pair.line[0][0], pair.line[0][POINTS - 1]];
-                    assert!(if o.closed { near(ends[0], ends[1]) } else { o.points.iter().any(|p| near(*p, ends[0])) }, "{}", from.name);
+                    assert!(
+                        if o.closed { near(ends[0], ends[1]) } else { o.points.iter().any(|p| near(*p, ends[0])) },
+                        "{}",
+                        from.name
+                    );
                 }
             }
         }
@@ -489,7 +569,9 @@ mod tests {
         morphs.take_back();
         assert!(!morphs.answered("a"));
         place.to = 1.0;
-        for i in 0..120 { place.step(f64::from(i) / 60.0, false); }
+        for i in 0..120 {
+            place.step(f64::from(i) / 60.0, false);
+        }
         assert!(place.resting() && place.now == 1.0);
         place.to = 0.0;
         place.step(3.0, true);

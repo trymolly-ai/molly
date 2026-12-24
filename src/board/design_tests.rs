@@ -8,7 +8,9 @@ use crate::design::DESKTOP;
 const PAGE: &str = "<!doctype html><html><head><title>Tides</title><style>:root{--ink:#102030;--gap:16px}</style></head><body><h1>High water</h1><p>At nine</p></body></html>";
 const AT: [f32; 4] = [0.0, 0.0, 400.0, 300.0];
 
-fn none() -> Kind { Kind::Design { page: None, title: String::new(), was: Vec::new() } }
+fn none() -> Kind {
+    Kind::Design { page: None, title: String::new(), was: Vec::new() }
+}
 
 fn design(s: &mut Molly, html: &str) -> CardId {
     let page = s.designs.store.keep(&source::whole(html)).unwrap();
@@ -21,10 +23,15 @@ fn html(s: &Molly, id: CardId) -> String {
 }
 
 fn was(s: &Molly, id: CardId) -> Vec<PageId> {
-    match &s.board(Some(1)).unwrap().get(id).unwrap().kind { Kind::Design { was, .. } => was.clone(), other => panic!("{other:?}") }
+    match &s.board(Some(1)).unwrap().get(id).unwrap().kind {
+        Kind::Design { was, .. } => was.clone(),
+        other => panic!("{other:?}"),
+    }
 }
 
-fn now(s: &Molly, id: CardId) -> PageId { shown(s, Some(1), id).unwrap().1.clone() }
+fn now(s: &Molly, id: CardId) -> PageId {
+    shown(s, Some(1), id).unwrap().1.clone()
+}
 
 #[test]
 fn changes_by_hand_count_as_one_version_after_the_agents() {
@@ -95,9 +102,17 @@ fn asking_turns_the_skill_on_and_says_where_the_design_goes() {
     s.window_text.insert(wish_key(Some(1), id), rune::TextEdit::new("A tide table"));
     wish(&mut s, Some(1), id);
     assert!(s.settings.design);
-    let said = s.threads[0].items.iter().rev().find_map(|i| match i { crate::thread::Item::User { text, .. } => Some(text.clone()), _ => None });
+    let said = s.threads[0].items.iter().rev().find_map(|i| match i {
+        crate::thread::Item::User { text, .. } => Some(text.clone()),
+        _ => None,
+    });
     let said = said.or_else(|| s.threads[0].followups.first().map(|f| f.text.clone())).expect("sent");
-    assert!(said.starts_with("/design A tide table") && said.contains(&format!("design {id}")) && said.contains("400 × 300"), "{said}");
+    assert!(
+        said.starts_with("/design A tide table")
+            && said.contains(&format!("design {id}"))
+            && said.contains("400 × 300"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -121,11 +136,18 @@ fn a_design_that_goes_away_lets_go_of_whoever_is_inside() {
     let mut s = chats();
     let id = design(&mut s, PAGE);
     let mut rt = runtime(s);
-    rt.update(|s, tx| { s.threads[0].board.open = true; s.open_chat(1); enter(s, Some(1), id, Inside::Edit, tx) });
+    rt.update(|s, tx| {
+        s.threads[0].board.open = true;
+        s.open_chat(1);
+        enter(s, Some(1), id, Inside::Edit, tx)
+    });
     assert_eq!(rt.state.boards[&Some(1)].inside, Some((id, Inside::Edit)));
     rt.update(|s, tx| enter(s, Some(1), id, Inside::Try, tx));
     assert_eq!(rt.state.boards[&Some(1)].inside, Some((id, Inside::Try)));
-    rt.update(|s, _| { s.edit_board(Some(1), Author::You, "Delete", |b| b.remove(&BTreeSet::from([id]))); settle(s, Some(1)); });
+    rt.update(|s, _| {
+        s.edit_board(Some(1), Author::You, "Delete", |b| b.remove(&BTreeSet::from([id])));
+        settle(s, Some(1));
+    });
     assert_eq!(rt.state.boards[&Some(1)].inside, None);
 }
 
@@ -140,7 +162,9 @@ fn an_empty_design_is_not_gone_into() {
 fn a_whole_page_is_told_from_words_about_one() {
     assert!(is_page(PAGE) && is_page("\n  <!DOCTYPE HTML>\n<html>") && is_page("<HTML lang=en>"));
     assert!(!is_page("<p>Hello</p>") && !is_page("Use <!doctype html> first") && !is_page(""));
-    assert!(is_page_file(Path::new("a/Tides.HTML")) && is_page_file(Path::new("b.htm")) && !is_page_file(Path::new("html")));
+    assert!(
+        is_page_file(Path::new("a/Tides.HTML")) && is_page_file(Path::new("b.htm")) && !is_page_file(Path::new("html"))
+    );
 }
 
 #[test]
@@ -149,17 +173,29 @@ fn a_file_becomes_a_design_named_after_its_title_or_itself() {
     std::fs::create_dir_all(&dir).unwrap();
     let (titled, bare, long) = (dir.join("a.html"), dir.join("Harbour list.html"), dir.join("long.html"));
     std::fs::write(&titled, PAGE).unwrap();
-    std::fs::write(&bare, "<link rel=stylesheet href='own.css'><link rel=stylesheet href='../away.css'><h1>Harbours</h1>").unwrap();
+    std::fs::write(
+        &bare,
+        "<link rel=stylesheet href='own.css'><link rel=stylesheet href='../away.css'><h1>Harbours</h1>",
+    )
+    .unwrap();
     std::fs::write(dir.join("own.css"), "h1{color:teal}").unwrap();
     std::fs::write(&long, "x".repeat(store::MAX_PAGE + 1)).unwrap();
     let mut rt = with(vec![]);
-    rt.update(|s, tx| for p in [&titled, &bare] { add_page_file(s, Some(1), p, None, tx).unwrap(); });
+    rt.update(|s, tx| {
+        for p in [&titled, &bare] {
+            add_page_file(s, Some(1), p, None, tx).unwrap();
+        }
+    });
     let titles: Vec<String> = rt.state.threads[0].board.cards.iter().map(|c| cards::title(&rt.state, c)).collect();
     assert_eq!(titles, ["Tides", "Harbour list"]);
     assert!(rt.state.threads[0].board.cards.iter().all(|c| [c.w, c.h] == DESKTOP));
     let bare = html(&rt.state, 2);
     assert!(bare.contains("h1{color:teal}") && bare.contains("../away.css"), "{bare}");
-    assert!(own_file(&dir, "own.css?v=2", &|_: &Path| true).is_some() && own_file(&dir.join("sub"), "../own.css", &|_: &Path| true).is_none() && own_file(&dir, "https://x.dev/own.css", &|_: &Path| true).is_none());
+    assert!(
+        own_file(&dir, "own.css?v=2", &|_: &Path| true).is_some()
+            && own_file(&dir.join("sub"), "../own.css", &|_: &Path| true).is_none()
+            && own_file(&dir, "https://x.dev/own.css", &|_: &Path| true).is_none()
+    );
     rt.update(|s, tx| {
         assert!(add_page_file(s, Some(1), &long, None, tx).unwrap_err().contains("KB"));
         assert!(add_page_file(s, Some(1), &dir.join("gone.html"), None, tx).is_err());
@@ -172,15 +208,31 @@ fn a_design_sent_along_says_how_to_change_it_only_where_that_works() {
     let mut s = chats();
     let id = design(&mut s, PAGE);
     let here = about(&s, Some(1), id, None).unwrap();
-    assert!(here.body.contains(&format!("Design {id} on this chat's board")) && here.body.contains("board_edit") && here.kind == ContextKind::Page, "{}", here.body);
+    assert!(
+        here.body.contains(&format!("Design {id} on this chat's board"))
+            && here.body.contains("board_edit")
+            && here.kind == ContextKind::Page,
+        "{}",
+        here.body
+    );
     let all = std::collections::BTreeSet::from([id]);
     let [attached, away] = [true, false].map(|here| s.board_part(Some(1), &all, here));
     assert!(attached.contains("Never write to its file") && attached.contains(".html"), "{attached}");
     assert!(!away.contains("board_edit") && away.contains(".html"), "{away}");
     let n = (0..12).find(|n| source::words(&html(&s, id), *n).is_some_and(|w| w == "At nine"));
-    let element = Picked { n, tag: "p".into(), text: "At nine".into(), rect: [0.0; 4], selector: "body > p".into(), ..Default::default() };
+    let element = Picked {
+        n,
+        tag: "p".into(),
+        text: "At nine".into(),
+        rect: [0.0; 4],
+        selector: "body > p".into(),
+        ..Default::default()
+    };
     let part = about(&s, Some(1), id, Some(&element)).unwrap();
-    assert!(part.kind == ContextKind::Element && part.title == "p “At nine”" && part.body.contains("<p>At nine</p>"), "{part:?}");
+    assert!(
+        part.kind == ContextKind::Element && part.title == "p “At nine”" && part.body.contains("<p>At nine</p>"),
+        "{part:?}"
+    );
 }
 
 #[test]
@@ -208,7 +260,11 @@ fn a_page_is_saved_as_a_picture_once_its_taken_and_has_somewhere_to_go() {
     let (page, file) = (now(&s, id), std::env::temp_dir().join(format!("molly-tides-{}.png", std::process::id())));
     let mut rt = runtime(s);
     let taken = |screens: Result<Vec<live::Screen>, String>| Event::Whole { page: page.clone(), screens };
-    let screen = |top: u32| { let mut png = std::io::Cursor::new(Vec::new()); image::RgbImage::new(8, 6).write_to(&mut png, image::ImageFormat::Png).unwrap(); live::Screen { top, png: png.into_inner() } };
+    let screen = |top: u32| {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(8, 6).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        live::Screen { top, png: png.into_inner() }
+    };
     rt.update(|s, tx| save_picture(s, Some(1), id, tx));
     assert_eq!(rt.file_dialog().and_then(|(_, options)| options.file_name.clone()).as_deref(), Some("Tides.png"));
     rt.update(|s, tx| s.design_events(vec![taken(Ok(vec![screen(0), screen(4)]))], tx));
@@ -217,7 +273,9 @@ fn a_page_is_saved_as_a_picture_once_its_taken_and_has_somewhere_to_go() {
     rest(&mut rt);
     assert!(rt.state.designs.saving.is_none());
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while image::image_dimensions(&file).is_err() && std::time::Instant::now() < until { std::thread::sleep(std::time::Duration::from_millis(5)); }
+    while image::image_dimensions(&file).is_err() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     assert_eq!(image::image_dimensions(&file).unwrap(), (8, 10));
     std::fs::remove_file(&file).unwrap();
     // It says why when there's none, and nothing is kept for someone who changes their mind.
@@ -238,9 +296,15 @@ fn a_page_is_joined_out_of_its_screenfuls() {
         image::RgbImage::from_pixel(4, 10, image::Rgb([ink; 3])).write_to(&mut png, image::ImageFormat::Png).unwrap();
         live::Screen { top, png: png.into_inner() }
     };
-    let page = image::load_from_memory(&joined(&[screen(0, 10), screen(10, 20), screen(13, 30)]).unwrap()).unwrap().into_rgb8();
+    let page = image::load_from_memory(&joined(&[screen(0, 10), screen(10, 20), screen(13, 30)]).unwrap())
+        .unwrap()
+        .into_rgb8();
     assert_eq!(page.dimensions(), (4, 23));
-    assert_eq!([0, 9, 10, 12, 13, 22].map(|y| page.get_pixel(3, y).0[0]), [10, 10, 20, 20, 30, 30], "the last lies over the one before");
+    assert_eq!(
+        [0, 9, 10, 12, 13, 22].map(|y| page.get_pixel(3, y).0[0]),
+        [10, 10, 20, 20, 30, 30],
+        "the last lies over the one before"
+    );
     assert!(joined(&[]).is_err());
 }
 
@@ -263,8 +327,14 @@ fn a_design_is_renamed_over_it_in_one_step() {
         rest(rt);
     };
     write(&mut rt, "Shop  front");
-    assert_eq!((named(&rt).as_str(), ui(&rt).editing.is_none(), ui(&rt).inside.is_none()), ("Shop front", true, true), "typing takes the place of the old name");
-    rt.update(|s, _| { s.step_board(Some(1), false).unwrap(); });
+    assert_eq!(
+        (named(&rt).as_str(), ui(&rt).editing.is_none(), ui(&rt).inside.is_none()),
+        ("Shop front", true, true),
+        "typing takes the place of the old name"
+    );
+    rt.update(|s, _| {
+        s.step_board(Some(1), false).unwrap();
+    });
     assert_eq!(named(&rt), was);
     write(&mut rt, "  ");
     assert_eq!(named(&rt), was, "it's never left without one");
@@ -276,7 +346,11 @@ fn what_went_wrong_is_remembered_until_the_page_runs_clean() {
     let id = design(&mut s, PAGE);
     let page = now(&s, id);
     let mut rt = runtime(s);
-    let trouble = |lines: &[&str]| Event::Trouble { at: None, page: page.clone(), lines: lines.iter().map(|l| l.to_string()).collect() };
+    let trouble = |lines: &[&str]| Event::Trouble {
+        at: None,
+        page: page.clone(),
+        lines: lines.iter().map(|l| l.to_string()).collect(),
+    };
     rt.update(|s, tx| s.design_events(vec![trouble(&["x is not defined"])], tx));
     assert_eq!(rt.state.designs.trouble[&page].lines(), ["x is not defined"]);
     rt.update(|s, tx| s.design_events(vec![trouble(&[])], tx));
@@ -301,7 +375,10 @@ fn a_design_that_cannot_run_or_has_errors_offers_a_way_on() {
     s.browser.host.set_mock_status(browser_pane::EngineStatus::Unsupported);
     let mut rt = runtime(s);
     let says = |rt: &rune::Runtime<Molly>, words: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(words));
-    assert!(says(&rt, "Your design is ready") && rt.find(&format!("board-outside-{id}")).is_some(), "with no browser of Molly's it can still be seen");
+    assert!(
+        says(&rt, "Your design is ready") && rt.find(&format!("board-outside-{id}")).is_some(),
+        "with no browser of Molly's it can still be seen"
+    );
     press_key(&mut rt, &format!("board-outside-{id}"));
     let file = rt.state.designs.store.file(&page).unwrap();
     assert_eq!(rt.take_path_requests().into_iter().map(|r| r.path).collect::<Vec<_>>(), [file]);
@@ -309,11 +386,16 @@ fn a_design_that_cannot_run_or_has_errors_offers_a_way_on() {
     rt.update(|s, _| select(s));
     rest(&mut rt);
     assert!(!says(&rt, "Errors") && rt.find("board-design-fix").is_none());
-    rt.update(|s, tx| s.design_events(vec![Event::Trouble { at: None, page, lines: vec!["total is not defined".into()] }], tx));
+    rt.update(|s, tx| {
+        s.design_events(vec![Event::Trouble { at: None, page, lines: vec!["total is not defined".into()] }], tx)
+    });
     rest(&mut rt);
     assert!(says(&rt, "Errors"));
     press_key(&mut rt, "board-design-fix");
-    let asked = rt.state.threads[0].items.iter().rev().find_map(|i| match i { crate::thread::Item::User { text, .. } => Some(text.clone()), _ => None });
+    let asked = rt.state.threads[0].items.iter().rev().find_map(|i| match i {
+        crate::thread::Item::User { text, .. } => Some(text.clone()),
+        _ => None,
+    });
     assert!(asked.is_some_and(|asked| asked.contains("total is not defined")));
 }
 
@@ -326,7 +408,11 @@ fn a_design_is_left_when_a_tool_is_taken_or_something_else_selected() {
         (ui.selected, ui.inside, ui.tool) = (BTreeSet::from([a]), Some((a, Inside::Try)), Tool::Select);
         assert!(!settle(&mut s, Some(1)));
         let ui = s.boards.get_mut(&Some(1)).unwrap();
-        match how { 0 => ui.tool = Tool::Text, 1 => ui.selected = BTreeSet::from([b]), _ => ui.selected.clear() }
+        match how {
+            0 => ui.tool = Tool::Text,
+            1 => ui.selected = BTreeSet::from([b]),
+            _ => ui.selected.clear(),
+        }
         assert!(settle(&mut s, Some(1)) && s.boards[&Some(1)].inside.is_none());
     }
 }
@@ -343,7 +429,13 @@ fn inside(s: &mut Molly, id: CardId, picked: Picked) {
 fn element(s: &Molly, id: CardId, tag: &str) -> Picked {
     let html = html(s, id);
     let n = (0..20).find(|n| source::snippet(&html, *n, 200).is_some_and(|text| text.starts_with(tag)));
-    let look = live::Look { words: true, corner: Some(0.0), color: "rgb(0, 0, 0)".into(), back: "rgba(0, 0, 0, 0)".into(), ..Default::default() };
+    let look = live::Look {
+        words: true,
+        corner: Some(0.0),
+        color: "rgb(0, 0, 0)".into(),
+        back: "rgba(0, 0, 0, 0)".into(),
+        ..Default::default()
+    };
     Picked { n, tag: tag[1..].into(), rect: [20.0, 20.0, 200.0, 40.0], look, ..Default::default() }
 }
 
@@ -356,7 +448,9 @@ fn someone_new_to_editing_is_told_what_to_do_until_they_pick_something() {
     let ui = s.boards.get_mut(&Some(1)).unwrap();
     (ui.selected, ui.inside) = (BTreeSet::from([id]), Some((id, Inside::Edit)));
     let mut rt = runtime(s);
-    let told = |rt: &rune::Runtime<Molly>| rt.elements().iter().any(|e| e.text.as_deref() == Some("Click a part to change it"));
+    let told = |rt: &rune::Runtime<Molly>| {
+        rt.elements().iter().any(|e| e.text.as_deref() == Some("Click a part to change it"))
+    };
     assert!(told(&rt));
     let (page, heading) = (now(&rt.state, id), element(&rt.state, id, "<h1"));
     rt.update(|s, _| s.designs.live.stand((Some(1), id), page, heading));
@@ -377,7 +471,11 @@ fn return_presses_a_key_beside_a_part_and_escape_goes_back_to_the_page() {
     let mut rt = runtime(s);
     rt.update(|_, tx| tx.focus("board-words-larger", true));
     rest(&mut rt);
-    let at = |rt: &mut rune::Runtime<Molly>| { let mut on = None; rt.update(|_, tx| on = tx.focused().map(str::to_owned)); on };
+    let at = |rt: &mut rune::Runtime<Molly>| {
+        let mut on = None;
+        rt.update(|_, tx| on = tx.focused().map(str::to_owned));
+        on
+    };
     assert_eq!(at(&mut rt).as_deref(), Some("board-words-larger"));
     rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: Default::default() });
     rest(&mut rt);
@@ -391,8 +489,18 @@ fn return_presses_a_key_beside_a_part_and_escape_goes_back_to_the_page() {
 
 #[test]
 fn what_is_picked_is_said_in_words_people_use() {
-    let part = |tag: &str, text: &str, words: bool| spoken(&Picked { tag: tag.into(), text: text.into(), look: crate::design::live::Look { words, ..Default::default() }, ..Default::default() });
-    assert_eq!([part("h2", "Low water", true), part("p", "At nine", true), part("section", "", false), part("img", "", false)], ["Heading: Low water", "Text: At nine", "Part", "Picture"]);
+    let part = |tag: &str, text: &str, words: bool| {
+        spoken(&Picked {
+            tag: tag.into(),
+            text: text.into(),
+            look: crate::design::live::Look { words, ..Default::default() },
+            ..Default::default()
+        })
+    };
+    assert_eq!(
+        [part("h2", "Low water", true), part("p", "At nine", true), part("section", "", false), part("img", "", false)],
+        ["Heading: Low water", "Text: At nine", "Part", "Picture"]
+    );
 }
 
 #[test]
@@ -411,8 +519,15 @@ fn a_picked_element_goes_doubles_and_moves_each_in_one_step() {
         s.overlay = Some(Overlay::BoardPart);
         rearrange(&mut s, Some(1), part);
         assert!(html(&s, id).contains(made), "{part:?}: {}", html(&s, id));
-        assert_eq!(s.designs.live.next_pick((Some(1), id)).and_then(|v| v["n"].as_u64()).map(|n| n as usize), next, "{part:?}");
-        assert!(picked(&s, Some(1)).is_none() && s.overlay.is_none(), "until the page is there again nothing is picked");
+        assert_eq!(
+            s.designs.live.next_pick((Some(1), id)).and_then(|v| v["n"].as_u64()).map(|n| n as usize),
+            next,
+            "{part:?}"
+        );
+        assert!(
+            picked(&s, Some(1)).is_none() && s.overlay.is_none(),
+            "until the page is there again nothing is picked"
+        );
         s.step_board(Some(1), false).unwrap();
         assert_eq!(html(&s, id), first);
         s.designs.live = Default::default();
@@ -431,7 +546,12 @@ fn a_picked_element_is_styled_from_its_menu() {
     s.threads[0].board.open = true;
     s.open_chat(1);
     let mut rt = runtime(s);
-    for (key, style) in [("board-look-700", "font-weight: 700"), ("board-look-center", "text-align: center"), ("board-look-corner-more", "border-radius: 2px"), ("board-look-inside-more", "padding: 2px")] {
+    for (key, style) in [
+        ("board-look-700", "font-weight: 700"),
+        ("board-look-center", "text-align: center"),
+        ("board-look-corner-more", "border-radius: 2px"),
+        ("board-look-inside-more", "padding: 2px"),
+    ] {
         rt.update(|s, _| s.overlay = Some(Overlay::BoardLook));
         rt.frame(1.0);
         rt.click(key);
@@ -442,7 +562,10 @@ fn a_picked_element_is_styled_from_its_menu() {
 
 #[test]
 fn lengths_go_in_steps_and_end_where_they_do_nothing_more() {
-    assert_eq!((step(10.0, true), step(10.0, false), step(0.0, false), step(200.0, true)), (Some(12.0), Some(8.0), None, None));
+    assert_eq!(
+        (step(10.0, true), step(10.0, false), step(0.0, false), step(200.0, true)),
+        (Some(12.0), Some(8.0), None, None)
+    );
     assert_eq!((rounder(Some(12.0), 40.0, true), rounder(Some(16.0), 40.0, true)), (Some(16.0), Some(ROUND)));
     assert_eq!((rounder(Some(ROUND), 40.0, true), rounder(Some(ROUND), 40.0, false)), (None, Some(16.0)));
     assert_eq!(rounder(None, 40.0, true), Some(2.0));
@@ -458,9 +581,15 @@ fn a_page_to_start_from_stands_on_its_own_and_can_be_tuned() {
         assert_eq!(source::title(page).as_deref(), Some(name));
         assert!(source::outside(page).is_empty() && source::beside(page).is_empty(), "{name} needs nothing else");
         let tokens = source::tokens(page);
-        assert!((4..=10).contains(&tokens.len()) && tokens.iter().all(|t| t.kind != source::TokenKind::Other), "{name}: {tokens:?}");
+        assert!(
+            (4..=10).contains(&tokens.len()) && tokens.iter().all(|t| t.kind != source::TokenKind::Other),
+            "{name}: {tokens:?}"
+        );
         // Without the agent, what a page says is changed in place.
-        assert!((0..200).filter(|n| source::words(page, *n).is_some_and(|w| !w.trim().is_empty())).count() >= 8, "{name}");
+        assert!(
+            (0..200).filter(|n| source::words(page, *n).is_some_and(|w| !w.trim().is_empty())).count() >= 8,
+            "{name}"
+        );
     }
 }
 
@@ -480,10 +609,16 @@ fn an_empty_design_starts_from_a_page_with_no_agent_and_at_any_size() {
     assert!(rt.find(&field_key(id)).is_some(), "a phone leaves room to write");
     rt.click(&format!("board-start-{id}-3"));
     let kept = html(&rt.state, id);
-    assert_eq!((kept.as_str(), rt.state.settings.design, rt.state.threads[0].items.len()), (STARTERS[3].1, false, 0), "nothing is asked of an agent");
+    assert_eq!(
+        (kept.as_str(), rt.state.settings.design, rt.state.threads[0].items.len()),
+        (STARTERS[3].1, false, 0),
+        "nothing is asked of an agent"
+    );
     rt.frame(1.0);
     assert!(rt.find("board-phone").is_none() && rt.find(view::ADJUST_KEY).is_some(), "it has a page's own keys now");
-    rt.update(|s, _| { s.step_board(Some(1), false); });
+    rt.update(|s, _| {
+        s.step_board(Some(1), false);
+    });
     assert!(shown(&rt.state, Some(1), id).is_none(), "one Undo and it's empty again");
     // One that has a page keeps it.
     rt.update(|s, tx| start_from(s, Some(1), id, 0, tx));
@@ -495,10 +630,15 @@ fn an_empty_design_starts_from_a_page_with_no_agent_and_at_any_size() {
 fn what_a_design_should_be_is_kept_for_as_long_as_there_is_none() {
     let mut s = chats();
     let (empty, made) = (mine(&mut s, none(), [0.0, 0.0, 390.0, 844.0]), design(&mut s, PAGE));
-    for id in [empty, made, 99] { s.window_text.insert(wish_key(Some(1), id), rune::TextEdit::new("a tide clock")); }
+    for id in [empty, made, 99] {
+        s.window_text.insert(wish_key(Some(1), id), rune::TextEdit::new("a tide clock"));
+    }
     let kept = wish_key(Some(1), empty);
     assert_eq!(wishes(&s), BTreeMap::from([(kept.as_str(), "a tide clock")]));
-    assert_eq!((wish_of(&kept), wish_of(&wish_key(None, 7)), wish_of(&field_key(7))), (Some((Some(1), empty)), Some((None, 7)), None));
+    assert_eq!(
+        (wish_of(&kept), wish_of(&wish_key(None, 7)), wish_of(&field_key(7))),
+        (Some((Some(1), empty)), Some((None, 7)), None)
+    );
 }
 
 #[test]
@@ -510,13 +650,20 @@ fn a_design_says_edit_and_try_it_and_has_only_done_and_adjust_from_inside() {
     s.boards.get_mut(&Some(1)).unwrap().selected = BTreeSet::from([id]);
     let mut rt = runtime(s);
     let keys = |rt: &rune::Runtime<Molly>| -> Vec<String> {
-        rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains("/board-keys/") && e.role == "button").filter_map(|e| e.key).collect()
+        rt.elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.path.contains("/board-keys/") && e.role == "button")
+            .filter_map(|e| e.key)
+            .collect()
     };
     let how = |rt: &rune::Runtime<Molly>| ui(rt).inside.map(|(_, how)| how);
     assert_eq!(keys(&rt), [view::EDIT_KEY, "board-design-try", view::MORE_KEY]);
     press_key(&mut rt, view::EDIT_KEY);
     rest(&mut rt);
-    assert_eq!((keys(&rt), how(&rt)), (vec![view::DONE_KEY.to_owned(), view::ADJUST_KEY.to_owned()], Some(Inside::Edit)));
+    assert_eq!(
+        (keys(&rt), how(&rt)),
+        (vec![view::DONE_KEY.to_owned(), view::ADJUST_KEY.to_owned()], Some(Inside::Edit))
+    );
     press_key(&mut rt, view::ADJUST_KEY);
     rest(&mut rt);
     assert!(rt.state.overlay == Some(Overlay::BoardAdjust) && rt.find("board-adjust-menu").is_some());
@@ -547,7 +694,9 @@ fn a_design_right_clicked_has_a_menu_like_any_other_and_its_own_under_more() {
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     rest(&mut rt);
-    let rows = |rt: &rune::Runtime<Molly>| -> Vec<String> { rt.elements().into_iter().filter(|e| !e.exiting && e.role == "menuitem").filter_map(|e| e.label).collect() };
+    let rows = |rt: &rune::Runtime<Molly>| -> Vec<String> {
+        rt.elements().into_iter().filter(|e| !e.exiting && e.role == "menuitem").filter_map(|e| e.label).collect()
+    };
     assert_eq!(rows(&rt), ["Use in chat", "Start a chat", "Edit", "More", "Copy", "Duplicate", "Delete"]);
     press_key(&mut rt, "board-menu-more");
     rest(&mut rt);
@@ -556,5 +705,8 @@ fn a_design_right_clicked_has_a_menu_like_any_other_and_its_own_under_more() {
     press_key(&mut rt, "board-menu-adjust");
     rest(&mut rt);
     rt.frame(1.0);
-    assert!(rt.find("board-adjust-menu").is_some() && rt.find(view::MORE_KEY).is_some(), "it opens under the design's keys");
+    assert!(
+        rt.find("board-adjust-menu").is_some() && rt.find(view::MORE_KEY).is_some(),
+        "it opens under the design's keys"
+    );
 }

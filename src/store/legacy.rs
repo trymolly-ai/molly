@@ -36,10 +36,7 @@ impl Source {
             .into_iter()
             .find(|p| p.is_dir())
             .unwrap_or_else(|| parent.join("molly"));
-        Some(Self {
-            data: base.join("userdata"),
-            storage: profile.join("Local Storage/leveldb"),
-        })
+        Some(Self { data: base.join("userdata"), storage: profile.join("Local Storage/leveldb") })
     }
 }
 
@@ -60,24 +57,11 @@ fn snapshot(source: &Source, backup: &Path, root: &Path) -> Result<()> {
         if lock.try_exists()? {
             return Err("earlier Molly is still running".into());
         }
-        Ok([
-            db.clone(),
-            source.data.join("state.sqlite-wal"),
-            source.data.join("settings.json"),
-        ]
-        .map(|p| {
-            fs::metadata(p)
-                .and_then(|m| Ok((m.len(), m.modified()?)))
-                .ok()
-        }))
+        Ok([db.clone(), source.data.join("state.sqlite-wal"), source.data.join("settings.json")]
+            .map(|p| fs::metadata(p).and_then(|m| Ok((m.len(), m.modified()?))).ok()))
     };
     let before = stamp()?;
-    for name in [
-        "state.sqlite",
-        "state.sqlite-wal",
-        "settings.json",
-        "keybindings.json",
-    ] {
+    for name in ["state.sqlite", "state.sqlite-wal", "settings.json", "keybindings.json"] {
         let from = source.data.join(name);
         if from.try_exists()? {
             copy_file(&from, &backup.join(name))?
@@ -119,10 +103,7 @@ pub(super) fn import(root: &Path, source: &Source, loaded: &Loaded) -> Result<bo
     if loaded.recovery.read_only.is_some()
         || loaded.recovery.restored_backup
         || !loaded.recovery.unreadable_timelines.is_empty()
-        || root
-            .join("pending-save")
-            .join(WORKSPACE_FILE)
-            .try_exists()?
+        || root.join("pending-save").join(WORKSPACE_FILE).try_exists()?
     {
         return Err("finish workspace recovery before importing".into());
     }
@@ -154,19 +135,10 @@ pub(super) fn import(root: &Path, source: &Source, loaded: &Loaded) -> Result<bo
     Ok(true)
 }
 
-fn prepare(
-    root: &Path,
-    source: &Source,
-    mut ws: Workspace,
-    backup: &Path,
-    name: String,
-) -> Result<Batch> {
+fn prepare(root: &Path, source: &Source, mut ws: Workspace, backup: &Path, name: String) -> Result<Batch> {
     snapshot(source, backup, root)?;
     let mut batch = Batch::default();
-    let db = Connection::open_with_flags(
-        backup.join("state.sqlite"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
-    )?;
+    let db = Connection::open_with_flags(backup.join("state.sqlite"), rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;")?;
     if db.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0))? != "ok" {
         return Err("legacy database failed integrity check".into());
@@ -184,11 +156,7 @@ fn prepare(
             continue;
         } else {
             let id = project_ids.next().ok_or("no free project ID")?;
-            ws.projects.push(Project {
-                id,
-                name: row.get(1)?,
-                path,
-            });
+            ws.projects.push(Project { id, name: row.get(1)?, path });
             id
         };
         projects.insert(row.get::<_, String>(0)?, id);
@@ -198,36 +166,26 @@ fn prepare(
     let mut taken = timeline_ids(root)?;
     taken.extend(super::chat_ids(&ws.threads));
     let mut chat_ids = available_ids(ws.next_thread_id, taken.iter().copied());
-    let mut stmt = db.prepare("SELECT thread_id,title,project_id,is_pinned,archived_at IS NOT NULL,
+    let mut stmt = db.prepare(
+        "SELECT thread_id,title,project_id,is_pinned,archived_at IS NOT NULL,
         unixepoch(created_at),unixepoch(updated_at),model_selection_json,coalesce(worktree_path,working_directory)
-        FROM projection_threads WHERE deleted_at IS NULL ORDER BY updated_at DESC,thread_id")?;
+        FROM projection_threads WHERE deleted_at IS NULL ORDER BY updated_at DESC,thread_id",
+    )?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let id = chat_ids.next().ok_or("no free chat ID")?;
-        let mut t = Thread::new(
-            id,
-            row.get(1)?,
-            projects.get(&row.get::<_, String>(2)?).copied(),
-        );
+        let mut t = Thread::new(id, row.get(1)?, projects.get(&row.get::<_, String>(2)?).copied());
         t.pinned = row.get(3)?;
         t.archived = row.get(4)?;
-        t.created_at = row
-            .get::<_, Option<i64>>(5)?
-            .and_then(|n| u64::try_from(n).ok())
-            .unwrap_or(0);
-        t.updated_at = row
-            .get::<_, Option<i64>>(6)?
-            .and_then(|n| u64::try_from(n).ok())
-            .unwrap_or(t.created_at);
+        t.created_at = row.get::<_, Option<i64>>(5)?.and_then(|n| u64::try_from(n).ok()).unwrap_or(0);
+        t.updated_at = row.get::<_, Option<i64>>(6)?.and_then(|n| u64::try_from(n).ok()).unwrap_or(t.created_at);
         if let Some(raw) = row.get::<_, Option<String>>(7)?
             && let Ok(selection) = serde_json::from_str::<Value>(&raw)
         {
             t.provider = provider(selection["provider"].as_str().unwrap_or_default()).into();
             t.model = selection["model"].as_str().map(str::to_owned);
         }
-        t.cwd = row
-            .get::<_, Option<String>>(8)?
-            .filter(|s| Path::new(s).is_absolute());
+        t.cwd = row.get::<_, Option<String>>(8)?.filter(|s| Path::new(s).is_absolute());
         // A provider session id isn't portable. Continue with the saved transcript on first send.
         t.handoff_from = Some(t.provider.clone());
         ids.insert(row.get::<_, String>(0)?, id);
@@ -252,11 +210,7 @@ fn prepare(
                 checkpoint: None,
             },
             "assistant" => Item::Assistant { text },
-            _ => Item::Notice {
-                text,
-                error: false,
-                action: None,
-            },
+            _ => Item::Notice { text, error: false, action: None },
         }));
     }
     // What someone wrote beside a chat goes on the chat's board. The oldest databases have no notes.
@@ -284,11 +238,7 @@ fn prepare(
             if let Some(&thread) = ids.get(key)
                 && let Some(text) = draft["prompt"].as_str().filter(|t| !t.is_empty())
             {
-                ws.drafts.push(crate::drafts::Draft {
-                    thread: Some(thread),
-                    text: text.into(),
-                    ..Default::default()
-                });
+                ws.drafts.push(crate::drafts::Draft { thread: Some(thread), text: text.into(), ..Default::default() });
             }
         }
     }
@@ -318,11 +268,7 @@ fn attachments(
     let mut out = vec![];
     for a in values.as_array().into_iter().flatten() {
         let Some(id) = a["id"].as_str() else { continue };
-        if id.is_empty()
-            || !id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-        {
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)) {
             continue;
         }
         let base = data.join("attachments");
@@ -331,15 +277,10 @@ fn attachments(
         } else {
             base.clone()
         };
-        if !files.contains_key(id)
-            && dir.is_dir()
-            && dir.canonicalize()?.starts_with(data.canonicalize()?)
-        {
+        if !files.contains_key(id) && dir.is_dir() && dir.canonicalize()?.starts_with(data.canonicalize()?) {
             for entry in fs::read_dir(&dir)? {
                 let entry = entry?;
-                if entry.file_type()?.is_file()
-                    && entry.path().file_stem().and_then(|s| s.to_str()) == Some(id)
-                {
+                if entry.file_type()?.is_file() && entry.path().file_stem().and_then(|s| s.to_str()) == Some(id) {
                     let dest = backup.join("attachments").join(entry.file_name());
                     fs::create_dir_all(backup.join("attachments"))?;
                     copy_file(&entry.path(), &dest)?;
@@ -353,11 +294,7 @@ fn attachments(
             file.name = name;
             out.push(file);
         } else {
-            out.push(Attachment {
-                path: base.join(id).to_string_lossy().into_owned(),
-                name,
-                image: None,
-            });
+            out.push(Attachment { path: base.join(id).to_string_lossy().into_owned(), name, image: None });
         }
     }
     Ok(out)
@@ -369,13 +306,7 @@ fn local_settings(backup: &Path) -> Result<Value> {
         return Ok(Value::Null);
     }
     use rusty_leveldb::{DB, LdbIterator, Options};
-    let mut db = DB::open(
-        path,
-        Options {
-            create_if_missing: false,
-            ..Options::default()
-        },
-    )?;
+    let mut db = DB::open(path, Options { create_if_missing: false, ..Options::default() })?;
     let mut iter = db.new_iter()?;
     let mut prefs = Value::Null;
     while let Some((key, value)) = iter.next() {
@@ -383,19 +314,13 @@ fn local_settings(backup: &Path) -> Result<Value> {
             continue;
         };
         let key = key.strip_prefix(&[1]).unwrap_or(key);
-        if !matches!(
-            key,
-            b"molly:app-settings:v1" | b"molly:theme" | b"molly:composer-drafts:v1"
-        ) {
+        if !matches!(key, b"molly:app-settings:v1" | b"molly:theme" | b"molly:composer-drafts:v1") {
             continue;
         }
         let text = match value.split_first() {
             Some((1, bytes)) => bytes.iter().map(|b| char::from(*b)).collect::<String>(),
             Some((0, bytes)) => String::from_utf16(
-                &bytes
-                    .as_chunks::<2>().0.iter()
-                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                    .collect::<Vec<_>>(),
+                &bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>(),
             )?,
             _ => continue,
         };
@@ -412,11 +337,7 @@ fn local_settings(backup: &Path) -> Result<Value> {
 
 fn preferences(backup: &Path, ws: &mut Workspace, local: &Value) -> Result<()> {
     let raw = read_optional(&backup.join("settings.json"))?;
-    let json = raw
-        .as_deref()
-        .map(serde_json::from_slice::<Value>)
-        .transpose()?
-        .unwrap_or_default();
+    let json = raw.as_deref().map(serde_json::from_slice::<Value>).transpose()?.unwrap_or_default();
     let server = json.get("settings").unwrap_or(&json);
 
     let app = &local["app"];
@@ -443,10 +364,7 @@ fn preferences(backup: &Path, ws: &mut Workspace, local: &Value) -> Result<()> {
     if let Some(providers) = server["providers"].as_object() {
         for (id, config) in providers {
             let mapped = provider(id).to_string();
-            if id != "opencode2"
-                && config["enabled"] == false
-                && !ui.disabled_providers.contains(&mapped)
-            {
+            if id != "opencode2" && config["enabled"] == false && !ui.disabled_providers.contains(&mapped) {
                 ui.disabled_providers.push(mapped)
             }
         }
@@ -500,13 +418,7 @@ mod tests {
         CREATE TABLE projection_thread_messages(thread_id,role,text,attachments_json,sequence,created_at);
         INSERT INTO projection_thread_messages VALUES('one','assistant','café ☕',NULL,2,NULL),('one','user','question','[{"id":"file1","name":"photo.png"}]',1,NULL),('gone','user','gone',NULL,3,NULL);"#).unwrap();
         fs::write(data.join("settings.json"),br#"{"settings":{"defaultThreadEnvMode":"worktree","enableAssistantStreaming":false,"enableProviderUpdateChecks":false,"providers":{"cursor":{"enabled":false}}}}"#).unwrap();
-        Fixture {
-            root: base.join("new"),
-            source: Source {
-                data,
-                storage: base.join("leveldb"),
-            },
-        }
+        Fixture { root: base.join("new"), source: Source { data, storage: base.join("leveldb") } }
     }
 
     #[test]
@@ -541,9 +453,7 @@ mod tests {
         assert!(!ws.settings.assistant_streaming && !ws.settings.provider_update_checks);
         assert_eq!(ws.settings.color_mode, ColorMode::Dark);
         let items = &saved.timelines[&1];
-        let Item::User { attachments, .. } = &items[0] else {
-            panic!()
-        };
+        let Item::User { attachments, .. } = &items[0] else { panic!() };
         assert_eq!(fs::read(&attachments[0].path)?, b"sample");
         assert!(matches!(&items[1],Item::Assistant{text} if text=="café ☕"));
         assert_eq!(original, fs::read(path)?);
@@ -570,7 +480,13 @@ mod tests {
         drop(db);
         assert!(import(&f.root, &f.source, &load(&f.root))?);
         let cards = &load(&f.root).workspace.threads[0].board.cards;
-        let kept: String = cards.iter().map(|c| match &c.kind { crate::board::model::Kind::Note { text, .. } => text.as_str(), _ => "" }).collect();
+        let kept: String = cards
+            .iter()
+            .map(|c| match &c.kind {
+                crate::board::model::Kind::Note { text, .. } => text.as_str(),
+                _ => "",
+            })
+            .collect();
         assert_eq!(kept, long);
         Ok(())
     }
@@ -598,11 +514,7 @@ mod tests {
         let f = fixture();
         let mut ws = Workspace::default();
         ws.threads.push(Thread::new(1, "One".into(), Some(42)));
-        ws.projects.push(Project {
-            id: 42,
-            name: "New name".into(),
-            path: "/demo".into(),
-        });
+        ws.projects.push(Project { id: 42, name: "New name".into(), path: "/demo".into() });
         ws.ui.disabled_providers.push("pi".into());
         ws.settings.color_mode = ColorMode::Light;
         ws.active_thread = Some(1);
@@ -620,10 +532,7 @@ mod tests {
         assert_eq!(ws.settings.color_mode, ColorMode::Light);
         assert_eq!(ws.ui.disabled_providers, ["pi", "cursor"]);
         assert_eq!(fs::read(file)?, bytes);
-        assert_eq!(
-            fs::read(timeline_path(&f.root.join(ws.legacy_import.unwrap()), 1))?,
-            bytes
-        );
+        assert_eq!(fs::read(timeline_path(&f.root.join(ws.legacy_import.unwrap()), 1))?, bytes);
         Ok(())
     }
 

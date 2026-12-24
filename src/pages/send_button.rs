@@ -24,7 +24,10 @@ const WAKE: WakeKey = WakeKey::new(0x6d6f_6c6c_7973_6e64);
 
 /// The keys held with Enter that Molly has a use for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Chord { Command, ShiftCommand }
+pub(crate) enum Chord {
+    Command,
+    ShiftCommand,
+}
 
 /// The modifier being held, and whether the key shows it.
 #[derive(Default)]
@@ -65,7 +68,9 @@ fn focused_box(s: &Molly, tx: &Tx) -> Option<String> {
         return tx.focus_within("detached-composer-input").then(|| window.to_owned());
     }
     let main = crate::browser::COMPOSER_KEY;
-    if tx.focus_within(main) { return Some(main.to_owned()); }
+    if tx.focus_within(main) {
+        return Some(main.to_owned());
+    }
     let docked = s.panes.tree.as_ref().map(crate::panes::Node::ids).unwrap_or_default();
     docked.into_iter().map(|id| format!("pane-{id}-composer-input")).find(|field| tx.focus_within(field))
 }
@@ -87,14 +92,18 @@ pub(crate) fn modifiers(s: &mut Molly, mods: Mods, tx: &mut Tx) {
 /// Any key pressed while they're held.
 pub(crate) fn key_down(s: &mut Molly, tx: &mut Tx) {
     let hold = &mut s.send_hold;
-    if hold.chord.is_none() || hold.spent { return; }
+    if hold.chord.is_none() || hold.spent {
+        return;
+    }
     hold.spent = true;
     if hold.shown.is_some() { tx.wake_after_key(WAKE, Duration::ZERO) } else { tx.cancel_wake(WAKE) }
 }
 
 pub(crate) fn tick(s: &mut Molly, tx: &mut Tx) -> bool {
     let wants = s.send_hold.wants(tx.clock());
-    if wants == s.send_hold.shown { return false; }
+    if wants == s.send_hold.shown {
+        return false;
+    }
     s.send_hold.shown = wants;
     tx.animated();
     true
@@ -116,8 +125,16 @@ fn enter(s: &Molly, id: Option<usize>, chord: Option<Chord>) -> Option<Act> {
     let usual = s.settings.followup_behavior;
     let asked = match (s.settings.send_shortcut, chord) {
         (SendShortcut::EnterSends, None) | (SendShortcut::CmdEnterSends, Some(Chord::Command)) => usual,
-        (SendShortcut::EnterSends, Some(Chord::Command)) | (SendShortcut::CmdEnterSends, Some(Chord::ShiftCommand)) if running.is_some() => usual.opposite(),
-        (SendShortcut::EnterSends, Some(Chord::Command)) | (SendShortcut::CmdEnterSends, Some(Chord::ShiftCommand)) if id.is_none() => return Some(Act::StartAndStay),
+        (SendShortcut::EnterSends, Some(Chord::Command)) | (SendShortcut::CmdEnterSends, Some(Chord::ShiftCommand))
+            if running.is_some() =>
+        {
+            usual.opposite()
+        }
+        (SendShortcut::EnterSends, Some(Chord::Command)) | (SendShortcut::CmdEnterSends, Some(Chord::ShiftCommand))
+            if id.is_none() =>
+        {
+            return Some(Act::StartAndStay);
+        }
         _ => return None,
     };
     Some(running.map_or(Act::Start, |id| Act::Running(s.followup_behavior_for(id, asked))))
@@ -145,20 +162,30 @@ pub(super) fn held(s: &Molly, field: &str, id: Option<usize>) -> Option<Act> {
     let hold = &s.send_hold;
     let chord = hold.shown.filter(|_| hold.field.as_deref() == Some(field))?;
     // An answer goes the same way whatever is held.
-    if id.is_some_and(|id| super::ask::placeholder(s, id).is_some()) { return None; }
+    if id.is_some_and(|id| super::ask::placeholder(s, id).is_some()) {
+        return None;
+    }
     let act = enter(s, id, Some(chord))?;
     (enter(s, id, None) != Some(act)).then_some(act)
 }
 
 /// The behaviour a click asks for: with the keys held, what the key says.
 pub(super) fn clicked(s: &Molly, field: &str, id: Option<usize>) -> FollowupBehavior {
-    match held(s, field, id) { Some(Act::Running(behavior)) => behavior, _ => s.settings.followup_behavior }
+    match held(s, field, id) {
+        Some(Act::Running(behavior)) => behavior,
+        _ => s.settings.followup_behavior,
+    }
 }
 
 /// What sending does now, in words and as the key's glyph.
 pub(super) fn action(s: &Molly, id: Option<usize>, typed: &str) -> (&'static str, &'static Icon) {
-    if id.is_some_and(|id| super::ask::takes(s, id, typed)) { return ("Send answer", &icons::SEND_ARROW); }
-    look(id.filter(|&id| s.turn_running(id)).map_or(Act::Start, |id| Act::Running(s.followup_behavior_for(id, s.settings.followup_behavior))))
+    if id.is_some_and(|id| super::ask::takes(s, id, typed)) {
+        return ("Send answer", &icons::SEND_ARROW);
+    }
+    look(
+        id.filter(|&id| s.turn_running(id))
+            .map_or(Act::Start, |id| Act::Running(s.followup_behavior_for(id, s.settings.followup_behavior))),
+    )
 }
 
 /// An act in words and as the key's glyph.
@@ -182,14 +209,17 @@ fn word(act: Act) -> &'static str {
 }
 
 pub(crate) fn blocker(s: &Molly, id: Option<usize>) -> Option<&'static str> {
-    s.draft_protection(id).or_else(|| {
-        id.is_some_and(|id| s.remote_blocked(id)).then_some("Reconnect to check the previous turn before sending.")
-    }).or_else(|| s.chat_away(id).map(crate::project_folders::Away::ask))
+    s.draft_protection(id)
+        .or_else(|| {
+            id.is_some_and(|id| s.remote_blocked(id)).then_some("Reconnect to check the previous turn before sending.")
+        })
+        .or_else(|| s.chat_away(id).map(crate::project_folders::Away::ask))
 }
 
 /// A neighbour the widened key covers. It keeps its place and comes back as the words leave.
 pub(super) fn covered(neighbour: El, on: bool, k: &Kit) -> El {
-    let neighbour = neighbour.opacity(if on { 0.0 } else { 1.0 }).opacity_motion(Curve::tween(GROW * 0.6, Easing::EASE_OUT));
+    let neighbour =
+        neighbour.opacity(if on { 0.0 } else { 1.0 }).opacity_motion(Curve::tween(GROW * 0.6, Easing::EASE_OUT));
     let neighbour = if on { neighbour.inert() } else { neighbour };
     moving(neighbour.frame_motion(rune::Anim::INSTANT), k)
 }
@@ -202,35 +232,69 @@ fn moving(el: El, k: &Kit) -> El {
 /// Send and Stop go as they're pressed, so the keyboard goes to the message box, not to the menu
 /// beside them.
 pub(super) fn back_to(key: &str, message: &str, tx: &mut Tx) {
-    if tx.focus_within(key) { tx.focus(message, tx.focus_visible()); }
+    if tx.focus_within(key) {
+        tx.focus(message, tx.focus_visible());
+    }
 }
 
 /// The round send key. `held` is what it says while a shortcut's keys are down; the row keeps
 /// only the round key's place for it.
 pub(super) fn build(
-    key: impl Into<String>, shown: (&'static str, &'static Icon), held: Option<Act>, choose_folder: bool, blocked: Option<&'static str>,
-    has_text: bool, aside: Option<String>, k: &Kit, mc: &MollyColors, submit: impl Fn(&mut Molly, &mut Tx) + 'static,
+    key: impl Into<String>,
+    shown: (&'static str, &'static Icon),
+    held: Option<Act>,
+    choose_folder: bool,
+    blocked: Option<&'static str>,
+    has_text: bool,
+    aside: Option<String>,
+    k: &Kit,
+    mc: &MollyColors,
+    submit: impl Fn(&mut Molly, &mut Tx) + 'static,
 ) -> El {
-    let send = row().key(key).role("button").center_y().h(SIDE).min_w(SIDE).pin(None, Some(0.0), Some(0.0), None).radius(SIDE / 2.0);
+    let send = row()
+        .key(key)
+        .role("button")
+        .center_y()
+        .h(SIDE)
+        .min_w(SIDE)
+        .pin(None, Some(0.0), Some(0.0), None)
+        .radius(SIDE / 2.0);
     let reason = blocked.or((!has_text).then_some("Write a message first"));
     let send = if let Some(reason) = reason {
         // An empty box says for itself what the key waits for, and after Stop the pointer is still here.
         let send = if blocked.is_some() { send.help(reason) } else { send };
-        send.label(format!("{} · {reason}", shown.0)).disabled(true).fill(mc.disabled_send_bg)
+        send.label(format!("{} · {reason}", shown.0))
+            .disabled(true)
+            .fill(mc.disabled_send_bg)
             .child(face(shown.1, mc.disabled_send_fg))
     } else {
         let act = held.filter(|_| !choose_folder);
-        let (what, glyph) = if choose_folder { ("Choose a project to copy", &icons::FOLDER_PLUS) } else { act.map_or(shown, look) };
-        let help = aside.filter(|_| act.is_none() && !choose_folder).map_or_else(|| what.to_owned(), |more| format!("{what}\n{more}"));
-        send.label(what).help(help).focusable(true).clip_rounded(SIDE / 2.0)
+        let (what, glyph) =
+            if choose_folder { ("Choose a project to copy", &icons::FOLDER_PLUS) } else { act.map_or(shown, look) };
+        let help = aside
+            .filter(|_| act.is_none() && !choose_folder)
+            .map_or_else(|| what.to_owned(), |more| format!("{what}\n{more}"));
+        send.label(what)
+            .help(help)
+            .focusable(true)
+            .clip_rounded(SIDE / 2.0)
             .frame_motion(Curve::tween(GROW, Easing::EASE_OUT))
-            .fill(mc.primary_key).hover(mc.primary_key_hover).press(mc.primary_key_press)
+            .fill(mc.primary_key)
+            .hover(mc.primary_key_hover)
+            .press(mc.primary_key_press)
             .on_press_tx(submit)
             .child(face(glyph, mc.primary_key_fg))
             .children(act.map(|act| {
                 let word = word(act);
-                fades(text(word).key(format!("send-says-{word}")).font(k.ty.ui_medium).color(mc.primary_key_fg)
-                    .shrink_by(0.0).mr(theme::GUTTER + 4.0).a11y_hidden())
+                fades(
+                    text(word)
+                        .key(format!("send-says-{word}"))
+                        .font(k.ty.ui_medium)
+                        .color(mc.primary_key_fg)
+                        .shrink_by(0.0)
+                        .mr(theme::GUTTER + 4.0)
+                        .a11y_hidden(),
+                )
             }))
     };
     // Its place lands with the box around it: only what's in it moves on its own.
@@ -238,14 +302,24 @@ pub(super) fn build(
 }
 
 /// In send's place while there is nobody to send to: the way to an agent, in words.
-pub(super) fn find(key: impl Into<String>, missing: Missing, k: &Kit, mc: &MollyColors, press: impl Fn(&mut Molly) + 'static) -> El {
-    row().shrink_by(0.0).child(primary_shell(key, missing.act().into(), false, k, mc).radius(SIDE / 2.0).on_press(press))
+pub(super) fn find(
+    key: impl Into<String>,
+    missing: Missing,
+    k: &Kit,
+    mc: &MollyColors,
+    press: impl Fn(&mut Molly) + 'static,
+) -> El {
+    row()
+        .shrink_by(0.0)
+        .child(primary_shell(key, missing.act().into(), false, k, mc).radius(SIDE / 2.0).on_press(press))
 }
 
 /// The glyph keeps to the left end, so it rides the edge as the key widens.
 fn face(glyph: &'static Icon, ink: rune::Color) -> El {
     let at = (SIDE - theme::ICON_ROW) / 2.0;
-    row().size(SIDE, SIDE).shrink_by(0.0)
+    row()
+        .size(SIDE, SIDE)
+        .shrink_by(0.0)
         .child(fades(icon(glyph, theme::ICON_ROW).key(glyph.name).color(ink).absolute(at, at)))
 }
 
@@ -288,7 +362,8 @@ mod tests {
         s.threads.push(Thread::new(1, "Working chat".into(), None));
         s.settings.followup_behavior = Queue;
         let show = |s: &mut Molly, chord| {
-            s.send_hold = Hold { field: Some("composer".into()), chord: Some(chord), shown: Some(chord), ..Hold::default() };
+            s.send_hold =
+                Hold { field: Some("composer".into()), chord: Some(chord), shown: Some(chord), ..Hold::default() };
             held(s, "composer", Some(1))
         };
         assert_eq!(show(&mut s, Chord::Command), None, "nothing runs: ⌘Enter sends, as Enter does");
@@ -299,7 +374,11 @@ mod tests {
 
         s.agents.fake_busy(1, "claude");
         assert_eq!(show(&mut s, Chord::Command), Some(Act::Running(Queue)));
-        assert_eq!(show(&mut s, Chord::ShiftCommand), Some(Act::Running(Queue)), "Claude can't be steered, and it never claims to");
+        assert_eq!(
+            show(&mut s, Chord::ShiftCommand),
+            Some(Act::Running(Queue)),
+            "Claude can't be steered, and it never claims to"
+        );
         s.settings.send_shortcut = SendShortcut::EnterSends;
         assert_eq!(show(&mut s, Chord::Command), None, "both would queue");
 

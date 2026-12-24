@@ -35,15 +35,23 @@ const CROSSING: usize = 4;
 
 /// Findings of words over words that last longer than a blink.
 fn crossed(found: &[Finding]) -> Vec<&Finding> {
-    found.iter().filter(|f| f.kind == "ink-overlap").filter(|f| {
-        let frames = f.detail.rsplit_once(" for ").and_then(|(_, n)| n.split(' ').next()).and_then(|n| n.parse().ok());
-        frames.is_none_or(|n: usize| n > CROSSING)
-    }).collect()
+    found
+        .iter()
+        .filter(|f| f.kind == "ink-overlap")
+        .filter(|f| {
+            let frames =
+                f.detail.rsplit_once(" for ").and_then(|(_, n)| n.split(' ').next()).and_then(|n| n.parse().ok());
+            frames.is_none_or(|n: usize| n > CROSSING)
+        })
+        .collect()
 }
 
 #[test]
 fn one_page_goes_before_the_next_is_read() {
-    let found = pressing(at_rest(crate::chat_org::sidebar_scene), &["thread-2", "chat-or-board", "chat-or-board", "nav-new-chat", "nav-pull-requests", "thread-1"]);
+    let found = pressing(
+        at_rest(crate::chat_org::sidebar_scene),
+        &["thread-2", "chat-or-board", "chat-or-board", "nav-new-chat", "nav-pull-requests", "thread-1"],
+    );
     let crossed = crossed(&found);
     assert!(crossed.is_empty(), "words read through other words:\n{}", list(&crossed));
 }
@@ -51,7 +59,10 @@ fn one_page_goes_before_the_next_is_read() {
 #[test]
 fn the_sidebars_lists_are_never_read_through_each_other() {
     let found = pressing(at_rest(crate::chat_org::sidebar_scene), &["sidebar-settings", "sidebar-settings"]);
-    let crossed: Vec<_> = crossed(&found).into_iter().filter(|f| ["settings-nav-", "sidebar-", "line/title"].iter().any(|part| f.element.contains(part))).collect();
+    let crossed: Vec<_> = crossed(&found)
+        .into_iter()
+        .filter(|f| ["settings-nav-", "sidebar-", "line/title"].iter().any(|part| f.element.contains(part)))
+        .collect();
     assert!(crossed.is_empty(), "words read through other words:\n{}", list(&crossed));
 }
 
@@ -82,7 +93,10 @@ fn one_tool_goes_before_the_next_is_read() {
     let mut run = at_rest(crate::scene_timeline);
     run.act("rail-toggle", |rt| Run::tap(rt, "rail-toggle"));
     run.play(0.8);
-    let found = pressing(run, &["rail-tab-terminal", "rail-tab-files", "rail-tab-changes", "rail-tab-terminal", "rail-tab-changes"]);
+    let found = pressing(
+        run,
+        &["rail-tab-terminal", "rail-tab-files", "rail-tab-changes", "rail-tab-terminal", "rail-tab-changes"],
+    );
     let crossed = crossed(&found);
     assert!(crossed.is_empty(), "words read through other words:\n{}", list(&crossed));
 }
@@ -92,7 +106,8 @@ fn the_page_goes_to_a_failed_step_in_one_movement() {
     let mut run = at_rest(crate::scene_timeline);
     run.rt.poll = Some(crate::poll);
     run.play(0.5);
-    let top = |rt: &Runtime<Molly>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("run-1")).unwrap().rect[1];
+    let top =
+        |rt: &Runtime<Molly>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("run-1")).unwrap().rect[1];
     let mut tops = vec![top(&run.rt)];
     run.act("run-1-failed", |rt| Run::tap(rt, "run-1-failed"));
     for _ in 0..45 {
@@ -108,7 +123,8 @@ fn the_page_goes_to_a_failed_step_in_one_movement() {
 
 #[test]
 fn the_chat_slides_as_one_when_a_panel_opens_beside_it() {
-    let found = pressing(at_rest(crate::scene_timeline), &["sidebar-toggle", "sidebar-toggle", "rail-toggle", "rail-close"]);
+    let found =
+        pressing(at_rest(crate::scene_timeline), &["sidebar-toggle", "sidebar-toggle", "rail-toggle", "rail-close"]);
     let kinds = ["jump", "appear-then-jump", "jerk", "reversal", "overshoot", "jiggle"];
     for part in ["timeline-wrap-1/timeline", "item-", "chat-dock", "composer-controls/composer-", "composer-send"] {
         let jumped = of(&found, &kinds, part);
@@ -121,10 +137,14 @@ fn a_dialog_is_solid_at_once_and_leaves_whole() {
     let mut run = at_rest(crate::scene_timeline);
     run.act("open", |rt| Run::tap(rt, "nav-search"));
     run.play(0.05);
-    let card = |rt: &Runtime<Molly>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("command-palette")).map(|e| e.opacity);
+    let card = |rt: &Runtime<Molly>| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("command-palette")).map(|e| e.opacity)
+    };
     assert!(card(&run.rt).is_some_and(|o| o > 0.95), "its words can be read: {:?}", card(&run.rt));
     run.play(0.5);
-    run.act("close", |rt| { rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); });
+    run.act("close", |rt| {
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    });
     run.play(0.5);
     assert!(card(&run.rt).is_none());
     let found = check(&run.rec);
@@ -140,10 +160,13 @@ fn a_menu_is_solid_at_once_and_soon_gone() {
         let mut run = at_rest(crate::scene_timeline);
         run.act("open", |rt| Run::tap(rt, opener));
         run.play(0.05);
-        let solid = |rt: &Runtime<Molly>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(menu)).map(|e| e.opacity);
+        let solid =
+            |rt: &Runtime<Molly>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(menu)).map(|e| e.opacity);
         assert!(solid(&run.rt).is_some_and(|o| o > 0.95), "{menu}: the chat is read through it: {:?}", solid(&run.rt));
         run.play(0.5);
-        run.act("close", |rt| { rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); });
+        run.act("close", |rt| {
+            rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        });
         run.play(0.1);
         assert!(solid(&run.rt).is_none_or(|o| o < 0.05), "{menu}: still over the chat: {:?}", solid(&run.rt));
     }
@@ -181,10 +204,17 @@ fn after_many_turns(s: &mut Molly) {
     let t = &mut s.threads[0];
     let items = std::mem::take(&mut t.items);
     for n in 0..60 {
-        t.push(Item::User { text: format!("Question {n}"), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.push(Item::User {
+            text: format!("Question {n}"),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         t.push(Item::Assistant { text: format!("Answer {n}") });
     }
-    for item in items { t.push(item); }
+    for item in items {
+        t.push(item);
+    }
 }
 
 #[test]
@@ -205,7 +235,10 @@ fn an_answered_request_closes_in_one_glide() {
 fn a_sent_message_brings_the_chat_up_in_one_glide() {
     for scene in [crate::pages::reading_scenes::answer as fn(&mut Molly), crate::pages::reading_scenes::long] {
         let mut run = at_rest(scene);
-        run.rt.update(|s, _| { crate::tests::agents_on(s); s.composer = rune::TextEdit::new("Keep it"); });
+        run.rt.update(|s, _| {
+            crate::tests::agents_on(s);
+            s.composer = rune::TextEdit::new("Keep it");
+        });
         run.idle(0.5);
         let last = run.rt.state.threads[0].items.len() - 1;
         let seen = travel(&mut run, &format!("msg-{last}-copy"), |rt| Run::tap(rt, "composer-send"));
@@ -216,7 +249,10 @@ fn a_sent_message_brings_the_chat_up_in_one_glide() {
 #[test]
 fn a_message_taller_than_the_page_lands_at_once() {
     let mut run = at_rest(crate::pages::reading_scenes::answer);
-    run.rt.update(|s, _| { crate::tests::agents_on(s); s.composer = rune::TextEdit::new("One line of many\n".repeat(80)); });
+    run.rt.update(|s, _| {
+        crate::tests::agents_on(s);
+        s.composer = rune::TextEdit::new("One line of many\n".repeat(80));
+    });
     run.idle(0.5);
     Run::tap(&mut run.rt, "composer-send");
     run.step();
@@ -235,7 +271,10 @@ fn new_chat_glides_as_a_panel_opens_and_shuts_beside_it() {
     for key in ["rail-toggle", "rail-close"] {
         let mut seen = vec![middle(&run.rt)];
         Run::tap(&mut run.rt, key);
-        for _ in 0..50 { run.step(); seen.push(middle(&run.rt)); }
+        for _ in 0..50 {
+            run.step();
+            seen.push(middle(&run.rt));
+        }
         glides(&seen, key == "rail-toggle");
     }
 
@@ -259,7 +298,8 @@ fn a_file_that_folds_on_a_pull_request_never_crosses_what_is_under_it() {
 
 #[test]
 fn rows_that_fold_in_the_sidebar_never_cross_their_neighbours() {
-    let found = pressing(at_rest(crate::chat_org::sidebar_scene), &["subagents-1", "subagents-1", "project-1", "project-1"]);
+    let found =
+        pressing(at_rest(crate::chat_org::sidebar_scene), &["subagents-1", "subagents-1", "project-1", "project-1"]);
     let crossed: Vec<_> = found.iter().filter(|f| f.kind == "ink-overlap").collect();
     assert!(crossed.is_empty(), "a chat's words were read through another's:\n{}", list(&crossed));
 }
@@ -291,8 +331,10 @@ fn reduced_motion_moves_nothing() {
         run.idle(0.3);
         Run::tap(&mut run.rt, key);
         run.idle(1.0 / 60.0);
-        let place = |rt: &Runtime<Molly>| ["main-sheet", "main", "empty-landing", "command-palette"]
-            .map(|key| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect));
+        let place = |rt: &Runtime<Molly>| {
+            ["main-sheet", "main", "empty-landing", "command-palette"]
+                .map(|key| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect))
+        };
         let first = place(&run.rt);
         run.idle(0.5);
         let rest = place(&run.rt);
@@ -302,7 +344,9 @@ fn reduced_motion_moves_nothing() {
     }
 }
 
-fn list(found: &[&Finding]) -> String { found.iter().map(|f| format!("{f}\n")).collect() }
+fn list(found: &[&Finding]) -> String {
+    found.iter().map(|f| format!("{f}\n")).collect()
+}
 
 /// New chat with a message written, about to be sent.
 fn about_to_send(still: bool) -> Run<Molly> {
@@ -406,7 +450,12 @@ fn a_new_chat_never_crosses_the_one_it_moves_down() {
 #[test]
 fn a_forked_chat_never_crosses_the_one_it_moves_down() {
     let mut run = at_rest(crate::scene_timeline);
-    run.act("fork", |rt| rt.update(|s, _| { let id = s.active_thread.unwrap(); s.fork_thread(id, 0); }));
+    run.act("fork", |rt| {
+        rt.update(|s, _| {
+            let id = s.active_thread.unwrap();
+            s.fork_thread(id, 0);
+        })
+    });
     run.play(0.8);
     let found = check(&run.rec);
     let crossed: Vec<_> = of(&found, &["ink-overlap"], "thread-");
@@ -454,7 +503,13 @@ fn the_reply_takes_the_place_of_starting_at_once() {
         t.status = crate::thread::ThreadStatus::Working;
         t.turn_since = Some(crate::clock::now());
     });
-    let starting = |rt: &Runtime<Molly>| rt.elements().into_iter().filter(|e| e.path.contains("timeline/") && e.text.as_deref() == Some("Starting")).map(|e| e.path).collect::<Vec<_>>();
+    let starting = |rt: &Runtime<Molly>| {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.path.contains("timeline/") && e.text.as_deref() == Some("Starting"))
+            .map(|e| e.path)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(starting(&run.rt).len(), 1);
     run.rt.update(|s, _| s.threads[0].streaming.push_str("Here is what I found."));
     run.step();

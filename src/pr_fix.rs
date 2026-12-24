@@ -52,9 +52,15 @@ impl PrFix {
     /// The message waiting in the chat box.
     fn ask(self, d: &PrDetail) -> String {
         match self {
-            Self::Conflicts => format!("Resolve the conflicts between pull request #{} and {}, then push the result.", d.number, d.base),
+            Self::Conflicts => format!(
+                "Resolve the conflicts between pull request #{} and {}, then push the result.",
+                d.number, d.base
+            ),
             Self::Checks => format!("Fix the failing checks on pull request #{}, then push the fix.", d.number),
-            Self::Review => format!("Go through the review comments on pull request #{}. Make the changes they ask for, then push them.", d.number),
+            Self::Review => format!(
+                "Go through the review comments on pull request #{}. Make the changes they ask for, then push them.",
+                d.number
+            ),
         }
     }
 }
@@ -77,7 +83,9 @@ fn context(d: &PrDetail, fix: PrFix) -> ContextRef {
             }
         }
         PrFix::Review => {
-            for e in d.events.iter().filter(|e| e.verdict == Some(Verdict::ChangesRequested) && !e.body.trim().is_empty()) {
+            for e in
+                d.events.iter().filter(|e| e.verdict == Some(Verdict::ChangesRequested) && !e.body.trim().is_empty())
+            {
                 body.push_str(&format!("\n\n{} requested changes:\n{}", e.author, e.body.trim()));
             }
             for t in d.open_threads() {
@@ -124,7 +132,9 @@ pub(crate) fn tidy_log(log: &str) -> String {
             _ => line,
         };
         let words = words.trim_start_matches('\u{feff}');
-        let words = words.split_once(' ').filter(|(time, _)| time.ends_with('Z') && crate::pull_requests::parse_time(time).is_some())
+        let words = words
+            .split_once(' ')
+            .filter(|(time, _)| time.ends_with('Z') && crate::pull_requests::parse_time(time).is_some())
             .map_or(words, |(_, rest)| rest);
         // Colours and other terminal codes: ESC [ … letter.
         let mut chars = words.chars();
@@ -174,15 +184,20 @@ impl Molly {
 
     /// The same, from what a row of the list knows.
     pub fn chat_for(&self, repo: &str, number: u64, head: &str) -> Option<usize> {
-        let linked = |t: &Thread| t.links.iter().any(|l| l.kind == LinkKind::PullRequest && l.number == number && l.repo == repo);
-        let here = || self.threads.iter().filter(|t| t.project == self.active_project && !t.archived && t.host.is_none());
+        let linked = |t: &Thread| {
+            t.links.iter().any(|l| l.kind == LinkKind::PullRequest && l.number == number && l.repo == repo)
+        };
+        let here =
+            || self.threads.iter().filter(|t| t.project == self.active_project && !t.archived && t.host.is_none());
         here().find(|t| linked(t)).or_else(|| here().find(|t| t.worktree_branch.as_deref() == Some(head))).map(|t| t.id)
     }
 
     /// The chat on a pull request, while its agent is working or what it did is being read.
     pub fn chat_fixing(&self, d: &PrDetail) -> Option<&Thread> {
         let settling = self.pr_detail.settling.map(|(id, _)| id);
-        self.chat_on(d).filter(|id| self.chat_busy(*id) || settling == Some(*id)).and_then(|id| self.threads.iter().find(|t| t.id == id))
+        self.chat_on(d)
+            .filter(|id| self.chat_busy(*id) || settling == Some(*id))
+            .and_then(|id| self.threads.iter().find(|t| t.id == id))
     }
 
     /// The chat fixing the pull request on screen is done. The page reads what it did at once, and
@@ -245,7 +260,9 @@ impl Molly {
         let ask = fix.ask(d);
         let context = context(d, fix);
         // Asked again, the newest facts replace the earlier ones.
-        self.composer_context.retain(|c| c.kind != ContextKind::Log && !(c.kind == ContextKind::PullRequest && c.title == context.title));
+        self.composer_context.retain(|c| {
+            c.kind != ContextKind::Log && !(c.kind == ContextKind::PullRequest && c.title == context.title)
+        });
         self.composer_context.push(context);
         self.composer_context.extend(logs);
         let draft = self.composer.text.trim_end();
@@ -304,7 +321,10 @@ mod tests {
         assert_eq!(s.composer.text, "Fix the failing checks on pull request #412, then push the fix.");
         assert!(s.threads.is_empty(), "nothing is sent");
         let body = &s.composer_context[0].body;
-        assert!(body.contains("own branch, retry-fetch") && body.contains("- CI / test (macos): Failure https://"), "{body}");
+        assert!(
+            body.contains("own branch, retry-fetch") && body.contains("- CI / test (macos): Failure https://"),
+            "{body}"
+        );
         assert!(!body.contains("CI / lint"), "only what fails: {body}");
         // Pressed again, it says everything once.
         s.route = Route::PullRequests;
@@ -319,7 +339,10 @@ mod tests {
         s.fix_pr(PrFix::Review);
         assert!(s.composer.text.starts_with("My own words\n\nGo through the review comments"), "{}", s.composer.text);
         let body = &s.composer_context[0].body;
-        assert!(body.contains("On src/net/fetch.rs:18:\nsam: This can wait") && body.contains("chloe: Good point"), "{body}");
+        assert!(
+            body.contains("On src/net/fetch.rs:18:\nsam: This can wait") && body.contains("chloe: Good point"),
+            "{body}"
+        );
         assert!(body.contains("sam requested changes:\nNearly there."), "{body}");
         assert!(!body.contains("BASE_DELAY"), "a resolved comment is done with: {body}");
     }
@@ -328,7 +351,12 @@ mod tests {
     fn the_chat_that_works_on_the_pull_request_takes_the_fix() {
         let mut s = page(PrFix::Conflicts);
         let mut other = Thread::new(1, "Another".into(), s.active_project);
-        other.links.push(links::placeholder(LinkKind::PullRequest, "acme/other", 412, "https://github.com/acme/other/pull/412"));
+        other.links.push(links::placeholder(
+            LinkKind::PullRequest,
+            "acme/other",
+            412,
+            "https://github.com/acme/other/pull/412",
+        ));
         s.threads.push(other);
         let mut on_branch = Thread::new(2, "On its branch".into(), s.active_project);
         on_branch.worktree_branch = Some("retry-fetch".into());
@@ -336,7 +364,12 @@ mod tests {
         s.fix_pr(PrFix::Conflicts);
         assert_eq!(s.active_thread, Some(2), "the same number elsewhere is another pull request");
         let mut linked = Thread::new(3, "Linked".into(), s.active_project);
-        linked.links.push(links::placeholder(LinkKind::PullRequest, "acme/rocket", 412, "https://github.com/acme/rocket/pull/412"));
+        linked.links.push(links::placeholder(
+            LinkKind::PullRequest,
+            "acme/rocket",
+            412,
+            "https://github.com/acme/rocket/pull/412",
+        ));
         s.threads.push(linked);
         s.route = Route::PullRequests;
         s.fix_pr(PrFix::Conflicts);

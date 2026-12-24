@@ -100,14 +100,24 @@ impl Face {
         let mut letters = Vec::new();
         for (code, glyph) in font.charmap().mappings() {
             // Spaces and line ends in other forms stand by themselves, so none can break a row's text.
-            if width(glyph) != advance || char::from_u32(code).is_none_or(|c| c.is_whitespace() || c.is_control()) { continue; }
+            if width(glyph) != advance || char::from_u32(code).is_none_or(|c| c.is_whitespace() || c.is_control()) {
+                continue;
+            }
             let (word, bit) = (code as usize / 64, code % 64);
-            if letters.len() <= word { letters.resize(word + 1, 0); }
+            if letters.len() <= word {
+                letters.resize(word + 1, 0);
+            }
             letters[word] |= 1 << bit;
         }
         // The font gives the top of its line.
         let strike = all.strikeout.map_or(advance / 2.0, |line| line.offset - line.thickness / 2.0);
-        Face { advance: advance / em, ascent: all.ascent / em, descent: -all.descent / em, strike: strike / em, letters }
+        Face {
+            advance: advance / em,
+            ascent: all.ascent / em,
+            descent: -all.descent / em,
+            strike: strike / em,
+            letters,
+        }
     }
 
     /// It draws this character, one cell wide.
@@ -386,8 +396,12 @@ pub(crate) fn all_pids() -> Vec<libc::pid_t> {
 
 #[cfg(target_os = "linux")]
 pub(crate) fn all_pids() -> Vec<libc::pid_t> {
-    std::fs::read_dir("/proc").into_iter().flatten().flatten()
-        .filter_map(|entry| entry.file_name().to_str()?.parse().ok()).collect()
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .collect()
 }
 
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
@@ -397,7 +411,11 @@ pub(crate) fn all_pids() -> Vec<libc::pid_t> {
 
 /// The user's login shell, run as a login shell so their profile sets up PATH and prompt.
 fn login_shell() -> (String, Vec<String>) {
-    let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).or_else(passwd_shell).unwrap_or_else(|| "/bin/zsh".into());
+    let shell = std::env::var("SHELL")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(passwd_shell)
+        .unwrap_or_else(|| "/bin/zsh".into());
     (shell, vec!["-l".into()])
 }
 
@@ -421,7 +439,12 @@ fn passwd_shell() -> Option<String> {
 }
 
 impl Shell {
-    fn parts(id: u64, fit: &Fit, dark: bool, jobs: (Sender<Apply>, Option<Waker>)) -> (Listener, Arc<FairMutex<Term<Listener>>>) {
+    fn parts(
+        id: u64,
+        fit: &Fit,
+        dark: bool,
+        jobs: (Sender<Apply>, Option<Waker>),
+    ) -> (Listener, Arc<FairMutex<Term<Listener>>>) {
         let listener = Listener {
             id,
             jobs: jobs.0,
@@ -497,7 +520,14 @@ impl Shell {
     }
 
     /// A screen that shows `output` and runs nothing: headless snapshots and tests.
-    pub fn fixture(id: u64, cwd: &str, output: &[u8], fit: &Fit, dark: bool, jobs: (Sender<Apply>, Option<Waker>)) -> Shell {
+    pub fn fixture(
+        id: u64,
+        cwd: &str,
+        output: &[u8],
+        fit: &Fit,
+        dark: bool,
+        jobs: (Sender<Apply>, Option<Waker>),
+    ) -> Shell {
         let (listener, term) = Shell::parts(id, fit, dark, jobs);
         let mut parser: Processor = Processor::new();
         parser.advance(&mut *term.lock(), output);
@@ -634,9 +664,13 @@ impl Shell {
         let looks = (0..rows).map(|r| {
             let line = Line(r as i32 - offset);
             RowLook::read(&grid[line], &p, colors, |c| {
-                if block_in_row && cursor.point == Point::new(line, Column(c)) { Over::Cursor }
-                else if selection.as_ref().is_some_and(|s: &SelectionRange| s.contains(Point::new(line, Column(c)))) { Over::Selection }
-                else { Over::Nothing }
+                if block_in_row && cursor.point == Point::new(line, Column(c)) {
+                    Over::Cursor
+                } else if selection.as_ref().is_some_and(|s: &SelectionRange| s.contains(Point::new(line, Column(c)))) {
+                    Over::Selection
+                } else {
+                    Over::Nothing
+                }
             })
         });
         let built = SHOWN.with_borrow_mut(|shown| shown.entry(self.id).or_default().draw(looks, fit));
@@ -882,10 +916,16 @@ impl CellLook {
     fn read(cell: &Cell, p: &TermPalette, colors: &Colors, over: Over) -> CellLook {
         let has = |f: Flags| cell.flags.intersects(f);
         let (mut ink, mut ground) = (resolve(cell.fg, p, colors), resolve(cell.bg, p, colors));
-        if has(Flags::INVERSE) { (ink, ground) = (ground, ink); }
-        if has(Flags::DIM) { ink = mix(ink, ground, 0.35); }
+        if has(Flags::INVERSE) {
+            (ink, ground) = (ground, ink);
+        }
+        if has(Flags::DIM) {
+            ink = mix(ink, ground, 0.35);
+        }
         let hidden = has(Flags::HIDDEN);
-        if hidden { ink = ground; }
+        if hidden {
+            ink = ground;
+        }
         match over {
             Over::Nothing => {}
             Over::Selection => ground = p.selection,
@@ -897,14 +937,24 @@ impl CellLook {
         let mark = match cell.c {
             _ if second_half || hidden => Mark::Blank,
             ' ' | '\0' => Mark::Blank,
-            c if ('\u{2500}'..='\u{259F}').contains(&c) && cell_art(Shape::new(), c, 0.0, 1.0, 1.0, Color::TRANSPARENT).1 => Mark::Art(c),
+            c if ('\u{2500}'..='\u{259F}').contains(&c)
+                && cell_art(Shape::new(), c, 0.0, 1.0, 1.0, Color::TRANSPARENT).1 =>
+            {
+                Mark::Art(c)
+            }
             c if !wide && accents.is_empty() && FACE.has(c) => Mark::Letter(c),
             c => Mark::Alone(c),
         };
         CellLook {
             accents: (!accents.is_empty() && matches!(mark, Mark::Alone(_))).then(|| accents.into()),
             mark,
-            width: if second_half { 0 } else if wide { 2 } else { 1 },
+            width: if second_half {
+                0
+            } else if wide {
+                2
+            } else {
+                1
+            },
             ink,
             ground: (ground != p.bg && !second_half).then_some(ground),
             bold: has(Flags::BOLD),
@@ -917,8 +967,15 @@ impl CellLook {
     /// Most of how it looks in one number, to find a row by.
     fn number(&self) -> u64 {
         let rgb = |[r, g, b]: [u8; 3]| u64::from(u32::from_be_bytes([0, r, g, b]));
-        let (kind, c) = match self.mark { Mark::Blank => (0, ' '), Mark::Letter(c) => (1, c), Mark::Art(c) => (2, c), Mark::Alone(c) => (3, c) };
-        let style = [self.bold, self.italic, self.underlined, self.struck, self.ground.is_some()].into_iter().fold(kind, |n, on| n << 1 | u64::from(on));
+        let (kind, c) = match self.mark {
+            Mark::Blank => (0, ' '),
+            Mark::Letter(c) => (1, c),
+            Mark::Art(c) => (2, c),
+            Mark::Alone(c) => (3, c),
+        };
+        let style = [self.bold, self.italic, self.underlined, self.struck, self.ground.is_some()]
+            .into_iter()
+            .fold(kind, |n, on| n << 1 | u64::from(on));
         let color = rgb(self.ink) | rgb(self.ground.unwrap_or_default()) << 24;
         (color | style << 48).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(23) ^ u64::from(u32::from(c))
     }
@@ -935,13 +992,22 @@ struct RowLook {
 }
 
 impl std::hash::Hash for RowLook {
-    fn hash<H: std::hash::Hasher>(&self, h: &mut H) { h.write_u64(self.number); }
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        h.write_u64(self.number);
+    }
 }
 
 impl RowLook {
-    fn read(row: &alacritty_terminal::grid::Row<Cell>, p: &TermPalette, colors: &Colors, over: impl Fn(usize) -> Over) -> RowLook {
-        let cells: Vec<CellLook> = (0..row.len()).map(|c| CellLook::read(&row[Column(c)], p, colors, over(c))).collect();
-        let number = cells.iter().fold(0u64, |n, cell| (n.rotate_left(5) ^ cell.number()).wrapping_mul(0xbf58_476d_1ce4_e5b9));
+    fn read(
+        row: &alacritty_terminal::grid::Row<Cell>,
+        p: &TermPalette,
+        colors: &Colors,
+        over: impl Fn(usize) -> Over,
+    ) -> RowLook {
+        let cells: Vec<CellLook> =
+            (0..row.len()).map(|c| CellLook::read(&row[Column(c)], p, colors, over(c))).collect();
+        let number =
+            cells.iter().fold(0u64, |n, cell| (n.rotate_left(5) ^ cell.number()).wrapping_mul(0xbf58_476d_1ce4_e5b9));
         RowLook { number, cells, wraps: row.last().is_some_and(|cell| cell.flags.contains(Flags::WRAPLINE)) }
     }
 
@@ -955,9 +1021,17 @@ impl RowLook {
         let mut alone = Vec::new();
         for (at, cell) in self.cells.iter().enumerate() {
             let (x, end) = (at as f32 * fit.cell_w, (at + usize::from(cell.width)).min(self.cells.len()));
-            if let Some(ground) = cell.ground { grounds.add(at, end, ground); }
+            if let Some(ground) = cell.ground {
+                grounds.add(at, end, ground);
+            }
             if cell.struck {
-                shape = shape.line([x, fit.strike], [x + fit.cell_w * f32::from(cell.width), fit.strike], 1.0, LineCap::Butt, theme::term_color(cell.ink));
+                shape = shape.line(
+                    [x, fit.strike],
+                    [x + fit.cell_w * f32::from(cell.width), fit.strike],
+                    1.0,
+                    LineCap::Butt,
+                    theme::term_color(cell.ink),
+                );
             }
             // Only letters are in the line; a space keeps the place of everything else.
             let from = line.len();
@@ -965,28 +1039,42 @@ impl RowLook {
             match cell.mark {
                 Mark::Blank => {}
                 Mark::Letter(_) => words.add(from, line.len(), (cell.ink, cell.bold, cell.italic, cell.underlined)),
-                Mark::Art(art) => shape = cell_art(shape, art, x, fit.cell_w, fit.cell_h, theme::term_color(cell.ink)).0,
+                Mark::Art(art) => {
+                    shape = cell_art(shape, art, x, fit.cell_w, fit.cell_h, theme::term_color(cell.ink)).0
+                }
                 Mark::Alone(c) => {
                     let text: String = std::iter::once(c).chain(cell.accents.iter().flatten().copied()).collect();
                     let mut style = fit.style;
-                    if cell.bold { style.weight = 700.0; }
+                    if cell.bold {
+                        style.weight = 700.0;
+                    }
                     style.italic = cell.italic;
                     alone.push((at as u16, u16::from(cell.width), text, style, theme::term_color(cell.ink)));
                 }
             }
         }
         line.truncate(line.trim_end_matches(' ').len());
-        let spans = words.0.into_iter().map(|(from, to, (ink, bold, italic, underlined))| {
-            let ink = theme::term_color(ink);
-            let mut span = Span::new(from, to).color(ink);
-            span.weight = bold.then_some(700.0);
-            span.italic = italic;
-            span.underline = underlined.then_some(ink);
-            span
-        }).collect();
+        let spans = words
+            .0
+            .into_iter()
+            .map(|(from, to, (ink, bold, italic, underlined))| {
+                let ink = theme::term_color(ink);
+                let mut span = Span::new(from, to).color(ink);
+                span.weight = bold.then_some(700.0);
+                span.italic = italic;
+                span.underline = underlined.then_some(ink);
+                span
+            })
+            .collect();
         let row = GridRow::new(line, spans, fit.style).wraps(self.wraps);
-        let row = grounds.0.into_iter().fold(row, |row, (from, to, ground)| row.fill(from as u16, to as u16, theme::term_color(ground)));
-        alone.into_iter().fold(row, |row, (c, width, text, style, ink)| row.cell(c, width, text, style, ink)).shape(shape)
+        let row = grounds
+            .0
+            .into_iter()
+            .fold(row, |row, (from, to, ground)| row.fill(from as u16, to as u16, theme::term_color(ground)));
+        alone
+            .into_iter()
+            .fold(row, |row, (c, width, text, style, ink)| row.cell(c, width, text, style, ink))
+            .shape(shape)
     }
 }
 
@@ -994,7 +1082,9 @@ impl RowLook {
 struct Runs<T>(Vec<(usize, usize, T)>);
 
 impl<T> Default for Runs<T> {
-    fn default() -> Self { Runs(Vec::new()) }
+    fn default() -> Self {
+        Runs(Vec::new())
+    }
 }
 
 impl<T: PartialEq> Runs<T> {
@@ -1018,16 +1108,18 @@ struct Shown {
 impl Shown {
     fn draw(&mut self, looks: impl Iterator<Item = RowLook>, fit: &Fit) -> Vec<Rc<GridRow>> {
         let mut before = std::mem::take(&mut self.rows);
-        if self.fit.replace(*fit) != Some(*fit) { before.clear(); }
-        looks.map(|look| {
-            match self.rows.entry(look) {
+        if self.fit.replace(*fit) != Some(*fit) {
+            before.clear();
+        }
+        looks
+            .map(|look| match self.rows.entry(look) {
                 Entry::Occupied(same) => same.get().clone(),
                 Entry::Vacant(new) => {
                     let row = before.remove(new.key()).unwrap_or_else(|| Rc::new(new.key().draw(fit)));
                     new.insert(row).clone()
                 }
-            }
-        }).collect()
+            })
+            .collect()
     }
 }
 
@@ -1163,11 +1255,12 @@ pub fn encode(ev: &KeyEvent, mode: TermMode) -> Option<Vec<u8>> {
                 _ => None,
             };
             if m.ctrl
-                && let Some(b) = single.and_then(ctrl_byte) {
-                    let mut out = if m.alt { vec![0x1b] } else { Vec::new() };
-                    out.push(b);
-                    return Some(out);
-                }
+                && let Some(b) = single.and_then(ctrl_byte)
+            {
+                let mut out = if m.alt { vec![0x1b] } else { Vec::new() };
+                out.push(b);
+                return Some(out);
+            }
             return Some(t.as_bytes().to_vec());
         }
         Key::Command(c) if m.ctrl && !m.cmd => return ctrl_byte(*c).map(|b| vec![b]),
@@ -1266,7 +1359,8 @@ pub fn paste_bytes(text: &str, mode: TermMode) -> Vec<u8> {
 
 fn default_terminal_dir() -> Option<String> {
     // The home folder (`USERPROFILE` on Windows, which sets no `HOME`), else the root.
-    rune::dirs::home().map(|h| h.to_string_lossy().into_owned())
+    rune::dirs::home()
+        .map(|h| h.to_string_lossy().into_owned())
         .or_else(|| Some(if cfg!(windows) { "C:\\" } else { "/" }.to_owned()))
 }
 
@@ -1275,7 +1369,9 @@ impl Molly {
     pub fn terminal_cwd(&self) -> Option<String> {
         let root = self.workspace_root();
         // Never the home folder in place of one that is only away.
-        if self.tools_away().is_some() { return None; }
+        if self.tools_away().is_some() {
+            return None;
+        }
         if self.current_thread().is_some_and(|t| t.in_worktree()) {
             return root;
         }
@@ -1284,7 +1380,9 @@ impl Molly {
 
     /// The folder in view's shells, in tab order.
     pub fn folder_shells(&self) -> Vec<&Shell> {
-        let Some(cwd) = self.terminal_cwd() else { return Vec::new(); };
+        let Some(cwd) = self.terminal_cwd() else {
+            return Vec::new();
+        };
         self.shells.iter().filter(|s| s.cwd == cwd).collect()
     }
 
@@ -1301,7 +1399,9 @@ impl Molly {
 
     /// The shell on screen: the folder's chosen tab, else its last.
     pub fn visible_shell(&self) -> Option<&Shell> {
-        if let Some(id) = self.step_terminal() { return self.shells.iter().find(|s| s.id == id); }
+        if let Some(id) = self.step_terminal() {
+            return self.shells.iter().find(|s| s.id == id);
+        }
         let cwd = self.terminal_cwd()?;
         let chosen = self.term_active.get(&cwd).copied();
         let mut last = None;
@@ -1315,7 +1415,9 @@ impl Molly {
     }
 
     pub(crate) fn terminal_shown(&self) -> bool {
-        if self.onboarding.is_open() || self.step_terminal_shown() { return self.step_terminal_shown(); }
+        if self.onboarding.is_open() || self.step_terminal_shown() {
+            return self.step_terminal_shown();
+        }
         matches!(self.route, Route::Chat) && self.rail.is_open() && self.rail_tab == RailTab::Terminal
     }
 
@@ -1325,7 +1427,9 @@ impl Molly {
         if !self.terminal_shown() || self.onboarding.is_open() || cfg!(test) {
             return false;
         }
-        let Some(cwd) = self.terminal_cwd() else { return false; };
+        let Some(cwd) = self.terminal_cwd() else {
+            return false;
+        };
         if self.term_started.contains(&cwd) || self.term_error.as_ref().is_some_and(|(dir, _)| *dir == cwd) {
             return false;
         }
@@ -1347,7 +1451,10 @@ impl Shell {
     /// Every match of `query` in the screen and scrollback, case-insensitive, oldest first.
     pub fn find(&self, query: &str) -> Rc<Vec<Found>> {
         if let Some((last, hits)) = self.matches.borrow().as_ref()
-            && last == query { return hits.clone(); }
+            && last == query
+        {
+            return hits.clone();
+        }
         let hits = Rc::new(self.scan(query));
         *self.matches.borrow_mut() = Some((query.into(), hits.clone()));
         hits
@@ -1425,7 +1532,10 @@ impl Molly {
         self.next_shell_id += 1;
         self.term_error = None;
         if !std::path::Path::new(cwd).is_dir() {
-            self.shell_failure(cwd, "This terminal’s folder can’t be found. Put it back, or open another project.".into());
+            self.shell_failure(
+                cwd,
+                "This terminal’s folder can’t be found. Put it back, or open another project.".into(),
+            );
             return None;
         }
         // Snapshots and tests show a fixture screen instead of starting the user's shell.
@@ -1485,7 +1595,9 @@ impl Molly {
         let home = default_terminal_dir()?;
         let started = self.term_started.contains(&home);
         let id = self.open_terminal_in(home.clone(), Some(program)).map(|shell| shell.id);
-        if !started { self.term_started.remove(&home); }
+        if !started {
+            self.term_started.remove(&home);
+        }
         id
     }
 
@@ -1512,7 +1624,9 @@ impl Molly {
             self.new_terminal();
             return;
         };
-        let Some(cwd) = self.terminal_cwd() else { return; };
+        let Some(cwd) = self.terminal_cwd() else {
+            return;
+        };
         if let Some(shell) = self.spawn_shell(&cwd, None) {
             self.finish_account_login(id, false);
             self.term_find_at = 0;
@@ -1573,7 +1687,9 @@ impl Molly {
 
     /// The terminal folder a chat works in: its worktree, else its project, else home.
     pub fn chat_terminal_dir(&self, thread: usize) -> Option<String> {
-        if self.chat_away(Some(thread)).is_some() { return None; }
+        if self.chat_away(Some(thread)).is_some() {
+            return None;
+        }
         let t = self.threads.iter().find(|t| t.id == thread)?;
         if t.in_worktree() {
             return (!t.worktree_pending && !t.worktree_parked)
@@ -1581,7 +1697,9 @@ impl Molly {
                 .flatten()
                 .filter(|p| std::path::Path::new(p).is_dir());
         }
-        t.project.and_then(|id| self.projects.iter().find(|p| p.id == id)).map(|p| p.path.clone())
+        t.project
+            .and_then(|id| self.projects.iter().find(|p| p.id == id))
+            .map(|p| p.path.clone())
             .or_else(default_terminal_dir)
     }
 
@@ -1595,7 +1713,9 @@ impl Molly {
 
     /// The input method composed something in the terminal tab on screen.
     pub fn terminal_ime(&mut self, ime: &rune::Ime) -> bool {
-        let Some(cwd) = self.terminal_cwd() else { return false; };
+        let Some(cwd) = self.terminal_cwd() else {
+            return false;
+        };
         let Some(id) = self.term_active.get(&cwd).copied() else { return false };
         let Some(shell) = self.shells.iter_mut().find(|s| s.id == id) else { return false };
         shell.ime(ime);
@@ -1682,27 +1802,34 @@ impl Molly {
         let m = ev.mods;
         // Off macOS Ctrl is the terminal's control key (Ctrl+C interrupts, Ctrl+D ends input);
         // copying and pasting take Shift, as in GNOME Terminal and Konsole.
-        if !cfg!(target_os = "macos") && m.ctrl && !m.alt
-            && let Key::Command(c) = ev.key {
-                match (c.to_ascii_lowercase(), m.shift) {
-                    ('c', true) => {
-                        if let Some(text) = shell.selection_text() { tx.copy(text); }
-                        return true;
+        if !cfg!(target_os = "macos")
+            && m.ctrl
+            && !m.alt
+            && let Key::Command(c) = ev.key
+        {
+            match (c.to_ascii_lowercase(), m.shift) {
+                ('c', true) => {
+                    if let Some(text) = shell.selection_text() {
+                        tx.copy(text);
                     }
-                    ('v', true) => {
-                        tx.read_clipboard(|s: &mut Molly, content: &rune::ClipboardContent, _| s.terminal_paste(content.text()));
-                        return true;
-                    }
-                    (_, true) => return false,
-                    (c, false) => match ctrl_byte(c) {
-                        Some(b) => {
-                            shell.input(vec![b]);
-                            return true;
-                        }
-                        None => return false,
-                    },
+                    return true;
                 }
+                ('v', true) => {
+                    tx.read_clipboard(|s: &mut Molly, content: &rune::ClipboardContent, _| {
+                        s.terminal_paste(content.text())
+                    });
+                    return true;
+                }
+                (_, true) => return false,
+                (c, false) => match ctrl_byte(c) {
+                    Some(b) => {
+                        shell.input(vec![b]);
+                        return true;
+                    }
+                    None => return false,
+                },
             }
+        }
         if m.cmd && cfg!(target_os = "macos") {
             let bytes: &[u8] = match ev.key {
                 Key::Left => b"\x01",
@@ -1726,7 +1853,9 @@ impl Molly {
                     };
                 }
                 _ if ev.is_command('v') && !m.alt => {
-                    tx.read_clipboard(|s: &mut Molly, content: &rune::ClipboardContent, _| s.terminal_paste(content.text()));
+                    tx.read_clipboard(|s: &mut Molly, content: &rune::ClipboardContent, _| {
+                        s.terminal_paste(content.text())
+                    });
                     return true;
                 }
                 _ => return false,
@@ -1780,7 +1909,9 @@ impl Molly {
             let Some(shell) = s.visible_shell().filter(|shell| shell.id == id) else { return };
             match picked {
                 Some("copy") => {
-                    if let Some(text) = shell.selection_text() { tx.copy(text); }
+                    if let Some(text) = shell.selection_text() {
+                        tx.copy(text);
+                    }
                 }
                 Some("paste") => tx.read_clipboard(move |s: &mut Molly, content: &rune::ClipboardContent, _| {
                     if s.visible_shell().is_some_and(|shell| shell.id == id) {
@@ -1802,17 +1933,19 @@ impl Molly {
 
     pub fn terminal_paste(&mut self, text: &str) {
         if let Some(shell) = self.visible_shell().filter(|s| !s.exited)
-            && !text.is_empty() {
-                shell.input(paste_bytes(text, shell.mode()));
-            }
+            && !text.is_empty()
+        {
+            shell.input(paste_bytes(text, shell.mode()));
+        }
     }
 
     pub fn terminal_focus(&mut self, focused: bool) {
         self.term_focused = focused;
         if let Some(shell) = self.visible_shell().filter(|s| !s.exited)
-            && shell.mode().contains(TermMode::FOCUS_IN_OUT) {
-                shell.send(if focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() });
-            }
+            && shell.mode().contains(TermMode::FOCUS_IN_OUT)
+        {
+            shell.send(if focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() });
+        }
     }
 
     /// Scrolls the history, or (in a full-screen program that asked for it) sends the arrows.
@@ -1831,11 +1964,8 @@ impl Molly {
             let mode = shell.mode();
             // A program that asked for the mouse gets wheel buttons, not scrollback.
             if mode.intersects(TermMode::MOUSE_MODE) && !shell.exited {
-                let (col, row) = self
-                    .term_hover_at
-                    .map(|(x, y)| fit.cell_at(x, y))
-                    .map(|(c, r, _)| (c, r))
-                    .unwrap_or((0, 0));
+                let (col, row) =
+                    self.term_hover_at.map(|(x, y)| fit.cell_at(x, y)).map(|(c, r, _)| (c, r)).unwrap_or((0, 0));
                 let button = if lines > 0 { Mouse::WheelUp } else { Mouse::WheelDown };
                 if let Some(bytes) = mouse_bytes(mode, button, col, row, e.mods) {
                     shell.send(bytes.repeat(lines.unsigned_abs() as usize));
@@ -1904,7 +2034,9 @@ impl Molly {
     pub fn terminal_hover(&mut self, at: Option<(f32, f32)>, cmd: bool, tx: &mut Tx) {
         self.term_hover_at = at;
         // A program tracking the pointer hears every move (a drag already sent its own).
-        if let (Some((x, y)), Some(fit), Some(shell)) = (at.filter(|_| !self.term_dragging), self.term_fit.get(), self.visible_shell()) {
+        if let (Some((x, y)), Some(fit), Some(shell)) =
+            (at.filter(|_| !self.term_dragging), self.term_fit.get(), self.visible_shell())
+        {
             let mode = shell.mode();
             if mode.contains(TermMode::MOUSE_MOTION) {
                 let (col, row, _) = fit.cell_at(x, y);
@@ -2023,8 +2155,9 @@ mod tests {
     fn ime_composition_shows_at_the_caret_and_commits_to_the_program() {
         let s = crate::tests::hermetic();
         let f = fit();
-        let mut shell = Shell::spawn(9, "/", Some(("/bin/sh".into(), vec!["-c".into(), "cat".into()])), &f, false, s.jobs.sender())
-            .expect("a pty");
+        let mut shell =
+            Shell::spawn(9, "/", Some(("/bin/sh".into(), vec!["-c".into(), "cat".into()])), &f, false, s.jobs.sender())
+                .expect("a pty");
         shell.ime(&rune::Ime::Preedit("にほ".into(), None, Vec::new()));
         assert_eq!(shell.preedit, "にほ");
         assert!(shell.screen(&f, true, true).preedit.is_some(), "the marked text shows at the caret");
@@ -2201,7 +2334,8 @@ mod tests {
         for scale in [1.0, 1.25, 1.5, 2.0, 3.0] {
             let f = Fit::new(400.0, 400.0, scale);
             let text = "The quick brown fox, żółw → “Жук”…";
-            let wide = rune::text::advance(text, f.style.family(rune::Family::Named(crate::MONO))) / text.chars().count() as f32;
+            let wide = rune::text::advance(text, f.style.family(rune::Family::Named(crate::MONO)))
+                / text.chars().count() as f32;
             assert!((wide - f.cell_w).abs() < 0.01, "a letter fills its cell at {scale}: {wide} in {}", f.cell_w);
             for whole in [f.cell_w * scale, f.cell_h * scale, (f.strike - 0.5) * scale] {
                 assert!((whole - whole.round()).abs() < 0.001, "it's on a pixel at {scale}: {whole}");
@@ -2216,8 +2350,24 @@ mod tests {
         let f = Fit::new(400.0, 400.0, 2.0);
         // Rows 1 to 11 each look different from the first and row 12 looks the same. Rows 11 and
         // 13 have different accents over the same letter.
-        let out = ["a", "\x1b[1ma", "\x1b[2ma", "\x1b[3ma", "\x1b[4ma", "\x1b[7ma", "\x1b[8ma", "\x1b[9ma", "\x1b[31ma", "\x1b[41ma", "b", "a\u{301}", "a", "a\u{308}"]
-            .map(|row| format!("{row}\x1b[0m\r\n")).concat();
+        let out = [
+            "a",
+            "\x1b[1ma",
+            "\x1b[2ma",
+            "\x1b[3ma",
+            "\x1b[4ma",
+            "\x1b[7ma",
+            "\x1b[8ma",
+            "\x1b[9ma",
+            "\x1b[31ma",
+            "\x1b[41ma",
+            "b",
+            "a\u{301}",
+            "a",
+            "a\u{308}",
+        ]
+        .map(|row| format!("{row}\x1b[0m\r\n"))
+        .concat();
         let shell = Shell::fixture(3, "/", out.as_bytes(), &f, true, (tx, None));
         let rows = shell.screen(&f, true, true).rows;
         let same = |a: usize, b: usize| Rc::ptr_eq(&rows[a], &rows[b]);
@@ -2250,7 +2400,10 @@ mod tests {
         };
         assert_eq!(around("see https://example.com/a.", "example").as_deref(), Some("https://example.com/a"));
         assert_eq!(around("(http://localhost:5173/)", "local").as_deref(), Some("http://localhost:5173/"));
-        assert_eq!(around("https://en.wikipedia.org/wiki/Rust_(lang)", "wiki").as_deref(), Some("https://en.wikipedia.org/wiki/Rust_(lang)"));
+        assert_eq!(
+            around("https://en.wikipedia.org/wiki/Rust_(lang)", "wiki").as_deref(),
+            Some("https://en.wikipedia.org/wiki/Rust_(lang)")
+        );
         assert_eq!(around("a <https://x.dev/p>, b", "x.dev").as_deref(), Some("https://x.dev/p"));
         assert_eq!(around("Local:   http://localhost:5173/", "Local"), None);
         assert_eq!(around("just http:// here", "http"), None);
@@ -2258,9 +2411,12 @@ mod tests {
         let (tx, _rx) = std::sync::mpsc::channel();
         let f = fit();
         let long = format!("https://example.com/{}", "a".repeat(usize::from(f.cols)));
-        let out = format!("  > Local:   http://localhost:5173/\r\n{long}\r\n\x1b]8;;https://molly.dev/docs\x1b\\docs\x1b]8;;\x1b\\ here\r\n");
+        let out = format!(
+            "  > Local:   http://localhost:5173/\r\n{long}\r\n\x1b]8;;https://molly.dev/docs\x1b\\docs\x1b]8;;\x1b\\ here\r\n"
+        );
         let shell = Shell::fixture(7, "/", out.as_bytes(), &f, true, (tx, None));
-        let at = |col: usize, row: usize| shell.link_at(&f, (col as f32 + 0.5) * f.cell_w, (row as f32 + 0.5) * f.cell_h);
+        let at =
+            |col: usize, row: usize| shell.link_at(&f, (col as f32 + 0.5) * f.cell_w, (row as f32 + 0.5) * f.cell_h);
         let local = at(20, 0).expect("the dev server's address");
         assert_eq!(local.url, "http://localhost:5173/");
         assert_eq!(local.spans, vec![(0, 13, 35)]);
@@ -2298,7 +2454,10 @@ mod tests {
         s.shell_failure(&cwd, "Shell failed".into());
         assert!(s.term_error.is_none() && s.toast.is_some());
         assert_eq!(s.visible_shell().unwrap().id, id);
-        let missing = std::env::temp_dir().join(format!("missing-molly-terminal-{}", std::process::id())).to_string_lossy().into_owned();
+        let missing = std::env::temp_dir()
+            .join(format!("missing-molly-terminal-{}", std::process::id()))
+            .to_string_lossy()
+            .into_owned();
         s.projects.push(crate::state::Project { id: 1, name: "Missing".into(), path: missing.clone() });
         s.active_project = Some(1);
         assert!(!s.run_in_new_terminal("echo unexpected\r"));
@@ -2373,8 +2532,15 @@ mod tests {
         let mut s = crate::tests::hermetic();
         let f = fit();
         let script = r#"printf '\033[32mready\033[0m\n'; read line; echo "got $line"; exit 3"#;
-        let shell = Shell::spawn(9, "/", Some(("/bin/sh".into(), vec!["-c".into(), script.into()])), &f, false, s.jobs.sender())
-            .expect("a pty");
+        let shell = Shell::spawn(
+            9,
+            "/",
+            Some(("/bin/sh".into(), vec!["-c".into(), script.into()])),
+            &f,
+            false,
+            s.jobs.sender(),
+        )
+        .expect("a pty");
         let wait = |shell: &Shell, what: &str| {
             let deadline = Instant::now() + Duration::from_secs(10);
             while !shell.text().contains(what) {
@@ -2408,20 +2574,32 @@ set -m
 /bin/sh -c 'trap "" HUP TERM; printf "background:%s\n" "$$"; exec /bin/sleep 60' &
 /bin/sh -c 'trap "" HUP TERM; printf "foreground:%s\n" "$$"; exec /bin/sleep 60'
 "#;
-        s.shells.push(Shell::spawn(
-            9, cwd.to_str().unwrap(), Some(("/bin/bash".into(), vec!["-c".into(), script.into()])),
-            &fit(), false, s.jobs.sender(),
-        ).expect("a pty"));
+        s.shells.push(
+            Shell::spawn(
+                9,
+                cwd.to_str().unwrap(),
+                Some(("/bin/bash".into(), vec!["-c".into(), script.into()])),
+                &fit(),
+                false,
+                s.jobs.sender(),
+            )
+            .expect("a pty"),
+        );
 
         let deadline = Instant::now() + Duration::from_secs(5);
-        let pids: Vec<libc::pid_t> = ["shell:", "background:", "foreground:"].into_iter().map(|prefix| loop {
-            let text = s.shells[0].text();
-            if let Some(pid) = text.lines().find_map(|line| line.strip_prefix(prefix)?.trim().parse().ok()) {
-                break pid;
-            }
-            assert!(Instant::now() < deadline, "PTY job did not start: {prefix}: {text}");
-            std::thread::sleep(PTY_POLL);
-        }).collect();
+        let pids: Vec<libc::pid_t> = ["shell:", "background:", "foreground:"]
+            .into_iter()
+            .map(|prefix| {
+                loop {
+                    let text = s.shells[0].text();
+                    if let Some(pid) = text.lines().find_map(|line| line.strip_prefix(prefix)?.trim().parse().ok()) {
+                        break pid;
+                    }
+                    assert!(Instant::now() < deadline, "PTY job did not start: {prefix}: {text}");
+                    std::thread::sleep(PTY_POLL);
+                }
+            })
+            .collect();
         for &pid in &pids {
             // SAFETY: these queries only observe the three processes started by this test.
             assert_eq!(unsafe { libc::getsid(pid) }, pids[0]);
@@ -2430,7 +2608,10 @@ set -m
         let closing = Instant::now();
         s.close_terminal(9);
         assert!(s.shells.is_empty());
-        assert_eq!(s.terminal_stops[0].recv_timeout(Duration::from_secs(2)), Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
+        assert_eq!(
+            s.terminal_stops[0].recv_timeout(Duration::from_secs(2)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
         assert!(closing.elapsed() >= PTY_GRACE, "the shell and jobs should have survived the graceful signals");
 
         // SAFETY: the shell is Molly's child; waitpid must report that Alacritty already reaped it.
@@ -2439,7 +2620,8 @@ set -m
         let deadline = Instant::now() + Duration::from_secs(2);
         for pid in &pids[1..] {
             loop {
-                let out = crate::desktop::command("/bin/ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+                let out =
+                    crate::desktop::command("/bin/ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
                 let state = String::from_utf8_lossy(&out.stdout);
                 if state.trim().is_empty() || state.trim_start().starts_with('Z') {
                     break;

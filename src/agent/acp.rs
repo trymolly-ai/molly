@@ -17,8 +17,8 @@ use super::terminal::Terminals;
 use super::{AgentEvent, SpawnConfig, ToolPatch, TurnConfig, diff};
 use crate::state::Permission;
 use crate::thread::{
-    ApprovalOption, AuthMethod, Choice, Control, ControlKind, FieldKind, FileDiff, FormField, OptionKind, PlanEntry, PlanStatus, Prompt,
-    SlashCommand, TerminalLogin, ToolState, Usage,
+    ApprovalOption, AuthMethod, Choice, Control, ControlKind, FieldKind, FileDiff, FormField, OptionKind, PlanEntry,
+    PlanStatus, Prompt, SlashCommand, TerminalLogin, ToolState, Usage,
 };
 
 pub const PROTOCOL_VERSION: u64 = 1;
@@ -49,15 +49,25 @@ struct SeenWrite {
 /// whole file or only the lines that change; a change that doesn't fit the file as it is now
 /// leaves nothing certain, so it isn't one.
 fn seen_writes(call: &Value, cwd: &str) -> Vec<SeenWrite> {
-    call["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "diff").filter_map(|c| {
-        let path = callback_path(&Path::new(cwd).join(c["path"].as_str()?), true).ok()?;
-        let (old, new) = (c["oldText"].as_str().unwrap_or(""), c["newText"].as_str()?);
-        let now = text_at(&path)?;
-        let text = if now.trim_end() == old.trim_end() { new.to_owned() }
-            else if !old.is_empty() && now.matches(old).count() == 1 { now.replacen(old, new, 1) }
-            else { return None };
-        Some(SeenWrite { path, text })
-    }).collect()
+    call["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["type"] == "diff")
+        .filter_map(|c| {
+            let path = callback_path(&Path::new(cwd).join(c["path"].as_str()?), true).ok()?;
+            let (old, new) = (c["oldText"].as_str().unwrap_or(""), c["newText"].as_str()?);
+            let now = text_at(&path)?;
+            let text = if now.trim_end() == old.trim_end() {
+                new.to_owned()
+            } else if !old.is_empty() && now.matches(old).count() == 1 {
+                now.replacen(old, new, 1)
+            } else {
+                return None;
+            };
+            Some(SeenWrite { path, text })
+        })
+        .collect()
 }
 
 /// The text in a file, empty where there is none yet. `None` for what isn't a plain text file of a
@@ -72,8 +82,10 @@ fn text_at(path: &Path) -> Option<String> {
 
 fn callback_path(path: &Path, create: bool) -> std::io::Result<PathBuf> {
     match path.canonicalize() {
-        Err(err) if create && err.kind() == std::io::ErrorKind::NotFound
-            && path.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        Err(err)
+            if create
+                && err.kind() == std::io::ErrorKind::NotFound
+                && path.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
         {
             let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { return Err(err) };
             Ok(callback_path(parent, true)?.join(name))
@@ -119,10 +131,18 @@ enum Pending {
     Authenticate,
     /// The sign-in the agent already holds, before the first session.
     SavedSignIn,
-    Open { kind: &'static str },
+    Open {
+        kind: &'static str,
+    },
     Prompt,
-    SetConfig { model: Option<(String, String)>, turn_setting: bool },
-    SetModel { id: String, value: String },
+    SetConfig {
+        model: Option<(String, String)>,
+        turn_setting: bool,
+    },
+    SetModel {
+        id: String,
+        value: String,
+    },
     /// `session/close`: the chat's session is ending.
     Close,
     Other,
@@ -368,7 +388,8 @@ impl Acp {
         self.callback_full_access
             && (super::composer_drives_mode(self.provider)
                 || self.controls.iter().find(|c| c.kind == ControlKind::Mode).is_none_or(|mode| {
-                    Self::permission_mode(&mode.choices, Permission::FullAccess, false).is_none_or(|full| full == mode.current)
+                    Self::permission_mode(&mode.choices, Permission::FullAccess, false)
+                        .is_none_or(|full| full == mode.current)
                 }))
     }
 
@@ -387,7 +408,8 @@ impl Acp {
         if let Some(old) = self.auth_request.take() {
             Self::notify(io, "$/cancel_request", json!({ "requestId": old }));
         }
-        self.auth_request = Some(self.request(io, "authenticate", json!({ "methodId": method_id }), Pending::Authenticate));
+        self.auth_request =
+            Some(self.request(io, "authenticate", json!({ "methodId": method_id }), Pending::Authenticate));
     }
 
     /// The user gave up on the sign-in: the agent is asked to drop it, and if it hasn't within
@@ -437,8 +459,13 @@ impl Acp {
     }
 
     fn pump_prompt(&mut self, io: &Io) {
-        if self.phase != Phase::Ready || self.prompting || self.queue.is_empty()
-            || self.pending.values().any(|p| matches!(p, Pending::SetModel { .. } | Pending::SetConfig { turn_setting: true, .. }))
+        if self.phase != Phase::Ready
+            || self.prompting
+            || self.queue.is_empty()
+            || self
+                .pending
+                .values()
+                .any(|p| matches!(p, Pending::SetModel { .. } | Pending::SetConfig { turn_setting: true, .. }))
         {
             return;
         }
@@ -446,7 +473,9 @@ impl Acp {
             if let Some(c) = self.controls.iter().find(|c| c.id == id) {
                 let turn_setting = matches!(c.kind, ControlKind::Model | ControlKind::Effort);
                 self.set_control(io, &id, &value);
-                if turn_setting { return; }
+                if turn_setting {
+                    return;
+                }
             }
         }
         if let Some(prompt) = self.queue.pop_front() {
@@ -528,8 +557,12 @@ impl Acp {
                 self.request(io, "session/set_mode", json!({ "sessionId": sid, "modeId": value }), Pending::Other);
             }
             MODEL_ID => {
-                self.request(io, "session/set_model", json!({ "sessionId": sid, "modelId": value }),
-                    Pending::SetModel { id: id.to_owned(), value: value.to_owned() });
+                self.request(
+                    io,
+                    "session/set_model",
+                    json!({ "sessionId": sid, "modelId": value }),
+                    Pending::SetModel { id: id.to_owned(), value: value.to_owned() },
+                );
             }
             _ => {
                 let mut p = json!({ "sessionId": sid, "configId": id, "value": value });
@@ -546,9 +579,15 @@ impl Acp {
 
     /// The level this chat last had is the one it goes on with. Whether it had one.
     fn keep_saved_effort(&mut self) -> bool {
-        let saved = self.saved.iter().find(|c| c.kind == ControlKind::Effort && !c.current.is_empty()).map(|c| c.current.clone());
+        let saved = self
+            .saved
+            .iter()
+            .find(|c| c.kind == ControlKind::Effort && !c.current.is_empty())
+            .map(|c| c.current.clone());
         let had = saved.is_some();
-        if let Some(level) = saved { self.first.effort = level; }
+        if let Some(level) = saved {
+            self.first.effort = level;
+        }
         had
     }
 
@@ -579,22 +618,31 @@ impl Acp {
         self.apply_chat_model(io);
         for c in self.saved.clone() {
             // The level waits for the model, whose levels replace the ones on offer now.
-            if c.kind == ControlKind::Effort || c.kind == ControlKind::Model && t.model.is_some() { continue; }
+            if c.kind == ControlKind::Effort || c.kind == ControlKind::Model && t.model.is_some() {
+                continue;
+            }
             if !supported(&c, &self.controls) || self.controls.iter().any(|l| l.id == c.id && l.current == c.current) {
                 continue;
             }
             let (id, value) = (c.id.clone(), c.current.clone());
             self.set_control(io, &id, &value);
         }
-        if !self.effort_follows { self.apply_effort(io); }
+        if !self.effort_follows {
+            self.apply_effort(io);
+        }
         // The chat's menu shows the values the session now runs with, not the agent's defaults.
         self.emit_controls(io);
     }
 
     /// For an agent the composer's Chat/Plan toggle drives: its plan mode, or its first other one.
     pub fn plan_or_work(choices: &[Choice], plan: bool) -> Option<String> {
-        let planning = |ch: &&Choice| ["plan", "read-only", "readonly"].iter().any(|w| ch.value.to_lowercase().contains(w) || ch.name.to_lowercase().contains(w));
-        if plan { choices.iter().find(planning) } else { choices.iter().find(|ch| !planning(ch)) }.map(|ch| ch.value.clone())
+        let planning = |ch: &&Choice| {
+            ["plan", "read-only", "readonly"]
+                .iter()
+                .any(|w| ch.value.to_lowercase().contains(w) || ch.name.to_lowercase().contains(w))
+        };
+        if plan { choices.iter().find(planning) } else { choices.iter().find(|ch| !planning(ch)) }
+            .map(|ch| ch.value.clone())
     }
 
     /// Before a message, puts an agent the composer drives in Plan or out of it, as the toggle is.
@@ -607,30 +655,42 @@ impl Acp {
     }
 
     /// The agent's own mode for a composer permission (and Chat/Plan): the first choice whose
-/// value or name says it. `None` leaves the agent's mode as it was.
-pub fn permission_mode(choices: &[Choice], permission: Permission, plan: bool) -> Option<String> {
-    let want = |words: &[&str]| {
-        choices
-            .iter()
-            .find(|ch| words.iter().any(|w| ch.value.to_lowercase().contains(w) || ch.name.to_lowercase().contains(w)))
-            .map(|ch| ch.value.clone())
-    };
-    if plan {
-        return want(&["plan", "read-only", "readonly"]);
+    /// value or name says it. `None` leaves the agent's mode as it was.
+    pub fn permission_mode(choices: &[Choice], permission: Permission, plan: bool) -> Option<String> {
+        let want = |words: &[&str]| {
+            choices
+                .iter()
+                .find(|ch| {
+                    words.iter().any(|w| ch.value.to_lowercase().contains(w) || ch.name.to_lowercase().contains(w))
+                })
+                .map(|ch| ch.value.clone())
+        };
+        if plan {
+            return want(&["plan", "read-only", "readonly"]);
+        }
+        // Beside an Agent mode, Ask only answers questions: Agent is the one that asks before it acts.
+        if matches!(permission, Permission::Supervised | Permission::Auto)
+            && choices.iter().any(|ch| ch.value.eq_ignore_ascii_case("ask"))
+            && let Some(agent) = choices.iter().find(|ch| ch.value.eq_ignore_ascii_case("agent"))
+        {
+            return Some(agent.value.clone());
+        }
+        match permission {
+            Permission::Supervised | Permission::Auto => want(&["manual", "ask", "supervised", "default"]),
+            Permission::AcceptEdits => want(&["assisted", "accept", "auto-edit", "autoedit", "auto edit", "build"]),
+            Permission::FullAccess => want(&[
+                "allow all",
+                "allow-all",
+                "allowall",
+                "yolo",
+                "bypass",
+                "full access",
+                "full-access",
+                "auto",
+                "build",
+            ]),
+        }
     }
-    // Beside an Agent mode, Ask only answers questions: Agent is the one that asks before it acts.
-    if matches!(permission, Permission::Supervised | Permission::Auto)
-        && choices.iter().any(|ch| ch.value.eq_ignore_ascii_case("ask"))
-        && let Some(agent) = choices.iter().find(|ch| ch.value.eq_ignore_ascii_case("agent"))
-    {
-        return Some(agent.value.clone());
-    }
-    match permission {
-        Permission::Supervised | Permission::Auto => want(&["manual", "ask", "supervised", "default"]),
-        Permission::AcceptEdits => want(&["assisted", "accept", "auto-edit", "autoedit", "auto edit", "build"]),
-        Permission::FullAccess => want(&["allow all", "allow-all", "allowall", "yolo", "bypass", "full access", "full-access", "auto", "build"]),
-    }
-}
 
     /// Asks the agent to free the session (ACP `session/close`), then ends the connection.
     fn close_session(&mut self, io: &Io) {
@@ -646,7 +706,7 @@ pub fn permission_mode(choices: &[Choice], permission: Permission, plan: bool) -
         self.request(io, "session/close", json!({ "sessionId": sid }), Pending::Close);
     }
 
-fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
+    fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
         let what = self.pending.remove(&id).unwrap_or(Pending::Other);
         let err = v.get("error").filter(|e| !e.is_null());
         let message = err.map(|e| e["message"].as_str().unwrap_or("The agent didn’t say what went wrong.").to_owned());
@@ -672,7 +732,9 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
                 self.caps = result["agentCapabilities"].clone();
                 self.auth = auth_methods(&result["authMethods"]);
                 match saved_sign_in(self.provider, &result["authMethods"], self.key) {
-                    Some(params) if self.pending_auth.is_none() => { self.request(io, "authenticate", params, Pending::SavedSignIn); }
+                    Some(params) if self.pending_auth.is_none() => {
+                        self.request(io, "authenticate", params, Pending::SavedSignIn);
+                    }
                     _ => self.first_session(io),
                 }
             }
@@ -733,7 +795,9 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
                 } else {
                     // Picked while the agent wasn't running, so the session doesn't know yet.
                     let had = self.keep_saved_effort();
-                    if !self.apply_chat_model(io) && had { self.apply_effort(io); }
+                    if !self.apply_chat_model(io) && had {
+                        self.apply_effort(io);
+                    }
                 }
                 self.phase = Phase::Ready;
                 self.pump_prompt(io);
@@ -765,7 +829,9 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
                     // ACP has no limit field: only a message that clearly says so counts. OpenCode 2
                     // adds how long until it resets.
                     let wait = err.and_then(|e| e["data"]["retryAfterMs"].as_u64()).map(|ms| ms / 1000);
-                    io.emit(AgentEvent::Limit { resets_at: wait.map(|wait| (crate::clock::now().max(0) as u64).saturating_add(wait)) });
+                    io.emit(AgentEvent::Limit {
+                        resets_at: wait.map(|wait| (crate::clock::now().max(0) as u64).saturating_add(wait)),
+                    });
                     io.emit(AgentEvent::TurnDone { error: None, stopped: false });
                     self.next_or_idle(io);
                     return;
@@ -773,14 +839,15 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
                 let error = match (message, result["stopReason"].as_str()) {
                     (Some(m), _) => Some(m),
                     (None, Some("refusal")) => Some(format!("{} declined this request.", self.name())),
-                    (None, Some("max_tokens")) => Some("The reply reached the model’s length limit. Ask the agent to go on.".to_owned()),
-                    (None, Some("max_turn_requests")) => Some("The agent reached its limit for one turn. Ask it to go on.".to_owned()),
+                    (None, Some("max_tokens")) => {
+                        Some("The reply reached the model’s length limit. Ask the agent to go on.".to_owned())
+                    }
+                    (None, Some("max_turn_requests")) => {
+                        Some("The agent reached its limit for one turn. Ask it to go on.".to_owned())
+                    }
                     _ => None,
                 };
-                io.emit(AgentEvent::TurnDone {
-                    error: if stopped { None } else { error },
-                    stopped,
-                });
+                io.emit(AgentEvent::TurnDone { error: if stopped { None } else { error }, stopped });
                 self.next_or_idle(io);
             }
             Pending::Close => {
@@ -842,7 +909,9 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
     /// Whether the person just allowed this very write when the agent asked for it, so Molly's own
     /// guard needn't ask again. Each yes counts for one write of what it showed.
     fn already_allowed(&mut self, method: &str, path: &Path, params: &Value) -> bool {
-        if method != "fs/write_text_file" { return false; }
+        if method != "fs/write_text_file" {
+            return false;
+        }
         let text = params["content"].as_str().unwrap_or("");
         let found = self.may_write.iter().position(|w| w.path == path && w.text.trim_end() == text.trim_end());
         found.map(|at| self.may_write.swap_remove(at)).is_some()
@@ -860,9 +929,11 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
 
     fn owns_callback(&self, p: &Value) -> bool {
         let session = p["sessionId"].as_str();
-        session.is_some() && (session == self.session.as_deref()
-            || self.phase == Phase::Opening && session == self.resume.as_deref()
-                && self.pending.values().any(|p| matches!(p, Pending::Open { kind: "load" | "resume" })))
+        session.is_some()
+            && (session == self.session.as_deref()
+                || self.phase == Phase::Opening
+                    && session == self.resume.as_deref()
+                    && self.pending.values().any(|p| matches!(p, Pending::Open { kind: "load" | "resume" })))
     }
 
     fn on_request(&mut self, id: &Value, method: &str, p: &Value, io: &Io) {
@@ -912,8 +983,14 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
                 detail: if field == "cwd" {
                     let args = params["args"].as_array().into_iter().flatten().filter_map(Value::as_str);
                     std::iter::once(params["command"].as_str().unwrap_or("")).chain(args).collect::<Vec<_>>().join(" ")
-                } else { String::new() },
-                diffs: if method == "fs/write_text_file" { written(path_text, params["content"].as_str().unwrap_or("")) } else { Vec::new() },
+                } else {
+                    String::new()
+                },
+                diffs: if method == "fs/write_text_file" {
+                    written(path_text, params["content"].as_str().unwrap_or(""))
+                } else {
+                    Vec::new()
+                },
                 options: vec![
                     ApprovalOption::new("allow", "", OptionKind::AllowOnce),
                     ApprovalOption::new("deny", "", OptionKind::RejectOnce),
@@ -954,7 +1031,8 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
                             "reject_always" => OptionKind::RejectAlways,
                             _ => OptionKind::RejectOnce,
                         };
-                        let mut option = ApprovalOption::new(o["optionId"].as_str()?, o["name"].as_str().unwrap_or(""), kind);
+                        let mut option =
+                            ApprovalOption::new(o["optionId"].as_str()?, o["name"].as_str().unwrap_or(""), kind);
                         if kind == OptionKind::AllowAlways && self.provider == "opencode" {
                             option.rule = Some(opencode_rule(&tool, call));
                         }
@@ -963,7 +1041,9 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
                     .collect();
                 if self.waives_approval() {
                     // Once, not always: the agent would keep a rule after Full access is turned off.
-                    if let Some(opt) = options.iter().find(|o| o.kind == OptionKind::AllowOnce)
+                    if let Some(opt) = options
+                        .iter()
+                        .find(|o| o.kind == OptionKind::AllowOnce)
                         .or_else(|| options.iter().find(|o| o.kind == OptionKind::AllowAlways))
                     {
                         Self::reply(io, id, json!({ "outcome": { "outcome": "selected", "optionId": opt.id } }));
@@ -972,10 +1052,13 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
                 }
                 let mut detail = if tool == "Folder" { wanted(call) } else { raw_detail(call) };
                 // Agents often send the arguments only with the call itself.
-                if tool != "Folder" && detail.is_empty() && changes.is_empty()
-                    && let Some(input) = call["toolCallId"].as_str().and_then(|id| self.inputs.get(id)) {
-                        detail = raw_detail(&json!({ "rawInput": input }));
-                    }
+                if tool != "Folder"
+                    && detail.is_empty()
+                    && changes.is_empty()
+                    && let Some(input) = call["toolCallId"].as_str().and_then(|id| self.inputs.get(id))
+                {
+                    detail = raw_detail(&json!({ "rawInput": input }));
+                }
                 let writes = seen_writes(call, &self.cwd);
                 if !writes.is_empty() {
                     let allows = options.iter().filter(|o| o.kind.allows()).map(|o| o.id.clone()).collect();
@@ -1021,12 +1104,10 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
                     Err(e) => Self::reply_error(io, id, -32603, &format!("Couldn't write {path}: {e}")),
                 }
             }
-            "terminal/create" => {
-                match self.terminals.create(p, &self.cwd, self.path_env.as_deref(), io.inbox()) {
-                    Ok(tid) => Self::reply(io, id, json!({ "terminalId": tid })),
-                    Err(e) => Self::reply_error(io, id, -32603, &e),
-                }
-            }
+            "terminal/create" => match self.terminals.create(p, &self.cwd, self.path_env.as_deref(), io.inbox()) {
+                Ok(tid) => Self::reply(io, id, json!({ "terminalId": tid })),
+                Err(e) => Self::reply_error(io, id, -32603, &e),
+            },
             "terminal/output" => match self.terminals.output(p["terminalId"].as_str().unwrap_or("")) {
                 Some(out) => Self::reply(io, id, out),
                 None => Self::reply_error(io, id, -32002, "No such terminal."),
@@ -1068,11 +1149,17 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
                     request_id: key.clone(),
                     source: self.name().to_owned(),
                     // Over its questions OpenCode only says "Questions".
-                    message: if asked.is_some() { String::new() } else { p["message"].as_str().unwrap_or("").to_owned() },
+                    message: if asked.is_some() {
+                        String::new()
+                    } else {
+                        p["message"].as_str().unwrap_or("").to_owned()
+                    },
                     fields: asked.clone().unwrap_or(fields),
                     url,
                 });
-                if let Some(asked) = asked { self.asking.insert(key.clone(), asked); }
+                if let Some(asked) = asked {
+                    self.asking.insert(key.clone(), asked);
+                }
                 self.forms.insert(key, (id.clone(), p["elicitationId"].as_str().map(str::to_owned)));
             }
             _ => Self::reply_error(io, id, -32601, &format!("Molly doesn't support {method}.")),
@@ -1085,10 +1172,7 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
             return;
         };
         if let Some((text, _)) = self.terminals.text(terminal_id) {
-            io.emit(AgentEvent::Tool(ToolPatch {
-                output: Some(text),
-                ..ToolPatch::id(tool.clone())
-            }));
+            io.emit(AgentEvent::Tool(ToolPatch { output: Some(text), ..ToolPatch::id(tool.clone()) }));
         }
     }
 
@@ -1131,9 +1215,13 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
             io.emit(AgentEvent::Plan(entries));
             return;
         }
-        if call["title"] == "todowrite" && call["status"] != "failed" { return; }
+        if call["title"] == "todowrite" && call["status"] != "failed" {
+            return;
+        }
         // Its questions are asked on the chat box, and stay in the conversation with their answers.
-        if self.calls.get(&id).is_some_and(|(name, _)| name == "question") { return; }
+        if self.calls.get(&id).is_some_and(|(name, _)| name == "question") {
+            return;
+        }
         if self.provider == "opencode" && call["title"] == "question" {
             self.calls.insert(id, ("question".into(), String::new()));
             // It can take a while to write them: what it said before is over, and it's at work.
@@ -1189,10 +1277,12 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
         if patch.state == Some(ToolState::Done) && patch.diffs.is_empty() {
             patch.diffs.extend(new_file(call, &self.cwd));
         }
-        if patch.output.is_none() && patch.state.is_some()
-            && let Some(raw) = raw_output(&call["rawOutput"]) {
-                patch.output = Some(raw);
-            }
+        if patch.output.is_none()
+            && patch.state.is_some()
+            && let Some(raw) = raw_output(&call["rawOutput"])
+        {
+            patch.output = Some(raw);
+        }
         io.emit(AgentEvent::Tool(patch));
     }
 
@@ -1203,12 +1293,15 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
             Some("failed" | "cancelled") => {
                 io.emit(AgentEvent::Status(None));
                 let error = &update["error"];
-                let cancelled = update["status"] == "cancelled" || matches!(error["type"].as_str(), Some("aborted" | "compaction.interrupted"));
+                let cancelled = update["status"] == "cancelled"
+                    || matches!(error["type"].as_str(), Some("aborted" | "compaction.interrupted"));
                 let text = if cancelled {
                     "Compacting was canceled.".to_owned()
                 } else {
-                    error.as_str().or_else(|| error["message"].as_str()).filter(|m| !m.trim().is_empty())
-                        .map_or_else(|| "Couldn’t compact the conversation.".to_owned(), |m| format!("Couldn’t compact the conversation: {m}"))
+                    error.as_str().or_else(|| error["message"].as_str()).filter(|m| !m.trim().is_empty()).map_or_else(
+                        || "Couldn’t compact the conversation.".to_owned(),
+                        |m| format!("Couldn’t compact the conversation: {m}"),
+                    )
                 };
                 io.emit(AgentEvent::Notice { text, error: !cancelled });
             }
@@ -1221,9 +1314,13 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
         let live = !self.replaying;
         // One message can follow another with nothing between them, such as when the connection
         // dropped and the agent carries on from half an answer.
-        if live && matches!(kind, "agent_message_chunk" | "agent_thought_chunk")
+        if live
+            && matches!(kind, "agent_message_chunk" | "agent_thought_chunk")
             && let Some(id) = u["messageId"].as_str().filter(|id| self.message.as_deref() != Some(id))
-                && self.message.replace(id.to_owned()).is_some() { io.emit(AgentEvent::Text(String::new())); }
+            && self.message.replace(id.to_owned()).is_some()
+        {
+            io.emit(AgentEvent::Text(String::new()));
+        }
         match kind {
             "agent_message_chunk" if live => {
                 if let Some(t) = block_text(&u["content"]) {
@@ -1249,10 +1346,9 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
             "plan_removed" if live => io.emit(AgentEvent::Plan(Vec::new())),
             "available_commands_update" => io.emit(AgentEvent::Commands(slash_commands(&u["availableCommands"]))),
             "current_mode_update" => {
-                if let (Some(c), Some(m)) = (
-                    self.controls.iter_mut().find(|c| c.id == MODE_ID),
-                    u["currentModeId"].as_str(),
-                ) {
+                if let (Some(c), Some(m)) =
+                    (self.controls.iter_mut().find(|c| c.id == MODE_ID), u["currentModeId"].as_str())
+                {
                     c.current = m.to_owned();
                     self.emit_controls(io);
                 }
@@ -1289,10 +1385,7 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
                     // A passing "retrying" notice shows beside the working indicator instead.
                     io.emit(AgentEvent::Status(Some(format!("{}: {}", self.name(), text.trim_end_matches('.')))));
                 } else if !text.is_empty() {
-                    io.emit(AgentEvent::Notice {
-                        text,
-                        error: u["severity"] == "error",
-                    });
+                    io.emit(AgentEvent::Notice { text, error: u["severity"] == "error" });
                 }
             }
             _ => {}
@@ -1371,7 +1464,8 @@ impl Driver for Acp {
             }
             Cmd::Answer { request_id, option_id } => {
                 if let Some(call) = self.callbacks.remove(&request_id) {
-                    if option_id == "allow" && self.owns_callback(&call.params)
+                    if option_id == "allow"
+                        && self.owns_callback(&call.params)
                         && callback_path(&call.path, call.method == "fs/write_text_file").is_ok_and(|p| p == call.path)
                     {
                         self.serve_request(&call.id, &call.method, &call.params, io);
@@ -1380,7 +1474,10 @@ impl Driver for Acp {
                     }
                 } else if let Some(rid) = self.permissions.remove(&request_id) {
                     if let Some((allows, writes)) = self.would_write.remove(&request_id)
-                        && allows.contains(&option_id) { self.may_write.extend(writes); }
+                        && allows.contains(&option_id)
+                    {
+                        self.may_write.extend(writes);
+                    }
                     Self::reply(io, &rid, json!({ "outcome": { "outcome": "selected", "optionId": option_id } }));
                 }
             }
@@ -1395,11 +1492,17 @@ impl Driver for Acp {
                 if self.controls.iter().any(|c| c.id == id && c.kind == ControlKind::Effort) {
                     self.first.effort = value.clone();
                     // The model on its way takes this level when it's there.
-                    if self.effort_follows { return; }
+                    if self.effort_follows {
+                        return;
+                    }
                 }
-                if self.phase != Phase::Ready || self.prompting && self.controls.iter().any(|c| {
-                    c.id == id && matches!(c.kind, ControlKind::Model | ControlKind::Effort)
-                }) {
+                if self.phase != Phase::Ready
+                    || self.prompting
+                        && self
+                            .controls
+                            .iter()
+                            .any(|c| c.id == id && matches!(c.kind, ControlKind::Model | ControlKind::Effort))
+                {
                     self.next_controls.push_back((id, value));
                     self.pump_prompt(io);
                 } else {
@@ -1434,7 +1537,9 @@ impl Driver for Acp {
                 if std::mem::take(&mut self.login_waiting) {
                     io.emit(AgentEvent::SignInEnded {
                         error: Some(match code {
-                            Some(c) => format!("Signing in to {} in Terminal didn't finish (exit code {c}).", self.name()),
+                            Some(c) => {
+                                format!("Signing in to {} in Terminal didn't finish (exit code {c}).", self.name())
+                            }
                             None => format!("Signing in to {} in Terminal didn't finish.", self.name()),
                         }),
                     });
@@ -1499,7 +1604,8 @@ impl Driver for Acp {
                     Self::reply_error(io, rid, -32800, "Request cancelled");
                     io.emit(AgentEvent::ApprovalGone { request_id: key });
                 }
-                let gone: Vec<String> = self.forms.iter().filter(|(_, (id, _))| id == rid).map(|(k, _)| k.clone()).collect();
+                let gone: Vec<String> =
+                    self.forms.iter().filter(|(_, (id, _))| id == rid).map(|(k, _)| k.clone()).collect();
                 for key in gone {
                     self.forms.remove(&key);
                     self.asking.remove(&key);
@@ -1510,8 +1616,12 @@ impl Driver for Acp {
             (None, Some("elicitation/complete")) => {
                 // A page form finished: retire its card if the user never opened it from Molly.
                 let done = v["params"]["elicitationId"].as_str().unwrap_or("");
-                let gone: Vec<String> =
-                    self.forms.iter().filter(|(_, (_, e))| e.as_deref() == Some(done)).map(|(k, _)| k.clone()).collect();
+                let gone: Vec<String> = self
+                    .forms
+                    .iter()
+                    .filter(|(_, (_, e))| e.as_deref() == Some(done))
+                    .map(|(k, _)| k.clone())
+                    .collect();
                 for key in gone {
                     if let Some((rid, _)) = self.forms.remove(&key) {
                         Self::reply(io, &rid, json!({ "action": "accept" }));
@@ -1599,7 +1709,9 @@ fn describe(call: &Value, cwd: &str) -> (String, String) {
     // A one-word title is the tool's name or a bare path (OpenCode's `read`, or the path with its
     // leading slash cut): the file it touches reads better. A shell's one word is its command.
     // While an agent still writes what a tool gets, its title can only be the tool's name: "write".
-    let unsaid = name != "Tool" && location.is_none() && call["rawInput"].as_object().is_some_and(serde_json::Map::is_empty)
+    let unsaid = name != "Tool"
+        && location.is_none()
+        && call["rawInput"].as_object().is_some_and(serde_json::Map::is_empty)
         && title.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'));
     let summary = match location {
         _ if unsaid => String::new(),
@@ -1615,8 +1727,11 @@ fn describe(call: &Value, cwd: &str) -> (String, String) {
 fn scripted(call: &Value) -> Option<String> {
     let tools: Vec<(&str, &str)> = match call["rawOutput"]["metadata"]["toolCalls"].as_array() {
         // A tool that failed says what the script was about only when the script failed with it.
-        Some(ran) => ran.iter().filter(|t| t["status"] != "error" || script_failed(call))
-            .filter_map(|t| t["tool"].as_str()?.split_once('.')).collect(),
+        Some(ran) => ran
+            .iter()
+            .filter(|t| t["status"] != "error" || script_failed(call))
+            .filter_map(|t| t["tool"].as_str()?.split_once('.'))
+            .collect(),
         None => tools_in(call["rawInput"]["code"].as_str()?),
     };
     crate::trail::ours::news(&tools).map(|(server, tool)| format!("{server} · {tool}"))
@@ -1630,7 +1745,9 @@ fn script_failed(call: &Value) -> bool {
 
 /// The outside tools some code calls, in order: `tools.docs.search(…)`, `tools["my-docs"].search(…)`.
 fn tools_in(code: &str) -> Vec<(&str, &str)> {
-    fn in_name(c: char) -> bool { c.is_alphanumeric() || matches!(c, '_' | '$') }
+    fn in_name(c: char) -> bool {
+        c.is_alphanumeric() || matches!(c, '_' | '$')
+    }
     // The name after an object, and the code after that.
     fn member(code: &str) -> Option<(&str, &str)> {
         let code = code.trim_start();
@@ -1679,8 +1796,13 @@ fn wanted(call: &Value) -> String {
 fn opencode_rule(tool: &str, call: &Value) -> String {
     let what = match tool {
         "Folder" => "anything there, for chats in this folder",
-        "Shell" if crate::trail::chained(call["rawInput"]["command"].as_str().or(call["title"].as_str()).unwrap_or_default()) =>
-            "commands that start like any part of this one, in this folder",
+        "Shell"
+            if crate::trail::chained(
+                call["rawInput"]["command"].as_str().or(call["title"].as_str()).unwrap_or_default(),
+            ) =>
+        {
+            "commands that start like any part of this one, in this folder"
+        }
         "Shell" => "commands that start like this one, in this folder",
         "Edit" | "Delete" | "Move" => "every file change, in this folder",
         "Read" => "every file it reads, in this folder",
@@ -1707,7 +1829,8 @@ fn raw_detail(call: &Value) -> String {
     if !arguments.is_empty() {
         return arguments;
     }
-    let places: Vec<&str> = call["locations"].as_array().into_iter().flatten().filter_map(|l| l["path"].as_str()).collect();
+    let places: Vec<&str> =
+        call["locations"].as_array().into_iter().flatten().filter_map(|l| l["path"].as_str()).collect();
     if places.len() > 1 { places.join("\n") } else { String::new() }
 }
 
@@ -1727,7 +1850,11 @@ fn raw_output(raw: &Value) -> Option<String> {
 /// What writing `content` to `path` changes: nothing when it's there already, or when what's there
 /// can't be shown and would look new.
 fn written(path: &str, content: &str) -> Vec<FileDiff> {
-    text_at(Path::new(path)).filter(|old| old != content).map(|old| diff::file_diff(path, &old, content)).into_iter().collect()
+    text_at(Path::new(path))
+        .filter(|old| old != content)
+        .map(|old| diff::file_diff(path, &old, content))
+        .into_iter()
+        .collect()
 }
 
 fn diffs(call: &Value, cwd: &str) -> Vec<FileDiff> {
@@ -1747,7 +1874,9 @@ fn diffs(call: &Value, cwd: &str) -> Vec<FileDiff> {
 /// when it was, what changed is unknown.
 fn new_file(call: &Value, cwd: &str) -> Option<FileDiff> {
     let (input, about) = (&call["rawInput"], &call["rawOutput"]["metadata"]);
-    if about["exists"] != false { return None; }
+    if about["exists"] != false {
+        return None;
+    }
     let path = about["filepath"].as_str().or_else(|| input["filePath"].as_str())?;
     Some(diff::file_diff(&super::relative(path, cwd), "", input["content"].as_str()?))
 }
@@ -1757,11 +1886,8 @@ fn new_file(call: &Value, cwd: &str) -> Option<FileDiff> {
 fn markdown_plan(md: &str) -> Vec<PlanEntry> {
     let item = |line: &str| -> Option<PlanEntry> {
         let l = line.trim_start();
-        let rest = l
-            .strip_prefix("- ")
-            .or_else(|| l.strip_prefix("* "))
-            .or_else(|| l.strip_prefix("+ "))
-            .or_else(|| {
+        let rest =
+            l.strip_prefix("- ").or_else(|| l.strip_prefix("* ")).or_else(|| l.strip_prefix("+ ")).or_else(|| {
                 let digits = l.find(|c: char| !c.is_ascii_digit()).filter(|&d| d > 0)?;
                 l[digits..].strip_prefix(". ").or_else(|| l[digits..].strip_prefix(") "))
             })?;
@@ -1790,17 +1916,28 @@ fn markdown_plan(md: &str) -> Vec<PlanEntry> {
 /// either, as it is for Claude Code and Codex.
 fn questions(fields: &[FormField]) -> Option<Vec<FormField>> {
     let own = |f: &FormField| f.key.strip_suffix(OWN).map(str::to_owned);
-    let asked: Vec<_> = fields.iter().filter(|f| own(f).is_none()).map(|f| {
-        let empty = match &f.kind { FieldKind::Choice { options } | FieldKind::Multi { options, .. } => options.is_empty(), _ => return None };
-        Some(FormField {
-            title: if f.description.trim().is_empty() { f.title.clone() } else { f.description.clone() },
-            description: String::new(),
-            kind: if empty { FieldKind::Text { format: None, min_len: None, max_len: None } } else { f.kind.clone() },
-            required: true,
-            open: true,
-            ..f.clone()
+    let asked: Vec<_> = fields
+        .iter()
+        .filter(|f| own(f).is_none())
+        .map(|f| {
+            let empty = match &f.kind {
+                FieldKind::Choice { options } | FieldKind::Multi { options, .. } => options.is_empty(),
+                _ => return None,
+            };
+            Some(FormField {
+                title: if f.description.trim().is_empty() { f.title.clone() } else { f.description.clone() },
+                description: String::new(),
+                kind: if empty {
+                    FieldKind::Text { format: None, min_len: None, max_len: None }
+                } else {
+                    f.kind.clone()
+                },
+                required: true,
+                open: true,
+                ..f.clone()
+            })
         })
-    }).collect::<Option<_>>()?;
+        .collect::<Option<_>>()?;
     let paired = asked.iter().map(|f| Some(f.key.clone())).eq(fields.iter().map(own).filter(Option::is_some));
     (paired && !asked.is_empty()).then_some(asked)
 }
@@ -1813,20 +1950,33 @@ const OWN: &str = "_custom";
 fn answered(asked: &[FormField], reply: &Value) -> Value {
     let mut content = serde_json::Map::new();
     for f in asked {
-        let options = if let FieldKind::Choice { options } | FieldKind::Multi { options, .. } = &f.kind { options.as_slice() } else { &[] };
+        let options = if let FieldKind::Choice { options } | FieldKind::Multi { options, .. } = &f.kind {
+            options.as_slice()
+        } else {
+            &[]
+        };
         let answer = &reply["content"][&f.key];
-        let said: Vec<&str> = answer.as_array().map_or_else(|| answer.as_str().into_iter().collect(), |l| l.iter().filter_map(Value::as_str).collect());
+        let said: Vec<&str> = answer
+            .as_array()
+            .map_or_else(|| answer.as_str().into_iter().collect(), |l| l.iter().filter_map(Value::as_str).collect());
         let (picked, own): (Vec<_>, Vec<_>) = said.into_iter().partition(|a| options.iter().any(|o| o.value == *a));
-        if !own.is_empty() { content.insert(format!("{}{OWN}", f.key), own.join(", ").into()); }
-        if !picked.is_empty() { content.insert(f.key.clone(), if answer.is_array() { json!(picked) } else { picked[0].into() }); }
+        if !own.is_empty() {
+            content.insert(format!("{}{OWN}", f.key), own.join(", ").into());
+        }
+        if !picked.is_empty() {
+            content.insert(f.key.clone(), if answer.is_array() { json!(picked) } else { picked[0].into() });
+        }
     }
     json!({ "action": "accept", "content": content })
 }
 
 /// The plan in a call of OpenCode's `todowrite`, by its shape: its title only counts what is left.
 fn plan_kept(call: &Value) -> Option<Vec<PlanEntry>> {
-    [&call["rawInput"]["todos"], &call["rawOutput"]["metadata"]["todos"]].into_iter()
-        .find(|list| list.as_array().is_some_and(|l| l.iter().all(|e| e["content"].is_string() && e["status"].is_string())))
+    [&call["rawInput"]["todos"], &call["rawOutput"]["metadata"]["todos"]]
+        .into_iter()
+        .find(|list| {
+            list.as_array().is_some_and(|l| l.iter().all(|e| e["content"].is_string() && e["status"].is_string()))
+        })
         .map(plan_entries)
 }
 
@@ -1887,11 +2037,13 @@ fn auth_methods(list: &Value) -> Vec<AuthMethod> {
             let legacy = &m["_meta"]["terminal-auth"];
             let terminal = if m["type"] == "terminal" {
                 Some(TerminalLogin { command: None, args: strings(&m["args"]), env: env(&m["env"]) })
-            } else { legacy["command"].as_str().filter(|c| !c.is_empty()).map(|command| TerminalLogin {
+            } else {
+                legacy["command"].as_str().filter(|c| !c.is_empty()).map(|command| TerminalLogin {
                     command: Some(command.to_owned()),
                     args: strings(&legacy["args"]),
                     env: env(&legacy["env"]),
-                }) };
+                })
+            };
             // Methods of a type Molly doesn't know can't be offered.
             if !(m["type"].is_null() || m["type"] == "agent" || terminal.is_some()) {
                 return None;
@@ -1962,7 +2114,9 @@ pub(super) fn controls(result: &Value) -> Vec<Control> {
 /// offers a model by the spaced form (`models::display_parts`).
 fn model_name(value: &str, name: &str) -> String {
     match name.split_once('/') {
-        Some((source, model)) if value.contains('/') && ![source, model].iter().any(|part| part.trim().is_empty()) => format!("{} / {}", source.trim(), model.trim()),
+        Some((source, model)) if value.contains('/') && ![source, model].iter().any(|part| part.trim().is_empty()) => {
+            format!("{} / {}", source.trim(), model.trim())
+        }
         _ => name.to_owned(),
     }
 }
@@ -1982,11 +2136,7 @@ pub(super) fn config_controls(list: &Value) -> Vec<Control> {
             let name = o["name"].as_str().unwrap_or(&id).to_owned();
             if o["type"] == "boolean" {
                 let on = o["currentValue"].as_bool().unwrap_or(false);
-                let choice = |v: &str, n: &str| Choice {
-                    value: v.into(),
-                    name: n.into(),
-                    description: String::new(),
-                };
+                let choice = |v: &str, n: &str| Choice { value: v.into(), name: n.into(), description: String::new() };
                 return Some(Control {
                     id,
                     name,
@@ -2031,15 +2181,33 @@ pub fn prompt_limit(err: Option<&Value>) -> bool {
 #[cfg(test)]
 mod describe_tests {
     use super::*;
-    use crate::{agent::{AgentMsg, Session}, state::Molly, thread::{Item, Thread}};
+    use crate::{
+        agent::{AgentMsg, Session},
+        state::Molly,
+        thread::{Item, Thread},
+    };
 
     #[test]
     fn a_new_message_never_runs_into_the_one_before() {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Acp::new("opencode", &cfg, None, 0);
         let (io, events) = Io::for_test();
         driver.replaying = false;
-        for (kind, id, text) in [("thought", "a", "Hm"), ("message", "a", "Half an "), ("message", "a", "answer"), ("thought", "b", "Again"), ("message", "b", "A whole one")] {
+        for (kind, id, text) in [
+            ("thought", "a", "Hm"),
+            ("message", "a", "Half an "),
+            ("message", "a", "answer"),
+            ("thought", "b", "Again"),
+            ("message", "b", "A whole one"),
+        ] {
             driver.on_update(&json!({"sessionUpdate":format!("agent_{kind}_chunk"),"messageId":id,"content":{"type":"text","text":text}}), &io);
         }
         let mut s = Molly::default();
@@ -2047,16 +2215,33 @@ mod describe_tests {
         t.provider = "opencode".into();
         s.threads = vec![t];
         s.agents.sessions.insert(1, Session::new("opencode"));
-        for msg in events.try_iter() { s.agents.tx.send(AgentMsg { thread_id: 1, generation: 0, event: msg.event }).unwrap(); }
+        for msg in events.try_iter() {
+            s.agents.tx.send(AgentMsg { thread_id: 1, generation: 0, event: msg.event }).unwrap();
+        }
         s.drain_agent_events();
         s.threads[0].flush_streams();
-        let said: Vec<_> = s.threads[0].items.iter().map(|i| match i { Item::Assistant { text } | Item::Thought { text } => text.as_str(), _ => "" }).collect();
+        let said: Vec<_> = s.threads[0]
+            .items
+            .iter()
+            .map(|i| match i {
+                Item::Assistant { text } | Item::Thought { text } => text.as_str(),
+                _ => "",
+            })
+            .collect();
         assert_eq!(said, ["Hm", "Half an answer", "Again", "A whole one"]);
     }
 
     #[test]
     fn compaction_feedback_is_live_only_and_distinguishes_failure_from_cancellation() {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Acp::new("opencode", &cfg, None, 0);
         let (io, events) = Io::for_test();
         driver.replaying = true;
@@ -2065,20 +2250,31 @@ mod describe_tests {
         driver.on_update(&json!({"sessionUpdate":"compaction_update","status":"in_progress"}), &io);
         driver.on_update(&json!({"sessionUpdate":"session_info_update","_meta":{"opencode/compaction":{"status":"failed","error":{"message":"offline"}}}}), &io);
         driver.on_update(&json!({"sessionUpdate":"compaction_update","status":"cancelled"}), &io);
-        assert_eq!(events.try_iter().map(|m| m.event).collect::<Vec<_>>(), vec![
-            AgentEvent::Status(Some("Compacting conversation".into())),
-            AgentEvent::Status(None),
-            AgentEvent::Notice { text: "Couldn’t compact the conversation: offline".into(), error: true },
-            AgentEvent::Status(None),
-            AgentEvent::Notice { text: "Compacting was canceled.".into(), error: false },
-        ]);
+        assert_eq!(
+            events.try_iter().map(|m| m.event).collect::<Vec<_>>(),
+            vec![
+                AgentEvent::Status(Some("Compacting conversation".into())),
+                AgentEvent::Status(None),
+                AgentEvent::Notice { text: "Couldn’t compact the conversation: offline".into(), error: true },
+                AgentEvent::Status(None),
+                AgentEvent::Notice { text: "Compacting was canceled.".into(), error: false },
+            ]
+        );
     }
 
     #[test]
     fn a_new_session_without_an_id_does_not_use_the_old_session() {
         for resume in [None, Some("old-session".into())] {
             let saved = resume.is_some();
-            let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+            let cfg = SpawnConfig {
+                turn: TurnConfig::default(),
+                cwd: String::new(),
+                resume,
+                copy: false,
+                mcp: Vec::new(),
+                codex: Default::default(),
+                saved_controls: Vec::new(),
+            };
             let mut driver = Acp::new("opencode", &cfg, None, 0);
             let (mut io, events) = Io::for_test();
             driver.start(&mut io);
@@ -2088,7 +2284,10 @@ mod describe_tests {
             let events: Vec<_> = events.try_iter().map(|m| m.event).collect();
             // An agent that can't open a saved session starts again with what was said, not without it.
             if saved {
-                assert!(matches!(events.as_slice(), [.., AgentEvent::ResumeLost { prompts }] if prompts.len() == 1), "{events:?}");
+                assert!(
+                    matches!(events.as_slice(), [.., AgentEvent::ResumeLost { prompts }] if prompts.len() == 1),
+                    "{events:?}"
+                );
                 continue;
             }
             assert!(events.iter().any(|e| matches!(e, AgentEvent::TurnDone { error: Some(why), stopped: false } if why.contains("didn’t open a conversation"))), "{events:?}");
@@ -2107,7 +2306,9 @@ mod describe_tests {
         assert_eq!(super::describe(&titled, "/repo"), ("Edit".into(), "Edit a.rs".into()));
         // OpenCode names the tool before the agent has written what goes in it, and that can take a
         // while for a whole page: it's "Editing a file", not "Editing write".
-        for (kind, tool, name) in [("edit", "write", "Edit"), ("edit", "apply_patch", "Edit"), ("execute", "bash", "Shell")] {
+        for (kind, tool, name) in
+            [("edit", "write", "Edit"), ("edit", "apply_patch", "Edit"), ("execute", "bash", "Shell")]
+        {
             let begun = json!({ "title": tool, "kind": kind, "status": "pending", "locations": [], "rawInput": {} });
             assert_eq!(super::describe(&begun, "/repo"), (name.into(), String::new()));
         }
@@ -2115,7 +2316,15 @@ mod describe_tests {
 
     #[test]
     fn a_script_is_known_by_the_tools_it_calls() {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Acp::new("opencode", &cfg, None, 0);
         let (io, events) = Io::for_test();
         // As OpenCode 2.6.7 sends them: the call, its code, and how it went.
@@ -2124,26 +2333,43 @@ mod describe_tests {
                 json!({"sessionUpdate": "tool_call", "toolCallId": id, "name": "execute", "title": "execute", "kind": "other", "status": "pending", "locations": [], "rawInput": {}}),
                 json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "in_progress", "kind": "other", "title": "execute", "locations": [], "rawInput": {"code": code}}),
                 json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed", "locations": [], "content": [], "rawOutput": {"metadata": ran}}),
-            ] { driver.on_update(&update, &io); }
-            events.try_iter().map(|m| match m.event {
-                AgentEvent::Tool(p) => (p.name.unwrap_or_default(), p.state),
-                other => panic!("{other:?}"),
-            }).collect::<Vec<_>>()
+            ] {
+                driver.on_update(&update, &io);
+            }
+            events
+                .try_iter()
+                .map(|m| match m.event {
+                    AgentEvent::Tool(p) => (p.name.unwrap_or_default(), p.state),
+                    other => panic!("{other:?}"),
+                })
+                .collect::<Vec<_>>()
         };
         let ran = |tools: &[(&str, &str)]| json!({"toolCalls": tools.iter().map(|(tool, status)| json!({"tool": tool, "status": status})).collect::<Vec<_>>(), "truncated": false});
-        let said = |names: [&str; 3], state| names.into_iter().zip([None, None, Some(state)]).map(|(n, s)| (n.to_owned(), s)).collect::<Vec<_>>();
+        let said = |names: [&str; 3], state| {
+            names.into_iter().zip([None, None, Some(state)]).map(|(n, s)| (n.to_owned(), s)).collect::<Vec<_>>()
+        };
 
         // A change is the news over the looks around it.
         let code = "const b = await tools.molly.board_read({});\nawait tools.molly.board_edit({ edits });\nreturn tools.molly.board_look({});";
-        let all = ran(&[("molly.board_read", "completed"), ("molly.board_edit", "completed"), ("molly.board_look", "completed")]);
+        let all = ran(&[
+            ("molly.board_read", "completed"),
+            ("molly.board_edit", "completed"),
+            ("molly.board_look", "completed"),
+        ]);
         assert_eq!(script("a", code, all), said(["Tool", "molly · board_edit", "molly · board_edit"], ToolState::Done));
         // What it ran counts, not all its code names. A tool that failed was no more than tried.
         let some = ran(&[("molly.board_read", "completed"), ("molly.board_edit", "error")]);
-        assert_eq!(script("b", code, some), said(["Tool", "molly · board_edit", "molly · board_read"], ToolState::Done));
+        assert_eq!(
+            script("b", code, some),
+            said(["Tool", "molly · board_edit", "molly · board_read"], ToolState::Done)
+        );
         // The script stopped on an error, which OpenCode calls completed.
         let mut failed = ran(&[("molly.board_edit", "error")]);
         failed["error"] = json!(true);
-        assert_eq!(script("c", code, failed), said(["Tool", "molly · board_edit", "molly · board_edit"], ToolState::Failed));
+        assert_eq!(
+            script("c", code, failed),
+            said(["Tool", "molly · board_edit", "molly · board_edit"], ToolState::Failed)
+        );
         // Finding out which tools there are, and someone else's tool.
         assert_eq!(script("d", "return search({ namespace: \"molly\" })", ran(&[("search", "completed")])), {
             let mut all = said(["Tool", "Tool", ""], ToolState::Done);
@@ -2156,7 +2382,15 @@ mod describe_tests {
 
     #[test]
     fn opencodes_todo_list_is_its_plan_and_its_task_an_agent() {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Acp::new("opencode", &cfg, None, 0);
         let (io, events) = Io::for_test();
         // As OpenCode 1.19.6 sends them.
@@ -2166,31 +2400,57 @@ mod describe_tests {
             json!({"sessionUpdate": "tool_call_update", "toolCallId": "c0", "status": "in_progress", "kind": "other", "title": "todowrite", "locations": [], "rawInput": {"todos": todos}}),
             json!({"sessionUpdate": "tool_call_update", "toolCallId": "c0", "status": "completed", "title": "1 todos", "content": [{"type": "content", "content": {"type": "text", "text": todos.to_string()}}],
                 "rawOutput": {"output": todos.to_string(), "metadata": {"todos": todos, "truncated": false}}}),
-        ] { driver.on_update(&update, &io); }
-        let plans: Vec<Vec<PlanStatus>> = events.try_iter().map(|m| match m.event {
-            AgentEvent::Plan(entries) => entries.iter().map(|e| e.status).collect(),
-            other => panic!("the list is only a plan: {other:?}"),
-        }).collect();
+        ] {
+            driver.on_update(&update, &io);
+        }
+        let plans: Vec<Vec<PlanStatus>> = events
+            .try_iter()
+            .map(|m| match m.event {
+                AgentEvent::Plan(entries) => entries.iter().map(|e| e.status).collect(),
+                other => panic!("the list is only a plan: {other:?}"),
+            })
+            .collect();
         assert_eq!(plans, vec![vec![PlanStatus::Completed, PlanStatus::InProgress]; 2]);
 
-        let input = json!({"description": "Check the page on a phone", "prompt": "Check it", "subagent_type": "general"});
+        let input =
+            json!({"description": "Check the page on a phone", "prompt": "Check it", "subagent_type": "general"});
         for update in [
             json!({"sessionUpdate": "tool_call", "toolCallId": "t0", "title": "task", "kind": "think", "status": "pending", "locations": [], "rawInput": {}}),
             json!({"sessionUpdate": "tool_call_update", "toolCallId": "t0", "status": "in_progress", "kind": "think", "title": "Check the page on a phone", "locations": [], "rawInput": input}),
             json!({"sessionUpdate": "tool_call_update", "toolCallId": "t0", "status": "completed", "title": "Check the page on a phone",
                 "content": [{"type": "content", "content": {"type": "text", "text": "<task id=\"ses_1\" state=\"completed\">\n<task_result>\nIt fits.\n</task_result>\n</task>"}}]}),
-        ] { driver.on_update(&update, &io); }
-        let calls: Vec<_> = events.try_iter().map(|m| match m.event {
-            AgentEvent::Tool(p) => (p.name.unwrap_or_default(), p.summary.unwrap_or_default(), p.output),
-            other => panic!("{other:?}"),
-        }).collect();
+        ] {
+            driver.on_update(&update, &io);
+        }
+        let calls: Vec<_> = events
+            .try_iter()
+            .map(|m| match m.event {
+                AgentEvent::Tool(p) => (p.name.unwrap_or_default(), p.summary.unwrap_or_default(), p.output),
+                other => panic!("{other:?}"),
+            })
+            .collect();
         let phone = "Check the page on a phone";
-        assert_eq!(calls, [("Task".into(), String::new(), None), ("Task".into(), phone.into(), None), ("Task".into(), phone.into(), Some("It fits.".into()))]);
+        assert_eq!(
+            calls,
+            [
+                ("Task".into(), String::new(), None),
+                ("Task".into(), phone.into(), None),
+                ("Task".into(), phone.into(), Some("It fits.".into()))
+            ]
+        );
     }
 
     #[test]
     fn a_file_opencode_wrote_without_asking_keeps_its_lines_when_it_is_new() {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: "/work".into(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: "/work".into(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Acp::new("opencode", &cfg, None, 0);
         let (io, events) = Io::for_test();
         let mut wrote = |exists: bool| {
@@ -2198,7 +2458,13 @@ mod describe_tests {
                 "rawInput": {"filePath": "/work/src/a.js", "content": "one\ntwo\n"},
                 "content": [{"type": "content", "content": {"type": "text", "text": "Wrote file successfully."}}],
                 "rawOutput": {"output": "Wrote file successfully.", "metadata": {"diagnostics": {}, "filepath": "/work/src/a.js", "exists": exists}}}), &io);
-            events.try_iter().find_map(|m| match m.event { AgentEvent::Tool(p) => Some(p.diffs), _ => None }).expect("the step")
+            events
+                .try_iter()
+                .find_map(|m| match m.event {
+                    AgentEvent::Tool(p) => Some(p.diffs),
+                    _ => None,
+                })
+                .expect("the step")
         };
         assert_eq!(wrote(false), [FileDiff { path: "src/a.js".into(), patch: "+one\n+two".into() }]);
         assert!(wrote(true).is_empty(), "what an older file had in it is unknown");
@@ -2223,11 +2489,21 @@ mod describe_tests {
 
     #[test]
     fn opencodes_questions_are_asked_one_at_a_time() {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Acp::new("opencode", &cfg, None, 0);
         let (mut io, sent, events) = Io::for_test_wire();
         // As OpenCode 2.6.7 sends them.
-        let offered = |names: &[&str]| -> Value { names.iter().map(|n| json!({"const": n, "title": n, "description": ""})).collect() };
+        let offered = |names: &[&str]| -> Value {
+            names.iter().map(|n| json!({"const": n, "title": n, "description": ""})).collect()
+        };
         let schema = json!({"type": "object", "required": [], "properties": {
             "q0": {"type": "string", "title": "Style", "description": "What should the page feel like?", "oneOf": offered(&["Warm", "Minimal"])},
             "q0_custom": {"type": "string", "title": "Style (other)", "description": "Type your own answer"},
@@ -2239,37 +2515,75 @@ mod describe_tests {
         for update in [
             json!({"sessionUpdate": "tool_call", "toolCallId": "c0", "name": "question", "title": "question", "kind": "other", "status": "pending", "locations": [], "rawInput": {}}),
             json!({"sessionUpdate": "tool_call_update", "toolCallId": "c0", "status": "completed", "locations": [], "content": [{"type": "content", "content": {"type": "text", "text": "User has answered your questions"}}]}),
-        ] { driver.on_update(&update, &io); }
+        ] {
+            driver.on_update(&update, &io);
+        }
         let shown: Vec<_> = events.try_iter().map(|m| m.event).collect();
         assert!(matches!(shown.as_slice(), [AgentEvent::Text(end)] if end.is_empty()), "the questions say it all");
 
         let mut ask = |reply: Value| {
-            driver.on_request(&json!(7), "elicitation/create", &json!({"mode": "form", "message": "Questions", "requestedSchema": schema}), &io);
-            let form = events.try_iter().find_map(|m| match m.event {
-                AgentEvent::Form { request_id, source, message, fields, url } => Some(crate::thread::Item::Form { request_id, source, message, fields, url, state: crate::thread::FormState::Pending, answers: Vec::new() }),
-                _ => None,
-            }).unwrap();
-            let asked: Vec<_> = form.questions().expect("each is asked on its own").iter().map(|f| f.title.clone()).collect();
+            driver.on_request(
+                &json!(7),
+                "elicitation/create",
+                &json!({"mode": "form", "message": "Questions", "requestedSchema": schema}),
+                &io,
+            );
+            let form = events
+                .try_iter()
+                .find_map(|m| match m.event {
+                    AgentEvent::Form { request_id, source, message, fields, url } => Some(crate::thread::Item::Form {
+                        request_id,
+                        source,
+                        message,
+                        fields,
+                        url,
+                        state: crate::thread::FormState::Pending,
+                        answers: Vec::new(),
+                    }),
+                    _ => None,
+                })
+                .unwrap();
+            let asked: Vec<_> =
+                form.questions().expect("each is asked on its own").iter().map(|f| f.title.clone()).collect();
             assert_eq!(asked, ["What should the page feel like?", "What should it have?", "What is the shop called?"]);
             assert!(form.questions().unwrap().iter().all(|f| f.open), "in the person's own words too");
             let crate::thread::Item::Form { request_id, .. } = form else { unreachable!() };
             driver.command(Cmd::Form { request_id, reply }, &mut io);
             serde_json::from_str::<Value>(&sent.try_iter().last().unwrap()).unwrap()["result"].clone()
         };
-        assert_eq!(ask(json!({"action": "accept", "content": {"q0": "Warm", "q1": ["Map", "A photo"], "q2": "The Leaf"}})),
-            json!({"action": "accept", "content": {"q0": "Warm", "q1_custom": "A photo", "q1": ["Map"], "q2_custom": "The Leaf"}}));
-        assert_eq!(ask(json!({"action": "accept", "content": {"q0": "Like a garden", "q1": ["Menu"], "q2": "The Leaf"}}))["content"]["q0_custom"], "Like a garden");
+        assert_eq!(
+            ask(json!({"action": "accept", "content": {"q0": "Warm", "q1": ["Map", "A photo"], "q2": "The Leaf"}})),
+            json!({"action": "accept", "content": {"q0": "Warm", "q1_custom": "A photo", "q1": ["Map"], "q2_custom": "The Leaf"}})
+        );
+        assert_eq!(
+            ask(json!({"action": "accept", "content": {"q0": "Like a garden", "q1": ["Menu"], "q2": "The Leaf"}}))["content"]
+                ["q0_custom"],
+            "Like a garden"
+        );
         // OpenCode ends the turn over a form that's declined.
         assert_eq!(ask(json!({"action": "decline"})), json!({"action": "accept", "content": {}}));
 
         // Any other form stays one.
-        assert!(super::questions(&crate::agent::forms::form_fields(&json!({"properties": {"repo": {"type": "string"}, "tier": {"type": "string", "enum": ["a"]}}}))).is_none());
+        assert!(
+            super::questions(&crate::agent::forms::form_fields(
+                &json!({"properties": {"repo": {"type": "string"}, "tier": {"type": "string", "enum": ["a"]}}})
+            ))
+            .is_none()
+        );
     }
 
     #[test]
     fn only_calls_of_outside_tools_are_found_in_code() {
-        assert_eq!(tools_in("await tools.docs.search({}); tools . tickets\n  .open ({})"), [("docs", "search"), ("tickets", "open")]);
-        assert_eq!(tools_in("mytools.docs.search(); x.tools.docs.search(); tools.docs; tools.docs.search; tools[name].go(); tools["), []);
+        assert_eq!(
+            tools_in("await tools.docs.search({}); tools . tickets\n  .open ({})"),
+            [("docs", "search"), ("tickets", "open")]
+        );
+        assert_eq!(
+            tools_in(
+                "mytools.docs.search(); x.tools.docs.search(); tools.docs; tools.docs.search; tools[name].go(); tools["
+            ),
+            []
+        );
     }
 }
 
@@ -2279,7 +2593,11 @@ mod permission_tests {
 
     fn choices(list: &[(&str, &str)]) -> Vec<Choice> {
         list.iter()
-            .map(|(value, name)| Choice { value: (*value).to_owned(), name: (*name).to_owned(), description: String::new() })
+            .map(|(value, name)| Choice {
+                value: (*value).to_owned(),
+                name: (*name).to_owned(),
+                description: String::new(),
+            })
             .collect()
     }
 
@@ -2288,7 +2606,8 @@ mod permission_tests {
         use crate::agent::{CodexOptions, SpawnConfig, TurnConfig};
         let opencode = crate::agent::spec("opencode").unwrap();
         let rules = |permission| {
-            let cfg = SpawnConfig { copy: false,
+            let cfg = SpawnConfig {
+                copy: false,
                 turn: TurnConfig { permission, ..TurnConfig::default() },
                 cwd: std::env::temp_dir().to_string_lossy().into_owned(),
                 resume: None,
@@ -2297,18 +2616,38 @@ mod permission_tests {
                 saved_controls: Vec::new(),
             };
             let (cmd, _) = crate::agent::harness(opencode, Path::new("opencode"), &cfg, 0, &[]);
-            let config = cmd.get_envs().find(|(k, _)| *k == "OPENCODE_CONFIG_CONTENT").and_then(|(_, v)| v)
+            let config = cmd
+                .get_envs()
+                .find(|(k, _)| *k == "OPENCODE_CONFIG_CONTENT")
+                .and_then(|(_, v)| v)
                 .map(|v| serde_json::from_str::<Value>(&v.to_string_lossy()).unwrap());
-            config.map(|c| (c["permission"]["edit"].as_str().unwrap().to_owned(), c["permission"]["bash"].as_str().unwrap().to_owned()))
+            config.map(|c| {
+                (
+                    c["permission"]["edit"].as_str().unwrap().to_owned(),
+                    c["permission"]["bash"].as_str().unwrap().to_owned(),
+                )
+            })
         };
         if std::env::var_os("OPENCODE_CONFIG_CONTENT").is_none() {
-            assert_eq!(rules(Permission::Supervised), Some(("ask".into(), "ask".into())), "Supervised asks before edits and commands");
+            assert_eq!(
+                rules(Permission::Supervised),
+                Some(("ask".into(), "ask".into())),
+                "Supervised asks before edits and commands"
+            );
             assert_eq!(rules(Permission::AcceptEdits), Some(("allow".into(), "ask".into())));
             assert_eq!(rules(Permission::FullAccess), None, "Full access keeps OpenCode's own rules");
         }
-        let kept = super::super::opencode_rules(Permission::Supervised, Some(r#"{"model":"x/y","permission":{"edit":"allow"}}"#)).unwrap();
+        let kept = super::super::opencode_rules(
+            Permission::Supervised,
+            Some(r#"{"model":"x/y","permission":{"edit":"allow"}}"#),
+        )
+        .unwrap();
         let kept: Value = serde_json::from_str(&kept).unwrap();
-        assert_eq!((kept["model"].as_str(), kept["permission"]["edit"].as_str()), (Some("x/y"), Some("ask")), "config already set is kept, the permission is the chat's");
+        assert_eq!(
+            (kept["model"].as_str(), kept["permission"]["edit"].as_str()),
+            (Some("x/y"), Some("ask")),
+            "config already set is kept, the permission is the chat's"
+        );
         assert_eq!(kept["agent"]["plan"]["permission"]["edit"]["*"], "deny", "Plan stays unable to edit");
     }
 
@@ -2324,7 +2663,11 @@ mod permission_tests {
         assert_eq!(Acp::plan_or_work(&opencode, true).as_deref(), Some("plan"));
         assert_eq!(Acp::plan_or_work(&opencode, false).as_deref(), Some("build"), "leaving Plan leaves plan mode");
         assert_eq!(Acp::permission_mode(&opencode, Permission::FullAccess, false).as_deref(), Some("build"));
-        assert_eq!(Acp::permission_mode(&opencode, Permission::Supervised, true).as_deref(), Some("plan"), "Plan mode wins");
+        assert_eq!(
+            Acp::permission_mode(&opencode, Permission::Supervised, true).as_deref(),
+            Some("plan"),
+            "Plan mode wins"
+        );
         // Grok Build's Ask only reads.
         let grok = choices(&[("agent", "Agent"), ("plan", "Plan"), ("ask", "Ask")]);
         assert_eq!(Acp::permission_mode(&grok, Permission::Supervised, false).as_deref(), Some("agent"));
@@ -2337,12 +2680,9 @@ mod permission_tests {
 
     #[test]
     fn first_turn_sets_model_before_applying_effort() {
-        let cfg = SpawnConfig { copy: false,
-            turn: TurnConfig {
-                model: Some("opus".into()),
-                effort: "xhigh".into(),
-                ..TurnConfig::default()
-            },
+        let cfg = SpawnConfig {
+            copy: false,
+            turn: TurnConfig { model: Some("opus".into()), effort: "xhigh".into(), ..TurnConfig::default() },
             cwd: String::new(),
             resume: None,
             mcp: Vec::new(),
@@ -2351,9 +2691,7 @@ mod permission_tests {
         };
         let mut driver = Acp::new("opencode", &cfg, None, 0);
         let (mut io, sent, _events) = Io::for_test_wire();
-        let drain = || -> Vec<Value> {
-            sent.try_iter().map(|line| serde_json::from_str(&line).unwrap()).collect()
-        };
+        let drain = || -> Vec<Value> { sent.try_iter().map(|line| serde_json::from_str(&line).unwrap()).collect() };
         driver.start(&mut io);
         driver.command(Cmd::Prompt { seq: 1, prompt: Prompt::new("hello", Vec::new()), cfg: cfg.turn }, &mut io);
         driver.line(r#"{"id":1,"result":{"protocolVersion":1}}"#, &mut io);
@@ -2390,7 +2728,9 @@ mod permission_tests {
     /// OpenCode's answers: a model comes with levels of its own and starts at the first.
     fn options(id: u64, model: &str, efforts: &[&str], effort: &str) -> String {
         let choices = |values: &[&str]| values.iter().map(|v| json!({ "value": v, "name": v })).collect::<Vec<_>>();
-        let mut all = vec![json!({ "id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": model, "options": choices(&["muse", "hy4", "plain"]) })];
+        let mut all = vec![
+            json!({ "id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": model, "options": choices(&["muse", "hy4", "plain"]) }),
+        ];
         if !efforts.is_empty() {
             all.push(json!({ "id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": effort, "options": choices(efforts) }));
         }
@@ -2402,24 +2742,46 @@ mod permission_tests {
         // Agents open an earlier session in one of two ways.
         for caps in [json!({ "loadSession": true }), json!({ "sessionCapabilities": { "resume": {} } })] {
             let saved = |id: &str, kind, current: &str| Control {
-                id: id.into(), name: id.into(), kind, current: current.into(), choices: Vec::new(), boolean: false,
+                id: id.into(),
+                name: id.into(),
+                kind,
+                current: current.into(),
+                choices: Vec::new(),
+                boolean: false,
             };
-            let cfg = SpawnConfig { copy: false,
+            let cfg = SpawnConfig {
+                copy: false,
                 // Picked while the agent wasn't running.
                 turn: TurnConfig { model: Some("hy4".into()), effort: "low".into(), ..TurnConfig::default() },
-                cwd: String::new(), resume: Some("s1".into()), mcp: Vec::new(), codex: Default::default(),
-                saved_controls: vec![saved("model", ControlKind::Model, "hy4"), saved("effort", ControlKind::Effort, "high")],
+                cwd: String::new(),
+                resume: Some("s1".into()),
+                mcp: Vec::new(),
+                codex: Default::default(),
+                saved_controls: vec![
+                    saved("model", ControlKind::Model, "hy4"),
+                    saved("effort", ControlKind::Effort, "high"),
+                ],
             };
             let mut driver = Acp::new("opencode", &cfg, None, 0);
             let (mut io, sent, events) = Io::for_test_wire();
             let drain = || -> Vec<(String, String)> {
-                sent.try_iter().map(|line| serde_json::from_str::<Value>(&line).unwrap())
-                    .map(|v| (v["method"].as_str().unwrap().to_owned(), v["params"]["value"].as_str().unwrap_or("").to_owned())).collect()
+                sent.try_iter()
+                    .map(|line| serde_json::from_str::<Value>(&line).unwrap())
+                    .map(|v| {
+                        (
+                            v["method"].as_str().unwrap().to_owned(),
+                            v["params"]["value"].as_str().unwrap_or("").to_owned(),
+                        )
+                    })
+                    .collect()
             };
             let set = |value: &str| ("session/set_config_option".to_owned(), value.to_owned());
             driver.start(&mut io);
             driver.command(Cmd::Prompt { seq: 1, prompt: Prompt::new("hello", Vec::new()), cfg: cfg.turn }, &mut io);
-            driver.line(&json!({ "id": 1, "result": { "protocolVersion": 1, "agentCapabilities": caps } }).to_string(), &mut io);
+            driver.line(
+                &json!({ "id": 1, "result": { "protocolVersion": 1, "agentCapabilities": caps } }).to_string(),
+                &mut io,
+            );
             drain();
             driver.line(&options(2, "muse", &["minimal", "high"], "minimal"), &mut io);
             assert_eq!(drain(), [set("hy4")], "{caps}: the session still had the model from before");
@@ -2427,26 +2789,44 @@ mod permission_tests {
             assert_eq!(drain(), [set("high")], "{caps}: and the new one starts at its own level");
             driver.line(&options(4, "hy4", &["none", "high"], "high"), &mut io);
             assert_eq!(drain(), [("session/prompt".to_owned(), String::new())], "{caps}");
-            let model = events.try_iter().filter_map(|m| match m.event { AgentEvent::ModelSelected(id) => Some(id), _ => None }).last();
+            let model = events
+                .try_iter()
+                .filter_map(|m| match m.event {
+                    AgentEvent::ModelSelected(id) => Some(id),
+                    _ => None,
+                })
+                .last();
             assert_eq!(model.as_deref(), Some("hy4"));
         }
     }
 
     #[test]
     fn another_model_keeps_thinking_at_the_chats_level() {
-        let cfg = SpawnConfig { copy: false,
+        let cfg = SpawnConfig {
+            copy: false,
             turn: TurnConfig { effort: "high".into(), ..TurnConfig::default() },
-            cwd: String::new(), resume: None, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new(),
+            cwd: String::new(),
+            resume: None,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
         };
         let mut driver = Acp::new("opencode", &cfg, None, 0);
         let (mut io, sent, _events) = Io::for_test_wire();
         let sets = || -> Vec<String> {
-            sent.try_iter().filter_map(|line| serde_json::from_str::<Value>(&line).unwrap()["params"]["value"].as_str().map(str::to_owned)).collect()
+            sent.try_iter()
+                .filter_map(|line| {
+                    serde_json::from_str::<Value>(&line).unwrap()["params"]["value"].as_str().map(str::to_owned)
+                })
+                .collect()
         };
-        let pick = |driver: &mut Acp, io: &mut Io, id: &str, value: &str| driver.command(Cmd::SetControl { id: id.into(), value: value.into() }, io);
+        let pick = |driver: &mut Acp, io: &mut Io, id: &str, value: &str| {
+            driver.command(Cmd::SetControl { id: id.into(), value: value.into() }, io)
+        };
         driver.start(&mut io);
         driver.line(r#"{"id":1,"result":{"protocolVersion":1}}"#, &mut io);
-        let opened = options(2, "hy4", &["none", "high"], "high").replace(r#""result":{"#, r#""result":{"sessionId":"s1","#);
+        let opened =
+            options(2, "hy4", &["none", "high"], "high").replace(r#""result":{"#, r#""result":{"sessionId":"s1","#);
         driver.line(&opened, &mut io);
         assert_eq!(sets(), [""; 0]);
         pick(&mut driver, &mut io, "model", "muse");
@@ -2469,11 +2849,9 @@ mod permission_tests {
 
     #[test]
     fn full_access_auto_approves_acp_permission_requests() {
-        let cfg = SpawnConfig { copy: false,
-            turn: TurnConfig {
-                permission: Permission::FullAccess,
-                ..TurnConfig::default()
-            },
+        let cfg = SpawnConfig {
+            copy: false,
+            turn: TurnConfig { permission: Permission::FullAccess, ..TurnConfig::default() },
             cwd: String::new(),
             resume: None,
             mcp: Vec::new(),
@@ -2505,14 +2883,23 @@ mod permission_tests {
 
     #[test]
     fn a_stricter_agent_mode_ends_full_access() {
-        let cfg = SpawnConfig { copy: false,
+        let cfg = SpawnConfig {
+            copy: false,
             turn: TurnConfig { permission: Permission::FullAccess, ..TurnConfig::default() },
-            cwd: String::new(), resume: None, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new(),
+            cwd: String::new(),
+            resume: None,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
         };
         let mut driver = Acp::new("copilot", &cfg, None, 0);
         assert!(driver.waives_approval(), "an agent without modes follows Molly's permission");
         driver.controls = vec![Control {
-            id: "mode".into(), name: "Mode".into(), kind: ControlKind::Mode, current: "allow-all".into(), boolean: false,
+            id: "mode".into(),
+            name: "Mode".into(),
+            kind: ControlKind::Mode,
+            current: "allow-all".into(),
+            boolean: false,
             choices: choices(&[("manual", "Manual"), ("allow-all", "Allow All")]),
         }];
         assert!(driver.waives_approval());
@@ -2523,33 +2910,62 @@ mod permission_tests {
     /// What OpenCode asks, as it reaches the card: the tool, what it's about, its details, and
     /// what "always" says it covers.
     fn opencode_asks(call: Value) -> [String; 4] {
-        let cfg = SpawnConfig { copy: false, turn: TurnConfig::default(), cwd: "/w/copy".into(), resume: None, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            copy: false,
+            turn: TurnConfig::default(),
+            cwd: "/w/copy".into(),
+            resume: None,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Acp::new("opencode", &cfg, None, 0);
         let (mut io, _sent, events) = Io::for_test_wire();
         driver.line(&json!({"jsonrpc": "2.0", "id": 9, "method": "session/request_permission", "params": {"sessionId": "s1", "toolCall": call, "options": [
             {"optionId": "once", "name": "Allow once", "kind": "allow_once"}, {"optionId": "always", "name": "Always allow", "kind": "allow_always"}, {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]}}).to_string(), &mut io);
-        events.try_iter().find_map(|e| match e.event {
-            AgentEvent::Approval { tool, summary, detail, options, .. } => Some([tool, summary, detail, options[1].rule.clone().unwrap_or_default()]),
-            _ => None,
-        }).expect("a card")
+        events
+            .try_iter()
+            .find_map(|e| match e.event {
+                AgentEvent::Approval { tool, summary, detail, options, .. } => {
+                    Some([tool, summary, detail, options[1].rule.clone().unwrap_or_default()])
+                }
+                _ => None,
+            })
+            .expect("a card")
     }
 
     #[test]
     fn opencode_leaving_its_folder_asks_for_the_folder_in_words() {
-        let file = opencode_asks(json!({"toolCallId": "t1", "kind": "other", "title": "/w/app", "locations": [{"path": "/w/app/shopping.md"}, {"path": "/w/app"}],
-            "rawInput": {"filepath": "/w/app/shopping.md", "parentDir": "/w/app"}}));
+        let file = opencode_asks(
+            json!({"toolCallId": "t1", "kind": "other", "title": "/w/app", "locations": [{"path": "/w/app/shopping.md"}, {"path": "/w/app"}],
+            "rawInput": {"filepath": "/w/app/shopping.md", "parentDir": "/w/app"}}),
+        );
         assert_eq!(file, ["Folder", "/w/app", "shopping.md", "anything there, for chats in this folder"]);
         let command = opencode_asks(json!({"toolCallId": "t2", "kind": "other", "title": "ls /w/app /w/web",
             "rawInput": {"command": "ls /w/app /w/web", "directories": ["/w/app", "/w/web"], "patterns": ["/w/app/*", "/w/web/*"]}}));
-        assert_eq!(command, ["Folder", "/w/app and /w/web", "ls /w/app /w/web", "anything there, for chats in this folder"]);
+        assert_eq!(
+            command,
+            ["Folder", "/w/app and /w/web", "ls /w/app /w/web", "anything there, for chats in this folder"]
+        );
     }
 
     #[test]
     fn opencodes_always_says_how_much_it_goes_on_allowing() {
-        let rule = |kind: &str, input: Value| opencode_asks(json!({"toolCallId": "t", "kind": kind, "title": input["command"].as_str().unwrap_or("notes.md"), "rawInput": input}))[3].clone();
-        assert_eq!(rule("edit", json!({"filepath": "/w/copy/notes.md", "diff": ""})), "every file change, in this folder");
-        assert_eq!(rule("execute", json!({"command": "cargo test"})), "commands that start like this one, in this folder");
-        assert_eq!(rule("execute", json!({"command": "rm -rf dist && npm run build"})), "commands that start like any part of this one, in this folder");
+        let rule = |kind: &str, input: Value| {
+            opencode_asks(json!({"toolCallId": "t", "kind": kind, "title": input["command"].as_str().unwrap_or("notes.md"), "rawInput": input}))[3].clone()
+        };
+        assert_eq!(
+            rule("edit", json!({"filepath": "/w/copy/notes.md", "diff": ""})),
+            "every file change, in this folder"
+        );
+        assert_eq!(
+            rule("execute", json!({"command": "cargo test"})),
+            "commands that start like this one, in this folder"
+        );
+        assert_eq!(
+            rule("execute", json!({"command": "rm -rf dist && npm run build"})),
+            "commands that start like any part of this one, in this folder"
+        );
         assert_eq!(rule("fetch", json!({"url": "https://docs.rs"})), "every web page, in this folder");
         assert_eq!(rule("other", json!({"name": "x"})), "every request of this kind, in this folder");
     }
@@ -2560,7 +2976,8 @@ mod permission_tests {
         let call = json!({ "title": "push", "rawInput": input });
         assert_eq!(serde_json::from_str::<Value>(&raw_detail(&call)).unwrap(), input);
         assert_eq!(raw_detail(&json!({ "rawInput": { "command": "ls" } })), "ls");
-        let edit = json!({ "rawInput": input, "content": [{ "type": "diff", "path": "a", "oldText": "a", "newText": "b" }] });
+        let edit =
+            json!({ "rawInput": input, "content": [{ "type": "diff", "path": "a", "oldText": "a", "newText": "b" }] });
         assert_eq!(raw_detail(&edit), "", "the diff already shows it");
         let places = json!({ "title": "/x", "locations": [{ "path": "/x/a" }, { "path": "/x/b" }] });
         assert_eq!(raw_detail(&places), "/x/a\n/x/b");

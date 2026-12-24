@@ -5,12 +5,12 @@ use rune::{Align, Cx, El, SelectionChange, Side, Tx, el, icon, row};
 use rune_kit::Kit;
 
 use crate::browser_pick::snippet;
+use crate::icons;
 use crate::pages::chat::timeline_key;
 use crate::state::{Molly, Route};
 use crate::streamer::text;
 use crate::theme::{self, MollyColors};
 use crate::thread::{ContextKind, ContextRef};
-use crate::icons;
 
 /// Where the words are from, as their tile and the agent have it.
 pub(crate) const HERE: &str = "this chat";
@@ -37,21 +37,29 @@ fn context(words: &str) -> ContextRef {
 
 impl Molly {
     pub(crate) fn pick_words(&mut self, chat: usize, change: &SelectionChange, tx: &mut Tx) {
-        let picked = Some(change).filter(|change| !change.dragging()).and_then(SelectionChange::selection)
+        let picked = Some(change)
+            .filter(|change| !change.dragging())
+            .and_then(SelectionChange::selection)
             .filter(|words| !words.text().trim().is_empty())
             .map(|words| Picked { chat, upwards: words.backward() });
         // A drag says so at every step, and nothing shows until it's over.
-        if picked.is_none() && self.picked.is_none() { return tx.live_only(); }
+        if picked.is_none() && self.picked.is_none() {
+            return tx.live_only();
+        }
         self.picked = picked;
     }
 
     fn words_picked(&self) -> Option<&Picked> {
-        self.picked.as_ref().filter(|p| Some(p.chat) == self.active_thread && self.route == Route::Chat && !self.board_showing())
+        self.picked
+            .as_ref()
+            .filter(|p| Some(p.chat) == self.active_thread && self.route == Route::Chat && !self.board_showing())
     }
 
     /// Puts the picked words in the chat box, and the caret after them.
     pub(crate) fn ask_about_words(&mut self, tx: &mut Tx) -> bool {
-        if self.words_picked().is_none() { return false; }
+        if self.words_picked().is_none() {
+            return false;
+        }
         let Some(context) = tx.text_selection().map(|words| context(words.text())) else { return false };
         self.picked = None;
         self.add_to_composer(context, "", tx);
@@ -66,16 +74,31 @@ pub fn layer(s: &Molly, cx: &Cx<Molly>, k: &Kit, mc: &MollyColors) -> Vec<El> {
     let page = timeline_key(picked.chat);
     let Some([_, top, _, h]) = cx.window_layout(&page) else { return Vec::new() };
     // Of a pick longer than the page, the part in view.
-    let lines: Vec<_> = cx.selection_rects().into_iter().filter(|line| line[1] + line[3] > top && line[1] < top + h).collect();
+    let lines: Vec<_> =
+        cx.selection_rects().into_iter().filter(|line| line[1] + line[3] > top && line[1] < top + h).collect();
     let line = if picked.upwards { lines.first() } else { lines.last() };
     let Some(&[x, y, w, h]) = line else { return Vec::new() };
     let side = if picked.upwards || lines.len() == 1 { Side::Top } else { Side::Bottom };
-    let key = row().key("ask-words").role("button").label("Ask about this").help(format!("Ask about this{}", s.settings.keys.aside("⌘L")))
-        .focusable(true).h(28.0).px(theme::GUTTER).gap(6.0).center_y().radius(theme::RADIUS_ROW)
-        .fill(mc.popover_bg).border(1.0, mc.card_edge).box_shadow(mc.elevation.modal_contact)
-        .hover(mc.hover).press(mc.press)
+    let key = row()
+        .key("ask-words")
+        .role("button")
+        .label("Ask about this")
+        .help(format!("Ask about this{}", s.settings.keys.aside("⌘L")))
+        .focusable(true)
+        .h(28.0)
+        .px(theme::GUTTER)
+        .gap(6.0)
+        .center_y()
+        .radius(theme::RADIUS_ROW)
+        .fill(mc.popover_bg)
+        .border(1.0, mc.card_edge)
+        .box_shadow(mc.elevation.modal_contact)
+        .hover(mc.hover)
+        .press(mc.press)
         .keeps_text_selection()
-        .on_press_tx(|s: &mut Molly, tx| { s.ask_about_words(tx); })
+        .on_press_tx(|s: &mut Molly, tx| {
+            s.ask_about_words(tx);
+        })
         .child(icon(&icons::COMMENT, theme::ICON_ROW).color(mc.text_muted))
         .child(text("Ask about this").font(k.ty.ui).color(mc.text));
     vec![
@@ -101,12 +124,19 @@ mod tests {
     }
 
     fn rest(rt: &mut Runtime<Molly>) {
-        for _ in 0..4 { rt.frame(0.05); }
+        for _ in 0..4 {
+            rt.frame(0.05);
+        }
     }
 
     /// Drags over the answer's first line, up to the release.
     fn drag(rt: &mut Runtime<Molly>) -> (f32, f32) {
-        let [x, y, ..] = rt.elements().into_iter().find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Most wait"))).unwrap().rect;
+        let [x, y, ..] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Most wait")))
+            .unwrap()
+            .rect;
         rt.pointer_move(x + 2.0, y + 10.0);
         rt.pointer_down(x + 2.0, y + 10.0);
         for to in [80.0, 160.0, 240.0] {
@@ -143,7 +173,10 @@ mod tests {
     fn the_message_box_shortcut_takes_the_picked_words_along() {
         let mut rt = molly();
         let press = |rt: &mut Runtime<Molly>| {
-            rt.key(KeyEvent { key: Key::Command('l'), mods: Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() } });
+            rt.key(KeyEvent {
+                key: Key::Command('l'),
+                mods: Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() },
+            });
             rest(rt);
         };
         press(&mut rt);
@@ -157,7 +190,9 @@ mod tests {
     fn picked_words_stay_behind_in_their_chat() {
         let mut rt = molly();
         pick(&mut rt);
-        rt.update(|s, _| { s.active_thread = None; });
+        rt.update(|s, _| {
+            s.active_thread = None;
+        });
         rest(&mut rt);
         assert!(rt.find("ask-words").is_none());
         rt.update(|s, tx| assert!(!s.ask_about_words(tx)));

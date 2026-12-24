@@ -66,7 +66,9 @@ fn stamp(path: &str) -> Option<(u64, std::time::SystemTime)> {
 pub(crate) fn local_reply_image(src: &str, cwd: Option<&str>) -> Option<String> {
     let path = if let Some(path) = src.strip_prefix("file://") {
         let path = path.strip_prefix("localhost/").map_or(path.to_owned(), |p| format!("/{p}"));
-        if !path.starts_with('/') { return None; }
+        if !path.starts_with('/') {
+            return None;
+        }
         #[cfg(windows)]
         let path = if path.as_bytes().get(2) == Some(&b':') { path[1..].to_owned() } else { path };
         path
@@ -78,10 +80,15 @@ pub(crate) fn local_reply_image(src: &str, cwd: Option<&str>) -> Option<String> 
     let workspace = cwd.and_then(|dir| Path::new(dir).canonicalize().ok());
     let full = if path.is_absolute() { path.to_owned() } else { workspace.as_ref()?.join(path) };
     let full = full.canonicalize().ok()?;
-    let allowed = workspace.into_iter().chain(
-        [crate::shown::shown_dir(), crate::agent::pasted_dir()].into_iter().flatten()
-            .filter_map(|root| root.canonicalize().ok()),
-    ).any(|root| full.starts_with(root));
+    let allowed = workspace
+        .into_iter()
+        .chain(
+            [crate::shown::shown_dir(), crate::agent::pasted_dir()]
+                .into_iter()
+                .flatten()
+                .filter_map(|root| root.canonicalize().ok()),
+        )
+        .any(|root| full.starts_with(root));
     (allowed && full.is_file()).then(|| full.to_string_lossy().into_owned())
 }
 
@@ -111,13 +118,18 @@ impl Pictures {
 impl Molly {
     pub(crate) fn load_reply_image(&mut self, thread: usize, url: String) {
         let key = (thread, url.clone());
-        if !external_reply_image(&url) || self.pictures.external.contains_key(&key) { return; }
+        if !external_reply_image(&url) || self.pictures.external.contains_key(&key) {
+            return;
+        }
         self.pictures.external.insert(key.clone(), None);
         let pending_key = key.clone();
         if !self.try_spawn_job(move || {
             let fetched = (|| {
                 let agent = safe_download::client(&url)
-                    .https_only(true).timeout_global(Some(std::time::Duration::from_secs(12))).build().new_agent();
+                    .https_only(true)
+                    .timeout_global(Some(std::time::Duration::from_secs(12)))
+                    .build()
+                    .new_agent();
                 let mut res = agent.get(&url).call().ok()?;
                 let bytes = res.body_mut().with_config().limit(12 << 20).read_to_vec().ok()?;
                 crate::shown::sniff(&bytes)?;
@@ -142,7 +154,9 @@ impl Molly {
 
     /// `picture`, for a file that can change while it's shown: each `version` decodes anew.
     pub fn picture_version(&self, path: &str, size: f32, version: u8) -> rune::Image {
-        if let Some(image) = self.pictures.still_failed(path, size, version) { return image; }
+        if let Some(image) = self.pictures.still_failed(path, size, version) {
+            return image;
+        }
         let image = self.images.file_scaled_with_limits(path, size, self.ui_scale, limits(version));
         if !image.is_ready() {
             let mut wanted = self.pictures.wanted.borrow_mut();
@@ -150,7 +164,14 @@ impl Molly {
                 wanted.push((path.to_owned(), size, version));
             }
         } else if image.error().is_some() {
-            self.pictures.failed.borrow_mut().push(Failed { path: path.to_owned(), size, version, image: image.clone(), file: stamp_failed(path), looked: Instant::now() });
+            self.pictures.failed.borrow_mut().push(Failed {
+                path: path.to_owned(),
+                size,
+                version,
+                image: image.clone(),
+                file: stamp_failed(path),
+                looked: Instant::now(),
+            });
         }
         image
     }
@@ -193,7 +214,8 @@ mod tests {
         let path = dir.join("dot.svg");
         // Enough in it that it can't land between asking for it and looking.
         let dots = r#"<rect width="4" height="4"/>"#.repeat(20_000);
-        std::fs::write(&path, format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">{dots}</svg>"#)).unwrap();
+        std::fs::write(&path, format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">{dots}</svg>"#))
+            .unwrap();
         let path = path.to_string_lossy().into_owned();
         let mut s = Molly::default();
         let image = s.picture(&path, 64.0);
@@ -213,7 +235,9 @@ mod tests {
 
         // Wider than Rune's default 8,192 pixels, as a panorama or a large camera photo is.
         let (w, h) = (9000u32, 32u32);
-        let png = rune::FramePixels { width: w, height: h, scale: 1.0, rgba: vec![200u8; (w * h * 4) as usize].into() }.to_png().unwrap();
+        let png = rune::FramePixels { width: w, height: h, scale: 1.0, rgba: vec![200u8; (w * h * 4) as usize].into() }
+            .to_png()
+            .unwrap();
         let wide = dir.join("wide.png");
         std::fs::write(&wide, png).unwrap();
         let wide = wide.to_string_lossy().into_owned();
@@ -246,7 +270,9 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(5));
                 image = s.picture(&path, 64.0);
             }
-            for _ in 0..3 { s.sync_pictures(); }
+            for _ in 0..3 {
+                s.sync_pictures();
+            }
             image
         };
         assert!(lands(&mut s).error().is_some());
@@ -255,8 +281,14 @@ mod tests {
             assert!(!s.sync_pictures(), "nothing to draw anew");
         }
 
-        std::fs::write(&file, rune::FramePixels { width: 4, height: 4, scale: 1.0, rgba: vec![200u8; 64].into() }.to_png().unwrap()).unwrap();
-        for f in s.pictures.failed.get_mut() { f.looked -= super::LOOK; }
+        std::fs::write(
+            &file,
+            rune::FramePixels { width: 4, height: 4, scale: 1.0, rgba: vec![200u8; 64].into() }.to_png().unwrap(),
+        )
+        .unwrap();
+        for f in s.pictures.failed.get_mut() {
+            f.looked -= super::LOOK;
+        }
         let image = lands(&mut s);
         assert!(image.is_ready() && image.error().is_none(), "once the file is there, it's drawn");
         assert!(s.pictures.failed.get_mut().is_empty());

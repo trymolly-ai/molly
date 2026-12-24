@@ -2,30 +2,49 @@ use super::*;
 
 /// What a note shows: each part's mark and words.
 fn shows(src: &str) -> Vec<String> {
-    read(src).parts.iter().map(|p| {
-        let mark = match &p.shape {
-            Shape::Words => "",
-            Shape::Beside(Mark::Dot) => "• ",
-            Shape::Beside(Mark::Number(n)) => return format!("{n} {}", p.said.text),
-            Shape::Beside(Mark::Tick { done: true, .. }) => "[done] ",
-            Shape::Beside(Mark::Tick { .. }) => "[to do] ",
-            Shape::Beside(Mark::Quote) => "> ",
-            Shape::Code { .. } => "code: ",
-            Shape::Rule => "rule",
-        };
-        if p.shape == Shape::Rule { mark.to_owned() } else { format!("{mark}{}", p.said.text) }
-    }).collect()
+    read(src)
+        .parts
+        .iter()
+        .map(|p| {
+            let mark = match &p.shape {
+                Shape::Words => "",
+                Shape::Beside(Mark::Dot) => "• ",
+                Shape::Beside(Mark::Number(n)) => return format!("{n} {}", p.said.text),
+                Shape::Beside(Mark::Tick { done: true, .. }) => "[done] ",
+                Shape::Beside(Mark::Tick { .. }) => "[to do] ",
+                Shape::Beside(Mark::Quote) => "> ",
+                Shape::Code { .. } => "code: ",
+                Shape::Rule => "rule",
+            };
+            if p.shape == Shape::Rule { mark.to_owned() } else { format!("{mark}{}", p.said.text) }
+        })
+        .collect()
 }
 
 /// The stretches of a note drawn as `ink`.
 fn inked(src: &str, ink: Ink) -> Vec<String> {
-    read(src).parts.iter().flat_map(|p| {
-        p.said.inks.iter().filter(|(_, i)| *i == ink).map(|(r, _)| p.said.text[r.clone()].to_owned()).collect::<Vec<_>>()
-    }).collect()
+    read(src)
+        .parts
+        .iter()
+        .flat_map(|p| {
+            p.said
+                .inks
+                .iter()
+                .filter(|(_, i)| *i == ink)
+                .map(|(r, _)| p.said.text[r.clone()].to_owned())
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 fn links(src: &str) -> Vec<(String, String)> {
-    read(src).parts.iter().flat_map(|p| p.said.links.iter().map(|(r, url)| (p.said.text[r.clone()].to_owned(), url.clone())).collect::<Vec<_>>()).collect()
+    read(src)
+        .parts
+        .iter()
+        .flat_map(|p| {
+            p.said.links.iter().map(|(r, url)| (p.said.text[r.clone()].to_owned(), url.clone())).collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 #[test]
@@ -47,7 +66,10 @@ fn marks_are_drawn_and_never_shown() {
         ("- ", &["-"]),
         ("1. one\n2) two\n1986. A year", &["1. one", "2) two", "1986. A year"]),
         ("1.5 litres\n12345678901. no", &["1.5 litres\n12345678901. no"]),
-        ("- [ ] milk\n- [x] eggs\n[X] bread\n1. [ ] tea", &["[to do] milk", "[done] eggs", "[done] bread", "[to do] tea"]),
+        (
+            "- [ ] milk\n- [x] eggs\n[X] bread\n1. [ ] tea",
+            &["[to do] milk", "[done] eggs", "[done] bread", "[to do] tea"],
+        ),
         ("- [x](https://a.dev)", &["• x"]),
         ("- [y] no", &["• [y] no"]),
         ("> said\n>> twice", &["> said", "> twice"]),
@@ -90,9 +112,18 @@ fn words_are_drawn_as_their_marks_say() {
 #[test]
 fn links_open_what_they_name() {
     let of = |src: &str| links(src).into_iter().map(|(said, url)| format!("{said} -> {url}")).collect::<Vec<_>>();
-    assert_eq!(of("[docs](https://a.dev/x_y) and [mine](src/main.rs)"), ["docs -> https://a.dev/x_y", "mine -> src/main.rs"]);
-    assert_eq!(of("See https://a.dev/a_b_(c), or (http://b.dev/?q=1&r=2)."), ["https://a.dev/a_b_(c) -> https://a.dev/a_b_(c)", "http://b.dev/?q=1&r=2 -> http://b.dev/?q=1&r=2"]);
-    assert_eq!(of("**https://a.dev** `https://b.dev` <ada@example.com>"), ["ada@example.com -> mailto:ada@example.com", "https://a.dev -> https://a.dev"]);
+    assert_eq!(
+        of("[docs](https://a.dev/x_y) and [mine](src/main.rs)"),
+        ["docs -> https://a.dev/x_y", "mine -> src/main.rs"]
+    );
+    assert_eq!(
+        of("See https://a.dev/a_b_(c), or (http://b.dev/?q=1&r=2)."),
+        ["https://a.dev/a_b_(c) -> https://a.dev/a_b_(c)", "http://b.dev/?q=1&r=2 -> http://b.dev/?q=1&r=2"]
+    );
+    assert_eq!(
+        of("**https://a.dev** `https://b.dev` <ada@example.com>"),
+        ["ada@example.com -> mailto:ada@example.com", "https://a.dev -> https://a.dev"]
+    );
     assert_eq!(of("[https://a.dev](https://b.dev)"), ["https://a.dev -> https://b.dev"], "one address, not two");
     assert!(of("https:// and xhttps://a.dev and http and [none]()").is_empty());
     assert_eq!(of("- https://a.dev/你好"), ["https://a.dev/你好 -> https://a.dev/你好"]);
@@ -101,7 +132,14 @@ fn links_open_what_they_name() {
 #[test]
 fn a_tick_knows_its_place() {
     let src = "é\n  - [ ] milk\n- [x] eggs";
-    let at: Vec<&str> = read(src).parts.iter().filter_map(|p| match p.shape { Shape::Beside(Mark::Tick { at, .. }) => Some(&src[at..=at]), _ => None }).collect();
+    let at: Vec<&str> = read(src)
+        .parts
+        .iter()
+        .filter_map(|p| match p.shape {
+            Shape::Beside(Mark::Tick { at, .. }) => Some(&src[at..=at]),
+            _ => None,
+        })
+        .collect();
     assert_eq!(at, [" ", "x"]);
 }
 
@@ -143,7 +181,9 @@ fn a_fence_shows_only_while_its_code_is_written() {
         edit.set_selection(at, at);
         let page = Page::new(&edit, 200.0);
         // Code with no line at all is read as if it had one.
-        if !edit.text.contains("```\n```") { assert_eq!(page.tall(), height(&edit.text, 200.0), "{said:?} is as tall as it's read"); }
+        if !edit.text.contains("```\n```") {
+            assert_eq!(page.tall(), height(&edit.text, 200.0), "{said:?} is as tall as it's read");
+        }
         page.hidden(&page.source).map(|r| edit.text[r].to_owned()).collect()
     }
     for (said, gone) in [

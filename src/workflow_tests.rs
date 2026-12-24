@@ -210,12 +210,19 @@ fn launched(dir: &Path, text: &str) -> usize {
 
 /// The permission mode the agent was in for each prompt containing `text`.
 fn modes(dir: &Path, text: &str) -> Vec<String> {
-    std::fs::read_to_string(dir.join("modes.log")).unwrap_or_default().lines().filter(|l| l.contains(text))
-        .map(|l| l.split(' ').next().unwrap_or_default().to_owned()).collect()
+    std::fs::read_to_string(dir.join("modes.log"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.contains(text))
+        .map(|l| l.split(' ').next().unwrap_or_default().to_owned())
+        .collect()
 }
 
 /// The step's agent starts a subtask; its id, and the end that hears how it went.
-fn delegate(s: &mut Molly, args: serde_json::Value) -> (usize, std::sync::mpsc::Receiver<Result<serde_json::Value, String>>) {
+fn delegate(
+    s: &mut Molly,
+    args: serde_json::Value,
+) -> (usize, std::sync::mpsc::Receiver<Result<serde_json::Value, String>>) {
     let id = s.next_thread_id;
     let (call, answers) = crate::browser_agent::Call::new(1, "delegate_task", args);
     s.start_delegate(call);
@@ -237,7 +244,11 @@ fn queue(s: &mut Molly, text: &str) {
 }
 
 fn notices(s: &Molly) -> Vec<&str> {
-    chat(s).items.iter().filter_map(|i| if let Item::Notice { text, .. } = i { Some(text.as_str()) } else { None }).collect()
+    chat(s)
+        .items
+        .iter()
+        .filter_map(|i| if let Item::Notice { text, .. } = i { Some(text.as_str()) } else { None })
+        .collect()
 }
 
 fn window(s: Molly) -> Runtime<Molly> {
@@ -286,7 +297,9 @@ fn a_schedule_due_in_a_busy_chat_waits_instead_of_stopping() {
     say(&mut s, "wait for go");
     wait(&mut s, "the person's turn", |_| launched(&dir, "wait for go") == 1);
     let before = s.threads[0].items.len();
-    for _ in 0..3 { s.workflows_due(due + 60); }
+    for _ in 0..3 {
+        s.workflows_due(due + 60);
+    }
     assert_eq!(workflow(&s).phase, Phase::Scheduled(due), "still scheduled");
     assert_eq!(s.threads[0].items.len(), before, "and nothing is said about it: {:?}", notices(&s));
 
@@ -564,10 +577,7 @@ fn steps_can_be_reordered_and_each_control_names_its_step() {
 
 #[test]
 fn a_paused_workflow_says_why_and_what_retry_does() {
-    for (step, why) in [
-        ("fail here", "fixture failure. Retry"),
-        ("say nothing", "The agent didn’t reply."),
-    ] {
+    for (step, why) in [("fail here", "fixture failure. Retry"), ("say nothing", "The agent didn’t reply.")] {
         let dir = scratch(&step.replace(' ', "-"));
         let mut s = molly(&dir);
         save(&mut s, &["first", step], false, 0);
@@ -663,7 +673,10 @@ fn a_replaced_subtask_lets_the_workflow_go_on() {
     wait(&mut s, "the failure", |s| !s.delegated.contains_key(&failed));
     let told = answers.try_recv().unwrap().unwrap_err();
     assert!(told.contains("fixture failure") && told.contains("call delegate_task again"), "{told}");
-    delegate(&mut s, serde_json::json!({ "mode": "async", "prompt": "The last try failed. Check the docs, fail once." }));
+    delegate(
+        &mut s,
+        serde_json::json!({ "mode": "async", "prompt": "The last try failed. Check the docs, fail once." }),
+    );
     release(&dir, "go");
     wait(&mut s, "every step", |s| workflow(s).phase == Phase::Complete);
     assert_eq!(launched(&dir, "second"), 1);
@@ -756,7 +769,9 @@ fn long_lists_build_only_the_rows_near_the_screen() {
     assert!(rt.find("workflow-step-0").is_some());
     assert!(rt.find("workflow-step-150").is_none(), "far steps aren't built");
     click(&mut rt, "workflow-add");
-    for _ in 0..20 { rt.frame(0.016); }
+    for _ in 0..20 {
+        rt.frame(0.016);
+    }
     rt.update(|_, tx| assert!(tx.focus_within("workflow-step-200"), "{:?}", tx.focused()));
 }
 
@@ -814,7 +829,14 @@ fn a_step_that_had_begun_goes_on_after_a_usage_limit() {
     wait(&mut s, "both steps", |s| workflow(s).phase == Phase::Complete);
     let ran = std::fs::read_to_string(dir.join("command.log")).unwrap().lines().count();
     assert_eq!((ran, launched(&dir, crate::limits::FOLLOW_UP), launched(&dir, "report")), (1, 1, 1));
-    let said: Vec<&str> = chat(&s).items.iter().filter_map(|i| match i { Item::User { text, .. } => Some(text.as_str()), _ => None }).collect();
+    let said: Vec<&str> = chat(&s)
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::User { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
     assert_eq!(said, ["check", "report"], "going on is no message of the person's");
     s.agents.close(1);
 }
@@ -826,7 +848,9 @@ fn a_step_cut_off_by_the_connection_is_waited_out_and_goes_on() {
     for begun in [true, false] {
         let dir = scratch("offline-step");
         std::fs::write(dir.join("offline"), "").unwrap();
-        if begun { std::fs::write(dir.join("begun"), "").unwrap(); }
+        if begun {
+            std::fs::write(dir.join("begun"), "").unwrap();
+        }
         let agent = ACP_AGENT.replace(
             r#"      echo "$line" >> "$here/prompts.log""#,
             r#"      echo "$line" >> "$here/prompts.log"
@@ -849,9 +873,20 @@ fn a_step_cut_off_by_the_connection_is_waited_out_and_goes_on() {
         let at = s.next_reconnect().unwrap();
         assert!(s.reconnect_due(at, false));
         wait(&mut s, "both steps", |s| workflow(s).phase == Phase::Complete);
-        let said: Vec<&str> = chat(&s).items.iter().filter_map(|i| match i { Item::User { text, .. } => Some(text.as_str()), _ => None }).collect();
+        let said: Vec<&str> = chat(&s)
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::User { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
         assert_eq!(said, ["check", "report"]);
-        assert_eq!(chat(&s).items.iter().filter(|i| matches!(i, Item::Notice { .. })).count(), 1, "one notice, however many tries");
+        assert_eq!(
+            chat(&s).items.iter().filter(|i| matches!(i, Item::Notice { .. })).count(),
+            1,
+            "one notice, however many tries"
+        );
         let follow_ups = launched(&dir, crate::limits::FOLLOW_UP);
         assert_eq!((dir.join("command.log").exists(), follow_ups), if begun { (true, 4) } else { (false, 0) });
         s.agents.close(1);

@@ -51,7 +51,8 @@ impl Control {
                 std::thread::spawn(move || {
                     let Ok(line) = conn.read_line() else { return };
                     let Ok(request) = serde_json::from_str::<Value>(&line) else {
-                        let _ = conn.reply(&json!({ "ok": false, "error": "Molly couldn't read that command." }).to_string());
+                        let _ = conn
+                            .reply(&json!({ "ok": false, "error": "Molly couldn't read that command." }).to_string());
                         return;
                     };
                     let (ask, answers) = {
@@ -158,11 +159,14 @@ fn relay(socket: &Path, request: &Value) -> Result<Value, String> {
 impl Molly {
     /// Runs the terminal commands a `molly terminal ...` CLI sent, and answers each.
     pub fn poll_terminal_control(&mut self) -> bool {
-        if self.term_control.is_none() && !cfg!(test) && !rune::is_headless()
-            && let Some(path) = socket_path() {
-                let (_, waker) = self.jobs.sender();
-                self.term_control = Control::start(&path, waker).ok();
-            }
+        if self.term_control.is_none()
+            && !cfg!(test)
+            && !rune::is_headless()
+            && let Some(path) = socket_path()
+        {
+            let (_, waker) = self.jobs.sender();
+            self.term_control = Control::start(&path, waker).ok();
+        }
         let asks: Vec<Ask> = self.term_control.as_ref().map(|c| c.asks().collect()).unwrap_or_default();
         let mut changed = false;
         for ask in asks {
@@ -186,7 +190,9 @@ impl Molly {
                 self.new_terminal();
                 match self.visible_shell().map(|s| s.id) {
                     Some(id) if Some(id) != before => json!({ "ok": true, "active": id }),
-                    _ => json!({ "ok": false, "error": "Could not open a terminal. Check the tab limit and shell in Molly." }),
+                    _ => {
+                        json!({ "ok": false, "error": "Could not open a terminal. Check the tab limit and shell in Molly." })
+                    }
                 }
             }
             "send" => {
@@ -261,7 +267,10 @@ mod tests {
         };
         assert_eq!(ask.request, json!({ "cmd": "list" }));
         ask.answer(json!({ "ok": true, "active": 3, "tabs": [{ "id": 3, "label": "zsh" }] }));
-        assert_eq!(cli.join().unwrap().unwrap(), json!({ "ok": true, "active": 3, "tabs": [{ "id": 3, "label": "zsh" }] }));
+        assert_eq!(
+            cli.join().unwrap().unwrap(),
+            json!({ "ok": true, "active": 3, "tabs": [{ "id": 3, "label": "zsh" }] })
+        );
         drop(control);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -298,7 +307,9 @@ mod tests {
         assert!(s.visible_shell().is_none(), "the tab is gone");
         assert_eq!(s.run_terminal(&json!({ "cmd": "read" }))["ok"], false, "nothing open is an error");
         assert_eq!(s.run_terminal(&json!({ "cmd": "nope" }))["ok"], false);
-        for _ in 0..crate::terminal::MAX_FOLDER_SHELLS { s.new_terminal(); }
+        for _ in 0..crate::terminal::MAX_FOLDER_SHELLS {
+            s.new_terminal();
+        }
         assert_eq!(s.run_terminal(&json!({"cmd":"new"}))["ok"], false);
         s.shells.last_mut().unwrap().exited = true;
         assert_eq!(s.run_terminal(&json!({"cmd":"send", "text":"hello"}))["ok"], false);

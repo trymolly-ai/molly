@@ -36,10 +36,11 @@ fn extras(item: &Item) -> usize {
 }
 
 fn weight(item: &Item) -> usize {
-    128 + extras(item) + match item {
-        Item::User { text, .. } | Item::Assistant { text } => text.len(),
-        _ => 0,
-    }
+    128 + extras(item)
+        + match item {
+            Item::User { text, .. } | Item::Assistant { text } => text.len(),
+            _ => 0,
+        }
 }
 
 impl Timeline {
@@ -48,7 +49,9 @@ impl Timeline {
         self.items.push(item);
         self.from.push(record);
         // A chat can run to gigabytes: never hold much more than will be kept.
-        if self.size > 8 * WHOLE { self.trim(); }
+        if self.size > 8 * WHOLE {
+            self.trim();
+        }
     }
 
     pub fn user(&mut self, record: usize, text: String) {
@@ -56,34 +59,58 @@ impl Timeline {
     }
 
     pub fn assistant(&mut self, record: usize, text: &str) {
-        if !text.trim().is_empty() { self.push(record, Item::Assistant { text: text.to_owned() }); }
+        if !text.trim().is_empty() {
+            self.push(record, Item::Assistant { text: text.to_owned() });
+        }
     }
 
     pub fn thought(&mut self, record: usize, text: &str) {
-        if !text.trim().is_empty() { self.push(record, Item::Thought { text: clip(text.trim().to_owned(), OUTPUT) }); }
+        if !text.trim().is_empty() {
+            self.push(record, Item::Thought { text: clip(text.trim().to_owned(), OUTPUT) });
+        }
     }
 
     pub fn plan(&mut self, record: usize, entries: Vec<PlanEntry>) {
-        if entries.is_empty() { return; }
+        if entries.is_empty() {
+            return;
+        }
         // Each update repeats the whole list. As in a live chat, a turn keeps one, brought up to date.
         let turn = self.items.iter().rposition(|i| matches!(i, Item::User { .. })).map_or(0, |n| n + 1);
-        match self.items[turn..].iter_mut().find_map(|i| match i { Item::Plan { entries } => Some(entries), _ => None }) {
+        match self.items[turn..].iter_mut().find_map(|i| match i {
+            Item::Plan { entries } => Some(entries),
+            _ => None,
+        }) {
             Some(old) => *old = entries,
             None => self.push(record, Item::Plan { entries }),
         }
     }
 
     pub fn tool(&mut self, record: usize, id: &str, name: String, summary: String, diffs: Vec<FileDiff>) {
-        self.push(record, Item::Tool { id: id.to_owned(), name, summary, state: ToolState::Running, output: String::new(), diffs, steps: Vec::new() });
+        self.push(
+            record,
+            Item::Tool {
+                id: id.to_owned(),
+                name,
+                summary,
+                state: ToolState::Running,
+                output: String::new(),
+                diffs,
+                steps: Vec::new(),
+            },
+        );
         // Pushing may have dropped older items, so this is where it is now.
         self.tools.insert(id.to_owned(), self.items.len() - 1);
     }
 
-    pub fn has_tool(&self, id: &str) -> bool { self.tools.contains_key(id) }
+    pub fn has_tool(&self, id: &str) -> bool {
+        self.tools.contains_key(id)
+    }
 
     /// How a tool ended. One whose start was left behind is, too.
     pub fn tool_done(&mut self, id: &str, ok: bool, said: Option<String>) {
-        let Some(Item::Tool { state, output, .. }) = self.tools.get(id).and_then(|&at| self.items.get_mut(at)) else { return };
+        let Some(Item::Tool { state, output, .. }) = self.tools.get(id).and_then(|&at| self.items.get_mut(at)) else {
+            return;
+        };
         *state = if ok { ToolState::Done } else { ToolState::Failed };
         if let Some(said) = said {
             let said = clip(said.trim_end().to_owned(), OUTPUT);
@@ -94,15 +121,26 @@ impl Timeline {
 
     /// Says better what a tool did, once the file does.
     pub fn retell(&mut self, id: &str, to: &str, about: String, changed: Vec<FileDiff>) {
-        let Some(Item::Tool { name, summary, diffs, .. }) = self.tools.get(id).and_then(|&at| self.items.get_mut(at)) else { return };
+        let Some(Item::Tool { name, summary, diffs, .. }) = self.tools.get(id).and_then(|&at| self.items.get_mut(at))
+        else {
+            return;
+        };
         *name = to.to_owned();
-        if !about.is_empty() { *summary = about; }
-        if !changed.is_empty() { *diffs = changed; }
+        if !about.is_empty() {
+            *summary = about;
+        }
+        if !changed.is_empty() {
+            *diffs = changed;
+        }
     }
 
     pub fn at(&mut self, when: Option<i64>) {
-        if when.is_none() { return; }
-        if self.began.is_none() { self.began = when; }
+        if when.is_none() {
+            return;
+        }
+        if self.began.is_none() {
+            self.began = when;
+        }
         self.last = self.last.max(when);
     }
 
@@ -127,10 +165,15 @@ impl Timeline {
 
     fn reindex(&mut self) {
         self.size = self.items.iter().map(weight).sum();
-        self.tools = self.items.iter().enumerate().filter_map(|(at, i)| match i {
-            Item::Tool { id, .. } => Some((id.clone(), at)),
-            _ => None,
-        }).collect();
+        self.tools = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(at, i)| match i {
+                Item::Tool { id, .. } => Some((id.clone(), at)),
+                _ => None,
+            })
+            .collect();
     }
 
     fn trim(&mut self) {
@@ -159,7 +202,10 @@ impl Timeline {
         }
         if keep_from > 0 {
             // Start at a message, so no answer is without its question. The newest item always stays.
-            let start = self.items[keep_from..].iter().position(|i| matches!(i, Item::User { .. })).map_or(keep_from, |n| keep_from + n)
+            let start = self.items[keep_from..]
+                .iter()
+                .position(|i| matches!(i, Item::User { .. }))
+                .map_or(keep_from, |n| keep_from + n)
                 .min(self.items.len() - 1);
             self.cut |= start > 0;
             self.items.drain(..start);
@@ -174,9 +220,13 @@ impl Timeline {
 
     /// The chat at rest: nothing is running, and it's the size it will stay.
     pub fn finish(mut self) -> Timeline {
-        if self.size > WHOLE { self.trim(); }
+        if self.size > WHOLE {
+            self.trim();
+        }
         for item in &mut self.items {
-            if let Item::Tool { state: state @ ToolState::Running, .. } = item { *state = ToolState::Stopped; }
+            if let Item::Tool { state: state @ ToolState::Running, .. } = item {
+                *state = ToolState::Stopped;
+            }
         }
         self
     }
@@ -201,7 +251,14 @@ mod tests {
         assert!(t.items.iter().map(weight).sum::<usize>() <= WHOLE);
         assert!(matches!(&t.items[0], Item::User { .. }), "{:?}", t.items[0]);
         assert!(matches!(t.items.last(), Some(Item::Assistant { text }) if text.starts_with("answer 3999")));
-        let outputs: Vec<bool> = t.items.iter().filter_map(|i| match i { Item::Tool { output, .. } => Some(!output.is_empty()), _ => None }).collect();
+        let outputs: Vec<bool> = t
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Tool { output, .. } => Some(!output.is_empty()),
+                _ => None,
+            })
+            .collect();
         assert!(!outputs[0] && *outputs.last().unwrap(), "older tools lose what they printed before anything goes");
     }
 

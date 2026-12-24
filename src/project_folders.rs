@@ -54,7 +54,9 @@ impl Away {
         match self {
             Away::Unplugged => "Connect the drive with this project to continue.",
             Away::Silent => "The drive with this project isn’t answering. Check its connection to continue.",
-            Away::Refused if cfg!(target_os = "macos") => "Allow Molly to open this project’s folder in System Settings to continue.",
+            Away::Refused if cfg!(target_os = "macos") => {
+                "Allow Molly to open this project’s folder in System Settings to continue."
+            }
             Away::Refused => "Allow Molly to open this project’s folder to continue.",
         }
     }
@@ -123,8 +125,13 @@ impl Drives {
         self.places.iter().find_map(|place| {
             let name = folder.strip_prefix(&place.at).ok()?.components().next()?;
             // Where people also keep folders of their own, one with something in it is theirs.
-            let own = || folder.ancestors().take_while(|at| *at != place.at).find(|at| at.is_dir())
-                .is_some_and(|at| at == folder || !is_empty(at));
+            let own = || {
+                folder
+                    .ancestors()
+                    .take_while(|at| *at != place.at)
+                    .find(|at| at.is_dir())
+                    .is_some_and(|at| at == folder || !is_empty(at))
+            };
             (place.only_drives || !own()).then(|| (place.at.join(name), on_another_drive(folder, &place.at)))
         })
     }
@@ -132,7 +139,10 @@ impl Drives {
 
 fn deepest(of: &[PathBuf], folder: &Path) -> Option<PathBuf> {
     // The startup disk is mounted at the root, which everything is under.
-    of.iter().filter(|at| at.parent().is_some() && folder.starts_with(at)).max_by_key(|at| at.components().count()).cloned()
+    of.iter()
+        .filter(|at| at.parent().is_some() && folder.starts_with(at))
+        .max_by_key(|at| at.components().count())
+        .cloned()
 }
 
 /// Whether something is mounted between `place` and `folder`. The system's list can spell a drive's
@@ -146,7 +156,10 @@ fn on_another_drive(folder: &Path, place: &Path) -> bool {
         on.is_some() && on != drive(place)
     }
     #[cfg(not(unix))]
-    { let _ = (folder, place); false }
+    {
+        let _ = (folder, place);
+        false
+    }
 }
 
 fn is_empty(folder: &Path) -> bool {
@@ -173,12 +186,18 @@ pub fn find(folder: &Path, was_on: Option<&Path>, drives: impl Fn() -> Drives) -
             };
             // Its drive has to be there before and after another look at the folder. One plugged in
             // or out in the middle of this is never taken for a deleted folder.
-            if !connected() { return Found::Away(Away::Unplugged); }
-            if folder.is_dir() { return Found::There; }
+            if !connected() {
+                return Found::Away(Away::Unplugged);
+            }
+            if folder.is_dir() {
+                return Found::There;
+            }
             if connected() { Found::Gone } else { Found::Away(Away::Unplugged) }
         }
         Err(e) if e.kind() == ErrorKind::PermissionDenied => Found::Away(Away::Refused),
-        Err(_) if was_on.is_some() || drives().of(folder).is_some() || drives().of(&resolved(folder)).is_some() => Found::Away(Away::Silent),
+        Err(_) if was_on.is_some() || drives().of(folder).is_some() || drives().of(&resolved(folder)).is_some() => {
+            Found::Away(Away::Silent)
+        }
         Err(_) => Found::Unsure,
     }
 }
@@ -221,14 +240,21 @@ pub(crate) fn cannot_open(folder: &Path) -> &'static str {
 /// `folder` with every link on the way followed, however far it leads. What isn't there stays as
 /// it is written.
 fn resolved(folder: &Path) -> PathBuf {
-    let parts = |path: &Path| path.components().rev().map(|part| part.as_os_str().to_owned()).collect::<Vec<OsString>>();
+    let parts =
+        |path: &Path| path.components().rev().map(|part| part.as_os_str().to_owned()).collect::<Vec<OsString>>();
     let (mut at, mut left, mut links) = (PathBuf::new(), parts(folder), 0);
     while let Some(part) = left.pop() {
-        if part == ".." { at.pop(); continue; }
+        if part == ".." {
+            at.pop();
+            continue;
+        }
         let next = at.join(&part);
         match std::fs::read_link(&next) {
             // One that starts at the root starts over: joining it lets go of what came before.
-            Ok(to) if links < 40 => { links += 1; left.extend(parts(&to)); }
+            Ok(to) if links < 40 => {
+                links += 1;
+                left.extend(parts(&to));
+            }
             _ => at = next,
         }
     }
@@ -239,7 +265,9 @@ fn resolved(folder: &Path) -> PathBuf {
 mod system {
     use std::path::{Path, PathBuf};
 
-    pub fn root(_: &Path) -> Option<PathBuf> { None }
+    pub fn root(_: &Path) -> Option<PathBuf> {
+        None
+    }
 
     #[cfg(target_os = "macos")]
     pub fn mounted() -> Vec<PathBuf> {
@@ -253,11 +281,13 @@ mod system {
         let count = unsafe { libc::getfsstat(list.as_mut_ptr(), bytes as libc::c_int, libc::MNT_NOWAIT) };
         // SAFETY: those are filled in, and there is room for no more than the capacity.
         unsafe { list.set_len((count.max(0) as usize).min(list.capacity())) };
-        list.iter().map(|m| {
-            // SAFETY: the system ends the name with a zero within its field.
-            let name = unsafe { std::ffi::CStr::from_ptr(m.f_mntonname.as_ptr()) };
-            PathBuf::from(std::ffi::OsStr::from_bytes(name.to_bytes()))
-        }).collect()
+        list.iter()
+            .map(|m| {
+                // SAFETY: the system ends the name with a zero within its field.
+                let name = unsafe { std::ffi::CStr::from_ptr(m.f_mntonname.as_ptr()) };
+                PathBuf::from(std::ffi::OsStr::from_bytes(name.to_bytes()))
+            })
+            .collect()
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -267,7 +297,9 @@ mod system {
     }
 
     #[cfg(target_os = "macos")]
-    pub fn listed() -> Vec<PathBuf> { Vec::new() }
+    pub fn listed() -> Vec<PathBuf> {
+        Vec::new()
+    }
 
     #[cfg(not(target_os = "macos"))]
     pub fn listed() -> Vec<PathBuf> {
@@ -284,33 +316,46 @@ mod system {
         let Some(Component::Prefix(prefix)) = folder.components().next() else { return None };
         if let Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) = prefix.kind() {
             let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-            if system.as_bytes().first().is_some_and(|s| s.eq_ignore_ascii_case(&letter)) { return None; }
+            if system.as_bytes().first().is_some_and(|s| s.eq_ignore_ascii_case(&letter)) {
+                return None;
+            }
         }
         let mut root = PathBuf::from(prefix.as_os_str());
         root.push("\\");
         Some(root)
     }
 
-    pub fn mounted() -> Vec<PathBuf> { Vec::new() }
+    pub fn mounted() -> Vec<PathBuf> {
+        Vec::new()
+    }
 
-    pub fn listed() -> Vec<PathBuf> { Vec::new() }
+    pub fn listed() -> Vec<PathBuf> {
+        Vec::new()
+    }
 }
 
 /// Where Linux says drives are now. An automounter stands at its place whether or not the drive
 /// behind it is connected.
 #[cfg(any(test, not(any(target_os = "macos", windows))))]
 fn mount_points(mountinfo: &str) -> Vec<PathBuf> {
-    mountinfo.lines().filter_map(|line| {
-        let (mount, kind) = line.split_once(" - ")?;
-        (kind.split(' ').next()? != "autofs").then(|| unescaped(mount.split(' ').nth(4)?)).flatten()
-    }).collect()
+    mountinfo
+        .lines()
+        .filter_map(|line| {
+            let (mount, kind) = line.split_once(" - ")?;
+            (kind.split(' ').next()? != "autofs").then(|| unescaped(mount.split(' ').nth(4)?)).flatten()
+        })
+        .collect()
 }
 
 /// Where Linux is told to put drives, connected or not.
 #[cfg(any(test, not(any(target_os = "macos", windows))))]
 fn fstab_points(fstab: &str) -> Vec<PathBuf> {
-    fstab.lines().filter(|line| !line.trim_start().starts_with('#'))
-        .filter_map(|line| unescaped(line.split_whitespace().nth(1)?)).filter(|at| at.has_root()).collect()
+    fstab
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .filter_map(|line| unescaped(line.split_whitespace().nth(1)?))
+        .filter(|at| at.has_root())
+        .collect()
 }
 
 /// A path as both lists write one: a space is `\040`.
@@ -318,7 +363,10 @@ fn fstab_points(fstab: &str) -> Vec<PathBuf> {
 fn unescaped(path: &str) -> Option<PathBuf> {
     let (mut out, mut rest) = (Vec::new(), path.as_bytes());
     while let Some((&byte, after)) = rest.split_first() {
-        let code = after.get(..3).filter(|_| byte == b'\\').and_then(|code| u8::from_str_radix(std::str::from_utf8(code).ok()?, 8).ok());
+        let code = after
+            .get(..3)
+            .filter(|_| byte == b'\\')
+            .and_then(|code| u8::from_str_radix(std::str::from_utf8(code).ok()?, 8).ok());
         out.push(code.unwrap_or(byte));
         rest = if code.is_some() { &after[3..] } else { after };
     }
@@ -372,13 +420,17 @@ struct Look {
 }
 
 impl Look {
-    fn desk(&self) -> MutexGuard<'_, Desk> { self.desk.lock().unwrap_or_else(|e| e.into_inner()) }
+    fn desk(&self) -> MutexGuard<'_, Desk> {
+        self.desk.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     fn run(&self, drives: impl Fn() -> Drives) {
         for (i, ask) in self.asks.iter().enumerate() {
             {
                 let mut desk = self.desk();
-                if desk.relieved { break; }
+                if desk.relieved {
+                    break;
+                }
                 desk.at = Some((i, Instant::now()));
             }
             let seen = ask.look(&drives);
@@ -389,7 +441,10 @@ impl Look {
 
     /// The one it is at, when that has taken longer than a drive that works would.
     fn stuck_at(&self, patience: Duration) -> Option<&Ask> {
-        let at = { let desk = self.desk(); desk.at.filter(|(_, since)| !desk.done && since.elapsed() > patience)?.0 };
+        let at = {
+            let desk = self.desk();
+            desk.at.filter(|(_, since)| !desk.done && since.elapsed() > patience)?.0
+        };
         self.asks.get(at)
     }
 
@@ -436,10 +491,14 @@ impl ProjectFolders {
 
     /// Whether `dir` can be worked in. For a project on a drive the last look says: asking the
     /// drive here could hold the window up.
-    pub(crate) fn there(&self, dir: &str) -> bool { self.drives.contains_key(dir) || Path::new(dir).is_dir() }
+    pub(crate) fn there(&self, dir: &str) -> bool {
+        self.drives.contains_key(dir) || Path::new(dir).is_dir()
+    }
 
     /// Looks again on the next poll.
-    pub(crate) fn look_soon(&mut self) { self.last = None; }
+    pub(crate) fn look_soon(&mut self) {
+        self.last = None;
+    }
 
     /// The project was opened from its folder just now, or taken away by hand.
     pub(crate) fn forget(&mut self, id: usize) {
@@ -450,11 +509,15 @@ impl ProjectFolders {
 
 impl Molly {
     /// Why a project's folder can't be used now, when it only is away.
-    pub fn project_away(&self, id: usize) -> Option<Away> { self.project_folders.away.get(&id).copied() }
+    pub fn project_away(&self, id: usize) -> Option<Away> {
+        self.project_folders.away.get(&id).copied()
+    }
 
     /// The same for the folder chat `id` works in, or a new chat would.
     pub fn chat_away(&self, id: Option<usize>) -> Option<Away> {
-        if self.project_folders.away.is_empty() { return None; }
+        if self.project_folders.away.is_empty() {
+            return None;
+        }
         self.project_away(self.chat_place(id)?.0?)
     }
 
@@ -468,8 +531,12 @@ impl Molly {
     /// needs only that place; a worktree keeps its history in the project's own folder.
     fn chat_place(&self, id: Option<usize>) -> Option<(Option<usize>, String)> {
         let of = |pid: usize| self.projects.iter().find(|p| p.id == pid).map(|p| (Some(p.id), p.path.clone()));
-        let Some(t) = id.and_then(|id| self.threads.iter().find(|t| t.id == id)) else { return of(self.active_project?) };
-        if t.host.is_some() { return None; }
+        let Some(t) = id.and_then(|id| self.threads.iter().find(|t| t.id == id)) else {
+            return of(self.active_project?);
+        };
+        if t.host.is_some() {
+            return None;
+        }
         match t.cwd.as_deref().filter(|_| !t.in_worktree()) {
             Some(cwd) => {
                 let project = self.projects.iter().find(|p| Path::new(cwd).starts_with(&p.path));
@@ -481,16 +548,24 @@ impl Molly {
 
     /// What to do before chat `id` (a new one with `None`) can go on, while its folder is away.
     /// Notices a drive that was unplugged since the last look.
-    pub(crate) fn waits_for_drive(&mut self, id: Option<usize>) -> Option<&'static str> { self.waits_for_one_of(id, Drives::here) }
+    pub(crate) fn waits_for_drive(&mut self, id: Option<usize>) -> Option<&'static str> {
+        self.waits_for_one_of(id, Drives::here)
+    }
 
     fn waits_for_one_of(&mut self, id: Option<usize>, drives: impl Fn() -> Drives) -> Option<&'static str> {
-        if let Some(away) = self.chat_away(id) { return Some(away.ask()); }
+        if let Some(away) = self.chat_away(id) {
+            return Some(away.ask());
+        }
         let (project, folder) = self.chat_place(id)?;
         let folders = &self.project_folders;
-        if folders.looking.iter().any(|look| look.holds_up(&folder, &drives(), SLOW)) { return Some(Away::Silent.ask()); }
+        if folders.looking.iter().any(|look| look.holds_up(&folder, &drives(), SLOW)) {
+            return Some(Away::Silent.ask());
+        }
         let found = find(Path::new(&folder), folders.drives.get(&folder).map(PathBuf::as_path), &drives);
         // `there` answers for what is on a drive, and this one was deleted.
-        if found == Found::Gone { self.project_folders.drives.remove(&folder); }
+        if found == Found::Gone {
+            self.project_folders.drives.remove(&folder);
+        }
         let Found::Away(away) = found else { return None };
         if let Some(id) = project {
             self.project_folders.away.insert(id, away);
@@ -503,7 +578,9 @@ impl Molly {
     /// says so in the chat. Gives it back when it can go.
     pub(crate) fn hold_for_drive(&mut self, id: usize, prompt: Prompt) -> Option<Prompt> {
         // Nothing looks for a folder outside every project, so the chat asks for another instead.
-        if self.chat_place(Some(id)).is_none_or(|(project, _)| project.is_none()) { return Some(prompt); }
+        if self.chat_place(Some(id)).is_none_or(|(project, _)| project.is_none()) {
+            return Some(prompt);
+        }
         let Some(ask) = self.waits_for_drive(Some(id)) else { return Some(prompt) };
         self.cancel_delegate(id, "The subagent’s folder isn’t available.");
         if let Some(t) = self.threads.iter_mut().find(|t| t.id == id) {
@@ -518,7 +595,9 @@ impl Molly {
     /// Run on every poll. Nothing is scheduled while the window can't be seen: it looks as it
     /// comes back instead. True when a look changed something.
     pub fn poll_project_folders(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
-        if cfg!(test) || rune::is_headless() { return false; }
+        if cfg!(test) || rune::is_headless() {
+            return false;
+        }
         let changed = self.land_looks(PATIENCE);
         let nothing = self.projects.is_empty() && self.project_folders.left.is_empty();
         if nothing || !tx.window_visible() {
@@ -541,15 +620,21 @@ impl Molly {
 
     fn start_look(&mut self) {
         let (asks, _) = self.folders_to_look_for(&Drives::here());
-        if asks.is_empty() { return; }
+        if asks.is_empty() {
+            return;
+        }
         let look = Look { asks: Arc::new(asks), desk: Arc::default() };
         let theirs = Look { asks: look.asks.clone(), desk: look.desk.clone() };
         let (_, waker) = self.jobs.sender();
         let started = std::thread::Builder::new().name("molly-folders".into()).spawn(move || {
             theirs.run(Drives::here);
-            if let Some(wake) = waker { wake(); }
+            if let Some(wake) = waker {
+                wake();
+            }
         });
-        if started.is_ok() { self.project_folders.looking = Some(look); }
+        if started.is_ok() {
+            self.project_folders.looking = Some(look);
+        }
     }
 
     /// The projects to look for, and those on a drive another look still waits for.
@@ -560,7 +645,9 @@ impl Molly {
         for p in self.projects.iter().chain(back) {
             if folders.stuck.iter().any(|look| look.holds_up(&p.path, drives, Duration::ZERO)) {
                 // Anywhere else it may be the system asking the person whether Molly may look.
-                if drives.under(Path::new(&p.path)).is_some() { waiting.push(p.id); }
+                if drives.under(Path::new(&p.path)).is_some() {
+                    waiting.push(p.id);
+                }
             } else {
                 asks.push(Ask { id: p.id, path: p.path.clone(), was_on: folders.drives.get(&p.path).cloned() });
             }
@@ -595,8 +682,12 @@ impl Molly {
             }
         }
         let mut changed = false;
-        for id in waiting { changed |= self.folder_is_away(id, Away::Silent); }
-        for seen in seen { changed |= self.folder_seen(seen); }
+        for id in waiting {
+            changed |= self.folder_is_away(id, Away::Silent);
+        }
+        for seen in seen {
+            changed |= self.folder_seen(seen);
+        }
         changed
     }
 
@@ -608,58 +699,90 @@ impl Molly {
         match found {
             Found::There => {
                 match drive {
-                    Some(drive) => { self.project_folders.drives.insert(path, drive); }
-                    None => { self.project_folders.drives.remove(&path); }
+                    Some(drive) => {
+                        self.project_folders.drives.insert(path, drive);
+                    }
+                    None => {
+                        self.project_folders.drives.remove(&path);
+                    }
                 }
                 let same = self.project_branches.get(&id) == branch.as_ref();
                 match branch {
-                    Some(branch) => { self.project_branches.insert(id, branch); }
-                    None => { self.project_branches.remove(&id); }
+                    Some(branch) => {
+                        self.project_branches.insert(id, branch);
+                    }
+                    None => {
+                        self.project_branches.remove(&id);
+                    }
                 }
                 let back = self.project_folders.away.remove(&id).is_some();
-                if back { self.folder_is_back(id); }
+                if back {
+                    self.folder_is_back(id);
+                }
                 self.send_waiting(id, back) || back || !same
             }
-            Found::Gone => { self.project_leaves(id); true }
+            Found::Gone => {
+                self.project_leaves(id);
+                true
+            }
             Found::Away(away) => self.folder_is_away(id, away),
             Found::Unsure => false,
         }
     }
 
     fn folder_is_away(&mut self, id: usize, away: Away) -> bool {
-        if !self.projects.iter().any(|p| p.id == id) { return false; }
+        if !self.projects.iter().any(|p| p.id == id) {
+            return false;
+        }
         let was = self.project_folders.away.insert(id, away);
-        if was.is_none() && self.active_project == Some(id) { self.say(away.why()); }
+        if was.is_none() && self.active_project == Some(id) {
+            self.say(away.why());
+        }
         was != Some(away)
     }
 
     /// Everything about the project is as it was, but for what was looked for in vain meanwhile.
     fn folder_is_back(&mut self, id: usize) {
-        let Some((name, path)) = self.projects.iter().find(|p| p.id == id).map(|p| (p.name.clone(), p.path.clone())) else { return };
+        let Some((name, path)) = self.projects.iter().find(|p| p.id == id).map(|p| (p.name.clone(), p.path.clone()))
+        else {
+            return;
+        };
         if self.project_icons.get(&id).is_none_or(Option::is_none) {
             self.project_icon_asked.remove(&id);
         }
         self.term_error.take_if(|(dir, _)| *dir == path);
-        if !self.shells.iter().any(|shell| shell.cwd == path) { self.term_started.remove(&path); }
+        if !self.shells.iter().any(|shell| shell.cwd == path) {
+            self.term_started.remove(&path);
+        }
         if self.active_project == Some(id) {
             self.say(format!("{name} can be used again"));
             self.refresh_outside_changes();
-            if self.route == Route::PullRequests { self.refresh_pull_requests(); }
+            if self.route == Route::PullRequests {
+                self.refresh_pull_requests();
+            }
         }
     }
 
     /// The messages that waited for this project's folder go out. The drive may have come back
     /// while Molly was closed: then nothing was away (`back`), and they still wait.
     fn send_waiting(&mut self, id: usize, back: bool) -> bool {
-        let ready = |t: &Thread| back || !t.held.is_empty() && self.draft_protection(Some(t.id)).is_none()
-            && self.turn_provider(t).and_then(|provider| self.provider_bin(provider)).is_some();
-        let waiting: Vec<usize> = self.threads.iter()
+        let ready = |t: &Thread| {
+            back || !t.held.is_empty()
+                && self.draft_protection(Some(t.id)).is_none()
+                && self.turn_provider(t).and_then(|provider| self.provider_bin(provider)).is_some()
+        };
+        let waiting: Vec<usize> = self
+            .threads
+            .iter()
             .filter(|t| !t.archived && t.delegated_from.is_none() && ready(t) && t.items.iter().any(waits))
-            .filter(|t| self.chat_place(Some(t.id)).is_some_and(|(project, _)| project == Some(id))).map(|t| t.id).collect();
+            .filter(|t| self.chat_place(Some(t.id)).is_some_and(|(project, _)| project == Some(id)))
+            .map(|t| t.id)
+            .collect();
         for &id in &waiting {
             let Some(t) = self.threads.iter_mut().find(|t| t.id == id) else { continue };
             for item in t.items.iter_mut().filter(|item| waits(item)) {
-                *item = Item::Notice { text: "The project’s folder is there again.".into(), error: false, action: None };
+                *item =
+                    Item::Notice { text: "The project’s folder is there again.".into(), error: false, action: None };
             }
             t.touch();
             self.send_held(id);
@@ -677,15 +800,21 @@ impl Molly {
         self.project_icon_images.remove(&id);
         self.project_folders.away.remove(&id);
         self.project_folders.drives.remove(&project.path);
-        if self.active_project == Some(id) { self.select_project(None); }
-        if self.renaming_project == Some(id) { self.renaming_project = None; }
+        if self.active_project == Some(id) {
+            self.select_project(None);
+        }
+        if self.renaming_project == Some(id) {
+            self.renaming_project = None;
+        }
         self.project_folders.left.insert(id);
         self.removed_projects.push(project);
     }
 
     /// The folder of a project that left by itself is there again.
     fn project_returns(&mut self, id: usize, path: &str) -> bool {
-        if !self.project_folders.left.remove(&id) { return false; }
+        if !self.project_folders.left.remove(&id) {
+            return false;
+        }
         let Some(at) = self.removed_projects.iter().position(|p| p.id == id && p.path == path) else { return false };
         let project = self.removed_projects.remove(at);
         self.projects.push(project);

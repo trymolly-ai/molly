@@ -18,13 +18,18 @@ pub(super) fn timeline(bytes: &[u8]) -> Vec<Item> {
 
 /// The workspace as far as either file says, with a chat for every history that neither lists.
 pub(super) fn workspace(root: &Path, files: &[&[u8]]) -> Workspace {
-    let mut best = files.iter().filter_map(|bytes| fields(bytes))
+    let mut best = files
+        .iter()
+        .filter_map(|bytes| fields(bytes))
         // The first is the newer one, so the backup has to know more chats to be chosen.
         .reduce(|best, next| if next.threads.len() > best.threads.len() { next } else { best })
         .unwrap_or_default();
     best.unique_bindings();
-    let mut lost: Vec<usize> = timeline_ids(root).unwrap_or_default().into_iter()
-        .filter(|id| best.threads.iter().all(|t| t.id != *id)).collect();
+    let mut lost: Vec<usize> = timeline_ids(root)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|id| best.threads.iter().all(|t| t.id != *id))
+        .collect();
     lost.sort_unstable();
     best.threads.extend(lost.into_iter().filter_map(|id| unlisted(root, id)));
     best
@@ -34,11 +39,24 @@ pub(super) fn workspace(root: &Path, files: &[&[u8]]) -> Workspace {
 fn unlisted(root: &Path, id: usize) -> Option<Thread> {
     let path = timeline_path(root, id);
     let items = timeline(&std::fs::read(&path).ok()?);
-    let asked = items.iter().find_map(|item| match item { Item::User { text, .. } => Some(text.as_str()), _ => None })?;
-    let mut chat = Thread::new(id, crate::overlays::toast::short_title(&asked.split_whitespace().collect::<Vec<_>>().join(" ")), None);
-    let saved = path.metadata().and_then(|m| m.modified()).ok()
-        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).map(|age| age.as_secs());
-    if let Some(at) = saved { (chat.created_at, chat.updated_at) = (at, at); }
+    let asked = items.iter().find_map(|item| match item {
+        Item::User { text, .. } => Some(text.as_str()),
+        _ => None,
+    })?;
+    let mut chat = Thread::new(
+        id,
+        crate::overlays::toast::short_title(&asked.split_whitespace().collect::<Vec<_>>().join(" ")),
+        None,
+    );
+    let saved = path
+        .metadata()
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|age| age.as_secs());
+    if let Some(at) = saved {
+        (chat.created_at, chat.updated_at) = (at, at);
+    }
     Some(chat)
 }
 
@@ -51,17 +69,24 @@ fn fields(bytes: &[u8]) -> Option<Workspace> {
 
 /// `value` without the parts that keep it from fitting.
 fn keep(value: Value, fits: &dyn Fn(&Value) -> bool) -> Option<Value> {
-    if fits(&value) { return Some(value); }
+    if fits(&value) {
+        return Some(value);
+    }
     match value {
         Value::Array(items) => {
-            let kept = items.into_iter().filter_map(|item| keep(item, &|item| fits(&Value::Array(vec![item.clone()])))).collect();
+            let kept = items
+                .into_iter()
+                .filter_map(|item| keep(item, &|item| fits(&Value::Array(vec![item.clone()]))))
+                .collect();
             Some(Value::Array(kept)).filter(fits)
         }
         Value::Object(all) if fits(&Value::Object(Map::new())) => {
             let mut kept = Map::new();
             for (name, value) in all {
                 let alone = |value: &Value| fits(&Value::Object(Map::from_iter([(name.clone(), value.clone())])));
-                if let Some(value) = keep(value, &alone) { kept.insert(name, value); }
+                if let Some(value) = keep(value, &alone) {
+                    kept.insert(name, value);
+                }
             }
             Some(Value::Object(kept)).filter(fits)
         }
@@ -78,8 +103,12 @@ fn keep(value: Value, fits: &dyn Fn(&Value) -> bool) -> Option<Value> {
 /// The JSON in `bytes`, or of a file that was cut short or written over, what comes before that:
 /// it ends after its last whole value, and everything still open there is closed.
 fn whole_part(bytes: &[u8]) -> Option<Value> {
-    let error = match serde_json::from_slice(bytes) { Ok(value) => return Some(value), Err(error) => error };
-    let line = bytes.split_inclusive(|b| *b == b'\n').take(error.line().saturating_sub(1)).map(<[u8]>::len).sum::<usize>();
+    let error = match serde_json::from_slice(bytes) {
+        Ok(value) => return Some(value),
+        Err(error) => error,
+    };
+    let line =
+        bytes.split_inclusive(|b| *b == b'\n').take(error.line().saturating_sub(1)).map(<[u8]>::len).sum::<usize>();
     let sound = &bytes[..(line + error.column()).min(bytes.len())];
     let (mut open, mut ends) = (Vec::new(), Vec::new());
     let (mut quoted, mut escaped) = (false, false);
@@ -91,10 +120,14 @@ fn whole_part(bytes: &[u8]) -> Option<Value> {
             _ if quoted => {}
             b'{' => open.push(b'}'),
             b'[' => open.push(b']'),
-            b'}' | b']' => { open.pop(); }
+            b'}' | b']' => {
+                open.pop();
+            }
             b',' => {
                 ends.push((at, open.clone()));
-                if ends.len() > 8 { ends.remove(0); }
+                if ends.len() > 8 {
+                    ends.remove(0);
+                }
             }
             _ => {}
         }
@@ -127,14 +160,18 @@ mod tests {
 
     #[test]
     fn only_what_another_molly_wrote_is_left_out() {
-        let items = br#"[{"kind":"user","text":"Hello"},{"kind":"hologram","depth":3},{"kind":"assistant","text":"Hi"}]"#;
+        let items =
+            br#"[{"kind":"user","text":"Hello"},{"kind":"hologram","depth":3},{"kind":"assistant","text":"Hi"}]"#;
         assert_eq!(timeline(items).len(), 2);
         let kept = fields(br#"{"profile_name":"River","settings":{"color_mode":"Sepia","use_24h_time":true},
             "threads":[{"id":3,"title":"Kept","project":null,"pinned":"often"},{"title":"No id"},{"id":4,"title":"Also kept","project":null}],
             "active_thread":4}"#).unwrap();
         assert_eq!(kept.profile_name.as_deref(), Some("River"));
         assert!(kept.settings.use_24h_time);
-        assert_eq!(kept.threads.iter().map(|t| (t.id, t.title.as_str())).collect::<Vec<_>>(), [(3, "Kept"), (4, "Also kept")]);
+        assert_eq!(
+            kept.threads.iter().map(|t| (t.id, t.title.as_str())).collect::<Vec<_>>(),
+            [(3, "Kept"), (4, "Also kept")]
+        );
         assert_eq!(kept.active_thread, Some(4));
     }
 }

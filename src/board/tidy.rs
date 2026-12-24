@@ -6,7 +6,10 @@ use super::model::{ARROW_GAP, GAP, bounds};
 use super::wire::{self, Hold, Wire};
 
 /// An arrow between two of the things, by their places in the list, and the size of its words.
-pub(super) struct Link { pub ends: [usize; 2], pub words: [f32; 2] }
+pub(super) struct Link {
+    pub ends: [usize; 2],
+    pub words: [f32; 2],
+}
 
 /// How far apart two edges can be and still have been meant to line up.
 const NEAR: f32 = 40.0;
@@ -43,8 +46,11 @@ fn even(i: usize, rects: &[[f32; 4]], over: &[f32], links: &[Link]) -> Vec<f32> 
     let joined: Vec<bool> = (0..rects.len()).map(|n| along.iter().any(|link| link.ends.contains(&n))).collect();
     let gap = |a: usize, b: usize| {
         let least = if i == 1 { over[b].max(GAP) } else { GAP };
-        if !joined[a] || !joined[b] { return least; }
-        let words = along.iter().filter(|link| link.ends == [a, b] || link.ends == [b, a]).map(|link| link.words[i].ceil());
+        if !joined[a] || !joined[b] {
+            return least;
+        }
+        let words =
+            along.iter().filter(|link| link.ends == [a, b] || link.ends == [b, a]).map(|link| link.words[i].ceil());
         words.filter(|w| *w > 0.0).map(|w| w + SEEN).fold(ARROW_GAP.max(least), f32::max)
     };
     // What each has to keep clear of on its way back to 0, in the order they get their places.
@@ -57,7 +63,9 @@ fn even(i: usize, rects: &[[f32; 4]], over: &[f32], links: &[Link]) -> Vec<f32> 
     let mut lined: Vec<[(usize, f32); 2]> = Vec::new();
     let mut centred = vec![false; rects.len()];
     for &&Link { ends: [a, b], .. } in &across {
-        if (middle(a) - middle(b)).abs() > half(a).min(half(b)) { continue; }
+        if (middle(a) - middle(b)).abs() > half(a).min(half(b)) {
+            continue;
+        }
         lined.push([(a, half(a)), (b, half(b))]);
         (centred[a], centred[b]) = (true, true);
     }
@@ -68,17 +76,25 @@ fn even(i: usize, rects: &[[f32; 4]], over: &[f32], links: &[Link]) -> Vec<f32> 
 
     let mut at = vec![0.0f32; rects.len()];
     for round in 0..=ROUNDS {
-        for &b in &order { at[b] = before[b].iter().map(|&(a, clear)| at[a] + clear).fold(at[b], f32::max); }
-        if round == ROUNDS { break; }
+        for &b in &order {
+            at[b] = before[b].iter().map(|&(a, clear)| at[a] + clear).fold(at[b], f32::max);
+        }
+        if round == ROUNDS {
+            break;
+        }
         let mut moved = false;
         for pair in &lined {
             let line = pair.iter().map(|&(n, by)| at[n] + by).fold(0.0, f32::max);
             for &(n, by) in pair {
                 let to = (line - by).round();
-                if to > at[n] { (at[n], moved) = (to, true); }
+                if to > at[n] {
+                    (at[n], moved) = (to, true);
+                }
             }
         }
-        if !moved { break; }
+        if !moved {
+            break;
+        }
     }
     at
 }
@@ -94,7 +110,11 @@ pub(super) fn flow(holds: &[Hold], over: &[f32], links: &[Link]) -> Vec<[f32; 2]
     let mut part: Vec<usize> = (0..sizes.len()).collect();
     for link in links {
         let [a, b] = link.ends.map(|n| part[n]);
-        for p in &mut part { if *p == b { *p = a; } }
+        for p in &mut part {
+            if *p == b {
+                *p = a;
+            }
+        }
     }
     let joined = |n: usize| links.iter().any(|link| link.ends.contains(&n));
     let first = (0..sizes.len()).find(|&n| joined(n)).unwrap_or(sizes.len());
@@ -106,18 +126,26 @@ pub(super) fn flow(holds: &[Hold], over: &[f32], links: &[Link]) -> Vec<[f32; 2]
         foot = to[n][1] + sizes[n][1] + GAP;
     }
     let mut parts: Vec<usize> = Vec::new();
-    for n in (0..sizes.len()).filter(|&n| joined(n)) { if !parts.contains(&part[n]) { parts.push(part[n]); } }
+    for n in (0..sizes.len()).filter(|&n| joined(n)) {
+        if !parts.contains(&part[n]) {
+            parts.push(part[n]);
+        }
+    }
     for p in parts {
         let these: Vec<usize> = (0..sizes.len()).filter(|&n| part[n] == p).collect();
         let ways = [0, 1].map(|i| steps(i, &these, holds, over, links));
         let fits = |way: &(Vec<[f32; 2]>, [f32; 2])| (PAGE[0] / way.1[0]).min(PAGE[1] / way.1[1]).min(1.0);
         let (places, [w, h]) = if fits(&ways[1]) > fits(&ways[0]) { &ways[1] } else { &ways[0] };
-        for (&n, at) in these.iter().zip(places) { to[n] = [at[0], foot + at[1]]; }
+        for (&n, at) in these.iter().zip(places) {
+            to[n] = [at[0], foot + at[1]];
+        }
         (foot, wide) = (foot + h + 2.0 * GAP, wide.max(*w));
     }
     let (mut x, mut tall) = (0.0, 0.0f32);
     for n in (first..sizes.len()).filter(|&n| !joined(n)) {
-        if x > 0.0 && x + sizes[n][0] > wide { (x, foot, tall) = (0.0, foot + tall + GAP, 0.0); }
+        if x > 0.0 && x + sizes[n][0] > wide {
+            (x, foot, tall) = (0.0, foot + tall + GAP, 0.0);
+        }
         to[n] = [x, foot + over[n]];
         (x, tall) = (x + sizes[n][0] + GAP, tall.max(over[n] + sizes[n][1]));
     }
@@ -128,20 +156,33 @@ pub(super) fn flow(holds: &[Hold], over: &[f32], links: &[Link]) -> Vec<[f32; 2]
 fn steps(i: usize, these: &[usize], holds: &[Hold], over: &[f32], links: &[Link]) -> (Vec<[f32; 2]>, [f32; 2]) {
     let j = 1 - i;
     let place = |n: usize| these.iter().position(|&t| t == n);
-    let links: Vec<([usize; 2], f32)> = links.iter().filter_map(|link| Some(([place(link.ends[0])?, place(link.ends[1])?], link.words[i]))).collect();
+    let links: Vec<([usize; 2], f32)> =
+        links.iter().filter_map(|link| Some(([place(link.ends[0])?, place(link.ends[1])?], link.words[i]))).collect();
     let (size, over) = (|n: usize| holds[these[n]].size(), |n: usize| over[these[n]]);
     // An arrow that leads back to where it came from says nothing about what's first.
     let mut ahead: Vec<Vec<usize>> = vec![Vec::new(); these.len()];
     for &([a, b], _) in &links {
         let (mut seen, mut left) = (vec![false; these.len()], vec![b]);
-        while let Some(n) = left.pop() { if !std::mem::replace(&mut seen[n], true) { left.extend(&ahead[n]); } }
-        if !seen[a] { ahead[a].push(b); }
+        while let Some(n) = left.pop() {
+            if !std::mem::replace(&mut seen[n], true) {
+                left.extend(&ahead[n]);
+            }
+        }
+        if !seen[a] {
+            ahead[a].push(b);
+        }
     }
     let mut step = vec![0usize; these.len()];
     for _ in 0..these.len() {
         let was = step.clone();
-        for a in 0..these.len() { for &b in &ahead[a] { step[b] = step[b].max(step[a] + 1); } }
-        if step == was { break; }
+        for a in 0..these.len() {
+            for &b in &ahead[a] {
+                step[b] = step[b].max(step[a] + 1);
+            }
+        }
+        if step == was {
+            break;
+        }
     }
     let mut at = vec![[0.0f32; 2]; these.len()];
     let mut along = 0.0;
@@ -149,7 +190,8 @@ fn steps(i: usize, these: &[usize], holds: &[Hold], over: &[f32], links: &[Link]
         // In the order of what leads to them, so fewer arrows cross.
         let mut row: Vec<usize> = (0..these.len()).filter(|&n| step[n] == s).collect();
         let from = |n: usize| {
-            let mids: Vec<f32> = (0..these.len()).filter(|&a| ahead[a].contains(&n)).map(|a| at[a][j] + size(a)[j] / 2.0).collect();
+            let mids: Vec<f32> =
+                (0..these.len()).filter(|&a| ahead[a].contains(&n)).map(|a| at[a][j] + size(a)[j] / 2.0).collect();
             if mids.is_empty() { 0.0 } else { mids.iter().sum::<f32>() / mids.len() as f32 }
         };
         let order: Vec<f32> = (0..these.len()).map(|n| if step[n] == s { from(n) } else { 0.0 }).collect();
@@ -158,13 +200,18 @@ fn steps(i: usize, these: &[usize], holds: &[Hold], over: &[f32], links: &[Link]
         let long = row.iter().enumerate().map(|(k, &n)| size(n)[j] + if k == 0 { 0.0 } else { gap(n) }).sum::<f32>();
         let deep = row.iter().map(|&n| size(n)[i]).fold(0.0, f32::max);
         if s > 0 {
-            let words = links.iter().filter(|([a, b], _)| step[*a].min(step[*b]) < s && step[*a].max(step[*b]) >= s).map(|(_, w)| w.ceil());
+            let words = links
+                .iter()
+                .filter(|([a, b], _)| step[*a].min(step[*b]) < s && step[*a].max(step[*b]) >= s)
+                .map(|(_, w)| w.ceil());
             let least = if i == 1 { row.iter().map(|&n| over(n)).fold(ARROW_GAP, f32::max) } else { ARROW_GAP };
             along += words.filter(|w| *w > 0.0).map(|w| w + SEEN).fold(least, f32::max);
         }
         let mut across = -long / 2.0;
         for (k, &n) in row.iter().enumerate() {
-            if k > 0 { across += gap(n); }
+            if k > 0 {
+                across += gap(n);
+            }
             at[n][i] = along + ((deep - size(n)[i]) / 2.0).round();
             at[n][j] = across.round();
             across += size(n)[j];
@@ -177,16 +224,25 @@ fn steps(i: usize, these: &[usize], holds: &[Hold], over: &[f32], links: &[Link]
     // What makes way for one can come to be in the way of another.
     for &([a, b], _) in past.clone().chain(past.clone()).chain(past) {
         for s in step[a].min(step[b]) + 1..step[a].max(step[b]) {
-            let line: Vec<[f32; 2]> = Wire::between(holds[these[a]].at(at[a]), holds[these[b]].at(at[b])).points().collect();
+            let line: Vec<[f32; 2]> =
+                Wire::between(holds[these[a]].at(at[a]), holds[these[b]].at(at[b])).points().collect();
             let row: Vec<usize> = (0..these.len()).filter(|&n| step[n] == s).collect();
             let near = |[x, y, w, h]: [f32; 4]| [x - GAP / 2.0, y - GAP / 2.0, w + GAP, h + GAP];
-            if !row.iter().any(|&n| wire::crosses(&line, near(rect(&at, n)))) { continue; }
+            if !row.iter().any(|&n| wire::crosses(&line, near(rect(&at, n)))) {
+                continue;
+            }
             let first = row.iter().map(|&n| at[n][j]).fold(f32::INFINITY, f32::min);
             let past = line.iter().map(|p| p[j]).fold(f32::NEG_INFINITY, f32::max) + GAP;
-            for n in row { at[n][j] += (past - first).max(0.0).round(); }
+            for n in row {
+                at[n][j] += (past - first).max(0.0).round();
+            }
         }
     }
-    let all = bounds((0..these.len()).map(|n| { let [x, y, w, h] = rect(&at, n); [x, y - over(n), w, h + over(n)] })).unwrap_or_default();
+    let all = bounds((0..these.len()).map(|n| {
+        let [x, y, w, h] = rect(&at, n);
+        [x, y - over(n), w, h + over(n)]
+    }))
+    .unwrap_or_default();
     (at.into_iter().map(|[x, y]| [x - all[0], y - all[1]]).collect(), [all[2], all[3]])
 }
 
@@ -200,16 +256,30 @@ mod tests {
 
     fn laid(rects: &[[f32; 4]], links: &[([usize; 2], [f32; 2])]) -> Vec<[f32; 4]> {
         let links: Vec<Link> = links.iter().map(|&(ends, words)| Link { ends, words }).collect();
-        straighten(rects, &vec![0.0; rects.len()], &links).into_iter().zip(rects).map(|([x, y], r)| [x, y, r[2], r[3]]).collect()
+        straighten(rects, &vec![0.0; rects.len()], &links)
+            .into_iter()
+            .zip(rects)
+            .map(|([x, y], r)| [x, y, r[2], r[3]])
+            .collect()
     }
 
-    fn middle(r: [f32; 4]) -> [f32; 2] { [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0] }
+    fn middle(r: [f32; 4]) -> [f32; 2] {
+        [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0]
+    }
 
     #[test]
     fn a_flow_keeps_its_order_and_its_arrows_run_level() {
         // A title, four steps in a line with a taller one among them, and one under the third.
-        let rects = [[0.0, 0.0, 420.0, 60.0], [8.0, 170.0, 152.0, 96.0], [240.0, 160.0, 176.0, 96.0], [512.0, 144.0, 168.0, 144.0], [790.0, 175.0, 176.0, 96.0], [500.0, 420.0, 200.0, 60.0]];
-        let to = laid(&rects, &[([1, 2], [0.0; 2]), ([2, 3], [0.0; 2]), ([3, 4], [40.0, 20.0]), ([3, 5], [50.0, 20.0])]);
+        let rects = [
+            [0.0, 0.0, 420.0, 60.0],
+            [8.0, 170.0, 152.0, 96.0],
+            [240.0, 160.0, 176.0, 96.0],
+            [512.0, 144.0, 168.0, 144.0],
+            [790.0, 175.0, 176.0, 96.0],
+            [500.0, 420.0, 200.0, 60.0],
+        ];
+        let to =
+            laid(&rects, &[([1, 2], [0.0; 2]), ([2, 3], [0.0; 2]), ([3, 4], [40.0, 20.0]), ([3, 5], [50.0, 20.0])]);
         let [title, a, b, c, d, under] = to[..] else { panic!() };
         assert_eq!([title[0], title[1], a[0]], [0.0; 3], "all from one edge");
         assert!([a, b, d].iter().all(|r| middle(*r)[1] == middle(c)[1]), "{to:?}");
@@ -217,17 +287,44 @@ mod tests {
         assert_eq!(d[0] - c[0] - c[2], 40.0 + SEEN, "and its words leave some of the arrow to be seen");
         assert_eq!((middle(under)[0], under[1] - c[1] - c[3]), (middle(c)[0], 20.0 + SEEN));
         assert_eq!(c[1], title[3] + GAP);
-        assert_eq!(laid(&to, &[([1, 2], [0.0; 2]), ([2, 3], [0.0; 2]), ([3, 4], [40.0, 20.0]), ([3, 5], [50.0, 20.0])]), to, "a second time changes nothing");
+        assert_eq!(
+            laid(&to, &[([1, 2], [0.0; 2]), ([2, 3], [0.0; 2]), ([3, 4], [40.0, 20.0]), ([3, 5], [50.0, 20.0])]),
+            to,
+            "a second time changes nothing"
+        );
     }
 
     #[test]
     fn loose_rows_become_a_grid_and_a_stack_stays_beside_what_is_tall() {
-        let wall = laid(&[[3.0, 5.0, 240.0, 44.0], [262.0, 0.0, 240.0, 44.0], [530.0, 9.0, 240.0, 44.0], [10.0, 70.0, 240.0, 44.0], [250.0, 75.0, 240.0, 44.0]], &[]);
-        assert_eq!(wall.iter().map(|r| [r[0], r[1]]).collect::<Vec<_>>(), [[0.0, 0.0], [256.0, 0.0], [512.0, 0.0], [0.0, 60.0], [256.0, 60.0]]);
-        let tall = laid(&[[0.0, 0.0, 390.0, 844.0], [430.0, 10.0, 240.0, 44.0], [420.0, 90.0, 240.0, 80.0], [440.0, 300.0, 240.0, 44.0]], &[]);
+        let wall = laid(
+            &[
+                [3.0, 5.0, 240.0, 44.0],
+                [262.0, 0.0, 240.0, 44.0],
+                [530.0, 9.0, 240.0, 44.0],
+                [10.0, 70.0, 240.0, 44.0],
+                [250.0, 75.0, 240.0, 44.0],
+            ],
+            &[],
+        );
+        assert_eq!(
+            wall.iter().map(|r| [r[0], r[1]]).collect::<Vec<_>>(),
+            [[0.0, 0.0], [256.0, 0.0], [512.0, 0.0], [0.0, 60.0], [256.0, 60.0]]
+        );
+        let tall = laid(
+            &[
+                [0.0, 0.0, 390.0, 844.0],
+                [430.0, 10.0, 240.0, 44.0],
+                [420.0, 90.0, 240.0, 80.0],
+                [440.0, 300.0, 240.0, 44.0],
+            ],
+            &[],
+        );
         let named = straighten(&[[0.0, 0.0, 240.0, 44.0], [0.0, 90.0, 390.0, 844.0]], &[0.0, 48.0], &[]);
         assert_eq!(named[1], [0.0, 44.0 + 48.0], "with room for the name over a design");
-        assert_eq!(tall.iter().map(|r| [r[0], r[1]]).collect::<Vec<_>>(), [[0.0, 0.0], [406.0, 0.0], [406.0, 60.0], [406.0, 156.0]]);
+        assert_eq!(
+            tall.iter().map(|r| [r[0], r[1]]).collect::<Vec<_>>(),
+            [[0.0, 0.0], [406.0, 0.0], [406.0, 60.0], [406.0, 156.0]]
+        );
     }
 
     #[test]
@@ -235,7 +332,11 @@ mod tests {
         let laid = |all: &[[f32; 2]], links: &[[usize; 2]]| -> Vec<[f32; 4]> {
             let links: Vec<Link> = links.iter().map(|&ends| Link { ends, words: [0.0; 2] }).collect();
             let holds: Vec<Hold> = all.iter().map(|[w, h]| Hold::Card([0.0, 0.0, *w, *h])).collect();
-            flow(&holds, &vec![0.0; all.len()], &links).into_iter().zip(all).map(|([x, y], [w, h])| [x, y, *w, *h]).collect()
+            flow(&holds, &vec![0.0; all.len()], &links)
+                .into_iter()
+                .zip(all)
+                .map(|([x, y], [w, h])| [x, y, *w, *h])
+                .collect()
         };
         // One that splits and comes together again.
         let to = laid(&[[160.0, 80.0]; 4], &[[0, 1], [0, 2], [1, 3], [2, 3]]);
@@ -250,7 +351,8 @@ mod tests {
         for hold in [Hold::Card, Hold::Round] {
             let holds = [Hold::Card([0.0, 0.0, 240.0, 44.0]), hold(shape), Hold::Card(shape), hold(shape)];
             let links = [[0, 1], [1, 3], [1, 2], [2, 3], [3, 0]].map(|ends| Link { ends, words: [30.0, 20.0] });
-            let to: Vec<Hold> = flow(&holds, &[0.0; 4], &links).into_iter().zip(holds).map(|(to, hold)| hold.at(to)).collect();
+            let to: Vec<Hold> =
+                flow(&holds, &[0.0; 4], &links).into_iter().zip(holds).map(|(to, hold)| hold.at(to)).collect();
             for [from, past, step] in [[3, 0, 1], [3, 0, 2], [1, 3, 2]] {
                 let line: Vec<_> = Wire::between(to[from], to[past]).points().collect();
                 let (Hold::Card(r) | Hold::Round(r)) = to[step] else { unreachable!() };

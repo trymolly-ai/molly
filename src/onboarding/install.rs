@@ -34,14 +34,21 @@ impl Molly {
         installer::progress(&shell.tail(2))
     }
 
-    fn agent_found(&self, id: &str) -> bool { self.providers.iter().any(|p| p.id == id && p.path.is_some()) }
+    fn agent_found(&self, id: &str) -> bool {
+        self.providers.iter().any(|p| p.id == id && p.path.is_some())
+    }
 
     /// The agents' list shows its terminals itself, and everywhere else they are tabs beside the chat.
     pub(crate) fn install_agent(&mut self, id: &'static str) {
         let Some(program) = installer::program(id) else { return };
         self.end_install(id);
-        let terminal = program.map(|program| if self.agents_over() { self.open_home_terminal(program) }
-            else { self.open_terminal_tab(Some(program)).map(|shell| shell.id) });
+        let terminal = program.map(|program| {
+            if self.agents_over() {
+                self.open_home_terminal(program)
+            } else {
+                self.open_terminal_tab(Some(program)).map(|shell| shell.id)
+            }
+        });
         let stage = match terminal {
             Ok(Some(_)) => Stage::Running,
             Ok(None) => Stage::Failed(installer::NO_TERMINAL),
@@ -57,29 +64,45 @@ impl Molly {
     /// Stops an install, or puts away one that went wrong.
     pub(crate) fn end_install(&mut self, id: &str) {
         let Some(at) = self.onboarding.installs.iter().position(|install| install.agent == id) else { return };
-        if let Some(terminal) = self.onboarding.installs.remove(at).terminal { self.close_terminal(terminal); }
+        if let Some(terminal) = self.onboarding.installs.remove(at).terminal {
+            self.close_terminal(terminal);
+        }
     }
 
     /// A terminal ended. If an installer ran there, the next look says what came of it.
     pub(super) fn finish_install(&mut self, terminal: u64) {
-        let Some(install) = self.onboarding.installs.iter_mut().find(|i| i.terminal == Some(terminal) && i.stage == Stage::Running) else { return };
+        let Some(install) =
+            self.onboarding.installs.iter_mut().find(|i| i.terminal == Some(terminal) && i.stage == Stage::Running)
+        else {
+            return;
+        };
         install.stage = Stage::Looking;
-        if self.may_look() { self.look_for_agents(true); } else { self.hear_installs(); }
+        if self.may_look() {
+            self.look_for_agents(true);
+        } else {
+            self.hear_installs();
+        }
     }
 
     /// Molly has just looked for agents.
     pub(crate) fn hear_installs(&mut self) {
         // Its row is another one now, and its terminal went with it.
         if let Some(open) = self.onboarding.terminal
-            && self.onboarding.installs.iter().any(|i| i.terminal == Some(open) && self.agent_found(i.agent)) {
+            && self.onboarding.installs.iter().any(|i| i.terminal == Some(open) && self.agent_found(i.agent))
+        {
             self.onboarding.terminal = None;
-            if self.term_focused { self.pending_focus = Some(super::AGENTS_TITLE); }
+            if self.term_focused {
+                self.pending_focus = Some(super::AGENTS_TITLE);
+            }
         }
-        let over: Vec<_> = self.onboarding.installs.iter().filter(|i| i.stage != Stage::Running).map(|i| (i.agent, i.stage)).collect();
+        let over: Vec<_> =
+            self.onboarding.installs.iter().filter(|i| i.stage != Stage::Running).map(|i| (i.agent, i.stage)).collect();
         for (id, stage) in over {
             if self.agent_found(id) {
                 self.end_install(id);
-                if !self.agents_over() { self.notify_activity(format!("{} is installed", provider_name(id))); }
+                if !self.agents_over() {
+                    self.notify_activity(format!("{} is installed", provider_name(id)));
+                }
             } else if stage == Stage::Looking {
                 self.install_failed(id);
             }

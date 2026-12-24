@@ -33,7 +33,14 @@ pub const TIMEOUT: Duration = Duration::from_secs(25);
 const MODEL_TIME: Duration = Duration::from_secs(10);
 
 #[cfg(all(test, unix))]
-pub fn run(provider: &'static str, bin: &Path, args: &[&str], env: &[(String, String)], path: std::ffi::OsString, timeout: Duration) -> Probe {
+pub fn run(
+    provider: &'static str,
+    bin: &Path,
+    args: &[&str],
+    env: &[(String, String)],
+    path: std::ffi::OsString,
+    timeout: Duration,
+) -> Probe {
     run_for_model(provider, bin, args, env, path, timeout, None)
 }
 
@@ -71,9 +78,10 @@ pub fn run_for_model(
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Ok(v) = serde_json::from_str::<Value>(&line)
-                && lines.send(v).is_err() {
-                    break;
-                }
+                && lines.send(v).is_err()
+            {
+                break;
+            }
         }
     });
     exchange(provider, scratch.path(), &mut stdin, &inbox, timeout, focus_model, super::acp::has_key(env))
@@ -91,7 +99,10 @@ fn answer(stdin: &mut impl Write, inbox: &mpsc::Receiver<Value>, id: u64, deadli
         let v = inbox.recv_timeout(left).map_err(|_| "no answer in time".to_owned())?;
         if v.get("method").is_some() {
             if let Some(req) = v.get("id").filter(|i| !i.is_null()) {
-                send(stdin, json!({"jsonrpc": "2.0", "id": req, "error": {"code": -32601, "message": "not available while checking models"}}));
+                send(
+                    stdin,
+                    json!({"jsonrpc": "2.0", "id": req, "error": {"code": -32601, "message": "not available while checking models"}}),
+                );
             }
             continue;
         }
@@ -160,7 +171,11 @@ fn exchange(
         Err(e) => return Probe::Failed(e),
     };
     if let Some(e) = reply.get("error").filter(|e| !e.is_null()) {
-        return if signed_out(e) { Probe::SignedOut } else { Probe::Failed(e["message"].as_str().unwrap_or("session/new failed").to_owned()) };
+        return if signed_out(e) {
+            Probe::SignedOut
+        } else {
+            Probe::Failed(e["message"].as_str().unwrap_or("session/new failed").to_owned())
+        };
     }
     let result = &reply["result"];
     let Some(sid) = result["sessionId"].as_str().filter(|s| !s.is_empty()) else {
@@ -186,13 +201,17 @@ fn exchange(
                 "jsonrpc": "2.0", "id": id, "method": "session/set_config_option",
                 "params": {"sessionId": sid, "configId": model_ctl.id, "value": value},
             });
-            if !send(stdin, req) { return None; }
+            if !send(stdin, req) {
+                return None;
+            }
             answer(stdin, inbox, id, until).ok()
         };
         let changed = !asked.is_empty();
         for want in asked {
             let Some(v) = set(want, until) else { break };
-            if v.get("error").is_some_and(|e| !e.is_null()) || !v["result"]["configOptions"].is_array() { continue; }
+            if v.get("error").is_some_and(|e| !e.is_null()) || !v["result"]["configOptions"].is_array() {
+                continue;
+            }
             let efforts: Vec<String> = super::acp::config_controls(&v["result"]["configOptions"])
                 .iter()
                 .find(|c| c.kind == crate::thread::ControlKind::Effort)
@@ -274,7 +293,10 @@ done
             r#""result":{"sessionId":"s1","models":{"currentModelId":"fast","availableModels":[{"modelId":"fast","name":"Fast one"},{"modelId":"deep","name":"Deep one"}]}}"#,
         );
         let Probe::Ready(models) = probe(&bin) else { panic!("signed in") };
-        assert_eq!(models.iter().map(|m| (m.id.as_str(), m.name.as_str(), m.provider)).collect::<Vec<_>>(), [("fast", "Fast one", "cursor"), ("deep", "Deep one", "cursor")]);
+        assert_eq!(
+            models.iter().map(|m| (m.id.as_str(), m.name.as_str(), m.provider)).collect::<Vec<_>>(),
+            [("fast", "Fast one", "cursor"), ("deep", "Deep one", "cursor")]
+        );
     }
 
     #[test]
@@ -309,7 +331,8 @@ done
         std::fs::write(&bin, "#!/bin/bash\nsleep 30\n").unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
         let started = Instant::now();
-        let out = run("cursor", &bin, &[], &[], std::env::var_os("PATH").unwrap_or_default(), Duration::from_millis(600));
+        let out =
+            run("cursor", &bin, &[], &[], std::env::var_os("PATH").unwrap_or_default(), Duration::from_millis(600));
         assert!(matches!(out, Probe::Failed(_)), "{out:?}");
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(matches!(probe(Path::new("/nonexistent/agent")), Probe::Failed(_)));
@@ -331,8 +354,14 @@ done
         let survived = dir.join("survived");
         std::fs::write(&bin, "#!/bin/sh\n(sleep 2; touch \"$2\") &\ntouch \"$1\"\nwait\n").unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let outcome = run("cursor", &bin, &[ready.to_str().unwrap(), survived.to_str().unwrap()], &[],
-            std::env::var_os("PATH").unwrap_or_default(), Duration::from_millis(600));
+        let outcome = run(
+            "cursor",
+            &bin,
+            &[ready.to_str().unwrap(), survived.to_str().unwrap()],
+            &[],
+            std::env::var_os("PATH").unwrap_or_default(),
+            Duration::from_millis(600),
+        );
         assert!(matches!(outcome, Probe::Failed(_)));
         assert!(ready.is_file(), "the harness must start its helper before the deadline");
         std::thread::sleep(Duration::from_secs(2));
@@ -407,11 +436,15 @@ done
         );
         std::fs::write(&bin, body).unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let outcome = run("opencode", &bin, &[], &[], std::env::var_os("PATH").unwrap_or_default(), Duration::from_secs(10));
+        let outcome =
+            run("opencode", &bin, &[], &[], std::env::var_os("PATH").unwrap_or_default(), Duration::from_secs(10));
         let recorded = std::fs::read_to_string(&log).unwrap_or_default();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(matches!(outcome, Probe::Ready(_)));
         assert!(recorded.contains(r#""method":"session/delete""#), "probe must delete its scratch session: {recorded}");
-        assert!(recorded.contains(r#""sessionId":"scratch-1""#), "delete must target the scratch session id: {recorded}");
+        assert!(
+            recorded.contains(r#""sessionId":"scratch-1""#),
+            "delete must target the scratch session id: {recorded}"
+        );
     }
 }

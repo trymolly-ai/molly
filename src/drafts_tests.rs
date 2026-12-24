@@ -25,20 +25,35 @@ fn go(s: &mut Molly, chat: Option<usize>) {
     s.sync_draft();
 }
 
-fn write(s: &mut Molly, words: &str) { s.composer = TextEdit::new(words); }
+fn write(s: &mut Molly, words: &str) {
+    s.composer = TextEdit::new(words);
+}
 
 /// Words an input method shows in the box and hasn't written yet.
-fn compose(s: &mut Molly, words: &str) { s.composer.ime(&rune::Ime::Preedit(words.into(), None, Vec::new())); }
+fn compose(s: &mut Molly, words: &str) {
+    s.composer.ime(&rune::Ime::Preedit(words.into(), None, Vec::new()));
+}
 
 /// Writes each of `words` as a draft of its own, the last one left in the box.
 fn drafts(s: &mut Molly, words: &[&str]) {
-    for words in words { s.add_draft(Draft { text: (*words).into(), ..Default::default() }); }
+    for words in words {
+        s.add_draft(Draft { text: (*words).into(), ..Default::default() });
+    }
 }
 
 /// Every draft in order, the box's in brackets.
 fn laid(s: &Molly) -> Vec<String> {
-    let (before, after) = s.shelves.get(&s.draft_thread).map(|shelf| (shelf.before.as_slice(), shelf.after.as_slice())).unwrap_or_default();
-    before.iter().map(|d| d.text.clone()).chain([format!("[{}]", s.composer.text)]).chain(after.iter().map(|d| d.text.clone())).collect()
+    let (before, after) = s
+        .shelves
+        .get(&s.draft_thread)
+        .map(|shelf| (shelf.before.as_slice(), shelf.after.as_slice()))
+        .unwrap_or_default();
+    before
+        .iter()
+        .map(|d| d.text.clone())
+        .chain([format!("[{}]", s.composer.text)])
+        .chain(after.iter().map(|d| d.text.clone()))
+        .collect()
 }
 
 fn file(path: &str) -> Attachment {
@@ -51,11 +66,17 @@ fn pasted() -> (std::path::PathBuf, Attachment) {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("pasted-{}.png", uuid::Uuid::now_v7()));
     std::fs::write(&path, b"fixture").unwrap();
-    let a = Attachment { path: path.to_string_lossy().into_owned(), name: "Pasted image".into(), image: Some("image/png".into()) };
+    let a = Attachment {
+        path: path.to_string_lossy().into_owned(),
+        name: "Pasted image".into(),
+        image: Some("image/png".into()),
+    };
     (path, a)
 }
 
-fn toast(s: &mut Molly) -> Option<String> { s.toast.take().map(|t| t.message) }
+fn toast(s: &mut Molly) -> Option<String> {
+    s.toast.take().map(|t| t.message)
+}
 
 /// The folder `s` is saved to.
 fn saved(s: &mut Molly) -> std::path::PathBuf {
@@ -189,7 +210,10 @@ fn files_context_and_a_word_being_composed_travel_with_their_draft() {
     s.step_draft(false);
     assert_eq!(s.composer.text, "with files にほ");
     assert_eq!((s.composer_files.len(), &s.composer_context), (2, &vec![pick]));
-    assert!(s.missing_attachments.contains("/nope/gone.md") && s.missing_attachments.len() == 1, "a missing file says so again");
+    assert!(
+        s.missing_attachments.contains("/nope/gone.md") && s.missing_attachments.len() == 1,
+        "a missing file says so again"
+    );
 
     // A box holding nothing but an unfinished word isn't empty.
     let mut s = chat();
@@ -352,7 +376,9 @@ fn drafts_come_back_after_a_quit() {
     go(&mut s, None);
     assert_eq!(laid(&s), ["new one", "[new two]"]);
     // Shelves lie in a map, but are saved in one order, so a save with nothing new looks the same.
-    let order = |s: &Molly| s.saved_shelves().into_iter().map(|shelf| shelf.drafts().next().unwrap().thread).collect::<Vec<_>>();
+    let order = |s: &Molly| {
+        s.saved_shelves().into_iter().map(|shelf| shelf.drafts().next().unwrap().thread).collect::<Vec<_>>()
+    };
     assert_eq!(order(&s), [None, Some(1), Some(2)]);
 }
 
@@ -361,7 +387,9 @@ fn a_damaged_or_older_file_loses_only_what_it_cannot_say() {
     let (path, picture) = pasted();
     let mut s = chat();
     let file = |root: &std::path::Path| root.join("workspace.json");
-    let read = |root: &std::path::Path| serde_json::from_slice::<serde_json::Value>(&std::fs::read(file(root)).unwrap()).unwrap();
+    let read = |root: &std::path::Path| {
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(file(root)).unwrap()).unwrap()
+    };
     write(&mut s, "b");
     let root = saved(&mut s);
     assert!(read(&root).get("shelves").is_none(), "as an older Molly wrote it");
@@ -370,7 +398,8 @@ fn a_damaged_or_older_file_loses_only_what_it_cannot_say() {
     drafts(&mut s, &["c"]);
     let root = saved(&mut s);
     let mut workspace = read(&root);
-    let gone = Draft { thread: Some(99), text: "no such chat".into(), attachments: vec![picture], ..Default::default() };
+    let gone =
+        Draft { thread: Some(99), text: "no such chat".into(), attachments: vec![picture], ..Default::default() };
     workspace["shelves"].as_array_mut().unwrap().extend([
         serde_json::json!({}),
         serde_json::json!({ "before": [{ "thread": 1, "text": "  " }], "after": [{ "thread": 1, "text": "z" }] }),
@@ -408,7 +437,13 @@ fn a_waiting_drafts_picture_lives_as_long_as_the_draft_can_come_back() {
         s.add_draft(Draft { attachments: vec![picture], ..Default::default() });
         s.delete_draft();
         assert!(path.exists());
-        if quit { s.shutdown(); } else { for _ in 0..MAX_UNDO { s.push_undo(Undo::Unpin(vec![1]), "Unpinned".into()); } }
+        if quit {
+            s.shutdown();
+        } else {
+            for _ in 0..MAX_UNDO {
+                s.push_undo(Undo::Unpin(vec![1]), "Unpinned".into());
+            }
+        }
         assert!(!path.exists(), "quit: {quit}");
     }
 }
@@ -463,7 +498,11 @@ fn a_picture_still_being_prepared_lands_in_its_own_draft() {
     s.delete_draft();
     land(&mut s, two, "/tmp/two.png");
     s.undo_last();
-    assert_eq!((s.composer.text.as_str(), s.composer_files.len()), ("a", 2), "one deleted meanwhile has it when it's back");
+    assert_eq!(
+        (s.composer.text.as_str(), s.composer_files.len()),
+        ("a", 2),
+        "one deleted meanwhile has it when it's back"
+    );
 
     // With nothing else written, the picture alone keeps the draft.
     s.new_draft();
@@ -523,7 +562,9 @@ fn a_pasted_picture_finds_its_draft_on_the_shelf() {
     assert!(!path.exists());
 }
 
-fn cards(s: &Molly, chat: Option<usize>) -> Vec<Kind> { s.board(chat).unwrap().cards.iter().map(|c| c.kind.clone()).collect() }
+fn cards(s: &Molly, chat: Option<usize>) -> Vec<Kind> {
+    s.board(chat).unwrap().cards.iter().map(|c| c.kind.clone()).collect()
+}
 
 #[test]
 fn a_draft_saved_to_the_board_is_a_note_with_everything_it_had() {
@@ -554,7 +595,11 @@ fn a_draft_saved_to_the_board_is_a_note_with_everything_it_had() {
     assert_eq!(s.composer_files.len(), 1);
     // A note changed since is someone's work, so it stays.
     s.save_draft_to_board();
-    s.edit_board(Some(1), Author::You, "Edit note", |b| if let Kind::Note { text, .. } = &mut b.cards[0].kind { text.push_str(", better") });
+    s.edit_board(Some(1), Author::You, "Edit note", |b| {
+        if let Kind::Note { text, .. } = &mut b.cards[0].kind {
+            text.push_str(", better")
+        }
+    });
     s.undo_last();
     assert_eq!((laid(&s).len(), cards(&s, Some(1)).len()), (2, 1));
 
@@ -591,15 +636,20 @@ fn a_draft_the_board_cannot_hold_whole_stays_in_the_box() {
     refused(&mut s, "too long for one note");
     write(&mut s, &long[..long.len() - 'é'.len_utf8()]);
     s.save_draft_to_board();
-    assert!(matches!(&cards(&s, Some(1))[0], Kind::Note { text, .. } if text.chars().count() == MAX_TEXT), "one that just fits is whole");
+    assert!(
+        matches!(&cards(&s, Some(1))[0], Kind::Note { text, .. } if text.chars().count() == MAX_TEXT),
+        "one that just fits is whole"
+    );
 
     write(&mut s, "a");
     let picture = prepare(&mut s);
     refused(&mut s, "prepare the image");
     s.picture_done(picture);
 
-    s.edit_board(Some(1), Author::You, "Fill", |b| while b.cards.len() < MAX_CARDS {
-        b.add(Kind::Group { title: String::new() }, [0.0, 0.0, 200.0, 200.0], Author::You);
+    s.edit_board(Some(1), Author::You, "Fill", |b| {
+        while b.cards.len() < MAX_CARDS {
+            b.add(Kind::Group { title: String::new() }, [0.0, 0.0, 200.0, 200.0], Author::You);
+        }
     });
     refused(&mut s, "The board is full");
 }
@@ -667,7 +717,10 @@ fn a_draft_goes_by_its_first_words() {
     let mut s = chat();
     drafts(&mut s, &["\n\n## Plan **B**\nmore", "---"]);
     s.add_draft(Draft { attachments: vec![file("/tmp/totals.csv")], ..Default::default() });
-    s.add_draft(Draft { context: vec![ContextRef::new(ContextKind::Page, "Checkout", "localhost", "")], ..Default::default() });
+    s.add_draft(Draft {
+        context: vec![ContextRef::new(ContextKind::Page, "Checkout", "localhost", "")],
+        ..Default::default()
+    });
     s.new_draft();
     let lines = s.draft_lines();
     let lines: Vec<_> = lines.iter().map(Option::as_deref).collect();

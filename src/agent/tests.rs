@@ -58,11 +58,7 @@ fn with_harness(provider: &str, bin: PathBuf, cwd: &Path) -> Molly {
     p.path = Some(bin);
     p.installed = true;
     p.enabled = true;
-    s.projects.push(crate::state::Project {
-        id: 1,
-        name: "fixture".into(),
-        path: cwd.to_string_lossy().into_owned(),
-    });
+    s.projects.push(crate::state::Project { id: 1, name: "fixture".into(), path: cwd.to_string_lossy().into_owned() });
     s.active_project = Some(1);
     s
 }
@@ -83,10 +79,14 @@ fn pending_id(s: &Molly) -> String {
 #[test]
 fn account_login_is_isolated_and_switches_only_after_success() {
     let dir = scratch("account-login");
-    let bin = script(&dir, "codex", r#"
+    let bin = script(
+        &dir,
+        "codex",
+        r#"
         test "$#" = 2 && test "$1" = login && test "$2" = --with-api-key || exit 1
         test -d "$CODEX_HOME" && test "$(cat)" = fixture-key || exit 1
-    "#);
+    "#,
+    );
     let mut s = with_harness("codex", bin, &dir);
     s.store = Some(crate::store::Store::open_at(dir.join("data")).0);
     s.settings.provider_env.insert("codex".into(), vec![("OPENAI_API_KEY".into(), "default-only".into())]);
@@ -109,7 +109,10 @@ fn account_login_is_isolated_and_switches_only_after_success() {
     s.start_account_login("codex", false);
     assert_eq!(s.accounts_of("codex").len(), 1);
     assert_eq!(s.overlay, Some(crate::state::Overlay::AddAccount("codex")));
-    assert_eq!((s.account_form.name.text.as_str(), s.account_form.key.text.as_str(), s.account_form.using_key), ("Home", "", true));
+    assert_eq!(
+        (s.account_form.name.text.as_str(), s.account_form.key.text.as_str(), s.account_form.using_key),
+        ("Home", "", true)
+    );
     assert!(s.account_form.error.is_some() && s.toast.is_none());
     s.open_account_form("codex");
     s.start_account_login("codex", false);
@@ -138,11 +141,7 @@ fn wait_until(s: &mut Molly, what: &str, done: impl Fn(&Molly) -> bool) {
         if done(s) {
             return;
         }
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for {what}: {:?}",
-            s.threads.first().map(|t| &t.items)
-        );
+        assert!(Instant::now() < deadline, "timed out waiting for {what}: {:?}", s.threads.first().map(|t| &t.items));
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -261,10 +260,15 @@ fn claude_streams_reasoning_plans_diffs_and_answers_with_the_clis_own_options() 
     assert_eq!(t.status, ThreadStatus::Waiting);
     assert!(t.items.contains(&Item::Thought { text: "Thinking it over".into() }), "{:?}", t.items);
     assert!(t.items.contains(&Item::Assistant { text: "Hello **there**".into() }));
-    assert!(t.items.iter().any(|i| matches!(i, Item::Plan { entries } if entries.len() == 2 && entries[0].status == PlanStatus::InProgress)));
+    assert!(t.items.iter().any(
+        |i| matches!(i, Item::Plan { entries } if entries.len() == 2 && entries[0].status == PlanStatus::InProgress)
+    ));
     assert!(t.tool("td1").is_none(), "the todo list shows as the plan, not a tool row");
-    assert!(matches!(t.tool("tu1"), Some(Item::Tool { diffs, .. }) if diffs[0].patch == "-one\n+two" && diffs[0].path == "a.txt"));
-    let Some(Item::Approval { options, diffs, .. }) = t.items.iter().find(|i| matches!(i, Item::Approval { .. })) else {
+    assert!(
+        matches!(t.tool("tu1"), Some(Item::Tool { diffs, .. }) if diffs[0].patch == "-one\n+two" && diffs[0].path == "a.txt")
+    );
+    let Some(Item::Approval { options, diffs, .. }) = t.items.iter().find(|i| matches!(i, Item::Approval { .. }))
+    else {
         panic!("approval card");
     };
     let ids: Vec<&str> = options.iter().map(|o| o.id.as_str()).collect();
@@ -272,12 +276,8 @@ fn claude_streams_reasoning_plans_diffs_and_answers_with_the_clis_own_options() 
     assert_eq!(diffs.len(), 1);
     assert_eq!(t.commands[0].name, "review");
     assert_eq!(t.commands[0].description, "Review a PR");
-    let claude_models: Vec<&str> = s
-        .models
-        .iter()
-        .filter(|m| m.provider == "claude" && !m.auto)
-        .map(|m| m.id.as_str())
-        .collect();
+    let claude_models: Vec<&str> =
+        s.models.iter().filter(|m| m.provider == "claude" && !m.auto).map(|m| m.id.as_str()).collect();
     assert_eq!(
         claude_models,
         ["opus", "old", "claude-haiku-5-5"],
@@ -355,11 +355,16 @@ fn claude_restarts_to_enter_or_leave_full_access() {
     let tid = s.active_thread.unwrap();
     wait_until(&mut s, "the first turn", |s| !s.agents.is_running(tid) && s.threads[0].session_id.is_some());
     let first = read(&dir, "args.log");
-    assert!(first.contains("--permission-mode manual") && !first.contains("--allow-dangerously-skip-permissions"), "{first}");
+    assert!(
+        first.contains("--permission-mode manual") && !first.contains("--allow-dangerously-skip-permissions"),
+        "{first}"
+    );
 
     s.set_asks(Some(tid), Permission::FullAccess);
     send(&mut s, "look at this");
-    wait_until(&mut s, "the full access turn", |s| !s.agents.is_running(tid) && read(&dir, "prompts.log").lines().count() == 2);
+    wait_until(&mut s, "the full access turn", |s| {
+        !s.agents.is_running(tid) && read(&dir, "prompts.log").lines().count() == 2
+    });
     let args = read(&dir, "args.log");
     let second = args.lines().nth(1).expect("harness restarted for Full access");
     assert!(second.contains("--permission-mode bypassPermissions"), "{second}");
@@ -368,7 +373,9 @@ fn claude_restarts_to_enter_or_leave_full_access() {
 
     s.set_asks(Some(tid), Permission::AcceptEdits);
     send(&mut s, "look at this");
-    wait_until(&mut s, "the accept edits turn", |s| !s.agents.is_running(tid) && read(&dir, "prompts.log").lines().count() == 3);
+    wait_until(&mut s, "the accept edits turn", |s| {
+        !s.agents.is_running(tid) && read(&dir, "prompts.log").lines().count() == 3
+    });
     let args = read(&dir, "args.log");
     let third = args.lines().nth(2).expect("harness restarted leaving Full access");
     assert!(third.contains("--permission-mode acceptEdits") && third.contains("--resume sess-1"), "{third}");
@@ -376,7 +383,9 @@ fn claude_restarts_to_enter_or_leave_full_access() {
 
     s.set_asks(Some(tid), Permission::Supervised);
     send(&mut s, "look at this");
-    wait_until(&mut s, "the supervised turn", |s| !s.agents.is_running(tid) && read(&dir, "prompts.log").lines().count() == 4);
+    wait_until(&mut s, "the supervised turn", |s| {
+        !s.agents.is_running(tid) && read(&dir, "prompts.log").lines().count() == 4
+    });
     assert_eq!(read(&dir, "args.log").lines().count(), 3, "no restart between the other modes");
     assert!(read(&dir, "controls.log").contains(r#""mode":"manual""#), "switched in place");
     s.agents.close(tid);
@@ -391,13 +400,20 @@ fn a_failed_step_of_the_latest_turn_can_be_tried_again() {
     let tid = s.active_thread.unwrap();
     wait_until(&mut s, "the first turn", |s| !s.agents.is_running(tid) && s.threads[0].session_id.is_some());
     s.threads[0].push(Item::Tool {
-        id: "t-failed".into(), name: "Bash".into(), summary: "cargo test".into(), state: ToolState::Failed,
-        output: "exit 1".into(), diffs: Vec::new(), steps: Vec::new(),
+        id: "t-failed".into(),
+        name: "Bash".into(),
+        summary: "cargo test".into(),
+        state: ToolState::Failed,
+        output: "exit 1".into(),
+        diffs: Vec::new(),
+        steps: Vec::new(),
     });
     let at = s.threads[0].items.len() - 1;
     assert!(s.can_retry_step(&s.threads[0], at));
     s.retry_step(tid, at);
-    assert!(matches!(&s.threads[0].items[at + 1], Item::User { text, .. } if text == "Try the failed step again: Bash cargo test"));
+    assert!(
+        matches!(&s.threads[0].items[at + 1], Item::User { text, .. } if text == "Try the failed step again: Bash cargo test")
+    );
     assert!(!s.can_retry_step(&s.threads[0], at), "it was asked for once");
     wait_until(&mut s, "the retry", |s| !s.agents.is_running(tid) && read(&dir, "prompts.log").lines().count() == 2);
     assert!(!s.can_retry_step(&s.threads[0], at), "a newer message came after it");
@@ -419,9 +435,18 @@ fn each_chat_runs_with_its_own_answer_side_by_side() {
     let free = s.active_thread.unwrap();
     wait_until(&mut s, "both at work", |s| s.threads.iter().all(|t| t.streaming.contains("first half")));
     let ran = |s: &Molly, id: usize| s.threads.iter().find(|t| t.id == id).unwrap().turn_access;
-    assert_eq!((ran(&s, careful), ran(&s, free)), (Some((Permission::Supervised, false)), Some((Permission::FullAccess, false))));
-    let modes: Vec<String> = read(&dir, "args.log").lines().filter_map(|l| Some(l.split_once("--permission-mode ")?.1.split(' ').next()?.to_owned())).collect();
-    assert!(modes.contains(&"manual".to_owned()) && modes.contains(&"bypassPermissions".to_owned()) && modes.len() == 2, "{modes:?}");
+    assert_eq!(
+        (ran(&s, careful), ran(&s, free)),
+        (Some((Permission::Supervised, false)), Some((Permission::FullAccess, false)))
+    );
+    let modes: Vec<String> = read(&dir, "args.log")
+        .lines()
+        .filter_map(|l| Some(l.split_once("--permission-mode ")?.1.split(' ').next()?.to_owned()))
+        .collect();
+    assert!(
+        modes.contains(&"manual".to_owned()) && modes.contains(&"bypassPermissions".to_owned()) && modes.len() == 2,
+        "{modes:?}"
+    );
     // The pick was for that chat. The next one starts as Settings says.
     assert_eq!((s.asks(None), s.permission), (Permission::Supervised, Permission::Supervised));
     s.permission = Permission::FullAccess;
@@ -434,7 +459,13 @@ fn each_chat_runs_with_its_own_answer_side_by_side() {
 #[test]
 fn auto_reaches_only_models_that_have_it() {
     let mut s = crate::tests::hermetic();
-    let model = |id: &str, provider, auto_mode| models::ModelOption { id: id.into(), name: id.into(), provider, auto_mode, ..Default::default() };
+    let model = |id: &str, provider, auto_mode| models::ModelOption {
+        id: id.into(),
+        name: id.into(),
+        provider,
+        auto_mode,
+        ..Default::default()
+    };
     s.models = vec![model("checks", "claude", true), model("asks", "claude", false), model("gpt", "codex", false)];
     s.permission = Permission::Auto;
     assert_eq!(s.permission_for(s.asks(None), Some(&s.models[0])), Permission::Auto);
@@ -442,7 +473,11 @@ fn auto_reaches_only_models_that_have_it() {
     assert_eq!(s.permission_for(s.asks(None), Some(&s.models[2])), Permission::Supervised);
     assert_eq!(s.permission_for(s.asks(None), None), Permission::Supervised);
     s.permission = Permission::FullAccess;
-    assert_eq!(s.permission_for(s.asks(None), Some(&s.models[2])), Permission::FullAccess, "the others mean the same everywhere");
+    assert_eq!(
+        s.permission_for(s.asks(None), Some(&s.models[2])),
+        Permission::FullAccess,
+        "the others mean the same everywhere"
+    );
 
     s.permission = Permission::Auto;
     let mut t = crate::thread::Thread::new(1, "Chat".into(), None);
@@ -464,8 +499,18 @@ fn worktree_can_be_retried_after_a_blocked_parent_folder() {
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
     git(&["init", "-q"]);
-    git(&["-c", "user.name=Molly", "-c", "user.email=molly@example.invalid",
-        "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "start"]);
+    git(&[
+        "-c",
+        "user.name=Molly",
+        "-c",
+        "user.email=molly@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "start",
+    ]);
 
     let worktrees = dir.join("worktrees");
     std::fs::create_dir(&worktrees).unwrap();
@@ -609,14 +654,27 @@ fn closing_while_an_agent_asks_says_so_and_claims_nothing_was_done() {
     s.store = Some(store);
     s.shutdown();
     let items = &s.threads.iter().find(|t| t.id == tid).unwrap().items;
-    assert!(matches!(items.last(), Some(Item::Notice { text, error: false, .. }) if text == "Molly closed before you answered."), "{items:?}");
-    assert!(items.iter().any(|i| matches!(i, Item::Approval { state: ApprovalState::Expired, .. } | Item::Form { state: FormState::Expired, .. })), "{items:?}");
+    assert!(
+        matches!(items.last(), Some(Item::Notice { text, error: false, .. }) if text == "Molly closed before you answered."),
+        "{items:?}"
+    );
+    assert!(
+        items.iter().any(|i| matches!(
+            i,
+            Item::Approval { state: ApprovalState::Expired, .. } | Item::Form { state: FormState::Expired, .. }
+        )),
+        "{items:?}"
+    );
 }
 
 #[test]
 fn an_agent_that_dies_mid_turn_takes_nothing_with_it() {
     let dir = scratch("dies");
-    let mut s = with_harness("claude", script(&dir, "claude", &format!("echo $$ >> \"$(dirname \"$0\")/pid.log\"\n{FAKE_CLAUDE}")), &dir);
+    let mut s = with_harness(
+        "claude",
+        script(&dir, "claude", &format!("echo $$ >> \"$(dirname \"$0\")/pid.log\"\n{FAKE_CLAUDE}")),
+        &dir,
+    );
     send(&mut s, "half a reply");
     let id = s.active_thread.unwrap();
     wait_until(&mut s, "half a reply", |s| s.threads[0].streaming.contains("first half"));
@@ -629,7 +687,11 @@ fn an_agent_that_dies_mid_turn_takes_nothing_with_it() {
     assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
     wait_until(&mut s, "the end", |s| !s.turn_running(id));
     let t = &s.threads[0];
-    assert!(matches!(&t.items[..], [_, Item::Assistant { text }, Item::Notice { action: Some(NoticeAction::SendAgain), .. }] if text == "The first half"), "{:?}", t.items);
+    assert!(
+        matches!(&t.items[..], [_, Item::Assistant { text }, Item::Notice { action: Some(NoticeAction::SendAgain), .. }] if text == "The first half"),
+        "{:?}",
+        t.items
+    );
     assert!(t.followups.len() == 2 && t.queue_access.is_none(), "what was waiting still waits: {:?}", t.followups);
     let at = t.items.len() - 1;
     // It had begun, so it's asked to go on rather than told the same thing twice.
@@ -641,7 +703,10 @@ fn an_agent_that_dies_mid_turn_takes_nothing_with_it() {
     assert!(read(&dir, "args.log").lines().last().unwrap().contains("--resume sess-1"));
     let asked = read(&dir, "asked.log");
     let asked: Vec<&str> = asked.lines().collect();
-    assert!(!asked[0].contains("The first half") && asked[1].contains("The first half"), "it hears what it had said: {asked:?}");
+    assert!(
+        !asked[0].contains("The first half") && asked[1].contains("The first half"),
+        "it hears what it had said: {asked:?}"
+    );
     assert_eq!((t.followups.len(), t.queued.len(), s.composer.text.as_str()), (2, 1, "Half a thought"));
     s.agents.close(id);
 }
@@ -765,7 +830,9 @@ fn codex_app_server_runs_turns_with_approvals_plans_and_steering() {
     send(&mut s, "first");
     let tid = s.active_thread.unwrap();
     wait_until(&mut s, "the approval", |s| s.threads[0].has_pending_approval());
-    let Some(Item::Approval { options, summary, .. }) = s.threads[0].items.iter().find(|i| matches!(i, Item::Approval { .. })) else {
+    let Some(Item::Approval { options, summary, .. }) =
+        s.threads[0].items.iter().find(|i| matches!(i, Item::Approval { .. }))
+    else {
         panic!("approval card");
     };
     assert_eq!(summary, "cargo test");
@@ -781,7 +848,9 @@ fn codex_app_server_runs_turns_with_approvals_plans_and_steering() {
     assert_eq!(t.session_id.as_deref(), Some("th-1"));
     assert!(matches!(t.tool("c1"), Some(Item::Tool { name, summary, state: ToolState::Done, output, .. })
         if name == "Shell" && summary == "cargo test" && output == "test ok\n"));
-    assert!(matches!(t.tool("f1"), Some(Item::Tool { diffs, .. }) if diffs[0].path == "src/lib.rs" && diffs[0].patch == "-old\n+new"));
+    assert!(
+        matches!(t.tool("f1"), Some(Item::Tool { diffs, .. }) if diffs[0].path == "src/lib.rs" && diffs[0].patch == "-old\n+new")
+    );
     assert!(t.items.iter().any(|i| matches!(i, Item::Plan { entries } if entries[1].status == PlanStatus::InProgress)));
     assert!(t.items.contains(&Item::Thought { text: "Checking the tests".into() }));
     assert!(t.items.contains(&Item::Assistant { text: "pong".into() }));
@@ -813,7 +882,9 @@ fn codex_app_server_runs_turns_with_approvals_plans_and_steering() {
     let steering = s.settings.followup_behavior.opposite();
     s.composer.text = "steer via the one-message override".into();
     s.submit_composer_with(steering);
-    wait_until(&mut s, "the temporary steer", |_| read(&dir, "steer.log").contains("steer via the one-message override"));
+    wait_until(&mut s, "the temporary steer", |_| {
+        read(&dir, "steer.log").contains("steer via the one-message override")
+    });
     assert_eq!(s.settings.followup_behavior, crate::state::FollowupBehavior::Queue);
     s.settings.followup_behavior = crate::state::FollowupBehavior::Steer;
     s.composer.text = "steer by default".into();
@@ -1033,21 +1104,38 @@ fn a_change_that_was_just_allowed_is_not_asked_about_twice() {
         s.answer_approval(tid, &pending_id(&s), if allowed { "once" } else { "reject" });
         let mut asked = Vec::new();
         loop {
-            wait_until(&mut s, "Molly's question or the end", |s| s.threads[0].has_pending_approval() || !s.agents.is_running(tid));
-            if !s.threads[0].has_pending_approval() { break; }
+            wait_until(&mut s, "Molly's question or the end", |s| {
+                s.threads[0].has_pending_approval() || !s.agents.is_running(tid)
+            });
+            if !s.threads[0].has_pending_approval() {
+                break;
+            }
             let id = pending_id(&s);
-            let Some(Item::Approval { tool, summary, diffs, .. }) = s.threads[0].items.iter()
-                .find(|i| matches!(i, Item::Approval { request_id, .. } if *request_id == id)) else { unreachable!() };
+            let Some(Item::Approval { tool, summary, diffs, .. }) =
+                s.threads[0].items.iter().find(|i| matches!(i, Item::Approval { request_id, .. } if *request_id == id))
+            else {
+                unreachable!()
+            };
             assert_eq!(tool, "Write");
-            asked.push((Path::new(summary).file_name().unwrap().to_str().unwrap().to_owned(), diffs.iter().map(|d| d.patch.as_str()).collect::<String>()));
+            asked.push((
+                Path::new(summary).file_name().unwrap().to_str().unwrap().to_owned(),
+                diffs.iter().map(|d| d.patch.as_str()).collect::<String>(),
+            ));
             s.answer_approval(tid, &id, "deny");
         }
         let ask = |file: &str, patch: &str| (file.to_owned(), patch.to_owned());
         let mut expected = vec![ask("seeds.md", "+- Basil\n+- Mint"), ask("other.md", "+- Basil")];
         // Allowed, the third is written without a question and the fourth changes nothing.
-        if allowed { expected.push(ask("seeds.md", "")) } else { expected.extend([ask("seeds.md", "+- Basil"), ask("seeds.md", "+- Basil")]) }
+        if allowed {
+            expected.push(ask("seeds.md", ""))
+        } else {
+            expected.extend([ask("seeds.md", "+- Basil"), ask("seeds.md", "+- Basil")])
+        }
         assert_eq!(asked, expected);
-        assert_eq!(std::fs::read_to_string(dir.join("external/seeds.md")).ok().as_deref(), allowed.then_some("- Basil\n"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("external/seeds.md")).ok().as_deref(),
+            allowed.then_some("- Basil\n")
+        );
         assert!(!dir.join("external/other.md").exists());
     }
 }
@@ -1079,9 +1167,14 @@ fn acp_agents_get_files_terminals_permissions_and_their_own_settings() {
     assert!(
         matches!(t.tool("t1"), Some(Item::Tool { name, state: ToolState::Done, output, .. }) if name == "Shell" && output == "hi from terminal"),
         "{:?}\nIN.LOG:\n{}\nFS.LOG:\n{}\nTERM.LOG:\n{}",
-        t.tool("t1"), read(&dir, "in.log"), read(&dir, "fs.log"), read(&dir, "term.log")
+        t.tool("t1"),
+        read(&dir, "in.log"),
+        read(&dir, "fs.log"),
+        read(&dir, "term.log")
     );
-    let Some(Item::Approval { options, diffs, tool, summary, .. }) = t.items.iter().find(|i| matches!(i, Item::Approval { .. })) else {
+    let Some(Item::Approval { options, diffs, tool, summary, .. }) =
+        t.items.iter().find(|i| matches!(i, Item::Approval { .. }))
+    else {
         panic!("approval card");
     };
     assert_eq!((tool.as_str(), summary.as_str()), ("Edit", "notes.txt"));
@@ -1103,7 +1196,9 @@ fn acp_agents_get_files_terminals_permissions_and_their_own_settings() {
     assert_eq!(t.session_id.as_deref(), Some("s-1"));
     assert_eq!(t.title, "Notes summary");
     assert!(matches!(t.tool("t2"), Some(Item::Tool { state: ToolState::Done, diffs, .. }) if !diffs.is_empty()));
-    assert!(t.items.iter().any(|i| matches!(i, Item::Approval { state: ApprovalState::Allowed, choice: Some(c), .. } if c == "Allow all edits")));
+    assert!(t.items.iter().any(
+        |i| matches!(i, Item::Approval { state: ApprovalState::Allowed, choice: Some(c), .. } if c == "Allow all edits")
+    ));
     let usage = t.usage.clone().expect("usage");
     assert_eq!((usage.used, usage.size, usage.cost), (300, 1000, Some((0.25, "USD".into()))));
 
@@ -1302,10 +1397,22 @@ fn a_model_offered_since_a_chats_last_session_can_be_picked_in_it() {
     let dir = scratch("opencode-new-model");
     let bin = script(&dir, "opencode", FAKE_ACP);
     let mut s = with_harness("opencode", bin, &dir);
-    let model = |id: &str, name: &str| models::ModelOption { id: id.into(), name: name.into(), provider: "opencode", ..Default::default() };
+    let model = |id: &str, name: &str| models::ModelOption {
+        id: id.into(),
+        name: name.into(),
+        provider: "opencode",
+        ..Default::default()
+    };
     s.set_agent_models("opencode", vec![model("m1", "Model One"), model("m2", "Model Two")]);
     let choice = Choice { value: "m1".into(), name: "Model One".into(), description: String::new() };
-    let control = Control { id: "model".into(), name: "Model".into(), kind: ControlKind::Model, current: "m1".into(), choices: vec![choice], boolean: false };
+    let control = Control {
+        id: "model".into(),
+        name: "Model".into(),
+        kind: ControlKind::Model,
+        current: "m1".into(),
+        choices: vec![choice],
+        boolean: false,
+    };
     let mut chat = Thread::new(1, "Kites".into(), Some(1));
     chat.provider = "opencode".into();
     chat.session_id = Some("s-1".into());
@@ -1319,7 +1426,8 @@ fn a_model_offered_since_a_chats_last_session_can_be_picked_in_it() {
 
     send(&mut s, "look at this");
     wait_until(&mut s, "the turn to end", |s| !s.agents.is_running(1));
-    let asked: Vec<String> = read(&dir, "in.log").lines().filter(|l| l.contains(r#""configId":"model""#)).map(str::to_owned).collect();
+    let asked: Vec<String> =
+        read(&dir, "in.log").lines().filter(|l| l.contains(r#""configId":"model""#)).map(str::to_owned).collect();
     assert!(!asked.is_empty() && asked.iter().all(|l| l.contains(r#""value":"m2""#)), "{asked:?}");
     assert_eq!(shown(&s), "Model Two");
 }
@@ -1334,9 +1442,16 @@ fn a_free_limit_ends_an_opencode_turn_at_once_and_offers_another_model() {
     let tid = s.active_thread.unwrap();
     wait_until(&mut s, "the turn to end", |s| !s.agents.is_running(tid));
     let last = s.threads[0].items.len() - 1;
-    assert!(matches!(&s.threads[0].items[last], Item::Notice { text, error: true, action: Some(NoticeAction::SendAgain) }
-        if text == "Free usage limit reached."), "{:?}", s.threads[0].items);
-    assert!(!s.threads[0].items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text == "Stopped")), "nobody stopped it");
+    assert!(
+        matches!(&s.threads[0].items[last], Item::Notice { text, error: true, action: Some(NoticeAction::SendAgain) }
+        if text == "Free usage limit reached."),
+        "{:?}",
+        s.threads[0].items
+    );
+    assert!(
+        !s.threads[0].items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text == "Stopped")),
+        "nobody stopped it"
+    );
     assert!(read(&dir, "in.log").contains(r#""method":"session/cancel""#), "OpenCode stops trying");
     assert_eq!(read(&dir, "args.log").trim(), "acp --print-logs");
 
@@ -1370,7 +1485,8 @@ fn a_limit_that_says_when_it_ends_can_be_waited_out() {
     send(&mut s, "a page over the daily limit");
     let tid = s.active_thread.unwrap();
     wait_until(&mut s, "the turn to end", |s| !s.agents.is_running(tid));
-    let Some(Item::Notice { text, action: Some(NoticeAction::ResumeAtReset { at }), .. }) = s.threads[0].items.last() else {
+    let Some(Item::Notice { text, action: Some(NoticeAction::ResumeAtReset { at }), .. }) = s.threads[0].items.last()
+    else {
         panic!("{:?}", s.threads[0].items);
     };
     assert!(text.starts_with("Usage limit reached. Resets"), "{text}");
@@ -1404,9 +1520,17 @@ fn a_limit_is_waited_out_by_itself_with_the_access_its_turn_had() {
         wait_until(&mut s, "the resumed turn to end", |s| !s.turn_running(tid));
         assert_eq!(s.threads[0].turn_access.map(|(p, _)| p), Some(crate::state::Permission::Supervised));
         assert_eq!(sent(&s), 1, "no second copy");
-        assert_eq!(read(&dir, "in.log").lines().filter(|l| l.contains("session/prompt") && l.contains(asked)).count(), 2);
+        assert_eq!(
+            read(&dir, "in.log").lines().filter(|l| l.contains("session/prompt") && l.contains(asked)).count(),
+            2
+        );
         assert!(s.threads[0].resume_at.is_some_and(|next| next > at - 5), "still limited, so it waits again");
-        assert_eq!(s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { .. })).count(), 1, "{:?}", s.threads[0].items);
+        assert_eq!(
+            s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { .. })).count(),
+            1,
+            "{:?}",
+            s.threads[0].items
+        );
 
         // Refused again and again, it stays quiet elsewhere: nothing changed.
         s.active_thread = None;
@@ -1449,7 +1573,11 @@ fn a_refusal_that_can_pass_shows_beside_the_working_line() {
 
     send(&mut s, "a page while offline");
     wait_until(&mut s, "the reason", |s| s.threads[0].agent_status.is_some());
-    assert_eq!(s.threads[0].agent_status.as_deref(), Some("Waiting for a connection"), "in words, not in the code of the call");
+    assert_eq!(
+        s.threads[0].agent_status.as_deref(),
+        Some("Waiting for a connection"),
+        "in words, not in the code of the call"
+    );
     s.agents.close(tid);
 }
 
@@ -1469,16 +1597,24 @@ fn cut_off_agent(dir: &Path) -> Molly {
     with_harness("opencode", script(dir, "opencode", &agent), dir)
 }
 
-fn asked(dir: &Path, what: &str) -> usize { read(dir, "in.log").lines().filter(|l| l.contains("session/prompt") && l.contains(what)).count() }
-fn notices(s: &Molly) -> usize { s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { .. })).count() }
-fn next_try(s: &Molly) -> i64 { s.next_reconnect().expect("another try") }
+fn asked(dir: &Path, what: &str) -> usize {
+    read(dir, "in.log").lines().filter(|l| l.contains("session/prompt") && l.contains(what)).count()
+}
+fn notices(s: &Molly) -> usize {
+    s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { .. })).count()
+}
+fn next_try(s: &Molly) -> i64 {
+    s.next_reconnect().expect("another try")
+}
 
 #[test]
 fn a_dropped_connection_is_waited_out_and_the_work_goes_on_by_itself() {
     for half in [true, false] {
         let dir = scratch("offline-back");
         let mut s = cut_off_agent(&dir);
-        if half { std::fs::write(dir.join("half"), "").unwrap(); }
+        if half {
+            std::fs::write(dir.join("half"), "").unwrap();
+        }
         send(&mut s, "look at this first");
         let tid = s.active_thread.unwrap();
         let ran_as = s.threads[0].turn_access;
@@ -1487,16 +1623,27 @@ fn a_dropped_connection_is_waited_out_and_the_work_goes_on_by_itself() {
         // Nobody is needed, so nobody is called.
         assert!(s.turn_running(tid) && s.toast.is_none() && !s.threads[0].unread);
         assert_eq!(s.threads[0].activity_detail(false), "Waiting for a connection");
-        s.submit_followup_draft(tid, crate::drafts::Draft { thread: Some(tid), text: "look at this next".into(), ..Default::default() }, crate::state::FollowupBehavior::Queue);
+        s.submit_followup_draft(
+            tid,
+            crate::drafts::Draft { thread: Some(tid), text: "look at this next".into(), ..Default::default() },
+            crate::state::FollowupBehavior::Queue,
+        );
         assert!(!s.reconnect_due(next_try(&s) - 1, false), "not yet");
 
         for _ in 0..3 {
             let at = next_try(&s);
             assert!(s.reconnect_due(at, false));
             assert_eq!(s.threads[0].activity_detail(false), "Waiting for a connection", "still nothing heard");
-            wait_until(&mut s, "that try to fail", |s| !s.agents.is_running(tid) && s.threads[0].reconnect.as_ref().is_some_and(|w| w.waits()));
+            wait_until(&mut s, "that try to fail", |s| {
+                !s.agents.is_running(tid) && s.threads[0].reconnect.as_ref().is_some_and(|w| w.waits())
+            });
         }
-        assert_eq!((notices(&s), s.threads[0].followups.len(), s.toast.is_none(), s.threads[0].unread), (1, 1, true, false), "{:?}", s.threads[0].items);
+        assert_eq!(
+            (notices(&s), s.threads[0].followups.len(), s.toast.is_none(), s.threads[0].unread),
+            (1, 1, true, false),
+            "{:?}",
+            s.threads[0].items
+        );
 
         std::fs::remove_file(dir.join("offline")).unwrap();
         // Given more meanwhile, a try with nobody watching still gets what the turn had.
@@ -1509,8 +1656,14 @@ fn a_dropped_connection_is_waited_out_and_the_work_goes_on_by_itself() {
         let users = s.threads[0].items.iter().filter(|i| matches!(i, Item::User { .. })).count();
         assert_eq!((users, asked(&dir, "look at this next"), s.threads[0].reconnect.is_none()), (2, 1, true));
         if half {
-            assert_eq!((asked(&dir, "Continue where you left off."), asked(&dir, "The first half")), (4, 4), "it goes on, and hears what it had said");
-            assert!(s.threads[0].items.iter().any(|i| matches!(i, Item::Assistant { text } if text == "The first half")));
+            assert_eq!(
+                (asked(&dir, "Continue where you left off."), asked(&dir, "The first half")),
+                (4, 4),
+                "it goes on, and hears what it had said"
+            );
+            assert!(
+                s.threads[0].items.iter().any(|i| matches!(i, Item::Assistant { text } if text == "The first half"))
+            );
         } else {
             assert_eq!(asked(&dir, "look at this first"), 5, "it never got there, so it goes again");
         }
@@ -1526,11 +1679,18 @@ fn stop_ends_the_chats_a_chat_started_too() {
         t.preparing = Some("Getting ready".into());
         s.threads.push(t);
     }
-    for (child, parent) in [(2, 1), (3, 1), (4, 3)] { s.threads[child - 1].delegated_from = Some(parent); }
+    for (child, parent) in [(2, 1), (3, 1), (4, 3)] {
+        s.threads[child - 1].delegated_from = Some(parent);
+    }
     s.threads[2].preparing = None;
     s.active_thread = Some(1);
     s.stop_active_turn();
-    let stopped = |s: &Molly| s.threads.iter().map(|t| matches!(t.items.last(), Some(Item::Notice { text, .. }) if text == "Stopped")).collect::<Vec<_>>();
+    let stopped = |s: &Molly| {
+        s.threads
+            .iter()
+            .map(|t| matches!(t.items.last(), Some(Item::Notice { text, .. }) if text == "Stopped"))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(stopped(&s), [true, true, false, false], "its own, and not one that rests or another chat's");
 }
 
@@ -1538,7 +1698,9 @@ fn stop_ends_the_chats_a_chat_started_too() {
 fn a_wait_for_a_connection_ends_with_stop_a_quit_or_too_many_tries() {
     let dir = scratch("offline-end");
     let mut s = cut_off_agent(&dir);
-    let again = |s: &Molly| matches!(s.threads[0].items.last(), Some(Item::Notice { action: Some(NoticeAction::SendAgain), .. }));
+    let again = |s: &Molly| {
+        matches!(s.threads[0].items.last(), Some(Item::Notice { action: Some(NoticeAction::SendAgain), .. }))
+    };
     send(&mut s, "look at this first");
     let tid = s.active_thread.unwrap();
     let waiting = |s: &Molly| !s.agents.is_running(tid) && s.threads[0].reconnect.as_ref().is_some_and(|w| w.waits());
@@ -1587,11 +1749,17 @@ fn a_connection_that_keeps_breaking_is_left_to_its_person() {
     while let Some(at) = s.next_reconnect() {
         std::fs::write(dir.join("half"), "").unwrap();
         assert!(s.reconnect_due(at, false));
-        wait_until(&mut s, "that try to break off", |s| !s.agents.is_running(tid) && s.agents.pending_threads().is_empty());
+        wait_until(&mut s, "that try to break off", |s| {
+            !s.agents.is_running(tid) && s.agents.pending_threads().is_empty()
+        });
         tries += 1;
     }
     assert_eq!(tries, 10);
-    assert_eq!(s.threads[0].items.iter().filter(|i| matches!(i, Item::Assistant { .. })).count(), 11, "every half is kept");
+    assert_eq!(
+        s.threads[0].items.iter().filter(|i| matches!(i, Item::Assistant { .. })).count(),
+        11,
+        "every half is kept"
+    );
     s.agents.close(tid);
 }
 
@@ -1603,7 +1771,9 @@ fn acp_tool_calls_keep_what_they_are_when_updates_say_less() {
     send(&mut s, "read outside the folder");
     let tid = s.active_thread.unwrap();
     wait_until(&mut s, "the permission request", |s| s.threads[0].has_pending_approval());
-    let Some(Item::Approval { tool, summary, .. }) = s.threads[0].items.iter().find(|i| matches!(i, Item::Approval { .. })) else {
+    let Some(Item::Approval { tool, summary, .. }) =
+        s.threads[0].items.iter().find(|i| matches!(i, Item::Approval { .. }))
+    else {
         panic!("approval card");
     };
     assert_eq!((tool.as_str(), summary.as_str()), ("Read", "/elsewhere/secret.txt"));
@@ -1678,7 +1848,13 @@ fn an_edit_that_was_not_allowed_says_so_and_can_be_asked_for_again() {
     let mut s = with_harness("opencode", script(&dir, "opencode", ASKING_ACP), &dir);
     send(&mut s, "Say it slowly");
     let tid = s.active_thread.unwrap();
-    let ends = |s: &Molly| s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { text, error: false, .. } if text == NOT_ALLOWED)).count();
+    let ends = |s: &Molly| {
+        s.threads[0]
+            .items
+            .iter()
+            .filter(|i| matches!(i, Item::Notice { text, error: false, .. } if text == NOT_ALLOWED))
+            .count()
+    };
     for (answer, refused) in [("reject", 1), ("once", 1)] {
         wait_until(&mut s, "the request", |s| s.threads[0].has_pending_approval());
         let rid = pending_id(&s);
@@ -1688,14 +1864,25 @@ fn an_edit_that_was_not_allowed_says_so_and_can_be_asked_for_again() {
         let steps = crate::trail::steps(&s.threads[0].items, 0, s.threads[0].items.len());
         let sum = crate::trail::outcome(&steps, None);
         assert_eq!((sum.failed, sum.refused.as_slice()), (0, &["tea.html".to_owned()][..]), "{steps:?}");
-        assert_eq!((sum.added, sum.removed), if answer == "once" { (1, 1) } else { (0, 0) }, "what wasn't allowed changed nothing");
-        if answer == "once" { break; }
+        assert_eq!(
+            (sum.added, sum.removed),
+            if answer == "once" { (1, 1) } else { (0, 0) },
+            "what wasn't allowed changed nothing"
+        );
+        if answer == "once" {
+            break;
+        }
         let at = s.threads[0].items.iter().position(|i| matches!(i, Item::Tool { .. })).unwrap();
         let notice = s.threads[0].items.len() - 1;
         assert_eq!(s.not_allowed_step(&s.threads[0], notice), Some(at), "the line under the answer asks again");
         s.retry_step(tid, at);
         assert_eq!(s.not_allowed_step(&s.threads[0], notice), None, "once");
-        assert!(s.threads[0].items.iter().any(|i| matches!(i, Item::User { text, .. } if text.starts_with("Ask me for this again"))));
+        assert!(
+            s.threads[0]
+                .items
+                .iter()
+                .any(|i| matches!(i, Item::User { text, .. } if text.starts_with("Ask me for this again")))
+        );
     }
     s.agents.close(tid);
 }
@@ -1709,19 +1896,26 @@ fn acp_sign_in_after_dispatch_preserves_partial_work_without_replaying() {
     send(&mut s, "change the draft");
     let tid = s.active_thread.unwrap();
     wait_until(&mut s, "the interrupted turn", |s| {
-        !s.agents.is_running(tid) && s.threads[0].items.iter().any(|i| matches!(i,
-            Item::Notice { error: true, text, .. } if text.contains("won’t send your message again by itself")))
+        !s.agents.is_running(tid)
+            && s.threads[0].items.iter().any(|i| {
+                matches!(i,
+            Item::Notice { error: true, text, .. } if text.contains("won’t send your message again by itself"))
+            })
     });
     assert!(s.threads[0].items.contains(&Item::Assistant { text: "I started editing.".into() }));
     s.sign_in(tid, "oauth");
-    wait_until(&mut s, "sign-in completes", |s| s.threads[0].items.iter().any(|i| matches!(i, Item::SignIn { done: true, .. })));
+    wait_until(&mut s, "sign-in completes", |s| {
+        s.threads[0].items.iter().any(|i| matches!(i, Item::SignIn { done: true, .. }))
+    });
 
     // A subsequent turn must finish without the interrupted prompt appearing before it.
     send(&mut s, "look at this");
     wait_until(&mut s, "the next turn finishes", |s| !s.agents.is_running(tid));
     assert_eq!(read(&dir, "in.log").matches("change the draft").count(), 1);
     send(&mut s, "change the draft");
-    wait_until(&mut s, "the explicit resend finishes", |s| s.threads[0].items.contains(&Item::Assistant { text: "The edit finished.".into() }));
+    wait_until(&mut s, "the explicit resend finishes", |s| {
+        s.threads[0].items.contains(&Item::Assistant { text: "The edit finished.".into() })
+    });
     assert_eq!(read(&dir, "in.log").matches("change the draft").count(), 2);
 }
 
@@ -1757,7 +1951,11 @@ fn acp_terminal_sign_in_continues_once_the_login_exits_cleanly() {
     );
     assert_eq!(
         logins[2],
-        Some(TerminalLogin { command: None, args: vec!["--login".into()], env: vec![("EXAMPLE_AUTH".into(), "1".into())] })
+        Some(TerminalLogin {
+            command: None,
+            args: vec!["--login".into()],
+            env: vec![("EXAMPLE_AUTH".into(), "1".into())]
+        })
     );
 
     // The terminal login (run by the user) exits 0: Molly confirms with the agent and retries.
@@ -1810,7 +2008,11 @@ fn acp_sign_in_can_be_cancelled_and_tried_again() {
     let t = &s.threads[0];
     assert_eq!(t.signing_in, None);
     assert!(t.items.iter().any(|i| matches!(i, Item::SignIn { done: true, .. })));
-    assert!(!t.items.iter().any(|i| matches!(i, Item::Notice { error: true, .. })), "giving up isn't an error: {:?}", t.items);
+    assert!(
+        !t.items.iter().any(|i| matches!(i, Item::Notice { error: true, .. })),
+        "giving up isn't an error: {:?}",
+        t.items
+    );
     let rid = pending_id(&s);
     s.answer_approval(tid, &rid, "no");
     wait_until(&mut s, "the turn", |s| !s.agents.is_running(tid));
@@ -1831,12 +2033,18 @@ fn an_agent_that_ignores_a_cancelled_sign_in_is_ended() {
     let first = s.agents.pid(tid).expect("the agent runs");
     s.cancel_sign_in(tid);
     wait_until(&mut s, "the agent ended", |s| !s.agents.has_conn(tid));
-    assert!(!s.threads[0].items.iter().any(|i| matches!(i, Item::Notice { error: true, .. })), "{:?}", s.threads[0].items);
+    assert!(
+        !s.threads[0].items.iter().any(|i| matches!(i, Item::Notice { error: true, .. })),
+        "{:?}",
+        s.threads[0].items
+    );
 
     std::fs::remove_file(dir.join("deaf-auth")).unwrap();
     s.sign_in(tid, "oauth");
     assert_ne!(s.agents.pid(tid), Some(first), "a fresh agent signs in");
-    wait_until(&mut s, "the sign-in", |s| s.threads[0].items.iter().any(|i| matches!(i, Item::SignIn { done: true, .. })));
+    wait_until(&mut s, "the sign-in", |s| {
+        s.threads[0].items.iter().any(|i| matches!(i, Item::SignIn { done: true, .. }))
+    });
     assert_eq!(s.threads[0].signing_in, None);
 }
 
@@ -1864,7 +2072,10 @@ fn claude_gets_every_answer_at_once_and_drops_withdrawn_requests() {
     send(&mut s, "withdraw");
     wait_until(&mut s, "the withdrawn request", |s| {
         !s.agents.is_running(tid)
-            && s.threads[0].items.iter().any(|i| matches!(i, Item::Approval { tool, state: ApprovalState::Expired, .. } if tool == "Bash"))
+            && s.threads[0]
+                .items
+                .iter()
+                .any(|i| matches!(i, Item::Approval { tool, state: ApprovalState::Expired, .. } if tool == "Bash"))
     });
     assert_eq!(s.threads[0].status, ThreadStatus::Idle);
 }
@@ -1884,9 +2095,17 @@ fn claude_starts_over_when_its_saved_conversation_is_gone() {
     s.agents.close(tid);
     s.threads[0].session_id = Some("gone".into());
     send(&mut s, "Say hello");
-    wait_until(&mut s, "the fresh session", |s| s.threads[0].has_pending_approval() && s.threads[0].session_id.as_deref() == Some("sess-1"));
+    wait_until(&mut s, "the fresh session", |s| {
+        s.threads[0].has_pending_approval() && s.threads[0].session_id.as_deref() == Some("sess-1")
+    });
     let t = &s.threads[0];
-    assert!(t.items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text.contains("carries on from the messages here"))), "{:?}", t.items);
+    assert!(
+        t.items
+            .iter()
+            .any(|i| matches!(i, Item::Notice { text, .. } if text.contains("carries on from the messages here"))),
+        "{:?}",
+        t.items
+    );
     assert!(!t.items.iter().any(|i| matches!(i, Item::Notice { error: true, .. })), "{:?}", t.items);
     let args = read(&dir, "args.log");
     let runs: Vec<&str> = args.lines().collect();
@@ -1896,7 +2115,9 @@ fn claude_starts_over_when_its_saved_conversation_is_gone() {
 
 #[test]
 fn an_agent_that_lost_its_session_is_told_what_was_said() {
-    for (agent, cli, fixture, log) in [("codex", "codex", FAKE_CODEX, "turns.log"), ("antigravity", "agy", FAKE_ACP, "in.log")] {
+    for (agent, cli, fixture, log) in
+        [("codex", "codex", FAKE_CODEX, "turns.log"), ("antigravity", "agy", FAKE_ACP, "in.log")]
+    {
         // Every way of opening a saved session fails, and starting one works.
         let gone = r#"case "$line" in *'"method":"thread/resume"'*|*'"method":"session/load"'*)
           printf '%s\n' '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32602,"message":"no such session"}}'; continue;; esac
@@ -1910,17 +2131,34 @@ fn an_agent_that_lost_its_session_is_told_what_was_said() {
         s.agents.close(tid);
         let before = read(&dir, log).len();
         send(&mut s, "look at this second");
-        wait_until(&mut s, "the next turn", |s| !s.agents.is_running(tid) && read(&dir, log)[before..].contains("look at this second"));
+        wait_until(&mut s, "the next turn", |s| {
+            !s.agents.is_running(tid) && read(&dir, log)[before..].contains("look at this second")
+        });
         let sent = read(&dir, log)[before..].to_owned();
-        assert!(sent.contains("an earlier session of yours") && sent.contains("User: look at this first"), "{agent}: {sent}");
+        assert!(
+            sent.contains("an earlier session of yours") && sent.contains("User: look at this first"),
+            "{agent}: {sent}"
+        );
         let t = &s.threads[0];
         assert!(t.handoff_from.is_none() && t.session_id.is_some(), "it goes over once");
-        assert_eq!(t.items.iter().filter(|i| matches!(i, Item::Notice { text, .. } if text.contains("carries on from the messages here"))).count(), 1, "{:?}", t.items);
+        assert_eq!(
+            t.items
+                .iter()
+                .filter(
+                    |i| matches!(i, Item::Notice { text, .. } if text.contains("carries on from the messages here"))
+                )
+                .count(),
+            1,
+            "{:?}",
+            t.items
+        );
         // A chat started from a message knows what came before it too.
         let before = read(&dir, log).len();
         let fork = s.fork_thread(tid, 0).unwrap();
         send(&mut s, "look at this third");
-        wait_until(&mut s, "the fork's turn", |s| !s.agents.is_running(fork) && read(&dir, log)[before..].contains("look at this third"));
+        wait_until(&mut s, "the fork's turn", |s| {
+            !s.agents.is_running(fork) && read(&dir, log)[before..].contains("look at this third")
+        });
         assert!(read(&dir, log)[before..].contains("User: look at this first"), "{agent}");
         s.agents.close(tid);
         s.agents.close(fork);
@@ -1964,7 +2202,14 @@ fn codex_that_cannot_start_ends_the_turn_with_its_reason() {
     send(&mut s, "hello again");
     wait_until(&mut s, "the second failure", |s| {
         !s.agents.is_running(tid)
-            && s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { text, error: true, .. } if text.contains("config file is broken"))).count() == 2
+            && s.threads[0]
+                .items
+                .iter()
+                .filter(
+                    |i| matches!(i, Item::Notice { text, error: true, .. } if text.contains("config file is broken")),
+                )
+                .count()
+                == 2
     });
     assert_eq!(s.threads[0].status, ThreadStatus::Idle);
     assert_eq!(read(&dir, "init.log").lines().count(), 2, "each message starts a fresh Codex");
@@ -2009,7 +2254,8 @@ fn a_signed_out_claude_offers_its_own_login_and_goes_on_after_it() {
         // One that fails says so, and the line still offers it.
         let run = |s: &mut Molly, n: u32| {
             let status = dir.join(format!("{n}.status"));
-            let (program, args) = terminal_login_command(&bin.to_string_lossy(), &["auth".into(), "login".into()], &[], &status, false);
+            let (program, args) =
+                terminal_login_command(&bin.to_string_lossy(), &["auth".into(), "login".into()], &[], &status, false);
             s.threads[0].signing_in = Some(method.name.clone());
             s.await_own_login(tid, status);
             std::process::Command::new(program).args(args).status().unwrap();
@@ -2018,12 +2264,17 @@ fn a_signed_out_claude_offers_its_own_login_and_goes_on_after_it() {
         run(&mut s, 1);
         wait_until(&mut s, "the failed login", |s| s.threads[0].signing_in.is_none());
         assert_eq!(offered(&s).unwrap().description, "The last sign-in didn’t finish.");
-        assert!(s.expanded_tools.contains(&crate::pages::sign_in_key(tid, s.threads[0].items.len() - 1)), "it says so without being asked");
+        assert!(
+            s.expanded_tools.contains(&crate::pages::sign_in_key(tid, s.threads[0].items.len() - 1)),
+            "it says so without being asked"
+        );
 
         std::fs::write(dir.join("login.exit"), "0").unwrap();
         run(&mut s, 2);
-        wait_until(&mut s, "the answer", |s| !s.agents.is_running(tid)
-            && matches!(s.threads[0].items.last(), Some(Item::Assistant { text }) if text == "Hello"));
+        wait_until(&mut s, "the answer", |s| {
+            !s.agents.is_running(tid)
+                && matches!(s.threads[0].items.last(), Some(Item::Assistant { text }) if text == "Hello")
+        });
         let asked = read(&dir, "asked.log");
         assert_eq!(asked.lines().count(), 2, "sent once more, and only once");
         assert!(asked.lines().last().unwrap().contains(goes_on), "{asked}");
@@ -2041,7 +2292,9 @@ fn a_codex_that_starts_signed_out_offers_its_own_login() {
     send(&mut s, "hello");
     let tid = s.active_thread.unwrap();
     wait_until(&mut s, "the failed start", |s| !s.agents.is_running(tid));
-    let Some(Item::SignIn { methods, done: false, .. }) = s.threads[0].items.last() else { panic!("{:?}", s.threads[0].items) };
+    let Some(Item::SignIn { methods, done: false, .. }) = s.threads[0].items.last() else {
+        panic!("{:?}", s.threads[0].items)
+    };
     assert_eq!(methods[0].terminal.as_ref().unwrap().args, ["login"]);
 }
 
@@ -2061,7 +2314,9 @@ fn an_acp_agent_that_failed_to_start_starts_again_in_the_same_chat() {
         "{:?}",
         s.threads[0].items
     );
-    assert!(!s.threads[0].items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text.contains("Start a new chat"))));
+    assert!(
+        !s.threads[0].items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text.contains("Start a new chat")))
+    );
 
     // Send message again starts a second process, and the turn runs in the same chat.
     s.send_again(tid, notice);
@@ -2071,7 +2326,12 @@ fn an_acp_agent_that_failed_to_start_starts_again_in_the_same_chat() {
     assert_eq!(read(&dir, "args.log").lines().count(), 2, "a second process");
     assert_eq!(s.threads[0].session_id.as_deref(), Some("s-1"));
     assert!(matches!(&s.threads[0].items[notice], Item::Notice { action: None, .. }), "the button goes once used");
-    assert_eq!(s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { error: true, .. })).count(), 1, "{:?}", s.threads[0].items);
+    assert_eq!(
+        s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { error: true, .. })).count(),
+        1,
+        "{:?}",
+        s.threads[0].items
+    );
     assert_eq!(s.threads[0].status, ThreadStatus::Idle);
 }
 
@@ -2113,7 +2373,15 @@ fn codex_retrying_a_request_shows_while_it_works() {
 fn claude_says_when_background_work_is_running() {
     use conn::Driver;
     let (mut io, rx) = conn::Io::for_test();
-    let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: "/tmp".into(), resume: None, copy: false, mcp: Vec::new(), codex: CodexOptions::default(), saved_controls: Vec::new() };
+    let cfg = SpawnConfig {
+        turn: TurnConfig::default(),
+        cwd: "/tmp".into(),
+        resume: None,
+        copy: false,
+        mcp: Vec::new(),
+        codex: CodexOptions::default(),
+        saved_controls: Vec::new(),
+    };
     let mut claude = claude::Claude::new(&cfg);
     let changed = |tasks: &str| format!(r#"{{"type":"system","subtype":"background_tasks_changed","tasks":{tasks}}}"#);
     claude.line(&changed(r#"[{"task_id":"t1","task_type":"local_bash","description":"npm run dev"}]"#), &mut io);
@@ -2129,17 +2397,30 @@ fn claude_says_when_background_work_is_running() {
 fn an_acp_notice_that_it_is_retrying_shows_as_the_retry_line() {
     use conn::Driver;
     let (mut io, rx) = conn::Io::for_test();
-    let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: "/tmp".into(), resume: None, copy: false, mcp: Vec::new(), codex: CodexOptions::default(), saved_controls: Vec::new() };
+    let cfg = SpawnConfig {
+        turn: TurnConfig::default(),
+        cwd: "/tmp".into(),
+        resume: None,
+        copy: false,
+        mcp: Vec::new(),
+        codex: CodexOptions::default(),
+        saved_controls: Vec::new(),
+    };
     let mut acp = acp::Acp::new("opencode", &cfg, None, 0);
     let notice = |title: &str| {
-        format!(r#"{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"s","update":{{"sessionUpdate":"notice","title":"{title}","severity":"warning"}}}}}}"#)
+        format!(
+            r#"{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"s","update":{{"sessionUpdate":"notice","title":"{title}","severity":"warning"}}}}}}"#
+        )
     };
     // Between turns a notice stays a notice.
     acp.line(&notice("Free usage limit reached, retrying in 30s"), &mut io);
     assert!(matches!(rx.try_recv().map(|m| m.event), Ok(AgentEvent::Notice { .. })));
     acp.prompting_for_test();
     acp.line(&notice("Free usage limit reached, retrying in 30s"), &mut io);
-    assert_eq!(rx.try_recv().map(|m| m.event), Ok(AgentEvent::Status(Some("OpenCode: Free usage limit reached, retrying in 30s".into()))));
+    assert_eq!(
+        rx.try_recv().map(|m| m.event),
+        Ok(AgentEvent::Status(Some("OpenCode: Free usage limit reached, retrying in 30s".into())))
+    );
     acp.line(&notice("Indexing finished"), &mut io);
     assert!(matches!(rx.try_recv().map(|m| m.event), Ok(AgentEvent::Notice { .. })));
 }
@@ -2169,13 +2450,28 @@ fn a_chat_whose_folder_is_gone_asks_where_to_work_before_starting() {
     assert_eq!(t.held.len(), 1, "the message waits");
     assert_eq!(t.cwd.as_deref(), Some(gone.to_string_lossy().as_ref()), "never moved without asking");
     assert_eq!(t.status, ThreadStatus::Idle);
-    let notice = t.items.iter().rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::FolderMissing), .. })).expect("a notice asks");
-    assert_eq!(s.chat_project_folder(tid), Some(("fixture".into(), dir.to_string_lossy().into_owned())), "the chat's own project is offered");
+    let notice = t
+        .items
+        .iter()
+        .rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::FolderMissing), .. }))
+        .expect("a notice asks");
+    assert_eq!(
+        s.chat_project_folder(tid),
+        Some(("fixture".into(), dir.to_string_lossy().into_owned())),
+        "the chat's own project is offered"
+    );
 
     // A second message waits with the first, under the same notice.
     send(&mut s, "look at this too");
     assert_eq!(s.threads[0].held.len(), 2);
-    assert_eq!(s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { action: Some(NoticeAction::FolderMissing), .. })).count(), 1);
+    assert_eq!(
+        s.threads[0]
+            .items
+            .iter()
+            .filter(|i| matches!(i, Item::Notice { action: Some(NoticeAction::FolderMissing), .. }))
+            .count(),
+        1
+    );
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(read(&dir, "pwd.log").lines().count(), runs, "nothing started");
 
@@ -2205,13 +2501,23 @@ fn after_a_relaunch_choosing_a_folder_sends_the_message_the_notice_asked_about()
     s.threads[0].cwd = Some(gone.to_string_lossy().into_owned());
     std::fs::remove_dir_all(&*gone).unwrap();
     send(&mut s, "look at this again");
-    let notice = s.threads[0].items.iter().rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::FolderMissing), .. })).unwrap();
+    let notice = s.threads[0]
+        .items
+        .iter()
+        .rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::FolderMissing), .. }))
+        .unwrap();
     // Held messages aren't saved, so a relaunch leaves the notice without them.
     s.threads[0].held.clear();
     let sent = read(&dir, "prompts.log").lines().count();
     s.use_project_folder(tid, notice);
-    wait_until(&mut s, "the turn", |s| !s.agents.is_running(tid) && read(&dir, "prompts.log").lines().count() == sent + 1);
-    assert!(read(&dir, "prompts.log").lines().last().is_some_and(|l| l.contains("look at this again")), "{}", read(&dir, "prompts.log"));
+    wait_until(&mut s, "the turn", |s| {
+        !s.agents.is_running(tid) && read(&dir, "prompts.log").lines().count() == sent + 1
+    });
+    assert!(
+        read(&dir, "prompts.log").lines().last().is_some_and(|l| l.contains("look at this again")),
+        "{}",
+        read(&dir, "prompts.log")
+    );
 }
 
 #[test]
@@ -2228,7 +2534,11 @@ fn a_message_held_for_a_missing_folder_can_be_cancelled() {
     s.threads[0].project = None;
     std::fs::remove_dir_all(&*gone).unwrap();
     send(&mut s, "look at this");
-    let notice = s.threads[0].items.iter().rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::FolderMissing), .. })).unwrap();
+    let notice = s.threads[0]
+        .items
+        .iter()
+        .rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::FolderMissing), .. }))
+        .unwrap();
     assert_eq!(s.chat_project_folder(tid), None, "no project to offer");
     s.cancel_held_message(tid, notice);
     assert!(s.threads[0].held.is_empty());
@@ -2290,11 +2600,7 @@ fn real_turn(provider: &str, model: Option<&str>) {
     let mut s = Molly::default();
     s.providers.retain(|p| p.id == provider && p.path.is_some());
     assert!(!s.providers.is_empty(), "{provider} isn't installed");
-    s.projects.push(crate::state::Project {
-        id: 1,
-        name: "real".into(),
-        path: dir.to_string_lossy().into_owned(),
-    });
+    s.projects.push(crate::state::Project { id: 1, name: "real".into(), path: dir.to_string_lossy().into_owned() });
     s.active_project = Some(1);
     s.selected_model = model.map(str::to_owned);
     s.effort = "low".to_owned();
@@ -2307,13 +2613,7 @@ fn real_turn(provider: &str, model: Option<&str>) {
         std::thread::sleep(Duration::from_millis(50));
     }
     let t = &s.threads[0];
-    eprintln!(
-        "{provider}: {:?} session={:?} usage={:?} commands={}",
-        t.items,
-        t.session_id,
-        t.usage,
-        t.commands.len()
-    );
+    eprintln!("{provider}: {:?} session={:?} usage={:?} commands={}", t.items, t.session_id, t.usage, t.commands.len());
     assert!(t.session_id.is_some());
     assert!(
         t.items.iter().any(|i| matches!(i, Item::Assistant { text } if text.to_lowercase().contains("pong"))),
@@ -2352,8 +2652,19 @@ fn real_opencode_writes_elsewhere_after_two_answers() {
     s.permission = crate::state::Permission::Supervised;
     let (new, plan) = (there.join("seeds.md"), there.join("plan.md"));
     for (ask, file, holds) in [
-        (format!("Create the file {} containing two lines: basil, mint. Use only your file write tool. Do nothing else.", new.display()), &new, "mint"),
-        (format!("Read {} and then change Plant to Sow in it with your edit tool. Do nothing else.", plan.display()), &plan, "Sow"),
+        (
+            format!(
+                "Create the file {} containing two lines: basil, mint. Use only your file write tool. Do nothing else.",
+                new.display()
+            ),
+            &new,
+            "mint",
+        ),
+        (
+            format!("Read {} and then change Plant to Sow in it with your edit tool. Do nothing else.", plan.display()),
+            &plan,
+            "Sow",
+        ),
     ] {
         send(&mut s, &ask);
         let tid = s.active_thread.unwrap();
@@ -2362,13 +2673,19 @@ fn real_opencode_writes_elsewhere_after_two_answers() {
         while s.agents.is_running(tid) {
             s.drain_agent_events();
             let asked = s.threads.iter().find(|t| t.id == tid).unwrap().items.iter().find_map(|i| match i {
-                Item::Approval { request_id, tool, summary, options, state: ApprovalState::Pending, .. } =>
-                    Some((request_id.clone(), options.iter().find(|o| o.kind.allows()).unwrap().id.clone(), tool.clone(), summary.clone())),
+                Item::Approval { request_id, tool, summary, options, state: ApprovalState::Pending, .. } => Some((
+                    request_id.clone(),
+                    options.iter().find(|o| o.kind.allows()).unwrap().id.clone(),
+                    tool.clone(),
+                    summary.clone(),
+                )),
                 _ => None,
             });
             if let Some((request, allow, tool, summary)) = asked {
                 eprintln!("{tool}: {summary}");
-                if tool != "Folder" { changes.push(tool); }
+                if tool != "Folder" {
+                    changes.push(tool);
+                }
                 s.answer_approval(tid, &request, &allow);
             }
             assert!(Instant::now() < deadline, "the turn didn't end: {:?}", s.threads[0].items);
@@ -2391,7 +2708,10 @@ fn real_opencode_asks_before_editing_when_supervised() {
     s.projects.push(crate::state::Project { id: 1, name: "real".into(), path: dir.to_string_lossy().into_owned() });
     s.active_project = Some(1);
     s.permission = crate::state::Permission::Supervised;
-    send(&mut s, "Create a file named hello.txt in the current folder containing the word hi. Use your file write tool. Do nothing else.");
+    send(
+        &mut s,
+        "Create a file named hello.txt in the current folder containing the word hi. Use your file write tool. Do nothing else.",
+    );
     let tid = s.active_thread.unwrap();
     let deadline = Instant::now() + Duration::from_secs(150);
     let request = loop {
@@ -2420,12 +2740,16 @@ fn real_opencode_asks_before_editing_when_supervised() {
     // The same chat moved to Full access: OpenCode restarts with its own rules, resumes the
     // conversation, and writes without asking.
     s.permission = crate::state::Permission::FullAccess;
-    send(&mut s, "Now create hello2.txt in the current folder containing the word hi. Use your file write tool. Do nothing else.");
+    send(
+        &mut s,
+        "Now create hello2.txt in the current folder containing the word hi. Use your file write tool. Do nothing else.",
+    );
     let deadline = Instant::now() + Duration::from_secs(150);
     while s.agents.is_running(tid) || !dir.join("hello2.txt").exists() {
         s.drain_agent_events();
         let t = s.threads.iter().find(|t| t.id == tid).unwrap();
-        let asking = t.items.iter().filter(|i| matches!(i, Item::Approval { state: ApprovalState::Pending, .. })).count();
+        let asking =
+            t.items.iter().filter(|i| matches!(i, Item::Approval { state: ApprovalState::Pending, .. })).count();
         assert_eq!(asking, 0, "Full access never asks: {:?}", t.items);
         assert!(Instant::now() < deadline, "no write in time: {:?}", t.items);
         std::thread::sleep(Duration::from_millis(50));
@@ -2470,7 +2794,11 @@ fn real_turn_on(s: &mut Molly, provider: &str, tid: usize, text: &str) -> usize 
                     .iter()
                     .find(|o| o.kind == crate::thread::OptionKind::AllowOnce)
                     .or_else(|| options.iter().find(|o| o.kind.allows()))?;
-                eprintln!("{provider}: allowing {tool} {summary:?} with {:?} of {:?}", allow.id, options.iter().map(|o| &o.id).collect::<Vec<_>>());
+                eprintln!(
+                    "{provider}: allowing {tool} {summary:?} with {:?} of {:?}",
+                    allow.id,
+                    options.iter().map(|o| &o.id).collect::<Vec<_>>()
+                );
                 Some((request_id.clone(), allow.id.clone()))
             }
             _ => None,
@@ -2527,8 +2855,19 @@ fn real_resume_step(s: &mut Molly, provider: &str, tid: usize, word: &str, dir: 
     assert!(reply.contains(word), "{provider} remembers the earlier turns: {:#?}", t.items);
     assert!(read(dir, "note.txt").contains(word), "{provider} wrote note.txt: {:#?}", t.items);
     assert!(!reply.contains("molly-ack"), "{provider}: the replayed conversation isn't shown again: {reply:?}");
-    assert_eq!(t.items.iter().filter(|i| matches!(i, Item::Assistant { .. })).count(), assistants + 1, "{:#?}", t.items);
-    assert!(!t.items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text.contains("carries on from the messages here"))), "{:#?}", t.items);
+    assert_eq!(
+        t.items.iter().filter(|i| matches!(i, Item::Assistant { .. })).count(),
+        assistants + 1,
+        "{:#?}",
+        t.items
+    );
+    assert!(
+        !t.items
+            .iter()
+            .any(|i| matches!(i, Item::Notice { text, .. } if text.contains("carries on from the messages here"))),
+        "{:#?}",
+        t.items
+    );
     assert!(errors(s).is_empty(), "{provider}: {:?}", errors(s));
     approvals
 }
@@ -2568,13 +2907,23 @@ fn real_acp_agents_run_turns_or_offer_sign_in() {
             send(&mut s, "Reply with exactly: molly-ack");
             real_wait(&mut s, provider, "the sign-in after a message", 90, |s| !s.agents.is_running(tid));
             let t = &s.threads[0];
-            let cards: Vec<_> = t.items.iter().filter_map(|i| match i {
-                Item::SignIn { methods, done, .. } => Some((methods.iter().map(|m| m.name.clone()).collect::<Vec<_>>(), *done)),
-                _ => None,
-            }).collect();
+            let cards: Vec<_> = t
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::SignIn { methods, done, .. } => {
+                        Some((methods.iter().map(|m| m.name.clone()).collect::<Vec<_>>(), *done))
+                    }
+                    _ => None,
+                })
+                .collect();
             eprintln!("{provider}: signed out, offers {cards:?}");
             // The card sits under the message that needs it.
-            assert!(matches!(t.items.last(), Some(Item::SignIn { done: false, methods, .. }) if !methods.is_empty()), "{:#?}", t.items);
+            assert!(
+                matches!(t.items.last(), Some(Item::SignIn { done: false, methods, .. }) if !methods.is_empty()),
+                "{:#?}",
+                t.items
+            );
             assert!(errors(&s).is_empty(), "{provider}: {:?}", errors(&s));
             assert_eq!(s.threads[0].status, ThreadStatus::Idle);
             s.agents.close(tid);
@@ -2588,7 +2937,11 @@ fn real_acp_agents_run_turns_or_offer_sign_in() {
             let pick = choices
                 .iter()
                 .find(|c| c.value.ends_with("-free"))
-                .or_else(|| choices.iter().find(|c| ["mini", "haiku", "flash", "nano", "lite"].iter().any(|w| c.value.to_lowercase().contains(w))))
+                .or_else(|| {
+                    choices.iter().find(|c| {
+                        ["mini", "haiku", "flash", "nano", "lite"].iter().any(|w| c.value.to_lowercase().contains(w))
+                    })
+                })
                 .map(|c| c.value.clone());
             if let Some(pick) = pick.filter(|p| *p != current) {
                 s.set_agent_control(tid, &id, &pick);
@@ -2626,13 +2979,20 @@ fn real_acp_agents_run_turns_or_offer_sign_in() {
             &mut s,
             provider,
             tid,
-            &format!("Read the file {} with your file-reading tool and reply with just the secret word it names.", file.display()),
+            &format!(
+                "Read the file {} with your file-reading tool and reply with just the secret word it names.",
+                file.display()
+            ),
         );
         let reply = last_reply(&s);
-        let tools: Vec<_> = s.threads[0].items.iter().filter_map(|i| match i {
-            Item::Tool { name, summary, state, .. } => Some((name.clone(), summary.clone(), *state)),
-            _ => None,
-        }).collect();
+        let tools: Vec<_> = s.threads[0]
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Tool { name, summary, state, .. } => Some((name.clone(), summary.clone(), *state)),
+                _ => None,
+            })
+            .collect();
         eprintln!("{provider}: tool call -> {reply:?}, approvals={approvals}, tools={tools:?}");
         assert!(reply.contains(&word), "{provider}: {:#?}", s.threads[0].items);
         assert!(tools.len() > tools_before && tools.iter().any(|t| t.2 == ToolState::Done), "{provider}: {tools:?}");
@@ -2645,14 +3005,28 @@ fn real_acp_agents_run_turns_or_offer_sign_in() {
                 let t = &s.threads[0];
                 t.streaming.len() + t.thinking.len() > 40 || !s.agents.is_running(tid)
             });
-            assert!(s.agents.is_running(tid), "{provider} finished before Stop: {:#?}", &s.threads[0].items[s.threads[0].items.len().saturating_sub(4)..]);
+            assert!(
+                s.agents.is_running(tid),
+                "{provider} finished before Stop: {:#?}",
+                &s.threads[0].items[s.threads[0].items.len().saturating_sub(4)..]
+            );
             s.stop_active_turn();
             // No watchdog here: only the agent answering its cancel ends the turn.
             real_wait(&mut s, provider, "the stop", 60, |s| !s.agents.is_running(tid));
             let last = s.threads[0].items.last().cloned();
-            eprintln!("{provider}: stopped after {} chars, last item {last:?}", last_reply(&s).len() + s.threads[0].thinking.len());
-            assert!(matches!(&last, Some(Item::Notice { text, error: false, .. }) if text == "Stopped"), "{provider}: {:#?}", s.threads[0].items);
-            assert!(s.agents.sessions.get(&tid).is_some_and(|x| x.conn.is_some()), "the agent stopped by itself, still running");
+            eprintln!(
+                "{provider}: stopped after {} chars, last item {last:?}",
+                last_reply(&s).len() + s.threads[0].thinking.len()
+            );
+            assert!(
+                matches!(&last, Some(Item::Notice { text, error: false, .. }) if text == "Stopped"),
+                "{provider}: {:#?}",
+                s.threads[0].items
+            );
+            assert!(
+                s.agents.sessions.get(&tid).is_some_and(|x| x.conn.is_some()),
+                "the agent stopped by itself, still running"
+            );
             assert!(errors(&s).is_empty(), "{provider}: {:?}", errors(&s));
         }
 
@@ -2681,7 +3055,8 @@ fn claude_sub_agent_calls_show_as_steps_inside_their_task() {
     };
     assert_eq!((name.as_str(), summary.as_str(), *state), ("Task", "Find callers", ToolState::Done));
     assert_eq!(output, "Two callers");
-    let got: Vec<(&str, &str, ToolState)> = steps.iter().map(|s| (s.name.as_str(), s.summary.as_str(), s.state)).collect();
+    let got: Vec<(&str, &str, ToolState)> =
+        steps.iter().map(|s| (s.name.as_str(), s.summary.as_str(), s.state)).collect();
     assert_eq!(got, [("Grep", "fetch_json", ToolState::Done), ("Read", "a.txt", ToolState::Failed)]);
     assert!(t.tool("sub1").is_none(), "sub-agent calls are not top-level rows");
     assert!(
@@ -2727,7 +3102,10 @@ fn forms_from_every_protocol_are_filled_in_and_answered() {
     wait_until(&mut s, "the turn", |s| !s.agents.is_running(tid));
     let answers = read(&dir, "answers.log");
     assert!(answers.contains(r#""request_id":"req-f""#), "{answers}");
-    assert!(answers.contains(r#""response":{"action":"accept","content":{"repo":"anomalyco/molly","private":true}}"#), "{answers}");
+    assert!(
+        answers.contains(r#""response":{"action":"accept","content":{"repo":"anomalyco/molly","private":true}}"#),
+        "{answers}"
+    );
     assert!(s.threads[0].items.iter().any(|i| matches!(i, Item::Form { state: FormState::Sent, answers, .. }
         if answers.contains(&("Repository".to_owned(), "anomalyco/molly".to_owned())))));
 
@@ -2839,31 +3217,59 @@ fn attachments_reach_each_agent_in_its_own_format() {
         "{sent}"
     );
     // A folder isn't something to read whole, so it's named in the words.
-    let prompt = Prompt::new("tidy this", vec![Attachment::from_path(&notes).unwrap(), Attachment::from_folder(&folder).unwrap()]);
+    let prompt = Prompt::new(
+        "tidy this",
+        vec![Attachment::from_path(&notes).unwrap(), Attachment::from_folder(&folder).unwrap()],
+    );
     let blocks = super::acp::prompt_blocks(&prompt, true);
-    assert_eq!(blocks[0]["text"], format!("tidy this\n\nAttached folder:\n- {}{}", folder.display(), std::path::MAIN_SEPARATOR));
+    assert_eq!(
+        blocks[0]["text"],
+        format!("tidy this\n\nAttached folder:\n- {}{}", folder.display(), std::path::MAIN_SEPARATOR)
+    );
     assert_eq!(blocks.as_array().unwrap().iter().filter(|b| b["type"] == "resource_link").count(), 1);
     // …and the picture inline when it does.
     let prompt = Prompt::new(String::new(), vec![Attachment::from_path(&png).unwrap()]);
     let blocks = super::acp::prompt_blocks(&prompt, true).to_string();
-    assert_eq!(blocks, format!(r#"[{{"type":"image","mimeType":"image/png","data":"{b64}","uri":"file://{png_path}"}}]"#));
+    assert_eq!(
+        blocks,
+        format!(r#"[{{"type":"image","mimeType":"image/png","data":"{b64}","uri":"file://{png_path}"}}]"#)
+    );
 }
 
 #[test]
 fn claude_launches_with_fast_mode_thinking_and_context_limit_only_when_asked() {
     let args = |turn: TurnConfig| -> String {
-        let cfg = SpawnConfig { turn, cwd: "/tmp".into(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn,
+            cwd: "/tmp".into(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let cmd = claude::command(Path::new("claude"), &cfg);
         cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
     };
     let plain = args(TurnConfig::default());
-    assert!(!plain.contains("--settings") && !plain.contains("--thinking") && !plain.contains("--autocompact"), "{plain}");
-    let tuned = args(TurnConfig { fast_tier: Some("fast".into()), thinking: false, auto_compact: Some(200_000), ..Default::default() });
+    assert!(
+        !plain.contains("--settings") && !plain.contains("--thinking") && !plain.contains("--autocompact"),
+        "{plain}"
+    );
+    let tuned = args(TurnConfig {
+        fast_tier: Some("fast".into()),
+        thinking: false,
+        auto_compact: Some(200_000),
+        ..Default::default()
+    });
     assert!(tuned.contains(r#"--settings {"fastMode":true,"fastModePerSessionOptIn":true}"#), "{tuned}");
     assert!(tuned.contains("--thinking disabled"), "{tuned}");
     assert!(tuned.contains("--autocompact 200000"), "{tuned}");
     let ultra = args(TurnConfig { ultracode: Some(true), effort: "medium".into(), ..Default::default() });
-    assert!(ultra.contains(r#"--settings {"ultracode":true}"#) && ultra.contains("--effort medium"), "Ultracode rides alongside any effort: {ultra}");
+    assert!(
+        ultra.contains(r#"--settings {"ultracode":true}"#) && ultra.contains("--effort medium"),
+        "Ultracode rides alongside any effort: {ultra}"
+    );
     let off = args(TurnConfig { ultracode: Some(false), ..Default::default() });
     assert!(off.contains(r#"--settings {"ultracode":false}"#), "off overrides the person's own Claude settings: {off}");
     let both = args(TurnConfig { ultracode: Some(true), fast_tier: Some("fast".into()), ..Default::default() });
@@ -2873,8 +3279,17 @@ fn claude_launches_with_fast_mode_thinking_and_context_limit_only_when_asked() {
 #[test]
 fn claude_carries_on_a_chat_brought_in_from_elsewhere_in_a_copy() {
     for copy in [false, true] {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: "/tmp".into(), resume: Some("theirs".into()), copy, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
-        let args: Vec<String> = claude::command(Path::new("claude"), &cfg).get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: "/tmp".into(),
+            resume: Some("theirs".into()),
+            copy,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
+        let args: Vec<String> =
+            claude::command(Path::new("claude"), &cfg).get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(args.windows(2).any(|w| w == ["--resume", "theirs"]), "{args:?}");
         assert_eq!(args.iter().any(|a| a == "--fork-session"), copy, "{args:?}");
     }
@@ -2885,7 +3300,9 @@ fn codex_carries_on_a_chat_brought_in_from_elsewhere_in_a_copy() {
     for gone in [false, true] {
         let dir = scratch(if gone { "codex-copy-gone" } else { "codex-copy" });
         let bin = script(&dir, "codex", FAKE_CODEX);
-        if gone { std::fs::write(dir.join("original-gone"), "").unwrap(); }
+        if gone {
+            std::fs::write(dir.join("original-gone"), "").unwrap();
+        }
         let mut s = with_harness("codex", bin, &dir);
         send(&mut s, "look at this");
         let tid = s.active_thread.unwrap();
@@ -2907,8 +3324,18 @@ fn codex_carries_on_a_chat_brought_in_from_elsewhere_in_a_copy() {
         let turns = std::fs::read_to_string(dir.join("turns.log")).unwrap();
         assert_eq!(turns.lines().last().unwrap().matches("look at this").count() > 1, gone, "{turns}");
         let t = s.threads.iter().find(|t| t.id == tid).unwrap();
-        assert_eq!((t.session_id.as_deref(), t.is_theirs(), t.brought_from.as_ref()), (Some("th-1"), false, Some(&from)));
-        assert_eq!(t.items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text.contains("carries on from the messages here"))), gone, "{:?}", t.items);
+        assert_eq!(
+            (t.session_id.as_deref(), t.is_theirs(), t.brought_from.as_ref()),
+            (Some("th-1"), false, Some(&from))
+        );
+        assert_eq!(
+            t.items
+                .iter()
+                .any(|i| matches!(i, Item::Notice { text, .. } if text.contains("carries on from the messages here"))),
+            gone,
+            "{:?}",
+            t.items
+        );
         s.agents.close(tid);
     }
 }
@@ -2919,16 +3346,27 @@ fn codex_runs_fast_with_its_settings_and_compacts_on_request() {
     let bin = script(&dir, "codex", FAKE_CODEX);
     let mut s = with_harness("codex", bin, &dir);
     s.settings.codex_web_search = "live".into();
-    s.set_agent_models("codex", vec![models::ModelOption {
-        id: "gpt-fake".into(), name: "GPT Fake".into(), provider: "codex", provider_default: true, context_max: Some(872_000), ..Default::default()
-    }]);
+    s.set_agent_models(
+        "codex",
+        vec![models::ModelOption {
+            id: "gpt-fake".into(),
+            name: "GPT Fake".into(),
+            provider: "codex",
+            provider_default: true,
+            context_max: Some(872_000),
+            ..Default::default()
+        }],
+    );
     s.settings.context_limits.insert("codex:gpt-fake".into(), 400_000);
     s.settings.codex_summary = "concise".into();
     send(&mut s, "look at this");
     let tid = s.active_thread.unwrap();
     wait_until(&mut s, "the first turn", |s| !s.agents.is_running(tid));
     let threads = read(&dir, "threads.log");
-    assert!(threads.contains(r#""web_search":"live""#) && threads.contains(r#""model_auto_compact_token_limit":360000"#), "{threads}");
+    assert!(
+        threads.contains(r#""web_search":"live""#) && threads.contains(r#""model_auto_compact_token_limit":360000"#),
+        "{threads}"
+    );
     assert!(threads.contains(r#""model_context_window":400000"#), "a larger limit needs a larger window: {threads}");
     let turns = read(&dir, "turns.log");
     assert!(turns.contains(r#""serviceTier":"default""#) && turns.contains(r#""summary":"concise""#), "{turns}");
@@ -2949,12 +3387,17 @@ fn codex_runs_fast_with_its_settings_and_compacts_on_request() {
     assert_eq!(speed(&s), None);
     s.toggle_fast();
     assert_eq!(speed(&s).as_deref(), Some("priority"));
-    assert!(read(&dir, "turns.log").lines().all(|l| l.contains(r#""approvalsReviewer":"user""#)), "the person answers approvals");
+    assert!(
+        read(&dir, "turns.log").lines().all(|l| l.contains(r#""approvalsReviewer":"user""#)),
+        "the person answers approvals"
+    );
 
     // `/compact` and the chat menu's Compact both compact instead of sending text.
     assert!(s.can_compact(&s.threads[0]));
     s.compact_thread(tid);
-    wait_until(&mut s, "the compaction", |s| !s.agents.is_running(tid) && t_items_have(s, "Codex compacted the conversation to free up context."));
+    wait_until(&mut s, "the compaction", |s| {
+        !s.agents.is_running(tid) && t_items_have(s, "Codex compacted the conversation to free up context.")
+    });
     assert!(read(&dir, "compact.log").contains(r#""threadId":"th-1""#));
     assert_eq!(read(&dir, "turns.log").lines().count(), 2, "no turn carried the text /compact");
 }
@@ -2967,11 +3410,17 @@ fn codex_goals_and_reviews_run_through_its_own_requests_not_as_text() {
     send(&mut s, "look at this");
     let tid = s.active_thread.unwrap();
     wait_until(&mut s, "the first turn", |s| !s.agents.is_running(tid));
-    assert!(s.threads[0].commands.iter().any(|c| c.name == "goal") && s.threads[0].commands.iter().any(|c| c.name == "review"), "Codex offers /goal and /review");
+    assert!(
+        s.threads[0].commands.iter().any(|c| c.name == "goal")
+            && s.threads[0].commands.iter().any(|c| c.name == "review"),
+        "Codex offers /goal and /review"
+    );
 
     // A goal: Codex starts its own turn and reports the goal's state as it goes.
     send(&mut s, "/goal ship the thing");
-    wait_until(&mut s, "the goal's turn", |s| !s.agents.is_running(tid) && t_items_have(s, "Goal complete: ship the thing (1.2k tokens, 1m 15s)"));
+    wait_until(&mut s, "the goal's turn", |s| {
+        !s.agents.is_running(tid) && t_items_have(s, "Goal complete: ship the thing (1.2k tokens, 1m 15s)")
+    });
     let goals = read(&dir, "goals.log");
     assert!(goals.contains(r#""objective":"ship the thing""#) && goals.contains(r#""origin":"user""#), "{goals}");
     assert!(t_items_have(&s, "Goal working: ship the thing"), "the goal being set is said once");
@@ -2984,7 +3433,9 @@ fn codex_goals_and_reviews_run_through_its_own_requests_not_as_text() {
 
     // Asking with no goal set says so instead of sending text.
     send(&mut s, "/goal");
-    wait_until(&mut s, "the answer", |s| !s.agents.is_running(tid) && t_items_have(s, "No goal is set. Start one with /goal and what you want done."));
+    wait_until(&mut s, "the answer", |s| {
+        !s.agents.is_running(tid) && t_items_have(s, "No goal is set. Start one with /goal and what you want done.")
+    });
 
     // A skill Codex lists is offered as its command, and `/trim …` goes as Codex's own
     // `skill` input with only the user's words as text.
@@ -2992,11 +3443,19 @@ fn codex_goals_and_reviews_run_through_its_own_requests_not_as_text() {
     send(&mut s, "/trim look at this");
     wait_until(&mut s, "the skill turn", |s| !s.agents.is_running(tid) && read(&dir, "turns.log").lines().count() == 2);
     let turn = read(&dir, "turns.log").lines().nth(1).unwrap().to_owned();
-    assert!(turn.contains(r#""text":"look at this""#) && turn.contains(r#""type":"skill""#) && turn.contains(r#""path":"/h/.agents/skills/trim/SKILL.md""#), "{turn}");
+    assert!(
+        turn.contains(r#""text":"look at this""#)
+            && turn.contains(r#""type":"skill""#)
+            && turn.contains(r#""path":"/h/.agents/skills/trim/SKILL.md""#),
+        "{turn}"
+    );
 
     // A review runs on the working tree and comes back as a turn.
     send(&mut s, "/review");
-    wait_until(&mut s, "the review", |s| !s.agents.is_running(tid) && s.threads[0].items.iter().any(|i| matches!(i, Item::Assistant { text } if text == "No issues")));
+    wait_until(&mut s, "the review", |s| {
+        !s.agents.is_running(tid)
+            && s.threads[0].items.iter().any(|i| matches!(i, Item::Assistant { text } if text == "No issues"))
+    });
     assert!(read(&dir, "review.log").contains(r#""type":"uncommittedChanges""#));
     assert_eq!(read(&dir, "turns.log").lines().count(), 2, "only the first message and the skill went out as turns");
 }
@@ -3016,24 +3475,37 @@ fn a_codex_goal_or_review_runs_with_the_permission_picked_now() {
     // Neither request carries settings, so the thread opens again with the stricter ones.
     s.set_asks(Some(tid), crate::state::Permission::Supervised);
     send(&mut s, "/review");
-    wait_until(&mut s, "the review", |s| !s.agents.is_running(tid) && s.threads[0].items.iter().any(|i| matches!(i, Item::Assistant { text } if text == "No issues")));
+    wait_until(&mut s, "the review", |s| {
+        !s.agents.is_running(tid)
+            && s.threads[0].items.iter().any(|i| matches!(i, Item::Assistant { text } if text == "No issues"))
+    });
     let opened = opens(&dir);
     assert_eq!(opened.len(), 2, "{opened:?}");
     let last = &opened[1];
-    assert!(last.contains(r#""method":"thread/resume""#) && last.contains(r#""threadId":"th-1""#), "the same thread: {last}");
+    assert!(
+        last.contains(r#""method":"thread/resume""#) && last.contains(r#""threadId":"th-1""#),
+        "the same thread: {last}"
+    );
     assert!(last.contains(r#""sandbox":"read-only""#) && last.contains(r#""approvalPolicy":"on-request""#), "{last}");
 
     // Nothing changed since, so a goal starts right away.
     send(&mut s, "/goal ship the thing");
-    wait_until(&mut s, "the goal", |s| !s.agents.is_running(tid) && t_items_have(s, "Goal complete: ship the thing (1.2k tokens, 1m 15s)"));
+    wait_until(&mut s, "the goal", |s| {
+        !s.agents.is_running(tid) && t_items_have(s, "Goal complete: ship the thing (1.2k tokens, 1m 15s)")
+    });
     assert_eq!(opens(&dir).len(), 2);
 }
 
 #[test]
 fn a_skill_reaches_each_agent_by_reference_and_is_never_pasted() {
     let mut s = crate::tests::hermetic();
-    s.skills.skills.push(crate::skills::Skill { name: "trim".into(), description: "Shorten".into(), path: "/h/.agents/skills/trim/SKILL.md".into() });
-    let cmd = |name: &str| crate::thread::SlashCommand { name: name.into(), description: String::new(), hint: String::new() };
+    s.skills.skills.push(crate::skills::Skill {
+        name: "trim".into(),
+        description: "Shorten".into(),
+        path: "/h/.agents/skills/trim/SKILL.md".into(),
+    });
+    let cmd =
+        |name: &str| crate::thread::SlashCommand { name: name.into(), description: String::new(), hint: String::new() };
     let chat = |s: &mut Molly, id: usize, provider: &str, commands: Vec<crate::thread::SlashCommand>| {
         let mut t = crate::thread::Thread::new(id, "Chat".into(), None);
         t.provider = provider.into();
@@ -3052,7 +3524,11 @@ fn a_skill_reaches_each_agent_by_reference_and_is_never_pasted() {
     assert_eq!(s.link_skill(2, "/trim the AGENTS.md"), "/skill:trim the AGENTS.md");
     // Anyone who doesn't list it is told where the instructions are.
     let text = s.link_skill(4, "/trim the AGENTS.md");
-    assert!(text.starts_with("Use the “trim” skill: read /h/.agents/skills/trim/SKILL.md") && text.ends_with("the AGENTS.md"), "{text}");
+    assert!(
+        text.starts_with("Use the “trim” skill: read /h/.agents/skills/trim/SKILL.md")
+            && text.ends_with("the AGENTS.md"),
+        "{text}"
+    );
     // A message that isn't a skill is left alone.
     assert_eq!(s.link_skill(4, "please /trim this"), "please /trim this");
 }
@@ -3060,8 +3536,11 @@ fn a_skill_reaches_each_agent_by_reference_and_is_never_pasted() {
 #[test]
 fn writing_design_adds_it_unless_the_name_is_someone_elses() {
     let mut s = crate::tests::hermetic();
-    for id in [1, 2] { s.threads.push(Thread::new(id, "Chat".into(), None)); }
-    s.threads[0].commands = vec![crate::thread::SlashCommand { name: "design".into(), description: String::new(), hint: String::new() }];
+    for id in [1, 2] {
+        s.threads.push(Thread::new(id, "Chat".into(), None));
+    }
+    s.threads[0].commands =
+        vec![crate::thread::SlashCommand { name: "design".into(), description: String::new(), hint: String::new() }];
     s.meet_design(Some(1), "/design a checkout");
     s.meet_design(Some(2), "design a checkout");
     assert!(!s.settings.design, "that's the agent's own command, and that's only a sentence");
@@ -3075,7 +3554,11 @@ fn design_is_mollys_once_added_and_refused_where_no_design_can_be_made() {
     let mut chat = |id: usize, provider: &str| {
         let mut t = Thread::new(id, "Chat".into(), None);
         t.provider = provider.into();
-        t.commands = vec![crate::thread::SlashCommand { name: "design".into(), description: String::new(), hint: String::new() }];
+        t.commands = vec![crate::thread::SlashCommand {
+            name: "design".into(),
+            description: String::new(),
+            hint: String::new(),
+        }];
         s.threads.push(t);
     };
     chat(1, "claude");
@@ -3089,7 +3572,10 @@ fn design_is_mollys_once_added_and_refused_where_no_design_can_be_made() {
     assert!(sent.contains(r#"{"guide":"design"}"#) && sent.ends_with("a checkout"), "{sent}");
     assert_eq!(s.design_refusal(Some(1), "/design a checkout"), None);
     assert_eq!(s.design_refusal(Some(2), "fix /design"), None);
-    assert_eq!(s.design_refusal(Some(2), "/design a checkout").as_deref(), Some("Pi can’t make designs. Choose another agent."));
+    assert_eq!(
+        s.design_refusal(Some(2), "/design a checkout").as_deref(),
+        Some("Pi can’t make designs. Choose another agent.")
+    );
 
     // The box keeps what was written.
     s.active_thread = Some(2);
@@ -3100,8 +3586,12 @@ fn design_is_mollys_once_added_and_refused_where_no_design_can_be_made() {
     assert!(s.threads[1].items.is_empty());
     // One that waited in the queue is in the chat already, so the chat says why nothing came.
     s.send_to_chat(2, "/design a checkout".into(), Vec::new(), Vec::new());
-    assert!(matches!(&s.threads[1].items[..], [Item::User { text, .. }, Item::Notice { text: why, action: Some(NoticeAction::SendAgain), .. }]
-        if text == "/design a checkout" && why.starts_with("Pi can’t")), "{:?}", s.threads[1].items);
+    assert!(
+        matches!(&s.threads[1].items[..], [Item::User { text, .. }, Item::Notice { text: why, action: Some(NoticeAction::SendAgain), .. }]
+        if text == "/design a checkout" && why.starts_with("Pi can’t")),
+        "{:?}",
+        s.threads[1].items
+    );
     assert!(s.agents.sessions.is_empty());
 }
 
@@ -3109,10 +3599,16 @@ fn design_is_mollys_once_added_and_refused_where_no_design_can_be_made() {
 fn a_page_a_tool_made_is_found_from_its_row() {
     let page = serde_json::json!({ "file_path": "/repo/out/plan.html", "title": "Plan" });
     let files = serde_json::json!({ "files": [{ "as": "app.js", "path": "/repo/app.js" }, { "as": "index.html", "path": "/repo/index.html" }] });
-    for (name, input, want) in [("Artifact", &page, "out/plan.html"), ("mcp__claude-artifacts__publish_files", &files, "index.html")] {
+    for (name, input, want) in
+        [("Artifact", &page, "out/plan.html"), ("mcp__claude-artifacts__publish_files", &files, "index.html")]
+    {
         let (summary, detail) = summarize_tool(name, input, "/repo");
         assert_eq!(summary, want);
-        assert_eq!(serde_json::from_str::<serde_json::Value>(&detail).unwrap(), *input, "its approval card still shows everything");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&detail).unwrap(),
+            *input,
+            "its approval card still shows everything"
+        );
         assert_eq!(page_made(name, &summary, &[]), Some(want));
     }
     // Reading one, or a page that's Markdown, leaves nothing to show.
@@ -3122,14 +3618,27 @@ fn a_page_a_tool_made_is_found_from_its_row() {
     assert_eq!(page_made("Artifact", &summary, &[]), None);
 
     let diff = |path: &str, patch: &str| FileDiff { path: path.into(), patch: patch.into() };
-    assert_eq!(page_made("Write", "a.html", &[diff("a.html", "+<!doctype html>\n+<p>Hi\n… 40 more lines")]), Some("a.html"));
-    assert_eq!(page_made("Edit", "a.html", &[diff("a.html", " <main>\n-<p>Hi\n+<p>Hello")]), None, "a change to a page isn't a new one");
+    assert_eq!(
+        page_made("Write", "a.html", &[diff("a.html", "+<!doctype html>\n+<p>Hi\n… 40 more lines")]),
+        Some("a.html")
+    );
+    assert_eq!(
+        page_made("Edit", "a.html", &[diff("a.html", " <main>\n-<p>Hi\n+<p>Hello")]),
+        None,
+        "a change to a page isn't a new one"
+    );
     assert_eq!(page_made("Write", "a.css", &[diff("a.css", "+p {}")]), None);
 }
 
 #[test]
 fn a_context_limit_belongs_to_one_model_and_follows_what_it_can_hold() {
-    let model = |id: &str, max| models::ModelOption { id: id.into(), name: id.into(), provider: "claude", context_max: max, ..Default::default() };
+    let model = |id: &str, max| models::ModelOption {
+        id: id.into(),
+        name: id.into(),
+        provider: "claude",
+        context_max: max,
+        ..Default::default()
+    };
     let mut s = crate::tests::hermetic();
     s.set_agent_models("claude", vec![model("big", Some(1_000_000)), model("small", Some(200_000))]);
     s.choose_model("big");
@@ -3160,7 +3669,10 @@ fn a_nearly_full_context_warns_once() {
         last = Some(now);
     }
     assert_eq!(warnings.len(), 2, "once on the way up, again after compacting brought it down");
-    assert_eq!(warnings[0], "This chat has used 81% of its context. Claude Code will compact it soon; /compact does it now.");
+    assert_eq!(
+        warnings[0],
+        "This chat has used 81% of its context. Claude Code will compact it soon; /compact does it now."
+    );
 }
 
 #[test]
@@ -3216,7 +3728,10 @@ fn git_runs_the_first_one_on_the_path_but_never_apples_over_homebrews() {
     assert_eq!(pick_git(&path), Some(own), "a git the user put first wins");
     let brew = ["/opt/homebrew/bin/git", "/usr/local/bin/git"].map(PathBuf::from).into_iter().find(|g| g.is_file());
     if Path::new("/usr/bin/git").is_file() {
-        assert_eq!(pick_git("/usr/bin:/opt/homebrew/bin:/usr/local/bin"), Some(brew.unwrap_or_else(|| PathBuf::from("/usr/bin/git"))));
+        assert_eq!(
+            pick_git("/usr/bin:/opt/homebrew/bin:/usr/local/bin"),
+            Some(brew.unwrap_or_else(|| PathBuf::from("/usr/bin/git")))
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -3244,7 +3759,11 @@ mod unresponsive {
             if done(s) {
                 return;
             }
-            assert!(Instant::now() < deadline, "timed out waiting for {what}: {:?}", s.threads.first().map(|t| &t.items));
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {what}: {:?}",
+                s.threads.first().map(|t| &t.items)
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -3313,8 +3832,12 @@ done
         let deadline = Instant::now() + Duration::from_secs(1);
         let survived = loop {
             // SAFETY: signal 0 only checks that the process group exists.
-            if unsafe { libc::killpg(pid as i32, 0) } != 0 { break false; }
-            if Instant::now() >= deadline { break true; }
+            if unsafe { libc::killpg(pid as i32, 0) } != 0 {
+                break false;
+            }
+            if Instant::now() >= deadline {
+                break true;
+            }
             std::thread::sleep(Duration::from_millis(10));
         };
         if survived {
@@ -3342,8 +3865,12 @@ done
         let deadline = Instant::now() + Duration::from_secs(1);
         let survived = loop {
             // SAFETY: signal 0 only checks that the process group exists.
-            if unsafe { libc::killpg(pid, 0) } != 0 { break false; }
-            if Instant::now() >= deadline { break true; }
+            if unsafe { libc::killpg(pid, 0) } != 0 {
+                break false;
+            }
+            if Instant::now() >= deadline {
+                break true;
+            }
             std::thread::sleep(Duration::from_millis(10));
         };
         if survived {
@@ -3371,11 +3898,16 @@ done
         wait_gone(pids(&dir)[0]);
 
         send(&mut s, "Say hi");
-        watch_until(&mut s, "the reply", |s| !s.agents.is_running(tid) && s.threads[0].items.contains(&Item::Assistant { text: "back".into() }));
+        watch_until(&mut s, "the reply", |s| {
+            !s.agents.is_running(tid) && s.threads[0].items.contains(&Item::Assistant { text: "back".into() })
+        });
         assert_eq!(pids(&dir).len(), 2, "a new process for the next message");
         let args = read(&dir, "args.log");
         assert!(args.lines().nth(1).is_some_and(|a| a.contains("--resume sess-d")), "{args}");
-        assert_eq!(s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { text, .. } if text == "Stopped")).count(), 1);
+        assert_eq!(
+            s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { text, .. } if text == "Stopped")).count(),
+            1
+        );
     }
 
     #[test]
@@ -3445,10 +3977,15 @@ done
         wait_gone(pids(&dir)[0]);
 
         send(&mut s, "hello");
-        watch_until(&mut s, "the reply", |s| !s.agents.is_running(tid) && s.threads[0].items.contains(&Item::Assistant { text: "back".into() }));
+        watch_until(&mut s, "the reply", |s| {
+            !s.agents.is_running(tid) && s.threads[0].items.contains(&Item::Assistant { text: "back".into() })
+        });
         assert_eq!(pids(&dir).len(), 2);
         let threads = read(&dir, "threads.log");
-        assert!(threads.lines().nth(1).is_some_and(|l| l.contains(r#""method":"thread/resume""#) && l.contains("th-d")), "{threads}");
+        assert!(
+            threads.lines().nth(1).is_some_and(|l| l.contains(r#""method":"thread/resume""#) && l.contains("th-d")),
+            "{threads}"
+        );
     }
 
     #[test]
@@ -3487,7 +4024,10 @@ done
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(
-            !s.threads[0].items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text.contains("couldn't stop"))),
+            !s.threads[0]
+                .items
+                .iter()
+                .any(|i| matches!(i, Item::Notice { text, .. } if text.contains("couldn't stop"))),
             "{:?}",
             s.threads[0].items
         );
@@ -3539,7 +4079,10 @@ done
         assert!(read(&dir, "in.log").contains(r#""method":"session/cancel""#));
 
         send(&mut s, "hello");
-        watch_until(&mut s, "the reply", |s| !s.agents.is_running(tid) && s.threads[0].items.iter().any(|i| matches!(i, Item::Assistant { text } if text == "back")));
+        watch_until(&mut s, "the reply", |s| {
+            !s.agents.is_running(tid)
+                && s.threads[0].items.iter().any(|i| matches!(i, Item::Assistant { text } if text == "back"))
+        });
         assert_eq!(pids(&dir).len(), 2);
         assert!(read(&dir, "in.log").contains(r#""method":"session/load""#), "{}", read(&dir, "in.log"));
     }
@@ -3628,7 +4171,9 @@ done
         let mut s = with_harness("claude", bin, &dir);
         send(&mut s, "Say hi");
         let tid = s.active_thread.unwrap();
-        watch_until(&mut s, "the reply", |s| !s.agents.is_running(tid) && s.threads[0].session_id.as_deref() == Some("sess-d"));
+        watch_until(&mut s, "the reply", |s| {
+            !s.agents.is_running(tid) && s.threads[0].session_id.as_deref() == Some("sess-d")
+        });
         let pid = s.agents.pid(tid).expect("the agent runs");
         let items = s.threads[0].items.len();
 
@@ -3646,7 +4191,10 @@ done
         // The next message starts it again on the saved conversation.
         s.agents.idle_after = Duration::from_secs(600);
         send(&mut s, "Say hi again");
-        watch_until(&mut s, "the second reply", |s| !s.agents.is_running(tid) && s.threads[0].items.iter().filter(|i| matches!(i, Item::Assistant { .. })).count() == 2);
+        watch_until(&mut s, "the second reply", |s| {
+            !s.agents.is_running(tid)
+                && s.threads[0].items.iter().filter(|i| matches!(i, Item::Assistant { .. })).count() == 2
+        });
         assert_eq!(pids(&dir).len(), 2, "a new process for the next message");
         let args = read(&dir, "args.log");
         assert!(args.lines().nth(1).is_some_and(|a| a.contains("--resume sess-d")), "{args}");
@@ -3703,7 +4251,8 @@ done
 
 #[test]
 fn an_acp_sessions_models_become_the_providers_models() {
-    let choice = |v: &str, n: &str| crate::thread::Choice { value: v.into(), name: n.into(), description: String::new() };
+    let choice =
+        |v: &str, n: &str| crate::thread::Choice { value: v.into(), name: n.into(), description: String::new() };
     let control = |id: &str, kind, choices| crate::thread::Control {
         id: id.into(),
         name: id.into(),
@@ -3713,7 +4262,11 @@ fn an_acp_sessions_models_become_the_providers_models() {
         boolean: false,
     };
     let mut controls = vec![
-        control("model", ControlKind::Model, vec![choice("gemini-4", "Gemini 4"), choice("gemini-4-pro", "Gemini 4 Pro")]),
+        control(
+            "model",
+            ControlKind::Model,
+            vec![choice("gemini-4", "Gemini 4"), choice("gemini-4-pro", "Gemini 4 Pro")],
+        ),
         control("thought_level", ControlKind::Effort, vec![choice("low", "Low"), choice("high", "High")]),
     ];
     controls[0].current = "gemini-4".into();
@@ -3762,7 +4315,11 @@ fn a_chat_continues_with_another_agent_and_back() {
     assert!(second.contains("comes back to you"), "the resumed agent gets the delta: {second}");
     let since = second.split("comes back to you").nth(1).unwrap();
     assert!(since.contains("what happened since") && since.contains("User: carry on"), "{since}");
-    assert_eq!(since.matches("look at this").count(), since.matches("look at this again").count(), "and nothing it knows: {since}");
+    assert_eq!(
+        since.matches("look at this").count(),
+        since.matches("look at this again").count(),
+        "and nothing it knows: {since}"
+    );
 }
 
 #[test]
@@ -3858,14 +4415,14 @@ fn mollys_tool_server_reaches_claude_and_codex() {
     let cfg = SpawnConfig {
         turn: TurnConfig::default(),
         cwd: "/tmp".into(),
-        resume: None, copy: false,
+        resume: None,
+        copy: false,
         mcp: vec![server],
         codex: CodexOptions::default(),
         saved_controls: Vec::new(),
     };
-    let words = |cmd: &std::process::Command| {
-        cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<String>>()
-    };
+    let words =
+        |cmd: &std::process::Command| cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<String>>();
     // Claude Code reads it from --mcp-config, with its tools allowed.
     let claude = words(&claude::command(Path::new("claude"), &cfg));
     assert!(claude.contains(&"--mcp-config".to_owned()), "{claude:?}");
@@ -3876,7 +4433,10 @@ fn mollys_tool_server_reaches_claude_and_codex() {
     assert!(codex.contains(&r#"mcp_servers.molly.command="/Apps/molly""#.to_owned()), "{codex:?}");
     assert!(codex.contains(&r#"mcp_servers.molly.args=["--mcp-browser"]"#.to_owned()), "{codex:?}");
     assert!(codex.iter().any(|w| w.starts_with("mcp_servers.molly.env={ MOLLY_BROWSER_THREAD = \"7\" }")), "{codex:?}");
-    assert!(codex.contains(&"mcp_servers.molly.tool_timeout_sec=86400".to_owned()), "a child chat can work for hours: {codex:?}");
+    assert!(
+        codex.contains(&"mcp_servers.molly.tool_timeout_sec=86400".to_owned()),
+        "a child chat can work for hours: {codex:?}"
+    );
     // No tool server, no flags.
     let plain = SpawnConfig { mcp: Vec::new(), ..cfg };
     assert!(!words(&claude::command(Path::new("claude"), &plain)).contains(&"--mcp-config".to_owned()));
@@ -3956,7 +4516,9 @@ fn messages_queued_behind_a_busy_agent_need_review_on_restart() {
     assert!(s.threads[0].queued.is_empty());
     assert!(s.threads[0].held.is_empty());
     assert!(!s.agents.sessions.contains_key(&1));
-    assert!(matches!(s.threads[0].items.as_slice(), [Item::Notice { error: true, text, .. }] if text.contains("may already have been sent")));
+    assert!(
+        matches!(s.threads[0].items.as_slice(), [Item::Notice { error: true, text, .. }] if text.contains("may already have been sent"))
+    );
 }
 
 /// A message goes to the agent with what was handed along written before it. None of that shows.
@@ -3971,19 +4533,32 @@ fn an_interrupted_message_is_named_by_what_was_typed() {
         t.queued.push(p);
         t.push(Item::User { text: typed.into(), attachments: Vec::new(), context, checkpoint: None });
     };
-    let told = |t: &Thread| match t.items.last() { Some(Item::Notice { text, .. }) => text.clone(), other => panic!("{other:?}") };
+    let told = |t: &Thread| match t.items.last() {
+        Some(Item::Notice { text, .. }) => text.clone(),
+        other => panic!("{other:?}"),
+    };
     let mut t = Thread::new(1, "Rocket".into(), None);
     sent(&mut t, "Fix the failing checks", "#412 Retry fetch");
     sent(&mut t, "", "#413 Cap the wait");
     sent(&mut t, "Then merge it", "#414 Log less");
     t.review_dispatched();
     // The last one says so where its answer would be, with the way to send it again.
-    assert!(matches!(t.items.pop(), Some(Item::Notice { text, action: Some(NoticeAction::SendAgain), .. }) if text.starts_with(crate::trouble::CLOSED)));
-    assert!(told(&t).starts_with("“Fix the failing checks”, Your message with #413 Cap the wait may already"), "{}", told(&t));
+    assert!(
+        matches!(t.items.pop(), Some(Item::Notice { text, action: Some(NoticeAction::SendAgain), .. }) if text.starts_with(crate::trouble::CLOSED))
+    );
+    assert!(
+        told(&t).starts_with("“Fix the failing checks”, Your message with #413 Cap the wait may already"),
+        "{}",
+        told(&t)
+    );
 
     let mut t = Thread::new(2, "Rocket".into(), None);
     sent(&mut t, "Fix the failing checks", "#412 Retry fetch");
-    t.push(Item::Notice { text: "Molly closed before this finished.".into(), error: true, action: Some(NoticeAction::SendAgain) });
+    t.push(Item::Notice {
+        text: "Molly closed before this finished.".into(),
+        error: true,
+        action: Some(NoticeAction::SendAgain),
+    });
     t.review_dispatched();
     assert_eq!((t.items.len(), told(&t).as_str()), (2, "Molly closed before this finished."), "told once");
 }
@@ -3992,7 +4567,11 @@ fn an_interrupted_message_is_named_by_what_was_typed() {
 fn a_turn_cut_short_as_molly_closed_is_told_once() {
     let mut t = crate::thread::Thread::new(1, "Tea".into(), None);
     t.push(Item::User { text: "Add white tea".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
-    t.push(Item::Notice { text: "Molly closed before this finished.".into(), error: true, action: Some(crate::thread::NoticeAction::SendAgain) });
+    t.push(Item::Notice {
+        text: "Molly closed before this finished.".into(),
+        error: true,
+        action: Some(crate::thread::NoticeAction::SendAgain),
+    });
     for text in ["Add white tea", "Add black tea"] {
         let mut p = crate::thread::Prompt::new(text, Vec::new());
         p.delivery = PromptDelivery::Uncertain;
@@ -4014,9 +4593,20 @@ fn a_message_just_sent_as_molly_closed_can_be_sent_again() {
         t.queued.push(p);
     }
     t.review_dispatched();
-    let [_, Item::Notice { text: other, action: None, .. }, cut @ Item::Notice { action: Some(crate::thread::NoticeAction::SendAgain), .. }] = t.items.as_slice() else { panic!("{:?}", t.items) };
+    let [
+        _,
+        Item::Notice { text: other, action: None, .. },
+        cut @ Item::Notice { action: Some(crate::thread::NoticeAction::SendAgain), .. },
+    ] = t.items.as_slice()
+    else {
+        panic!("{:?}", t.items)
+    };
     assert!(other.starts_with("“Add black tea” may already"), "{other}");
-    assert_eq!(crate::trouble::line(cut), "Molly closed before this finished", "one line, and the rest under its arrow");
+    assert_eq!(
+        crate::trouble::line(cut),
+        "Molly closed before this finished",
+        "one line, and the rest under its arrow"
+    );
     assert!(!crate::trouble::cut_short(&t, 2), "nothing to go on from");
 }
 
@@ -4148,9 +4738,11 @@ fn a_skipped_setup_message_waits_for_explicit_send_after_connecting() {
     s.threads[0].cwd = Some(dir.to_string_lossy().into_owned());
     s.active_thread = Some(1);
     send(&mut s, "look at this");
-    let notice = s.threads[0].items.iter().position(|item| matches!(item, Item::Notice {
-        action: Some(NoticeAction::ProviderUnavailable { .. }), ..
-    })).unwrap();
+    let notice = s.threads[0]
+        .items
+        .iter()
+        .position(|item| matches!(item, Item::Notice { action: Some(NoticeAction::ProviderUnavailable { .. }), .. }))
+        .unwrap();
     s.send_again(1, notice);
     assert!(s.agents.sessions.is_empty());
     assert!(s.threads[0].held.is_empty());
@@ -4180,9 +4772,11 @@ fn sending_a_provider_blocked_message_removes_only_its_setup_notice() {
     s.threads.push(t);
     s.send_to_chat(1, "look at this first".into(), vec![], vec![]);
     s.send_to_chat(1, "look at this second".into(), vec![], vec![]);
-    let notice = s.threads[0].items.iter().position(|i| matches!(i, Item::Notice {
-        action: Some(NoticeAction::ProviderUnavailable { .. }), ..
-    })).unwrap();
+    let notice = s.threads[0]
+        .items
+        .iter()
+        .position(|i| matches!(i, Item::Notice { action: Some(NoticeAction::ProviderUnavailable { .. }), .. }))
+        .unwrap();
     let blocked = s.threads[0].items[notice].clone();
     let other = s.threads[0].items.last().unwrap().clone();
     s.send_again(1, notice);
@@ -4227,9 +4821,10 @@ fn connecting_during_chat_preparation_does_not_send_a_provider_blocked_message()
     s.resume_held();
     assert!(s.agents.sessions.is_empty());
     assert!(s.threads[0].held.is_empty());
-    assert!(matches!(s.threads[0].items.last(), Some(Item::Notice {
-        action: Some(NoticeAction::ProviderUnavailable { .. }), ..
-    })));
+    assert!(matches!(
+        s.threads[0].items.last(),
+        Some(Item::Notice { action: Some(NoticeAction::ProviderUnavailable { .. }), .. })
+    ));
 }
 
 #[test]
@@ -4264,7 +4859,11 @@ fn a_parent_chat_shows_a_waiting_banner_for_its_subagent() {
     s.threads.push(parent);
     s.active_thread = Some(99);
     // "slow" keeps the child working until it's stopped.
-    let (call, answers) = crate::browser_agent::Call::new(99, "delegate_task", serde_json::json!({ "prompt": "slow", "agent": "claude" }));
+    let (call, answers) = crate::browser_agent::Call::new(
+        99,
+        "delegate_task",
+        serde_json::json!({ "prompt": "slow", "agent": "claude" }),
+    );
     s.start_delegate(call);
     let child = s.threads.iter().find(|t| t.delegated_from == Some(99)).expect("the child").id;
     let mut rt = rune::Runtime::new(s, crate::shell::view, (1240.0, 780.0), rune::Env::new(false, 1.0));
@@ -4303,7 +4902,11 @@ fn background_tasks_are_owned_waitable_and_keep_their_original_result() {
     let listed = listed["text"].as_str().unwrap();
     assert!(listed.starts_with("claude"), "{listed}");
     assert!(listed.contains("levels"), "{listed}");
-    for bad in [json!({"agent":"unknown","prompt":"x"}), json!({"model":"unknown","prompt":"x"}), json!({"isolation":true,"prompt":"x"})] {
+    for bad in [
+        json!({"agent":"unknown","prompt":"x"}),
+        json!({"model":"unknown","prompt":"x"}),
+        json!({"isolation":true,"prompt":"x"}),
+    ] {
         assert!(ask(&mut s, 99, "delegate_task", bad).try_recv().unwrap().is_err());
     }
     assert_eq!(s.threads.len(), 1);
@@ -4324,7 +4927,11 @@ fn background_tasks_are_owned_waitable_and_keep_their_original_result() {
     let waiter = ask(&mut s, 99, "task_wait", args.clone());
     wait_until(&mut s, "the later answer", |s| !s.delegated.contains_key(&100));
     assert_eq!(waiter.try_recv().unwrap().unwrap()["text"], "seen");
-    assert_eq!(s.threads.iter().find(|t| t.id == 100).unwrap().delegate_result, Some(Ok(1)), "its first answer stays the task's");
+    assert_eq!(
+        s.threads.iter().find(|t| t.id == 100).unwrap().delegate_result,
+        Some(Ok(1)),
+        "its first answer stays the task's"
+    );
     let task = ask(&mut s, 99, "delegate_task", json!({"mode":"async","prompt":"slow"}));
     assert_eq!(task.try_recv().unwrap().unwrap()["taskId"], 101);
     let args = json!({"taskId":101});
@@ -4342,10 +4949,22 @@ fn an_agent_cut_short_hears_which_tasks_it_had_started() {
     let mut s = with_harness("claude", script(&dir, "claude", FAKE_CLAUDE), &dir);
     let user = |text: &str| Item::User { text: text.into(), attachments: vec![], context: vec![], checkpoint: None };
     let says = |text: &str| Item::Assistant { text: text.into() };
-    let quit = || Item::Notice { text: "Claude Code was working when Molly quit.".into(), error: true, action: Some(NoticeAction::SendAgain) };
+    let quit = || Item::Notice {
+        text: "Claude Code was working when Molly quit.".into(),
+        error: true,
+        action: Some(NoticeAction::SendAgain),
+    };
     let mut parent = crate::thread::Thread::new(99, "Parent".into(), Some(1));
     parent.provider = "claude".into();
-    let step = |id: &str| Item::Tool { id: id.into(), name: "mcp__molly__delegate_task".into(), summary: String::new(), state: ToolState::Stopped, output: String::new(), diffs: vec![], steps: vec![] };
+    let step = |id: &str| Item::Tool {
+        id: id.into(),
+        name: "mcp__molly__delegate_task".into(),
+        summary: String::new(),
+        state: ToolState::Stopped,
+        output: String::new(),
+        diffs: vec![],
+        steps: vec![],
+    };
     parent.items = vec![user("Earlier"), step("a"), says("Done"), user("Check both"), step("b"), step("c"), quit()];
     s.threads = vec![parent];
     for (id, title, items) in [
@@ -4358,11 +4977,17 @@ fn an_agent_cut_short_hears_which_tasks_it_had_started() {
         s.threads.push(t);
     }
     s.next_thread_id = 200;
-    let ask = |s: &mut Molly, id: usize| { let (call, rx) = Call::new(99, "task_wait", json!({"taskId": id})); s.start_delegate(call); rx.try_recv().unwrap().unwrap() };
+    let ask = |s: &mut Molly, id: usize| {
+        let (call, rx) = Call::new(99, "task_wait", json!({"taskId": id}));
+        s.start_delegate(call);
+        rx.try_recv().unwrap().unwrap()
+    };
     assert_eq!(ask(&mut s, 101)["text"], "All paid", "it finished without anyone waiting");
     assert_eq!(ask(&mut s, 102)["status"], "interrupted");
     // One with its own copy of the project says where its work is, finished or not.
-    for t in s.threads.iter_mut().filter(|t| t.id > 100) { t.worktree_branch = Some(format!("molly/{}", t.id)); }
+    for t in s.threads.iter_mut().filter(|t| t.id > 100) {
+        t.worktree_branch = Some(format!("molly/{}", t.id));
+    }
     for id in [101, 102] {
         let place = ask(&mut s, id)["changes"].to_string();
         assert!(place.contains(&format!("/copies/{id}, on branch molly/{id}")), "{place}");
@@ -4386,7 +5011,11 @@ fn a_chat_picks_a_childs_model_and_reasoning_and_wrong_picks_come_back_with_the_
     s.threads.push(crate::thread::Thread::new(99, "Parent".into(), Some(1)));
     let ask = |s: &mut Molly, parent, tool: &str, args| {
         let (call, rx) = Call::new(parent, tool, args);
-        if crate::workspace_agent::is_workspace(tool) { s.run_workspace(call) } else { s.start_delegate(call) }
+        if crate::workspace_agent::is_workspace(tool) {
+            s.run_workspace(call)
+        } else {
+            s.start_delegate(call)
+        }
         rx
     };
     let model = s.models.iter().find(|m| m.provider == "claude" && !m.auto).expect("a listed model").id.clone();
@@ -4396,16 +5025,25 @@ fn a_chat_picks_a_childs_model_and_reasoning_and_wrong_picks_come_back_with_the_
     // A made-up level or model is refused with the real ones, and nothing starts.
     let why = ask(&mut s, 99, "delegate_task", json!({"prompt":"x","effort":"ultra"})).try_recv().unwrap().unwrap_err();
     assert!(why.contains("isn't a reasoning level") && why.contains(&levels[0]), "{why}");
-    let why = ask(&mut s, 99, "delegate_task", json!({"prompt":"x","model":"gpt-9-ultra"})).try_recv().unwrap().unwrap_err();
+    let why =
+        ask(&mut s, 99, "delegate_task", json!({"prompt":"x","model":"gpt-9-ultra"})).try_recv().unwrap().unwrap_err();
     assert!(why.contains(&model), "{why}");
-    let why = ask(&mut s, 99, "delegate_task", json!({"prompt":"x","agent":"claude","model":"claude-opus-9"})).try_recv().unwrap().unwrap_err();
+    let why = ask(&mut s, 99, "delegate_task", json!({"prompt":"x","agent":"claude","model":"claude-opus-9"}))
+        .try_recv()
+        .unwrap()
+        .unwrap_err();
     assert!(why.contains("Closest:") && why.contains("claude-opus-5-5"), "a near miss points at the real model: {why}");
     let why = ask(&mut s, 99, "chat_set", json!({"effort":"ultra"})).try_recv().unwrap().unwrap_err();
     assert!(why.contains("isn't a reasoning level"), "{why}");
     assert_eq!(s.threads.len(), 1, "no wrong pick started a chat");
     // The person's answer for the parent covers the chats it starts.
     s.browser_agent.allowed.insert(99, true);
-    let started = ask(&mut s, 99, "delegate_task", json!({"mode":"async","prompt":"slow","model":model.to_uppercase(),"effort":levels[0].to_uppercase(),"plan":true}));
+    let started = ask(
+        &mut s,
+        99,
+        "delegate_task",
+        json!({"mode":"async","prompt":"slow","model":model.to_uppercase(),"effort":levels[0].to_uppercase(),"plan":true}),
+    );
     let started = started.try_recv().unwrap().unwrap();
     assert_eq!(started["model"], model);
     assert_eq!(started["effort"], levels[0]);
@@ -4419,7 +5057,8 @@ fn a_chat_picks_a_childs_model_and_reasoning_and_wrong_picks_come_back_with_the_
     for _ in 0..3 {
         ask(&mut s, 99, "delegate_task", json!({"mode":"async","prompt":"slow"})).try_recv().unwrap().unwrap();
     }
-    let why = ask(&mut s, 99, "delegate_task", json!({"mode":"async","prompt":"slow"})).try_recv().unwrap().unwrap_err();
+    let why =
+        ask(&mut s, 99, "delegate_task", json!({"mode":"async","prompt":"slow"})).try_recv().unwrap().unwrap_err();
     assert!(why.contains("still running"), "{why}");
 }
 
@@ -4481,11 +5120,19 @@ fn a_chat_changes_its_own_model_and_reasoning_from_the_next_message() {
     let t = s.threads.iter().find(|t| t.id == 7).unwrap();
     assert_eq!(t.model.as_deref(), Some(model.id.as_str()));
     assert_eq!(t.effort.as_deref(), Some(level.as_str()));
-    assert!(t.items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text.contains("next message"))), "the change shows in the chat");
+    assert!(
+        t.items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text.contains("next message"))),
+        "the change shows in the chat"
+    );
     // An ACP agent's running session keeps both in its own controls: they move too.
     let choice = |v: &str| crate::thread::Choice { value: v.into(), name: v.into(), description: String::new() };
     let control = |id: &str, kind, now: &str, values: &[&str]| crate::thread::Control {
-        id: id.into(), name: id.into(), kind, current: now.into(), choices: values.iter().map(|v| choice(v)).collect(), boolean: false,
+        id: id.into(),
+        name: id.into(),
+        kind,
+        current: now.into(),
+        choices: values.iter().map(|v| choice(v)).collect(),
+        boolean: false,
     };
     s.threads.iter_mut().find(|t| t.id == 7).unwrap().controls = vec![
         control("effort", crate::thread::ControlKind::Effort, "high", &["low", "high"]),
@@ -4543,7 +5190,11 @@ fn a_queued_message_waits_while_its_file_cant_be_found() {
     assert_eq!(s.threads[0].followups.len(), 1, "it keeps its place, with its file");
     assert_eq!(s.threads[0].followups[0].attachments.len(), 1);
     assert!(s.threads[0].queue_access.is_none(), "the queue is paused");
-    assert!(matches!(s.threads[0].items.last(), Some(Item::Notice { text, .. }) if text.contains("notes.md")), "{:?}", s.threads[0].items.last());
+    assert!(
+        matches!(s.threads[0].items.last(), Some(Item::Notice { text, .. }) if text.contains("notes.md")),
+        "{:?}",
+        s.threads[0].items.last()
+    );
     assert!(read(&dir, "prompts.log").is_empty());
     std::fs::write(&file, b"notes").unwrap();
     s.send_followup(id, 0);
@@ -4559,7 +5210,8 @@ fn a_held_message_waits_while_its_file_cant_be_found() {
     let mut t = Thread::new(1, "Chat".into(), Some(1));
     t.provider = "claude".into();
     t.cwd = Some(dir.to_string_lossy().into_owned());
-    for (n, (text, files)) in [("look at this first", vec![a]), ("look at this second", vec![])].into_iter().enumerate() {
+    for (n, (text, files)) in [("look at this first", vec![a]), ("look at this second", vec![])].into_iter().enumerate()
+    {
         t.push(Item::User { text: text.into(), attachments: files.clone(), context: vec![], checkpoint: None });
         let mut p = Prompt::new(text, files);
         p.checkpoint_message = Some(n);
@@ -4568,9 +5220,15 @@ fn a_held_message_waits_while_its_file_cant_be_found() {
     }
     s.threads.push(t);
     s.resume_held();
-    wait_until(&mut s, "the message without files", |s| !s.turn_running(1) && read(&dir, "prompts.log").contains("second"));
+    wait_until(&mut s, "the message without files", |s| {
+        !s.turn_running(1) && read(&dir, "prompts.log").contains("second")
+    });
     assert!(!read(&dir, "prompts.log").contains("first"), "its file is missing");
-    let notice = s.threads[0].items.iter().position(|i| matches!(i, Item::Notice { text, action: Some(_), .. } if text.contains("notes.md"))).expect("a notice names the file");
+    let notice = s.threads[0]
+        .items
+        .iter()
+        .position(|i| matches!(i, Item::Notice { text, action: Some(_), .. } if text.contains("notes.md")))
+        .expect("a notice names the file");
     std::fs::write(&file, b"notes").unwrap();
     s.send_again(1, notice);
     wait_until(&mut s, "the first message", |s| !s.turn_running(1) && read(&dir, "prompts.log").contains("first"));
@@ -4624,7 +5282,11 @@ fn an_uncertain_message_names_itself_and_survives_unreadable_history() {
     t.queued.push(uncertain());
     s.threads.push(t);
     s.recover_held();
-    assert!(matches!(s.threads[0].items.last(), Some(Item::Notice { text, .. }) if text.contains("“Delete the old branch”")), "{:?}", s.threads[0].items);
+    assert!(
+        matches!(s.threads[0].items.last(), Some(Item::Notice { text, .. }) if text.contains("“Delete the old branch”")),
+        "{:?}",
+        s.threads[0].items
+    );
 
     // Nothing can be written to this chat's history, so the message itself has to stay.
     for archived in [false, true] {
@@ -4666,7 +5328,11 @@ fn an_uncertain_message_names_itself_and_survives_unreadable_history() {
         s.apply_workspace(loaded);
         s.store = Some(store);
         s.recover_held();
-        let said = s.threads[0].items.iter().filter(|i| matches!(i, Item::User { text, .. } if text == "Delete the old branch\nand tag it")).count();
+        let said = s.threads[0]
+            .items
+            .iter()
+            .filter(|i| matches!(i, Item::User { text, .. } if text == "Delete the old branch\nand tag it"))
+            .count();
         assert_eq!(said, 1, "{:?}", s.threads[0].items);
     }
 }
@@ -4744,12 +5410,16 @@ fn changing_access_pauses_the_chats_own_followups_and_no_other() {
         s.submit_composer();
         s.active_thread = None;
         s.permission = Permission::FullAccess;
-        if own { s.set_asks(Some(id), Permission::FullAccess); }
+        if own {
+            s.set_asks(Some(id), Permission::FullAccess);
+        }
         s.answer_approval(id, "req-1", "allow");
         let waits = usize::from(own);
         wait_until(&mut s, "the end", |s| !s.turn_running(id) && s.threads[0].followups.len() == waits);
         assert_eq!(read(&dir, "prompts.log").lines().count(), 1 - waits);
-        if own { assert!(s.threads[0].queue_access.is_none()); }
+        if own {
+            assert!(s.threads[0].queue_access.is_none());
+        }
         assert_eq!(s.threads[0].turn_access, Some((Permission::Supervised, false)));
     }
 }
@@ -4825,7 +5495,8 @@ fn workflow_joins_background_children_before_advancing() {
         s.run_step(id);
         wait_until(&mut s, "the parent turn", |s| s.threads[0].has_pending_approval());
         let prompt = if cancel { "slow task" } else { "retry me" };
-        let (call, results) = crate::browser_agent::Call::new(id, "delegate_task", serde_json::json!({"mode":"async", "prompt":prompt}));
+        let (call, results) =
+            crate::browser_agent::Call::new(id, "delegate_task", serde_json::json!({"mode":"async", "prompt":prompt}));
         s.start_delegate(call);
         let child = results.try_recv().unwrap().unwrap()["taskId"].as_u64().unwrap() as usize;
         assert!(s.delegated.contains_key(&child));
@@ -4847,10 +5518,13 @@ fn workflow_joins_background_children_before_advancing() {
 }
 
 fn pending_approval_id(t: &Thread) -> String {
-    t.items.iter().find_map(|item| match item {
-        Item::Approval { request_id, state: ApprovalState::Pending, .. } => Some(request_id.clone()),
-        _ => None,
-    }).expect("pending approval")
+    t.items
+        .iter()
+        .find_map(|item| match item {
+            Item::Approval { request_id, state: ApprovalState::Pending, .. } => Some(request_id.clone()),
+            _ => None,
+        })
+        .expect("pending approval")
 }
 
 #[test]
@@ -4886,8 +5560,15 @@ fn paired_turns_reattach_after_quit_stream_approvals_and_cancel_independently() 
     send(&mut s, "half a reply");
     wait_until(&mut s, "streaming", |s| s.threads[0].streaming == "The first half");
     s.answer_approval(first, &approval, "allow");
-    assert!(s.threads.iter().find(|t| t.id == first).unwrap().items.iter().any(|i|
-        matches!(i, Item::Approval { state: ApprovalState::Sending, .. })));
+    assert!(
+        s.threads
+            .iter()
+            .find(|t| t.id == first)
+            .unwrap()
+            .items
+            .iter()
+            .any(|i| matches!(i, Item::Approval { state: ApprovalState::Sending, .. }))
+    );
     wait_until(&mut s, "approval response", |s| !s.turn_running(first));
     assert!(read(&dir, "answers.log").contains("allow"));
     replay.resume_held();
@@ -4904,7 +5585,9 @@ fn paired_turns_reattach_after_quit_stream_approvals_and_cancel_independently() 
 fn grok_build_starts_from_its_own_command_or_the_one_it_had_as_cursor() {
     let dir = scratch("older-name");
     let (old, new) = (dir.join("a"), dir.join("b"));
-    for folder in [&old, &new] { std::fs::create_dir_all(folder).unwrap(); }
+    for folder in [&old, &new] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
     let dirs = [old.clone(), new.clone()];
     let grok = spec("cursor").unwrap();
     assert_eq!(find_in(&dirs, grok.binary), None);
@@ -4918,7 +5601,9 @@ fn grok_build_starts_from_its_own_command_or_the_one_it_had_as_cursor() {
 
 #[test]
 fn added_acp_launchers_use_their_stdio_commands_and_receive_session_updates() {
-    for (id, binary, args) in [("cursor", "grok", "agent stdio"), ("kiro", "kiro-cli", "acp"), ("fx", "fx", "acp"), ("acp", "molly-acp", "")] {
+    for (id, binary, args) in
+        [("cursor", "grok", "agent stdio"), ("kiro", "kiro-cli", "acp"), ("fx", "fx", "acp"), ("acp", "molly-acp", "")]
+    {
         let dir = scratch(&format!("stdio-{id}"));
         let provider = spec(id).unwrap();
         assert_eq!(provider.binary, binary);
@@ -4936,7 +5621,10 @@ fn added_acp_launchers_use_their_stdio_commands_and_receive_session_updates() {
 #[test]
 fn pi_selects_the_exact_api_model_streams_through_retry_and_stops_on_settlement() {
     let dir = scratch("pi-rpc");
-    let bin = script(&dir, "pi", r#"
+    let bin = script(
+        &dir,
+        "pi",
+        r#"
 echo "$*" >> args.log
 while read -r line; do
  case "$line" in
@@ -4952,7 +5640,8 @@ while read -r line; do
  echo '{"type":"agent_settled","aborted":true}';;
  esac
 done
-"#);
+"#,
+    );
     let mut s = with_harness("pi", bin, &dir);
     let models = pi::catalog(&serde_json::json!({"data":{"models":[{"provider":"local","id":"team/model"}]}}));
     assert!(models[0].efforts.is_empty() && !models[0].thinking_off, "a model that doesn't reason has no levels");
@@ -4960,10 +5649,16 @@ done
         let m = pi::catalog(&serde_json::json!({"data":{"models":[m]}})).remove(0);
         (m.efforts.join(" "), m.thinking_off)
     };
-    assert_eq!(levels(serde_json::json!({"provider":"p","id":"m","reasoning":true})), ("minimal low medium high".into(), true));
+    assert_eq!(
+        levels(serde_json::json!({"provider":"p","id":"m","reasoning":true})),
+        ("minimal low medium high".into(), true)
+    );
     // Null hides a level; the top two show only when the model names them.
-    assert_eq!(levels(serde_json::json!({"provider":"p","id":"m","reasoning":true,
-        "thinkingLevelMap":{"off":null,"minimal":null,"xhigh":"xhigh"}})), ("low medium high xhigh".into(), false));
+    assert_eq!(
+        levels(serde_json::json!({"provider":"p","id":"m","reasoning":true,
+        "thinkingLevelMap":{"off":null,"minimal":null,"xhigh":"xhigh"}})),
+        ("low medium high xhigh".into(), false)
+    );
     s.set_agent_models("pi", models);
     s.choose_model("pi:local/team/model");
     send(&mut s, "read the project");
@@ -4981,7 +5676,10 @@ done
 #[test]
 fn muse_protocol_owns_turns_and_waits_for_the_matching_approval_and_interrupt() {
     let dir = scratch("muse");
-    let bin = script(&dir, "muse", r#"
+    let bin = script(
+        &dir,
+        "muse",
+        r#"
 test "$1" = serve || exit 3
 exec python3 -u -c '
 import sys,json,uuid
@@ -5011,14 +5709,23 @@ for line in sys.stdin:
   assert p["turnId"]==turn
   reply();notify("turn/completed",terminal="cancelled")
 '
-"#);
+"#,
+    );
     let mut s = with_harness("muse", bin, &dir);
-    s.set_agent_models("muse", muse::catalog(&serde_json::json!({"models":[{"modelId":"spark","displayLabel":"Muse Spark","providerId":"meta"}]})));
+    s.set_agent_models(
+        "muse",
+        muse::catalog(
+            &serde_json::json!({"models":[{"modelId":"spark","displayLabel":"Muse Spark","providerId":"meta"}]}),
+        ),
+    );
     s.choose_model("muse:meta/spark");
     send(&mut s, "first");
     let id = s.active_thread.unwrap();
     wait_until(&mut s, "Muse permission", |s| s.threads[0].has_pending_approval());
-    assert_eq!(s.threads[0].items.iter().filter(|i| matches!(i, Item::Assistant { text } if text == "final")).count(), 1);
+    assert_eq!(
+        s.threads[0].items.iter().filter(|i| matches!(i, Item::Assistant { text } if text == "final")).count(),
+        1
+    );
     s.answer_approval(id, "request", "no");
     wait_until(&mut s, "Muse decision", |s| !s.turn_running(id));
     send(&mut s, "second");
@@ -5031,7 +5738,10 @@ for line in sys.stdin:
 #[test]
 fn declining_muse_input_cancels_the_question_not_the_turn() {
     let dir = scratch("muse-decline");
-    let bin = script(&dir, "muse", r#"
+    let bin = script(
+        &dir,
+        "muse",
+        r#"
 exec python3 -u -c '
 import sys,json,uuid
 def send(**k): print(json.dumps(dict(jsonrpc="2.0",**k)))
@@ -5052,7 +5762,8 @@ for line in sys.stdin:
    notify("userInput/settled",userInputId="choice")
    notify("item/completed",item={"kind":"agentMessage","itemId":"continued","status":"completed","revision":1,"text":"Continued without input."})
 '
-"#);
+"#,
+    );
     let mut s = with_harness("muse", bin, &dir);
     send(&mut s, "ask first");
     let id = s.active_thread.unwrap();
@@ -5066,7 +5777,9 @@ for line in sys.stdin:
     assert_eq!(uuid::Uuid::parse_str(wire["params"]["commandId"].as_str().unwrap()).unwrap().get_version_num(), 7);
     assert_eq!(wire["params"]["sessionId"], *s.threads[0].session_id.as_deref().unwrap());
     assert!(!wire["params"]["reason"].as_str().unwrap().is_empty());
-    wait_until(&mut s, "Muse continued", |s| s.threads[0].items.iter().any(|i| matches!(i, Item::Assistant { text } if text == "Continued without input.")));
+    wait_until(&mut s, "Muse continued", |s| {
+        s.threads[0].items.iter().any(|i| matches!(i, Item::Assistant { text } if text == "Continued without input."))
+    });
     assert!(s.turn_running(id));
 }
 
@@ -5141,7 +5854,10 @@ fn only_one_viewer_can_answer_a_host_request() {
     let approval = pending_approval_id(&s.threads[0]);
     let answer = |option: &str| {
         let request = Request {
-            key: key.clone(), run: run.clone(), start: None, cursor: 0,
+            key: key.clone(),
+            run: run.clone(),
+            start: None,
+            cursor: 0,
             control: Some(Control::Answer { request_id: approval.clone(), option_id: option.into() }),
         };
         let mut c = crate::local_link::connect(&path).unwrap();
@@ -5172,7 +5888,8 @@ fn reused_tool_ids_never_reopen_the_previous_turn() {
     let original = s.threads[0].tool("tu1").unwrap().clone();
     send(&mut s, "Second edit");
     wait_until(&mut s, "second edit", |s| s.threads[0].has_pending_approval());
-    let tools: Vec<_> = s.threads[0].items.iter().filter(|i| matches!(i, Item::Tool { id, .. } if id == "tu1")).collect();
+    let tools: Vec<_> =
+        s.threads[0].items.iter().filter(|i| matches!(i, Item::Tool { id, .. } if id == "tu1")).collect();
     assert_eq!(tools.len(), 2);
     assert_eq!(tools[0], &original);
     assert!(matches!(tools[1], Item::Tool { state: ToolState::Running, .. }));
@@ -5209,11 +5926,19 @@ fn paired_stream_recovers_a_lost_receipt_and_a_cut_after_text() {
             host.reply(request.trim_end()).unwrap();
             loop {
                 let line = host.read_bounded(65536).unwrap();
-                if attempt == 0 { break; }
-                if line.contains("\"end\":true") { break; }
+                if attempt == 0 {
+                    break;
+                }
+                if line.contains("\"end\":true") {
+                    break;
+                }
                 viewer.reply(line.trim_end()).unwrap();
-                if attempt == 1 && line.contains("seen") { break; }
-                if line.contains("\"Idle\"") { break; }
+                if attempt == 1 && line.contains("seen") {
+                    break;
+                }
+                if line.contains("\"Idle\"") {
+                    break;
+                }
             }
         }
         let mut mismatch: serde_json::Value = serde_json::from_str(&original).unwrap();
@@ -5228,7 +5953,10 @@ fn paired_stream_recovers_a_lost_receipt_and_a_cut_after_text() {
     wait_until(&mut s, "remote finish", |s| s.threads[0].remote.is_none());
     relay.join().unwrap();
     assert_eq!(read(&dir, "prompts.log").lines().count(), 1);
-    assert_eq!(s.threads[0].items.iter().filter(|i| matches!(i, Item::Assistant { text } if text == "seen")).count(), 1);
+    assert_eq!(
+        s.threads[0].items.iter().filter(|i| matches!(i, Item::Assistant { text } if text == "seen")).count(),
+        1
+    );
 }
 
 #[test]
@@ -5268,10 +5996,14 @@ fn context_parts_land_in_their_own_chat_and_go_when_it_compacts() {
     }
     let generation = s.agents.sessions[&1].generation;
     let send = |s: &mut Molly, generation, event| s.apply_agent_event(AgentMsg { thread_id: 1, generation, event });
-    let parts = || AgentEvent::Context(crate::context_card::claude(&serde_json::json!({
+    let parts = || {
+        AgentEvent::Context(crate::context_card::claude(&serde_json::json!({
         "categories": [{ "id": "messages", "name": "Messages", "tokens": 900, "kind": "used" }], "totalTokens": 900, "rawMaxTokens": 200000,
-    })).unwrap());
-    let shown = |s: &Molly, i: usize| s.threads[i].usage.as_ref().map(|u| crate::context_card::Reading::new(u, &s.threads[i].context).parts.len());
+    })).unwrap())
+    };
+    let shown = |s: &Molly, i: usize| {
+        s.threads[i].usage.as_ref().map(|u| crate::context_card::Reading::new(u, &s.threads[i].context).parts.len())
+    };
 
     send(&mut s, generation, AgentEvent::Usage(Usage { used: 900, size: 200_000, cost: None }));
     send(&mut s, generation, parts());
@@ -5403,10 +6135,14 @@ fn an_agent_shows_a_picture_and_a_file_in_its_chat() {
     let notes = work.join("notes.txt").to_string_lossy().into_owned();
     show(&mut s, json!({"path": notes})).try_recv().unwrap().unwrap();
     let t = s.threads.iter().find(|t| t.id == 99).unwrap();
-    let shown: Vec<_> = t.items.iter().filter_map(|i| match i {
-        Item::Shown { what, name, caption, size, .. } => Some((*what, name.clone(), caption.clone(), *size)),
-        _ => None,
-    }).collect();
+    let shown: Vec<_> = t
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Shown { what, name, caption, size, .. } => Some((*what, name.clone(), caption.clone(), *size)),
+            _ => None,
+        })
+        .collect();
     assert_eq!(shown[0], (crate::thread::ShownKind::Image, "logo.png".into(), "The logo".into(), Some([40, 30])));
     assert_eq!(shown[1].0, crate::thread::ShownKind::File);
     // Exactly one thing to show, and something that exists.
@@ -5433,17 +6169,30 @@ fn chats_send_each_other_messages_and_files_and_a_stranger_waits_on_a_card() {
         rx
     };
     // Bad asks are refused before any card.
-    for args in [json!({"chat": 99, "text": "hi"}), json!({"chat": 5, "text": "hi"}), json!({"chat": 98}), json!({"chat": 98, "text": "hi", "files": ["nope.png"]})] {
+    for args in [
+        json!({"chat": 99, "text": "hi"}),
+        json!({"chat": 5, "text": "hi"}),
+        json!({"chat": 98}),
+        json!({"chat": 98, "text": "hi", "files": ["nope.png"]}),
+    ] {
         assert!(send(&mut s, 99, args).try_recv().unwrap().is_err());
     }
     assert!(s.browser_agent.sends.is_empty());
     // The card shows the whole message and where each file is.
     let long = format!("{}\nthe end", "a".repeat(2_000));
     let _rx = send(&mut s, 99, json!({"chat": 98, "text": long, "files": [file]}));
-    let detail = s.threads.iter().find(|t| t.id == 99).unwrap().items.iter().find_map(|i| match i {
-        Item::Approval { detail, .. } => Some(detail.clone()),
-        _ => None,
-    }).unwrap();
+    let detail = s
+        .threads
+        .iter()
+        .find(|t| t.id == 99)
+        .unwrap()
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Approval { detail, .. } => Some(detail.clone()),
+            _ => None,
+        })
+        .unwrap();
     assert!(detail.contains(&long) && detail.contains(&file), "{detail}");
     let request = s.browser_agent.sends[0].request_id.clone();
     s.answer_send(99, &request, "deny");
@@ -5494,7 +6243,8 @@ fn a_child_gets_the_files_it_was_handed_and_hands_back_what_it_showed() {
     let (call, rx) = Call::new(99, "delegate_task", json!({"mode":"async","prompt":"read it","files":["nope.txt"]}));
     s.start_delegate(call);
     assert!(rx.try_recv().unwrap().unwrap_err().contains("nope.txt"));
-    let (call, rx) = Call::new(99, "delegate_task", json!({"mode":"async","prompt":"read it","files":[file.to_string_lossy()]}));
+    let (call, rx) =
+        Call::new(99, "delegate_task", json!({"mode":"async","prompt":"read it","files":[file.to_string_lossy()]}));
     s.start_delegate(call);
     rx.try_recv().unwrap().unwrap();
     let child = s.threads.iter().find(|t| t.id == 100).unwrap();
@@ -5502,10 +6252,31 @@ fn a_child_gets_the_files_it_was_handed_and_hands_back_what_it_showed() {
     // What the child showed while answering comes back with its answer.
     let items = vec![
         Item::User { text: "old".into(), attachments: vec![], context: vec![], checkpoint: None },
-        Item::Shown { what: crate::thread::ShownKind::Image, target: "/old.png".into(), name: "old.png".into(), caption: String::new(), detail: String::new(), size: None },
+        Item::Shown {
+            what: crate::thread::ShownKind::Image,
+            target: "/old.png".into(),
+            name: "old.png".into(),
+            caption: String::new(),
+            detail: String::new(),
+            size: None,
+        },
         Item::User { text: "task".into(), attachments: vec![], context: vec![], checkpoint: None },
-        Item::Shown { what: crate::thread::ShownKind::Image, target: "/a.png".into(), name: "a.png".into(), caption: String::new(), detail: String::new(), size: None },
-        Item::Shown { what: crate::thread::ShownKind::Link, target: "https://x.test".into(), name: "x.test".into(), caption: String::new(), detail: String::new(), size: None },
+        Item::Shown {
+            what: crate::thread::ShownKind::Image,
+            target: "/a.png".into(),
+            name: "a.png".into(),
+            caption: String::new(),
+            detail: String::new(),
+            size: None,
+        },
+        Item::Shown {
+            what: crate::thread::ShownKind::Link,
+            target: "https://x.test".into(),
+            name: "x.test".into(),
+            caption: String::new(),
+            detail: String::new(),
+            size: None,
+        },
         Item::Assistant { text: "done".into() },
     ];
     assert_eq!(crate::delegation::child_files(&items, 5), vec!["/a.png".to_owned()]);
@@ -5556,8 +6327,13 @@ done"#;
 #[cfg(unix)]
 #[test]
 fn nothing_written_is_lost_whatever_happens() {
-    let seeds = std::env::var("MOLLY_SEEDS").ok().and_then(|s| s.split_once('-').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap()))).unwrap_or((0u64, 6u64));
-    for seed in seeds.0..seeds.1 { moody_run(seed); }
+    let seeds = std::env::var("MOLLY_SEEDS")
+        .ok()
+        .and_then(|s| s.split_once('-').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())))
+        .unwrap_or((0u64, 6u64));
+    for seed in seeds.0..seeds.1 {
+        moody_run(seed);
+    }
 }
 
 /// A message the disk has no room for goes to the agent once there is, and only then.
@@ -5569,7 +6345,9 @@ fn a_message_held_back_by_a_full_disk_goes_once_there_is_room() {
     let root = dir.join("store");
     s.store = Some(crate::store::Store::open_at(root.clone()).0);
     let full = [root.join("workspace.json.tmp"), root.join("pending-save/workspace.json.tmp")];
-    for f in &full { std::fs::create_dir_all(f).unwrap(); }
+    for f in &full {
+        std::fs::create_dir_all(f).unwrap();
+    }
     send(&mut s, "quick one");
     let tick = |s: &mut Molly, what: &str, done: &dyn Fn(&Molly) -> bool| {
         let end = Instant::now() + Duration::from_secs(10);
@@ -5581,17 +6359,28 @@ fn a_message_held_back_by_a_full_disk_goes_once_there_is_room() {
             std::thread::sleep(Duration::from_millis(5));
         }
     };
-    let told = |s: &Molly| s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { text, error: true, .. } if text == NOT_SAVED)).count();
+    let told = |s: &Molly| {
+        s.threads[0]
+            .items
+            .iter()
+            .filter(|i| matches!(i, Item::Notice { text, error: true, .. } if text == NOT_SAVED))
+            .count()
+    };
     tick(&mut s, "the message to be held", &|s| told(s) == 1);
     send(&mut s, "quick two");
     tick(&mut s, "the second one", &|s| told(s) == 2);
     send(&mut s, "quick three");
     tick(&mut s, "the third one", &|s| told(s) == 3);
     assert!(!dir.join("asked.log").exists());
-    for f in &full { std::fs::remove_dir(f).unwrap(); }
-    tick(&mut s, "the answers", &|s| told(s) == 0 && !s.agents.is_running(s.threads[0].id) && s.threads[0].held.is_empty());
+    for f in &full {
+        std::fs::remove_dir(f).unwrap();
+    }
+    tick(&mut s, "the answers", &|s| {
+        told(s) == 0 && !s.agents.is_running(s.threads[0].id) && s.threads[0].held.is_empty()
+    });
     let asked = read(&dir, "asked.log");
-    let at: Vec<_> = ["one", "two", "three"].iter().map(|w| asked.find(&format!("quick {w}")).expect("each one went")).collect();
+    let at: Vec<_> =
+        ["one", "two", "three"].iter().map(|w| asked.find(&format!("quick {w}")).expect("each one went")).collect();
     assert!(at.is_sorted() && asked.lines().count() == 3, "in the order they were written, once: {asked}");
     s.shutdown();
 }
@@ -5604,7 +6393,10 @@ fn moody_run(seed: u64) {
     let start = |first: bool| {
         let mut s = with_harness("claude", bin.clone(), &dir);
         let (store, loaded) = crate::store::Store::open_at(root.clone());
-        if first { s.store = Some(store); return s; }
+        if first {
+            s.store = Some(store);
+            return s;
+        }
         s.projects.clear();
         s.restore_for_test(store, loaded);
         s.resume_held();
@@ -5612,15 +6404,31 @@ fn moody_run(seed: u64) {
     };
     let mut s = start(true);
     let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
-    let mut roll = |n: usize| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 20) as usize % n };
+    let mut roll = |n: usize| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 20) as usize % n
+    };
     let (mut words, mut did): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
     let mut copies: Vec<usize> = Vec::new();
     let settle = |s: &mut Molly| {
         let end = Instant::now() + Duration::from_millis(25);
-        while Instant::now() < end { s.drain_jobs(); s.drain_agent_events(); s.sync_draft(); s.persist(); s.check_storage(); std::thread::sleep(Duration::from_millis(3)); }
+        while Instant::now() < end {
+            s.drain_jobs();
+            s.drain_agent_events();
+            s.sync_draft();
+            s.persist();
+            s.check_storage();
+            std::thread::sleep(Duration::from_millis(3));
+        }
     };
     let full = [root.join("workspace.json.tmp"), root.join("pending-save/workspace.json.tmp")];
-    let free_disk = || for f in &full { let _ = std::fs::remove_dir(f); };
+    let free_disk = || {
+        for f in &full {
+            let _ = std::fs::remove_dir(f);
+        }
+    };
     for step in 0..40 {
         s.sync_draft();
         let op = roll(30);
@@ -5628,34 +6436,96 @@ fn moody_run(seed: u64) {
         let what = match op {
             0..=7 => {
                 let word = format!("w{seed}x{step}q {}", ["quick", "slow", "dies", "quick"][roll(4)]);
-                if !s.composer.text.is_empty() { s.composer.text.push(' '); }
+                if !s.composer.text.is_empty() {
+                    s.composer.text.push(' ');
+                }
                 s.composer.text.push_str(&word);
                 words.push(word.split(' ').next().unwrap().to_owned());
-                if op < 6 { s.submit_composer_with([crate::state::FollowupBehavior::Queue, crate::state::FollowupBehavior::Steer][roll(2)]); format!("send {word}") } else { format!("type {word}") }
+                if op < 6 {
+                    s.submit_composer_with(
+                        [crate::state::FollowupBehavior::Queue, crate::state::FollowupBehavior::Steer][roll(2)],
+                    );
+                    format!("send {word}")
+                } else {
+                    format!("type {word}")
+                }
             }
-            8 => { s.new_draft(); "new draft".into() }
-            9 => { s.step_draft(roll(2) == 0); "step draft".into() }
-            10 => { s.start_new_chat(); "new chat".into() }
-            11 | 12 if !chats.is_empty() => { let id = chats[roll(chats.len())]; s.open_chat(id); format!("open {id}") }
-            13 => { if let Some(id) = s.active_thread { s.stop_turn(id); } "stop".into() }
-            14 if !chats.is_empty() => { let id = chats[roll(chats.len())]; s.archive_chats(&[id]); format!("archive {id}") }
-            15 => { let did = s.undo_last(); format!("undo {did}") }
+            8 => {
+                s.new_draft();
+                "new draft".into()
+            }
+            9 => {
+                s.step_draft(roll(2) == 0);
+                "step draft".into()
+            }
+            10 => {
+                s.start_new_chat();
+                "new chat".into()
+            }
+            11 | 12 if !chats.is_empty() => {
+                let id = chats[roll(chats.len())];
+                s.open_chat(id);
+                format!("open {id}")
+            }
+            13 => {
+                if let Some(id) = s.active_thread {
+                    s.stop_turn(id);
+                }
+                "stop".into()
+            }
+            14 if !chats.is_empty() => {
+                let id = chats[roll(chats.len())];
+                s.archive_chats(&[id]);
+                format!("archive {id}")
+            }
+            15 => {
+                let did = s.undo_last();
+                format!("undo {did}")
+            }
             16 => {
                 let id = s.active_thread.unwrap_or(0);
                 s.edit_followup(id, 0);
                 "edit queued".into()
             }
-            17 => { if let Some(id) = s.active_thread { s.send_followup(id, 0); } "send queued".into() }
+            17 => {
+                if let Some(id) = s.active_thread {
+                    s.send_followup(id, 0);
+                }
+                "send queued".into()
+            }
             18 => {
-                let notice = s.threads.iter().find_map(|t| t.items.iter().rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::SendAgain | NoticeAction::ProviderUnavailable { .. }), .. })).map(|i| (t.id, i)));
-                if let Some((id, i)) = notice { s.send_again(id, i); }
+                let notice = s.threads.iter().find_map(|t| {
+                    t.items
+                        .iter()
+                        .rposition(|i| {
+                            matches!(
+                                i,
+                                Item::Notice {
+                                    action: Some(NoticeAction::SendAgain | NoticeAction::ProviderUnavailable { .. }),
+                                    ..
+                                }
+                            )
+                        })
+                        .map(|i| (t.id, i))
+                });
+                if let Some((id, i)) = notice {
+                    s.send_again(id, i);
+                }
                 format!("again {notice:?}")
             }
             19 => {
                 // Quit, or be killed half a second after the last thing written.
                 free_disk();
                 let killed = roll(2) == 0;
-                if killed { for _ in 0..24 { settle(&mut s); } s.agents.shutdown(); s.store = None; } else { s.shutdown(); }
+                if killed {
+                    for _ in 0..24 {
+                        settle(&mut s);
+                    }
+                    s.agents.shutdown();
+                    s.store = None;
+                } else {
+                    s.shutdown();
+                }
                 s = start(false);
                 format!("restart killed={killed}")
             }
@@ -5665,21 +6535,41 @@ fn moody_run(seed: u64) {
                 p.installed = !p.installed;
                 p.path = p.installed.then(|| bin.clone());
                 let there = p.installed;
-                if there { s.resume_unsent(); }
+                if there {
+                    s.resume_unsent();
+                }
                 format!("agent there={there}")
             }
-            21 => { let new = s.active_thread.and_then(|id| s.fork_thread(id, 0)); copies.extend(new); format!("fork {new:?}") }
+            21 => {
+                let new = s.active_thread.and_then(|id| s.fork_thread(id, 0));
+                copies.extend(new);
+                format!("fork {new:?}")
+            }
             22 => {
                 let held = s.threads.iter().find(|t| t.archived).map(|t| t.id);
-                if let Some(id) = held { s.open_chat(id); }
+                if let Some(id) = held {
+                    s.open_chat(id);
+                }
                 format!("unarchive {held:?}")
             }
             // Words on the board of the chat on screen, done or still being written.
             24..=26 => {
-                use crate::board::{cards, model::{Author, Kind}};
+                use crate::board::{
+                    cards,
+                    model::{Author, Kind},
+                };
                 let word = format!("b{seed}x{step}q");
                 let key = s.board_key();
-                let id = s.edit_board(key, Author::You, "Add note", |b| b.add(Kind::note(if op == 24 { word.as_str() } else { "" }), [step as f32 * 300.0, 0.0, 240.0, 40.0], Author::You)).flatten().unwrap();
+                let id = s
+                    .edit_board(key, Author::You, "Add note", |b| {
+                        b.add(
+                            Kind::note(if op == 24 { word.as_str() } else { "" }),
+                            [step as f32 * 300.0, 0.0, 240.0, 40.0],
+                            Author::You,
+                        )
+                    })
+                    .flatten()
+                    .unwrap();
                 if op > 24 {
                     cards::start_editing(&mut s, key, id);
                     s.boards.get_mut(&key).unwrap().editing.as_mut().unwrap().1.insert(&word);
@@ -5687,7 +6577,11 @@ fn moody_run(seed: u64) {
                 words.push(word.clone());
                 format!("note {word} on {key:?} done={}", op == 24)
             }
-            27 => { let open = !s.board_showing(); s.show_board(open); format!("board {open}") }
+            27 => {
+                let open = !s.board_showing();
+                s.show_board(open);
+                format!("board {open}")
+            }
             // A pasted picture: its file stays for as long as anything shows it.
             28 => {
                 let dir = pasted_dir().unwrap();
@@ -5702,39 +6596,91 @@ fn moody_run(seed: u64) {
             23 => {
                 let filled = !full[0].exists();
                 // A save under way has a file there for a moment.
-                if filled { for f in &full { while std::fs::create_dir_all(f).is_err() { std::thread::yield_now(); } } } else { free_disk(); }
+                if filled {
+                    for f in &full {
+                        while std::fs::create_dir_all(f).is_err() {
+                            std::thread::yield_now();
+                        }
+                    }
+                } else {
+                    free_disk();
+                }
                 format!("disk full={filled}")
             }
             _ => "wait".into(),
         };
         did.push(what);
-        if roll(3) > 0 { settle(&mut s); }
-        let all = format!("{:?} {:?} {:?} {:?} {:?} {:?} {:?}", s.composer.text, s.composer_files, s.saved_drafts(), s.shelves_for_test(),
-            s.threads.iter().map(|t| (&t.items, &t.followups, &t.held, &t.queued)).collect::<Vec<_>>(), s.undo_texts_for_test(), s.agents.pending_delivery());
-        let boards = format!("{:?} {:?} {:?}", s.new_board, s.threads.iter().map(|t| &t.board).collect::<Vec<_>>(),
-            s.boards.values().filter_map(|ui| ui.editing.as_ref()).map(|(_, edit)| &edit.text).collect::<Vec<_>>());
+        if roll(3) > 0 {
+            settle(&mut s);
+        }
+        let all = format!(
+            "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+            s.composer.text,
+            s.composer_files,
+            s.saved_drafts(),
+            s.shelves_for_test(),
+            s.threads.iter().map(|t| (&t.items, &t.followups, &t.held, &t.queued)).collect::<Vec<_>>(),
+            s.undo_texts_for_test(),
+            s.agents.pending_delivery()
+        );
+        let boards = format!(
+            "{:?} {:?} {:?}",
+            s.new_board,
+            s.threads.iter().map(|t| &t.board).collect::<Vec<_>>(),
+            s.boards.values().filter_map(|ui| ui.editing.as_ref()).map(|(_, edit)| &edit.text).collect::<Vec<_>>()
+        );
         let all = all + &boards;
-        for w in &words { assert!(all.contains(w.as_str()), "seed {seed}: {w} is gone after {did:#?}"); }
-        for file in words.iter().filter(|w| w.ends_with(".png")) { assert!(Path::new(file).exists(), "seed {seed}: the picture {file} is gone after {did:#?}"); }
+        for w in &words {
+            assert!(all.contains(w.as_str()), "seed {seed}: {w} is gone after {did:#?}");
+        }
+        for file in words.iter().filter(|w| w.ends_with(".png")) {
+            assert!(Path::new(file).exists(), "seed {seed}: the picture {file} is gone after {did:#?}");
+        }
     }
     free_disk();
     // The writer tries again every two seconds.
-    for _ in 0..100 { if s.store.as_ref().unwrap().not_saving() { settle(&mut s); } }
+    for _ in 0..100 {
+        if s.store.as_ref().unwrap().not_saving() {
+            settle(&mut s);
+        }
+    }
     let p = s.providers.iter_mut().find(|p| p.id == "claude").unwrap();
     (p.installed, p.path) = (true, Some(bin.clone()));
     s.resume_unsent();
-    for _ in 0..12 { settle(&mut s); }
-    let unsaved = s.threads.iter().find(|t| !t.archived && !s.turn_running(t.id) && t.items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text == NOT_SAVED)));
-    assert!(unsaved.is_none_or(|t| t.held.is_empty()), "seed {seed}: a message still waits for a disk that has room, after {did:#?}\n{:#?}", unsaved.map(|t| (&t.items, &t.held)));
+    for _ in 0..12 {
+        settle(&mut s);
+    }
+    let unsaved = s.threads.iter().find(|t| {
+        !t.archived
+            && !s.turn_running(t.id)
+            && t.items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text == NOT_SAVED))
+    });
+    assert!(
+        unsaved.is_none_or(|t| t.held.is_empty()),
+        "seed {seed}: a message still waits for a disk that has room, after {did:#?}\n{:#?}",
+        unsaved.map(|t| (&t.items, &t.held))
+    );
     let asked = read(&dir, "asked.log");
     for t in s.threads.iter().filter(|t| !copies.contains(&t.id)) {
-        let waits = format!("{:?} {:?} {:?} {:?} {:?} {:?} {:?}", t.held, t.followups, t.queued, s.agents.pending_delivery().get(&t.id),
-            s.composer.text, s.shelves_for_test(), s.undo_texts_for_test());
+        let waits = format!(
+            "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+            t.held,
+            t.followups,
+            t.queued,
+            s.agents.pending_delivery().get(&t.id),
+            s.composer.text,
+            s.shelves_for_test(),
+            s.undo_texts_for_test()
+        );
         for (i, item) in t.items.iter().enumerate() {
             let Item::User { text, .. } = item else { continue };
             let Some(w) = words.iter().find(|w| text.contains(w.as_str())) else { continue };
             let told = t.items[i..].iter().any(|i| matches!(i, Item::Notice { .. }));
-            assert!(asked.contains(w.as_str()) || waits.contains(w.as_str()) || told, "seed {seed}: {w} never went and nobody said so, after {did:#?}\n{:#?}", t.items);
+            assert!(
+                asked.contains(w.as_str()) || waits.contains(w.as_str()) || told,
+                "seed {seed}: {w} never went and nobody said so, after {did:#?}\n{:#?}",
+                t.items
+            );
         }
     }
     s.shutdown();

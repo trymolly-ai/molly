@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Stdio;
 
 use crate::state::Molly;
-use crate::thread::{ControlKind, Item, Thread, TITLE_CHARS, start_of, title_from_prompt};
+use crate::thread::{ControlKind, Item, TITLE_CHARS, Thread, start_of, title_from_prompt};
 
 /// What the model reads: the first message and the start of the first reply.
 pub fn prompt(t: &Thread) -> Option<String> {
@@ -153,8 +153,9 @@ impl Molly {
         };
         self.spawn_job(move || {
             let answer = match asker {
-                Some((titler, bin)) => ask(titler.provider, &bin, titler.model.as_deref(), &prompt)
-                    .and_then(|a| clean(&a).ok_or_else(|| format!("{} gave no title", crate::agent::provider_name(titler.provider)))),
+                Some((titler, bin)) => ask(titler.provider, &bin, titler.model.as_deref(), &prompt).and_then(|a| {
+                    clean(&a).ok_or_else(|| format!("{} gave no title", crate::agent::provider_name(titler.provider)))
+                }),
                 None => fallback.ok_or_else(|| "No coding agent is set up".to_owned()),
             };
             Box::new(move |s: &mut Molly| {
@@ -185,7 +186,10 @@ mod tests {
     fn a_long_message_names_its_chat_in_whole_words() {
         let asked = "Make the sidebar remember which folders were open, and put new chats at the top";
         assert_eq!(title_from_prompt(asked), "Make the sidebar remember which folders were open, and put");
-        assert_eq!(title_from_prompt("Look at the export button in Safari, where a press does nothing"), "Look at the export button in Safari, where a press does");
+        assert_eq!(
+            title_from_prompt("Look at the export button in Safari, where a press does nothing"),
+            "Look at the export button in Safari, where a press does"
+        );
         let word = "a".repeat(80);
         assert_eq!(title_from_prompt(&word), word[..TITLE_CHARS]);
         assert_eq!(clean(asked).as_deref(), Some("Make the sidebar remember which folders were open, and put"));
@@ -216,7 +220,12 @@ mod tests {
     fn without_claude_the_first_line_names_the_chat() {
         let mut s = hermetic();
         let mut t = Thread::new(1, "x".into(), None);
-        t.push(Item::User { text: "Make the sidebar remember its width\nand more".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.push(Item::User {
+            text: "Make the sidebar remember its width\nand more".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         s.threads.push(t);
         s.regenerate_title(1);
         assert_eq!(s.threads[0].title, "Make the sidebar remember its width");
@@ -228,7 +237,12 @@ mod tests {
     fn a_generated_title_does_not_overwrite_a_manual_rename() {
         let mut s = hermetic();
         let mut t = Thread::new(1, "Original title".into(), None);
-        t.push(Item::User { text: "Generated title".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.push(Item::User {
+            text: "Generated title".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         s.threads.push(t);
         s.defer_jobs();
         s.regenerate_title(1);
@@ -263,7 +277,12 @@ mod tests {
         });
         assert_eq!(s.titler(&s.threads[0]), Some(Titler { provider: "antigravity", model: Some("live-model".into()) }));
         // A model picked for titles in Settings replaces the chat's.
-        s.models.push(ModelOption { id: "cheap".into(), name: "Cheap".into(), provider: "codex", ..Default::default() });
+        s.models.push(ModelOption {
+            id: "cheap".into(),
+            name: "Cheap".into(),
+            provider: "codex",
+            ..Default::default()
+        });
         s.title_model = Some("cheap".into());
         assert_eq!(s.titler(&s.threads[0]), Some(Titler { provider: "codex", model: Some("cheap".into()) }));
     }

@@ -27,21 +27,28 @@ pub(super) enum Step {
 
 /// Holds the folder as it was, from before the first file is written until the last one is. The
 /// folder's checkpoints are under `prefix`, so this is beside them.
-pub(super) fn mark(prefix: &str) -> String { format!("{prefix}-restoring") }
+pub(super) fn mark(prefix: &str) -> String {
+    format!("{prefix}-restoring")
+}
 
 /// Goes on from where it was cut off: files still as they were get their turn. One that's
 /// neither as it was nor half written has been changed by someone since, and stays. `None`
 /// when it hadn't begun.
 fn go_on(work: &Underway, prefix: &str) -> Result<Option<Restored>, String> {
     let (dir, mark) = (work.dir.as_str(), mark(prefix));
-    let Ok(before) = git(dir, &["rev-parse", "-q", "--verify", &format!("{mark}^{{commit}}")]).map(|c| c.trim().to_owned()) else { return Ok(None) };
+    let Ok(before) =
+        git(dir, &["rev-parse", "-q", "--verify", &format!("{mark}^{{commit}}")]).map(|c| c.trim().to_owned())
+    else {
+        return Ok(None);
+    };
     exists(dir, &work.to)?;
     let (mut wanted, nested) = compare(dir, &before, &work.to)?;
     let about: HashSet<&String> = work.paths.iter().collect();
     wanted.retain(|(_, p)| about.is_empty() || about.contains(p));
     let every: Vec<String> = wanted.iter().map(|(_, p)| p.clone()).collect();
     let now = write_tree(dir, &every, &Allow::default())?;
-    let paths_of = |to: &str| changed(dir, &now, to).map(|c| c.into_iter().map(|(_, p)| p).collect::<HashSet<String>>());
+    let paths_of =
+        |to: &str| changed(dir, &now, to).map(|c| c.into_iter().map(|(_, p)| p).collect::<HashSet<String>>());
     let (moved, short) = (paths_of(&before)?, paths_of(&work.to)?);
     let top = toplevel(dir)?;
     // Undo is for what is or was put back, not for what someone wrote since.
@@ -59,7 +66,11 @@ fn half_written(top: &Path, commit: &str, path: &str) -> bool {
         Ok(here) => here,
         Err(e) => return e.kind() == io::ErrorKind::NotFound,
     };
-    let whole = crate::git_process::run(crate::agent::git_command().arg("-C").arg(top).args(["cat-file", "--filters", &format!("{commit}:{path}")]));
+    let whole = crate::git_process::run(crate::agent::git_command().arg("-C").arg(top).args([
+        "cat-file",
+        "--filters",
+        &format!("{commit}:{path}"),
+    ]));
     whole.is_ok_and(|out| out.status.success() && out.stdout.starts_with(&here))
 }
 
@@ -74,10 +85,14 @@ impl Molly {
     /// Finishes what the last run of Molly was closed under.
     pub(crate) fn finish_restore(&mut self) {
         // Another Molly has these chats open, and may be at it right now.
-        if self.store.as_ref().is_some_and(crate::store::Store::write_protected) { return; }
+        if self.store.as_ref().is_some_and(crate::store::Store::write_protected) {
+            return;
+        }
         let Some(work) = self.checkpoints.underway.clone() else { return };
         // On a drive that isn't there, it waits for a launch that finds it.
-        if !Path::new(&work.dir).is_dir() { return; }
+        if !Path::new(&work.dir).is_dir() {
+            return;
+        }
         self.checkpoints.restoring = Some(work.dir.clone());
         let prefix = self.ref_prefix(work.thread);
         self.spawn_job(move || {
@@ -87,8 +102,12 @@ impl Molly {
                 match (done, work.step) {
                     (Ok(None), _) => {}
                     (Ok(Some(r)), Step::Restore(prompt)) => s.restored(work.thread, work.dir, &prompt, r),
-                    (Ok(Some(Restored { error: None, .. })), Step::Undo(notice)) => s.restore_undone(work.thread, notice),
-                    (Ok(Some(Restored { error: Some(e), .. })) | Err(e), Step::Undo(_)) => s.notify(format!("Couldn't undo the restore. {e}")),
+                    (Ok(Some(Restored { error: None, .. })), Step::Undo(notice)) => {
+                        s.restore_undone(work.thread, notice)
+                    }
+                    (Ok(Some(Restored { error: Some(e), .. })) | Err(e), Step::Undo(_)) => {
+                        s.notify(format!("Couldn't undo the restore. {e}"))
+                    }
                     (Err(e), Step::Restore(_)) => s.notify(format!("Couldn't restore the files. {e}")),
                 }
                 // Last, so an Undo it offers ends with the first message that waited.
@@ -108,9 +127,13 @@ mod tests {
     /// Six files as the agent left them, and the checkpoint from before it.
     fn changed_repo(name: &str) -> (Repo, String) {
         let r = Repo::new(name);
-        for file in ["back", "half", "none", "next", "mine"] { r.write(file, &format!("{file} before\n")); }
+        for file in ["back", "half", "none", "next", "mine"] {
+            r.write(file, &format!("{file} before\n"));
+        }
         let target = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
-        for file in ["back", "half", "none", "next", "mine"] { r.write(file, &format!("{file} after\n")); }
+        for file in ["back", "half", "none", "next", "mine"] {
+            r.write(file, &format!("{file} after\n"));
+        }
         r.write("added", "added after\n");
         (r, target)
     }
@@ -129,20 +152,26 @@ mod tests {
     }
 
     fn whole(r: &Repo) {
-        for file in ["back", "half", "none", "next"] { assert_eq!(r.read(file), Some(format!("{file} before\n"))); }
+        for file in ["back", "half", "none", "next"] {
+            assert_eq!(r.read(file), Some(format!("{file} before\n")));
+        }
         assert_eq!((r.read("added"), r.read("mine").as_deref()), (None, Some("written since\n")));
     }
 
     #[test]
     fn a_restore_cut_off_halfway_goes_on_and_can_still_be_undone() {
         let (r, target) = changed_repo("cut-off");
-        let work = Underway { thread: 7, dir: r.d().into(), to: target, paths: Vec::new(), step: Step::Restore("x".into()) };
+        let work =
+            Underway { thread: 7, dir: r.d().into(), to: target, paths: Vec::new(), step: Step::Restore("x".into()) };
         assert!(go_on(&work, PREFIX).unwrap().is_none(), "it hadn't begun");
         cut_off(&r, PREFIX);
         let done = go_on(&work, PREFIX).unwrap().unwrap();
         whole(&r);
         undo(r.d(), PREFIX, &done.before, &done.expect, &done.paths).unwrap();
-        assert_eq!((r.read("half").as_deref(), r.read("added").as_deref(), r.read("mine").as_deref()), (Some("half after\n"), Some("added after\n"), Some("written since\n")));
+        assert_eq!(
+            (r.read("half").as_deref(), r.read("added").as_deref(), r.read("mine").as_deref()),
+            (Some("half after\n"), Some("added after\n"), Some("written since\n"))
+        );
         assert!(r.run(&["for-each-ref", &mark(PREFIX)]).is_empty(), "nothing is under way after an Undo");
     }
 
@@ -161,7 +190,13 @@ mod tests {
         let mut s = open();
         s.projects.push(crate::state::Project { id: 1, name: "fixture".into(), path: r.d().to_owned() });
         s.threads.push(Thread::new(7, "Chat".into(), Some(1)));
-        let work = Underway { thread: 7, dir: r.d().into(), to: target, paths: Vec::new(), step: Step::Restore("Tidy up".into()) };
+        let work = Underway {
+            thread: 7,
+            dir: r.d().into(),
+            to: target,
+            paths: Vec::new(),
+            step: Step::Restore("Tidy up".into()),
+        };
         assert!(s.restore_begins(work).recv().unwrap(), "saved before a file changes");
         cut_off(&r, &s.ref_prefix(7));
         // Closed without a word.
@@ -170,7 +205,11 @@ mod tests {
         let mut s = open();
         s.finish_restore();
         whole(&r);
-        assert!(matches!(s.threads[0].items.last(), Some(Item::Notice { text, .. }) if text == "Files restored to before “Tidy up”."), "{:?}", s.threads[0].items);
+        assert!(
+            matches!(s.threads[0].items.last(), Some(Item::Notice { text, .. }) if text == "Files restored to before “Tidy up”."),
+            "{:?}",
+            s.threads[0].items
+        );
         assert!(s.checkpoints.undo.is_some() && s.checkpoints.restoring.is_none() && s.checkpoints.underway.is_none());
         s.persist_now();
         s.store.as_ref().unwrap().flush();

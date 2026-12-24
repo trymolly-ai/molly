@@ -14,12 +14,12 @@ use rune_kit::Kit;
 use super::{Look, PAD, first_line, title_of};
 use crate::board::model::{Board, Kind};
 use crate::file_kinds::{FileKind, Stamp};
+use crate::icons;
 use crate::pages::attachments;
 use crate::state::Molly;
 use crate::streamer::{self, one_line};
 use crate::theme::{self, MollyColors};
 use crate::thread::Attachment;
-use crate::icons;
 
 /// Seconds between looks, while a board with files on it can be seen.
 const EVERY: f64 = 2.5;
@@ -31,7 +31,11 @@ const DECODE: [f32; 3] = [160.0, 480.0, 1_440.0];
 const TALL: f32 = 96.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum There { File, Folder, Missing }
+enum There {
+    File,
+    Folder,
+    Missing,
+}
 
 struct Seen {
     what: There,
@@ -53,10 +57,14 @@ pub(crate) struct Disk {
 }
 
 impl Disk {
-    fn is(&self, path: &str, what: There) -> bool { self.seen.get(path).is_some_and(|seen| seen.what == what) }
+    fn is(&self, path: &str, what: There) -> bool {
+        self.seen.get(path).is_some_and(|seen| seen.what == what)
+    }
 
     /// Whether the last look found nothing at `path`.
-    pub fn missing(&self, path: &str) -> bool { self.is(path, There::Missing) }
+    pub fn missing(&self, path: &str) -> bool {
+        self.is(path, There::Missing)
+    }
 
     /// Takes in what a look found. True when that changes what's drawn.
     fn land(&mut self, found: Found) -> bool {
@@ -80,11 +88,14 @@ impl Disk {
 }
 
 fn look(paths: Vec<String>) -> Found {
-    paths.into_iter().map(|path| match std::fs::metadata(&path) {
-        Ok(m) if m.is_dir() => (path, There::Folder, None),
-        Ok(m) => (path, There::File, Some((m.modified().ok(), m.len()))),
-        Err(_) => (path, There::Missing, None),
-    }).collect()
+    paths
+        .into_iter()
+        .map(|path| match std::fs::metadata(&path) {
+            Ok(m) if m.is_dir() => (path, There::Folder, None),
+            Ok(m) => (path, There::File, Some((m.modified().ok(), m.len()))),
+            Err(_) => (path, There::Missing, None),
+        })
+        .collect()
 }
 
 fn paths(board: &Board) -> impl Iterator<Item = &str> {
@@ -113,7 +124,8 @@ impl Molly {
         }
         let board = if self.board_showing() && tx.window_visible() { self.board(self.board_key()) } else { None };
         let disk = &self.board_files;
-        let Some(new) = board.and_then(|b| paths(b).map(|path| !disk.seen.contains_key(path)).reduce(|a, b| a | b)) else {
+        let Some(new) = board.and_then(|b| paths(b).map(|path| !disk.seen.contains_key(path)).reduce(|a, b| a | b))
+        else {
             self.board_files.last = None;
             tx.cancel_wake(WAKE);
             return changed;
@@ -130,13 +142,21 @@ impl Molly {
     }
 
     fn look_for(&mut self, paths: Vec<String>) -> bool {
-        if cfg!(test) || rune::is_headless() { return self.board_files.land(look(paths)); }
+        if cfg!(test) || rune::is_headless() {
+            return self.board_files.land(look(paths));
+        }
         let (found, looking) = channel();
         let (_, waker) = self.jobs.sender();
         let started = std::thread::Builder::new().name("molly-board-files".into()).spawn(move || {
-            if found.send(look(paths)).is_ok() && let Some(wake) = waker { wake(); }
+            if found.send(look(paths)).is_ok()
+                && let Some(wake) = waker
+            {
+                wake();
+            }
         });
-        if started.is_ok() { self.board_files.looking = Some(looking); }
+        if started.is_ok() {
+            self.board_files.looking = Some(looking);
+        }
         false
     }
 }
@@ -174,9 +194,13 @@ pub(super) fn picture(s: &Molly, path: &str, side: f32) -> rune::Image {
     let mut drawn = s.board_files.drawn.borrow_mut();
     if image.is_ready() {
         drawn.insert(path.to_owned(), (size, version));
-    } else if image.error().is_none() && let Some(&(size, version)) = drawn.get(path) {
+    } else if image.error().is_none()
+        && let Some(&(size, version)) = drawn.get(path)
+    {
         let before = s.picture_version(path, size, version);
-        if before.is_ready() { return before; }
+        if before.is_ready() {
+            return before;
+        }
         drawn.remove(path);
     }
     image
@@ -195,23 +219,45 @@ pub(super) fn card(s: &Molly, path: &str, [w, h]: [f32; 2], look: Look, far: boo
     let own = name(path);
     let body = |e: El| e.size(w, h).help(streamer::plain(&said(s, path)));
     let drawn = !missing && !is_folder && matches!(FileKind::of(own), FileKind::Raster | FileKind::Svg);
-    if let Some(image) = drawn.then(|| picture(s, path, w.max(h) * look.scale)).filter(|image| image.error().is_none()) {
+    if let Some(image) = drawn.then(|| picture(s, path, w.max(h) * look.scale)).filter(|image| image.error().is_none())
+    {
         if !image.is_ready() {
-            return body(row()).center().child(icon(&icons::IMAGE, theme::ICON_TOOL).color(mc.text_muted).a11y_hidden());
+            return body(row())
+                .center()
+                .child(icon(&icons::IMAGE, theme::ICON_TOOL).color(mc.text_muted).a11y_hidden());
         }
         return body(row()).fill(mc.picture_mat).pixels_fit(image.pixels(), SurfaceFit::Fill);
     }
-    if far { return body(first_line(&title_of(own), [w, h], look, k, mc)); }
+    if far {
+        return body(first_line(&title_of(own), [w, h], look, k, mc));
+    }
     let drawing = |glyph| row().size(26.0, 26.0).ml(-2.0).center().child(icon(glyph, 20.0).color(mc.text_muted));
-    let glyph = if missing { drawing(&icons::ALERT) } else if is_folder { drawing(&icons::FOLDER) } else { attachments::file_page(own) };
-    let state = if missing { Some("Missing") } else if is_folder { Some("Folder") } else { None };
+    let glyph = if missing {
+        drawing(&icons::ALERT)
+    } else if is_folder {
+        drawing(&icons::FOLDER)
+    } else {
+        attachments::file_page(own)
+    };
+    let state = if missing {
+        Some("Missing")
+    } else if is_folder {
+        Some("Folder")
+    } else {
+        None
+    };
     let about = [state.map(str::to_owned), folder(path)].into_iter().flatten().collect::<Vec<_>>().join(" · ");
     let body = body(row()).px(PAD).gap(1.25 * theme::GUTTER);
     let body = if h > TALL { body.items_start().pt(PAD) } else { body.center_y() };
-    body.child(glyph.shrink_by(0.0).a11y_hidden())
-        .child(col().grow(1.0).min_w(0.0)
-            .child(one_line(own.to_owned()).font(k.ty.ui).color(if missing { mc.text_muted } else { mc.text }).min_w(0.0))
-            .children((!about.is_empty()).then(|| one_line(about).font(k.ty.small).color(mc.text_muted).min_w(0.0))))
+    body.child(glyph.shrink_by(0.0).a11y_hidden()).child(
+        col()
+            .grow(1.0)
+            .min_w(0.0)
+            .child(
+                one_line(own.to_owned()).font(k.ty.ui).color(if missing { mc.text_muted } else { mc.text }).min_w(0.0),
+            )
+            .children((!about.is_empty()).then(|| one_line(about).font(k.ty.small).color(mc.text_muted).min_w(0.0))),
+    )
 }
 
 /// A file that came with a note, under its words.

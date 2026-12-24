@@ -15,7 +15,11 @@ const NO_COPY: &str = "Couldn’t open this chat’s copy.";
 /// Whether a notice says that something went wrong or was stopped. A usage limit is on the chat box.
 pub fn is(item: &Item) -> bool {
     let Item::Notice { text, error, action } = item else { return false };
-    let ended = || text == "Stopped" || text == crate::thread::NOT_SENT_YET || says(text, &["Molly closed before", "when Molly closed.", "when Molly quit.", "Not sent because"]);
+    let ended = || {
+        text == "Stopped"
+            || text == crate::thread::NOT_SENT_YET
+            || says(text, &["Molly closed before", "when Molly closed.", "when Molly quit.", "Not sent because"])
+    };
     !crate::limits::is_notice(item) && (*error || action.is_some() || ended())
 }
 
@@ -27,46 +31,98 @@ pub fn line(item: &Item) -> &str {
     said.strip_suffix('.').filter(|one| !one.contains(". ")).unwrap_or(said)
 }
 
-fn says(said: &str, any: &[&str]) -> bool { any.iter().any(|s| said.contains(s)) }
+fn says(said: &str, any: &[&str]) -> bool {
+    any.iter().any(|s| said.contains(s))
+}
 
 /// Whether an agent says it can't reach its service, in the code of the failed call or the words of
 /// the library that made it. One that names this computer (a model or a proxy that runs here) has
 /// nothing to do with the internet.
 fn unreachable(said: &str) -> bool {
-    says(said, &[
-        "econnrefused", "econnreset", "enotfound", "etimedout", "eai_again", "enetunreach", "ehostunreach", "und_err_connect",
-        "fetch failed", "connection reset", "unable to connect", "cannot connect to api", "connection error", "error sending request",
-        "could not resolve host", "dns error", "network is unreachable",
-    ]) && !says(said, &["localhost", "127.0.0.1", "[::1]", "0.0.0.0"])
+    says(
+        said,
+        &[
+            "econnrefused",
+            "econnreset",
+            "enotfound",
+            "etimedout",
+            "eai_again",
+            "enetunreach",
+            "ehostunreach",
+            "und_err_connect",
+            "fetch failed",
+            "connection reset",
+            "unable to connect",
+            "cannot connect to api",
+            "connection error",
+            "error sending request",
+            "could not resolve host",
+            "dns error",
+            "network is unreachable",
+        ],
+    ) && !says(said, &["localhost", "127.0.0.1", "[::1]", "0.0.0.0"])
 }
 
 /// Whether a failure's words say that the agent couldn't reach its service.
-pub fn is_offline(text: &str) -> bool { unreachable(&text.to_lowercase()) }
+pub fn is_offline(text: &str) -> bool {
+    unreachable(&text.to_lowercase())
+}
 
-fn busy(said: &str) -> bool { says(said, &["overloaded", "at capacity", "high demand", "too many requests", "rate limit", "error: 429", "error: 503", "error: 529"]) }
+fn busy(said: &str) -> bool {
+    says(
+        said,
+        &[
+            "overloaded",
+            "at capacity",
+            "high demand",
+            "too many requests",
+            "rate limit",
+            "error: 429",
+            "error: 503",
+            "error: 529",
+        ],
+    )
+}
 
-fn broke(said: &str) -> bool { says(said, &["internal server error", "bad gateway", "gateway timeout", "error: 500", "error: 502", "error: 504"]) }
+fn broke(said: &str) -> bool {
+    says(said, &["internal server error", "bad gateway", "gateway timeout", "error: 500", "error: 502", "error: 504"])
+}
 
 /// Whether an agent says it can't work because nobody is signed in to it. A key set outside it is
 /// not something signing in mends.
 pub fn signed_out(said: &str) -> bool {
     let said = said.to_lowercase();
-    says(&said, &["not logged in", "run /login", "please sign in again", "log out and sign in again", "missing bearer"]) && !says(&said, &["unset "])
+    says(&said, &["not logged in", "run /login", "please sign in again", "log out and sign in again", "missing bearer"])
+        && !says(&said, &["unset "])
 }
 
 /// What the notice of a failure says to people: Molly's words, or the part of the agent's that
 /// says something.
 pub fn plainly(text: &str, error: bool, action: Option<NoticeAction>) -> &str {
-    if action == Some(NoticeAction::WorktreeFailed) { return NO_COPY; }
+    if action == Some(NoticeAction::WorktreeFailed) {
+        return NO_COPY;
+    }
     // The button goes on from there. What to look at before sending the message again is said beside that.
-    if text.starts_with(CLOSED) { return CLOSED; }
-    if !error || !matches!(action, None | Some(NoticeAction::SendAgain)) || crate::limits::says_limit(text) { return text; }
+    if text.starts_with(CLOSED) {
+        return CLOSED;
+    }
+    if !error || !matches!(action, None | Some(NoticeAction::SendAgain)) || crate::limits::says_limit(text) {
+        return text;
+    }
     let said = text.to_lowercase();
-    if unreachable(&said) { return OFFLINE; }
-    if busy(&said) { return BUSY; }
-    if broke(&said) { return BROKE; }
+    if unreachable(&said) {
+        return OFFLINE;
+    }
+    if busy(&said) {
+        return BUSY;
+    }
+    if broke(&said) {
+        return BROKE;
+    }
     const STOPPED: &str = " stopped unexpectedly.";
-    if let Some(at) = text.find(STOPPED) { return &text[..at + STOPPED.len()]; }
+    if let Some(at) = text.find(STOPPED) {
+        return &text[..at + STOPPED.len()];
+    }
     message(text).unwrap_or(text).trim().lines().next().unwrap_or(text)
 }
 
@@ -82,8 +138,12 @@ fn message(text: &str) -> Option<&str> {
 /// stands as it is.
 pub fn trying(name: &str, line: String) -> String {
     let said = line.to_lowercase();
-    if unreachable(&said) || says(&said, &["connection failed", "stream disconnected"]) { return WAITING.into(); }
-    if !says(&said, &["retrying", "will retry", "retry attempt", "reconnecting"]) { return line; }
+    if unreachable(&said) || says(&said, &["connection failed", "stream disconnected"]) {
+        return WAITING.into();
+    }
+    if !says(&said, &["retrying", "will retry", "retry attempt", "reconnecting"]) {
+        return line;
+    }
     if busy(&said) { format!("{name} is busy. Trying again") } else { format!("{name} had a problem. Trying again") }
 }
 
@@ -104,12 +164,17 @@ pub fn retry(t: &Thread) -> Option<&str> {
 /// there, rather than hear the same request twice.
 pub fn cut_short(t: &Thread, at: usize) -> bool {
     matches!(t.items.get(at), Some(Item::Notice { action: Some(NoticeAction::SendAgain), .. }))
-        && t.items[..at].iter().rev().take_while(|i| !matches!(i, Item::User { .. }))
+        && t.items[..at]
+            .iter()
+            .rev()
+            .take_while(|i| !matches!(i, Item::User { .. }))
             .any(|i| matches!(i, Item::Assistant { .. } | Item::Tool { .. }))
 }
 
 /// Whether the chat's latest turn waits, cut short, for someone to carry it on.
-pub fn waits(t: &Thread) -> bool { t.reconnect.is_none() && t.items.len().checked_sub(1).is_some_and(|last| cut_short(t, last)) }
+pub fn waits(t: &Thread) -> bool {
+    t.reconnect.is_none() && t.items.len().checked_sub(1).is_some_and(|last| cut_short(t, last))
+}
 
 #[cfg(test)]
 mod tests {
@@ -131,7 +196,10 @@ mod tests {
             let mut t = Thread::new(1, "Tea".into(), None);
             t.push(Item::Notice { text: said.into(), error: true, action: AGAIN });
             assert_eq!(t.activity_detail(false), OFFLINE);
-            assert!(matches!(&t.items[0], Item::Notice { text, .. } if text == said), "the chat keeps the agent's own words");
+            assert!(
+                matches!(&t.items[0], Item::Notice { text, .. } if text == said),
+                "the chat keeps the agent's own words"
+            );
         }
         for said in ["connect ECONNREFUSED 127.0.0.1:11434", "Unable to connect to http://localhost:1234/v1"] {
             assert_eq!(plainly(said, true, AGAIN), said, "not about the internet");
@@ -144,9 +212,15 @@ mod tests {
         for (said, plain) in [
             (r#"API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#, BUSY),
             ("API Error: 500 Internal server error", BROKE),
-            (r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"The prompt is too long."}}"#, "The prompt is too long."),
+            (
+                r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"The prompt is too long."}}"#,
+                "The prompt is too long.",
+            ),
             (r#"API Error: 400 {"message":"He said \"no\""}"#, r#"API Error: 400 {"message":"He said \"no\""}"#),
-            ("Claude Code stopped unexpectedly. thread 'main' panicked (exit 101)", "Claude Code stopped unexpectedly."),
+            (
+                "Claude Code stopped unexpectedly. thread 'main' panicked (exit 101)",
+                "Claude Code stopped unexpectedly.",
+            ),
             ("The model said no.\n  at run (cli.js:1)", "The model said no."),
             ("Something new", "Something new"),
             ("Usage limit reached. Resets at 5 PM.", "Usage limit reached. Resets at 5 PM."),
@@ -164,7 +238,10 @@ mod tests {
         ] {
             assert!(signed_out(said), "{said}");
         }
-        for said in ["Your organization has disabled API key authentication · Unset ANTHROPIC_API_KEY and run /login to sign in", "API Error: 500 Internal server error"] {
+        for said in [
+            "Your organization has disabled API key authentication · Unset ANTHROPIC_API_KEY and run /login to sign in",
+            "API Error: 500 Internal server error",
+        ] {
             assert!(!signed_out(said), "{said}");
         }
     }
@@ -174,7 +251,10 @@ mod tests {
         for (line, plain) in [
             ("Claude Code is retrying (attempt 2 of 10): the API is overloaded", "Codex is busy. Trying again"),
             ("Claude Code is retrying (attempt 2 of 10): the connection failed", "Waiting for a connection"),
-            ("Codex is retrying: Reconnecting... 2/5 (stream disconnected before completion)", "Waiting for a connection"),
+            (
+                "Codex is retrying: Reconnecting... 2/5 (stream disconnected before completion)",
+                "Waiting for a connection",
+            ),
             ("Pi is retrying · attempt 2", "Codex had a problem. Trying again"),
             ("Compacting conversation", "Compacting conversation"),
         ] {

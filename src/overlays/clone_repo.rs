@@ -3,8 +3,8 @@
 
 use std::rc::Rc;
 
-use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row};
 use crate::streamer::{self, one_line, text};
+use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row};
 use rune_kit::{Kit, Skeleton, Spinner, TextInput};
 
 use super::dialogs;
@@ -78,12 +78,7 @@ fn split_repo_name(label: &str, k: &Kit, mc: &theme::MollyColors, medium: bool) 
 fn build_progress_card(progress: &CloneProgress, k: &Kit, mc: &theme::MollyColors) -> El {
     let frac = progress.fraction.unwrap_or(0.04).clamp(0.03, 1.0);
     let track_w = PROGRESS_W - 32.0;
-    let fill = el()
-        .key("clone-bar-fill")
-        .w(frac * track_w)
-        .h(BAR_H)
-        .radius(BAR_H / 2.0)
-        .fill(mc.primary_key);
+    let fill = el().key("clone-bar-fill").w(frac * track_w).h(BAR_H).radius(BAR_H / 2.0).fill(mc.primary_key);
 
     let indicator = if let Some(f) = progress.fraction {
         text(format!("{}%", (f * 100.0).round() as u32))
@@ -123,14 +118,7 @@ fn build_progress_card(progress: &CloneProgress, k: &Kit, mc: &theme::MollyColor
         .gap(theme::GUTTER)
         .center_y()
         .role("status")
-        .child(
-            one_line(progress.phase.clone())
-                .font(k.ty.small)
-                .color(mc.text_muted)
-                
-                .grow(1.0)
-                .min_w(0.0),
-        );
+        .child(one_line(progress.phase.clone()).font(k.ty.small).color(mc.text_muted).grow(1.0).min_w(0.0));
     if !progress.detail.is_empty() {
         status_row = status_row.child(
             text(progress.detail.clone())
@@ -231,18 +219,14 @@ fn build_picker_card(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
         .on_submit(|s: &mut Molly, _| s.submit_clone_github());
 
     if !state.query.text.is_empty() {
-        search_builder = search_builder.trailing(crate::shell::clear_field(
-            INPUT_KEY,
-            "Clear repository search",
-            k,
-            |s, tx| {
+        search_builder =
+            search_builder.trailing(crate::shell::clear_field(INPUT_KEY, "Clear repository search", k, |s, tx| {
                 s.clone_repo.query.clear();
                 s.clone_repo.sel = 0;
                 s.clone_repo.error = None;
                 s.clone_repo.existing_path = None;
                 tx.scroll_to_instant(LIST_KEY, 0.0, 0.0);
-            },
-        ));
+            }));
     }
 
     let search = search_builder
@@ -285,17 +269,9 @@ fn build_picker_card(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
         .children(s.clone_repo.query.text.is_empty().then(|| crate::shortcuts::keycaps(&["Esc"], k, mc)));
 
     let list_inner = if !choices.is_empty() {
-        let rows: Vec<El> = choices
-            .iter()
-            .enumerate()
-            .map(|(i, choice)| choice_row(choice, i, i == sel, k, mc))
-            .collect();
-        col()
-            .w_full()
-            .padding(4.0)
-            .role("listbox")
-            .label("GitHub repositories")
-            .children(rows)
+        let rows: Vec<El> =
+            choices.iter().enumerate().map(|(i, choice)| choice_row(choice, i, i == sel, k, mc)).collect();
+        col().w_full().padding(4.0).role("listbox").label("GitHub repositories").children(rows)
     } else if matches!(state.repos, RepoListState::Idle | RepoListState::Loading) {
         skeleton_rows(k, mc)
     } else {
@@ -352,10 +328,8 @@ fn build_picker_card(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
         .hover(mc.hover)
         .press(mc.press)
         .on_press_tx(move |_: &mut Molly, tx| {
-            let options = rune::FileDialogOptions {
-                title: "Choose folder for cloned repositories".into(),
-                ..Default::default()
-            };
+            let options =
+                rune::FileDialogOptions { title: "Choose folder for cloned repositories".into(), ..Default::default() };
             tx.open_folder(options, |s: &mut Molly, picked, _| {
                 if s.overlay != Some(Overlay::CloneRepo) {
                     return;
@@ -389,9 +363,7 @@ fn build_picker_card(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
     let clone_btn = if target_now.is_some() {
         dialogs::primary_btn("clone-repo-submit", "Clone", false, k, mc, |s| s.submit_clone_github())
     } else {
-        dialogs::primary_shell("clone-repo-submit", "Clone".to_owned(), false, k, mc)
-            .opacity(0.45)
-            .disabled(true)
+        dialogs::primary_shell("clone-repo-submit", "Clone".to_owned(), false, k, mc).opacity(0.45).disabled(true)
     };
 
     let footer = row()
@@ -432,23 +404,11 @@ fn build_picker_card(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
             .gap(8.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], mc.card_edge)
-            .child(
-                text(err.clone())
-                    .role("alert")
-                    .font(k.ty.small)
-                    .color(mc.danger_text)
-                    .wrap()
-                    .grow(1.0)
-                    .min_w(0.0),
-            );
+            .child(text(err.clone()).role("alert").font(k.ty.small).color(mc.danger_text).wrap().grow(1.0).min_w(0.0));
         if state.existing_path.is_some() {
-            alert = alert.child(dialogs::quiet_labeled(
-                "clone-repo-open-existing",
-                "Open folder",
-                k,
-                mc,
-                |s| s.open_existing_clone_folder(),
-            ));
+            alert = alert.child(dialogs::quiet_labeled("clone-repo-open-existing", "Open folder", k, mc, |s| {
+                s.open_existing_clone_folder()
+            }));
         }
         dialog = dialog.child(alert);
     }
@@ -459,14 +419,8 @@ fn build_picker_card(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
 fn skeleton_rows(k: &Kit, mc: &theme::MollyColors) -> El {
     // Match real row geometry (14pt icon slot + varied owner/repo bar widths, tapered opacity)
     // so the list lands with zero layout shift.
-    const SPEC: &[(f32, f32)] = &[
-        (152.0, 1.0),
-        (124.0, 0.90),
-        (176.0, 0.78),
-        (138.0, 0.64),
-        (162.0, 0.48),
-        (118.0, 0.34),
-    ];
+    const SPEC: &[(f32, f32)] =
+        &[(152.0, 1.0), (124.0, 0.90), (176.0, 0.78), (138.0, 0.64), (162.0, 0.48), (118.0, 0.34)];
     let rows: Vec<El> = SPEC
         .iter()
         .enumerate()
@@ -494,13 +448,7 @@ fn skeleton_rows(k: &Kit, mc: &theme::MollyColors) -> El {
         .children(rows)
 }
 
-fn choice_row(
-    choice: &CloneChoice,
-    index: usize,
-    highlighted: bool,
-    k: &Kit,
-    mc: &theme::MollyColors,
-) -> El {
+fn choice_row(choice: &CloneChoice, index: usize, highlighted: bool, k: &Kit, mc: &theme::MollyColors) -> El {
     let c = &k.c;
     let key = choice.key();
     let target = choice.target();

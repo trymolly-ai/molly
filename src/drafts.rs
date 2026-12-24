@@ -36,7 +36,10 @@ pub struct Draft {
 
 impl Draft {
     pub(crate) fn is_empty(&self) -> bool {
-        self.text.trim().is_empty() && self.attachments.is_empty() && self.context.is_empty() && self.preparing.is_empty()
+        self.text.trim().is_empty()
+            && self.attachments.is_empty()
+            && self.context.is_empty()
+            && self.preparing.is_empty()
     }
 
     pub(crate) fn image_paths(&self) -> impl Iterator<Item = String> + '_ {
@@ -52,10 +55,14 @@ impl Draft {
             self.text.push_str(&other.text);
         }
         for a in other.attachments {
-            if !self.attachments.contains(&a) { self.attachments.push(a); }
+            if !self.attachments.contains(&a) {
+                self.attachments.push(a);
+            }
         }
         for c in other.context {
-            if !self.context.contains(&c) { self.context.push(c); }
+            if !self.context.contains(&c) {
+                self.context.push(c);
+            }
         }
     }
 }
@@ -69,11 +76,17 @@ pub struct Shelf {
 }
 
 impl Shelf {
-    pub(crate) fn drafts(&self) -> impl Iterator<Item = &Draft> { self.before.iter().chain(&self.after) }
+    pub(crate) fn drafts(&self) -> impl Iterator<Item = &Draft> {
+        self.before.iter().chain(&self.after)
+    }
 
-    fn drafts_mut(&mut self) -> impl Iterator<Item = &mut Draft> { self.before.iter_mut().chain(&mut self.after) }
+    fn drafts_mut(&mut self) -> impl Iterator<Item = &mut Draft> {
+        self.before.iter_mut().chain(&mut self.after)
+    }
 
-    fn is_empty(&self) -> bool { self.before.is_empty() && self.after.is_empty() }
+    fn is_empty(&self) -> bool {
+        self.before.is_empty() && self.after.is_empty()
+    }
 
     fn keep_written(&mut self) {
         self.before.retain(|d| !d.is_empty());
@@ -124,7 +137,10 @@ pub struct Pictures {
 }
 
 fn image_paths<'a>(files: &'a [Attachment], context: &'a [ContextRef]) -> impl Iterator<Item = String> + 'a {
-    files.iter().map(|a| a.path.clone()).chain(context.iter().filter_map(|c| crate::browser_annotate::annotation_path(c).or_else(|| c.picture.clone())))
+    files
+        .iter()
+        .map(|a| a.path.clone())
+        .chain(context.iter().filter_map(|c| crate::browser_annotate::annotation_path(c).or_else(|| c.picture.clone())))
 }
 
 /// The pictures on a board, in its notes or by themselves.
@@ -132,7 +148,9 @@ pub(crate) fn board_image_paths(board: &crate::board::model::Board) -> impl Iter
     card_image_paths(&board.cards)
 }
 
-pub(crate) fn card_image_paths<'a>(cards: impl IntoIterator<Item = &'a crate::board::model::Card> + 'a) -> impl Iterator<Item = String> + 'a {
+pub(crate) fn card_image_paths<'a>(
+    cards: impl IntoIterator<Item = &'a crate::board::model::Card> + 'a,
+) -> impl Iterator<Item = String> + 'a {
     use crate::board::model::Kind;
     cards.into_iter().flat_map(|c| {
         let (files, context, own): (&[Attachment], &[ContextRef], _) = match &c.kind {
@@ -145,10 +163,14 @@ pub(crate) fn card_image_paths<'a>(cards: impl IntoIterator<Item = &'a crate::bo
 }
 
 pub(crate) fn thread_image_paths(thread: &Thread) -> impl Iterator<Item = String> + '_ {
-    thread.items.iter().filter_map(|item| match item {
-        Item::User { attachments, context, .. } => Some(image_paths(attachments, context)),
-        _ => None,
-    }).flatten()
+    thread
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::User { attachments, context, .. } => Some(image_paths(attachments, context)),
+            _ => None,
+        })
+        .flatten()
         .chain(thread.followups.iter().flat_map(Draft::image_paths))
         .chain(board_image_paths(&thread.board))
         .chain(thread.held.iter().chain(&thread.queued).flat_map(|prompt| image_paths(&prompt.files, &[])))
@@ -158,8 +180,13 @@ impl Molly {
     pub(crate) fn discard_unused_image(&self, path: &str) {
         if !(crate::agent::is_pasted(path) || crate::browser_annotate::is_annotation(path))
             || image_paths(&self.composer_files, &self.composer_context).any(|p| p == path)
-            || self.drafts.values().chain(self.shelves.values().flat_map(Shelf::drafts)).chain(self.undo_stack.iter().filter_map(Undo::draft))
-                .flat_map(Draft::image_paths).any(|p| p == path)
+            || self
+                .drafts
+                .values()
+                .chain(self.shelves.values().flat_map(Shelf::drafts))
+                .chain(self.undo_stack.iter().filter_map(Undo::draft))
+                .flat_map(Draft::image_paths)
+                .any(|p| p == path)
             || self.threads.iter().flat_map(thread_image_paths).any(|p| p == path)
             || self.board_has(path)
             || self.store.as_ref().is_some_and(crate::store::Store::has_hidden_history)
@@ -228,18 +255,26 @@ impl Molly {
             None => Some("New chat".to_owned()),
             Some(id) => self.threads.iter().find(|t| t.id == id).map(|t| t.title.clone()),
         };
-        let mut windows: Vec<_> = self.window_text.iter()
+        let mut windows: Vec<_> = self
+            .window_text
+            .iter()
             .filter_map(|(key, edit)| Some((key.strip_prefix("chat-")?.parse::<usize>().ok()?, edit.text.clone())))
             .collect();
         windows.sort();
         let boxes = self.saved_drafts();
-        let chats: BTreeSet<Option<usize>> = boxes.iter().map(|d| d.thread).chain(self.shelves.keys().copied()).collect();
+        let chats: BTreeSet<Option<usize>> =
+            boxes.iter().map(|d| d.thread).chain(self.shelves.keys().copied()).collect();
         let shelf = |chat| self.shelves.get(chat);
-        chats.iter().flat_map(|chat| {
-            shelf(chat).into_iter().flat_map(|s| &s.before)
-                .chain(boxes.iter().filter(move |d| d.thread == *chat))
-                .chain(shelf(chat).into_iter().flat_map(|s| &s.after))
-        }).map(|d| (d.thread, d.text.clone()))
+        chats
+            .iter()
+            .flat_map(|chat| {
+                shelf(chat)
+                    .into_iter()
+                    .flat_map(|s| &s.before)
+                    .chain(boxes.iter().filter(move |d| d.thread == *chat))
+                    .chain(shelf(chat).into_iter().flat_map(|s| &s.after))
+            })
+            .map(|d| (d.thread, d.text.clone()))
             .chain(windows.into_iter().map(|(id, text)| (Some(id), text)))
             .filter(|(_, text)| !text.trim().is_empty())
             .filter_map(|(id, text)| Some((title(id)?, text)))
@@ -261,11 +296,17 @@ impl Molly {
     pub(crate) fn draft_protection(&self, thread: Option<usize>) -> Option<&'static str> {
         let store = self.store.as_ref()?;
         if store.write_protected() {
-            Some(if self.has_unsent_text(None) { "Molly can’t save right now. Copy your draft before you close it." }
-                else { "Molly can’t save right now." })
+            Some(if self.has_unsent_text(None) {
+                "Molly can’t save right now. Copy your draft before you close it."
+            } else {
+                "Molly can’t save right now."
+            })
         } else if let Some(id) = thread.filter(|&id| store.timeline_write_protected(id)) {
-            Some(if self.has_unsent_text(Some(id)) { "Molly can’t read this chat’s saved history. Copy your draft to a new chat." }
-                else { "Molly can’t read this chat’s saved history. Start a new chat." })
+            Some(if self.has_unsent_text(Some(id)) {
+                "Molly can’t read this chat’s saved history. Copy your draft to a new chat."
+            } else {
+                "Molly can’t read this chat’s saved history. Start a new chat."
+            })
         } else {
             None
         }
@@ -296,15 +337,21 @@ impl Molly {
         let line = |text: &str, files: &[Attachment], context: &[ContextRef], preparing: &[uuid::Uuid]| {
             first_words(text, files, context).or_else(|| (!preparing.is_empty()).then(|| "Image".to_owned()))
         };
-        let waiting = |drafts: &[Draft]| drafts.iter().map(|d| line(&d.text, &d.attachments, &d.context, &d.preparing)).collect::<Vec<_>>();
-        let (before, after) = self.shelves.get(&self.draft_thread).map(|s| (waiting(&s.before), waiting(&s.after))).unwrap_or_default();
+        let waiting = |drafts: &[Draft]| {
+            drafts.iter().map(|d| line(&d.text, &d.attachments, &d.context, &d.preparing)).collect::<Vec<_>>()
+        };
+        let (before, after) =
+            self.shelves.get(&self.draft_thread).map(|s| (waiting(&s.before), waiting(&s.after))).unwrap_or_default();
         let now = line(&self.composer.text, &self.composer_files, &self.composer_context, &self.preparing_attachments);
         before.into_iter().chain([now]).chain(after).collect()
     }
 
     pub(crate) fn box_is_empty(&self) -> bool {
-        self.composer.text.trim().is_empty() && !self.composer.is_composing()
-            && self.composer_files.is_empty() && self.composer_context.is_empty() && self.preparing_attachments.is_empty()
+        self.composer.text.trim().is_empty()
+            && !self.composer.is_composing()
+            && self.composer_files.is_empty()
+            && self.composer_context.is_empty()
+            && self.preparing_attachments.is_empty()
     }
 
     /// Takes the draft out of the box, with the word an input method was still composing.
@@ -347,13 +394,17 @@ impl Molly {
         let after = all.split_off((to + 1).min(all.len()));
         let shown = all.pop().unwrap_or_default();
         let shelf = Shelf { before: all, after };
-        if !shelf.is_empty() { self.shelves.insert(self.draft_thread, shelf); }
+        if !shelf.is_empty() {
+            self.shelves.insert(self.draft_thread, shelf);
+        }
         // Only the draft on screen needs its files looked for.
         self.note_missing(&shown.attachments);
         self.fill_box(shown);
         self.tiles.settle(self.draft_thread, self.composer_context.len(), self.composer_files.len());
         // An open menu or chip was about the draft that left.
-        if matches!(self.overlay, Some(Overlay::ComposerMenu(_))) { self.overlay = None; }
+        if matches!(self.overlay, Some(Overlay::ComposerMenu(_))) {
+            self.overlay = None;
+        }
         let (at, of) = self.draft_place();
         self.say(format!("Draft {at} of {of}"));
     }
@@ -363,7 +414,9 @@ impl Molly {
     pub(crate) fn open_draft(&mut self, to: usize) {
         self.sync_draft();
         let (at, of) = self.draft_place();
-        if to + 1 == at || to >= of { return; }
+        if to + 1 == at || to >= of {
+            return;
+        }
         let (all, at, written) = self.gather_drafts();
         self.lay_out_drafts(all, if !written && to > at { to - 1 } else { to });
     }
@@ -372,14 +425,18 @@ impl Molly {
     pub(crate) fn step_draft(&mut self, forward: bool) {
         self.sync_draft();
         let (at, of) = self.draft_place();
-        if let Some(to) = crate::navigation::adjacent(Some(at - 1), of, forward) { self.open_draft(to); }
+        if let Some(to) = crate::navigation::adjacent(Some(at - 1), of, forward) {
+            self.open_draft(to);
+        }
     }
 
     /// Puts what's written on the shelf and gives an empty box right after it. A box with nothing
     /// in it is that already.
     pub(crate) fn new_draft(&mut self) {
         self.sync_draft();
-        if let Some(reason) = self.draft_protection(self.draft_thread) { return self.notify(reason); }
+        if let Some(reason) = self.draft_protection(self.draft_thread) {
+            return self.notify(reason);
+        }
         if !self.box_is_empty() {
             if self.draft_place().1 >= MAX_DRAFTS {
                 return self.notify(format!("A chat holds up to {MAX_DRAFTS} drafts. Send or delete one first."));
@@ -411,13 +468,19 @@ impl Molly {
     }
 
     #[cfg(all(test, unix))]
-    pub(crate) fn shelves_for_test(&self) -> String { format!("{:?} {:?}", self.shelves, self.drafts) }
+    pub(crate) fn shelves_for_test(&self) -> String {
+        format!("{:?} {:?}", self.shelves, self.drafts)
+    }
 
     #[cfg(all(test, unix))]
-    pub(crate) fn undo_texts_for_test(&self) -> Vec<&str> { self.undo_stack.iter().filter_map(|u| u.draft()).map(|d| d.text.as_str()).collect() }
+    pub(crate) fn undo_texts_for_test(&self) -> Vec<&str> {
+        self.undo_stack.iter().filter_map(|u| u.draft()).map(|d| d.text.as_str()).collect()
+    }
 
     pub(crate) fn delete_draft(&mut self) {
-        if let Some(reason) = self.draft_protection(self.active_thread) { return self.notify(reason); }
+        if let Some(reason) = self.draft_protection(self.active_thread) {
+            return self.notify(reason);
+        }
         if let Some(taken) = self.take_draft() {
             self.push_undo(Undo::Draft(Box::new(taken)), "Draft deleted".into());
         }
@@ -427,7 +490,8 @@ impl Molly {
     pub(crate) fn put_draft_back(&mut self, taken: TakenDraft) {
         let TakenDraft { at, draft, note } = taken;
         let chat = draft.thread;
-        let title = chat.map(|id| self.threads.iter().find(|t| t.id == id).map(|t| crate::overlays::toast::short_title(&t.title)));
+        let title = chat
+            .map(|id| self.threads.iter().find(|t| t.id == id).map(|t| crate::overlays::toast::short_title(&t.title)));
         if let Some(None) = title {
             draft.image_paths().for_each(|path| self.discard_unused_image(&path));
             return self.notify("Can’t restore the draft because its chat was deleted.");
@@ -467,7 +531,9 @@ impl Molly {
     pub(crate) fn save_draft_to_board(&mut self) {
         self.sync_draft();
         self.composer.finish_composition();
-        if self.box_is_empty() { return; }
+        if self.box_is_empty() {
+            return;
+        }
         let key = self.board_key();
         let full = self.board(key).is_none_or(|b| b.cards.len() >= MAX_CARDS);
         let refusal = if let Some(reason) = self.draft_protection(key) {
@@ -481,16 +547,22 @@ impl Molly {
         } else {
             String::new()
         };
-        if !refusal.is_empty() { return self.notify(refusal); }
+        if !refusal.is_empty() {
+            return self.notify(refusal);
+        }
         let near = self.board_middle(key);
         let Some(mut taken) = self.take_draft() else { return };
         let kind = note_of(&taken.draft);
         let height = crate::board::cards::natural_height(&kind, NOTE_W).unwrap_or(crate::board::model::MIN_H);
-        taken.note = self.edit_board(key, Author::You, "Save to board", |board| {
-            let [x, y] = board.free_spot([NOTE_W, height], near, None);
-            board.add(kind, [x, y, NOTE_W, height], Author::You)
-        }).flatten();
-        if taken.note.is_none() { return self.put_draft_back(taken); }
+        taken.note = self
+            .edit_board(key, Author::You, "Save to board", |board| {
+                let [x, y] = board.free_spot([NOTE_W, height], near, None);
+                board.add(kind, [x, y, NOTE_W, height], Author::You)
+            })
+            .flatten();
+        if taken.note.is_none() {
+            return self.put_draft_back(taken);
+        }
         // On the board the note itself says so; anywhere else it went out of sight.
         if self.board_showing() {
             self.remember_undo(Undo::Draft(Box::new(taken)));
@@ -508,13 +580,19 @@ impl Molly {
             self.shelves.insert(Some(id), shelf);
         }
         for undo in &mut self.undo_stack {
-            if let Undo::Draft(taken) = undo { taken.draft.thread = taken.draft.thread.or(Some(id)); }
+            if let Undo::Draft(taken) = undo {
+                taken.draft.thread = taken.draft.thread.or(Some(id));
+            }
         }
     }
 
     /// The pictures on their way to the draft in a chat's box.
     pub(crate) fn pictures_due(&self, chat: Option<usize>) -> usize {
-        if chat == self.draft_thread { self.preparing_attachments.len() } else { self.drafts.get(&chat).map_or(0, |d| d.preparing.len()) }
+        if chat == self.draft_thread {
+            self.preparing_attachments.len()
+        } else {
+            self.drafts.get(&chat).map_or(0, |d| d.preparing.len())
+        }
     }
 
     /// A picture is ready, or couldn't be: the files of the draft it was made for, wherever that
@@ -524,14 +602,23 @@ impl Molly {
     }
 
     /// The files and the context of the draft a picture was made for, which waits for it no more.
-    pub(crate) fn draft_waiting_for(&mut self, picture: uuid::Uuid) -> Option<(&mut Vec<Attachment>, &mut Vec<ContextRef>)> {
-        let take = |due: &mut Vec<uuid::Uuid>| due.iter().position(|d| *d == picture).map(|at| due.remove(at)).is_some();
-        if take(&mut self.preparing_attachments) { return Some((&mut self.composer_files, &mut self.composer_context)); }
+    pub(crate) fn draft_waiting_for(
+        &mut self,
+        picture: uuid::Uuid,
+    ) -> Option<(&mut Vec<Attachment>, &mut Vec<ContextRef>)> {
+        let take =
+            |due: &mut Vec<uuid::Uuid>| due.iter().position(|d| *d == picture).map(|at| due.remove(at)).is_some();
+        if take(&mut self.preparing_attachments) {
+            return Some((&mut self.composer_files, &mut self.composer_context));
+        }
         let undone = self.undo_stack.iter_mut().filter_map(|u| match u {
             Undo::Draft(taken) => Some(&mut taken.draft),
             _ => None,
         });
-        self.drafts.values_mut().chain(self.shelves.values_mut().flat_map(Shelf::drafts_mut)).chain(undone)
+        self.drafts
+            .values_mut()
+            .chain(self.shelves.values_mut().flat_map(Shelf::drafts_mut))
+            .chain(undone)
             .find_map(|d| take(&mut d.preparing).then_some((&mut d.attachments, &mut d.context)))
     }
 
@@ -549,18 +636,24 @@ impl Molly {
     /// Starts a chat from New chat and stays there, with the same folder, copy and agent chosen,
     /// so the next one only needs its words.
     pub(crate) fn submit_and_stay(&mut self) {
-        if self.active_thread.is_some() { return self.submit_composer(); }
+        if self.active_thread.is_some() {
+            return self.submit_composer();
+        }
         let copy = self.env_mode;
         self.send_composer();
         let Some(started) = self.active_thread else { return };
         self.start_new_chat();
         self.env_mode = copy;
         // The sidebar shows it at work. Without one, say where it went.
-        if !self.sidebar_visible() { self.chat_toast(started, "started"); }
+        if !self.sidebar_visible() {
+            self.chat_toast(started, "started");
+        }
     }
 
     pub(crate) fn submit_composer_with(&mut self, behavior: crate::state::FollowupBehavior) {
-        if let Some(id) = self.active_thread && self.answer_typed(id, &self.composer.text.clone()) {
+        if let Some(id) = self.active_thread
+            && self.answer_typed(id, &self.composer.text.clone())
+        {
             self.composer.clear();
             self.overlay = None;
             return;
@@ -568,8 +661,12 @@ impl Molly {
         if !self.active_turn_running() {
             return self.send_composer();
         }
-        if !self.composer_ready() { return; }
-        if !self.box_is_empty() { crate::board::input::add_about(self); }
+        if !self.composer_ready() {
+            return;
+        }
+        if !self.box_is_empty() {
+            crate::board::input::add_about(self);
+        }
         let Some(t) = self.threads.iter_mut().find(|t| Some(t.id) == self.active_thread && !t.archived) else { return };
         let draft = Draft {
             thread: Some(t.id),
@@ -656,8 +753,18 @@ impl Molly {
         let threads = &self.threads;
         let here = |id: &Option<usize>| id.is_none_or(|id| threads.iter().any(|t| t.id == id));
         let mut pictures = Vec::new();
-        self.drafts.retain(|id, d| here(id) || { pictures.extend(d.image_paths()); false });
-        self.shelves.retain(|id, shelf| here(id) || { pictures.extend(shelf.drafts().flat_map(Draft::image_paths)); false });
+        self.drafts.retain(|id, d| {
+            here(id) || {
+                pictures.extend(d.image_paths());
+                false
+            }
+        });
+        self.shelves.retain(|id, shelf| {
+            here(id) || {
+                pictures.extend(shelf.drafts().flat_map(Draft::image_paths));
+                false
+            }
+        });
         for path in pictures {
             self.discard_unused_image(&path);
         }
@@ -721,7 +828,9 @@ impl Molly {
 
     /// The drafts waiting beside each chat's box, for the store.
     pub(crate) fn saved_shelves(&self) -> Vec<&Shelf> {
-        let mut out: Vec<_> = self.shelves.iter()
+        let mut out: Vec<_> = self
+            .shelves
+            .iter()
             .filter(|(chat, _)| chat.is_none_or(|id| self.threads.iter().any(|t| t.id == id)))
             .collect();
         out.sort_by_key(|(chat, _)| **chat);
@@ -735,7 +844,9 @@ impl Molly {
         self.drafts.clear();
         for d in saved {
             self.note_missing(&d.attachments);
-            if d.is_empty() { continue; }
+            if d.is_empty() {
+                continue;
+            }
             if let Some(kept) = self.drafts.get_mut(&d.thread) {
                 kept.merge(d);
             } else {
@@ -783,7 +894,10 @@ mod tests {
         let mut s = hermetic();
         let mut t = Thread::new(1, "Original".into(), None);
         t.push(crate::thread::Item::User {
-            text: "Look".into(), attachments: vec![a.clone()], context: vec![], checkpoint: None,
+            text: "Look".into(),
+            attachments: vec![a.clone()],
+            context: vec![],
+            checkpoint: None,
         });
         s.threads.push(t);
         s.next_thread_id = 2;
@@ -801,7 +915,12 @@ mod tests {
 
         std::fs::write(&path, b"fixture").unwrap();
         let mut t = Thread::new(3, "Only chat".into(), None);
-        t.push(crate::thread::Item::User { text: "Look".into(), attachments: vec![a], context: vec![], checkpoint: None });
+        t.push(crate::thread::Item::User {
+            text: "Look".into(),
+            attachments: vec![a],
+            context: vec![],
+            checkpoint: None,
+        });
         s.threads.push(t);
         s.delete_thread(3);
         assert!(!path.exists(), "deleting the only referencing chat releases the image");
@@ -858,13 +977,25 @@ mod tests {
         s.active_thread = Some(4);
         let here = env!("CARGO_MANIFEST_DIR").to_owned() + "/Cargo.toml";
         s.restore_drafts(vec![
-            Draft { thread: Some(4), text: "keep going".into(), attachments: vec![note(&here), note("/nope/gone.md")], ..Default::default() },
+            Draft {
+                thread: Some(4),
+                text: "keep going".into(),
+                attachments: vec![note(&here), note("/nope/gone.md")],
+                ..Default::default()
+            },
             Draft { thread: None, text: "later".into(), attachments: Vec::new(), ..Default::default() },
             Draft { thread: Some(99), text: "orphan".into(), attachments: Vec::new(), ..Default::default() },
         ]);
         assert_eq!(s.composer.text, "keep going");
-        assert_eq!(s.composer_files, vec![note(&here), note("/nope/gone.md")], "a file on a drive that isn't connected stays");
-        assert!(s.missing_attachments.contains("/nope/gone.md") && !s.missing_attachments.contains(&here), "and shows as missing");
+        assert_eq!(
+            s.composer_files,
+            vec![note(&here), note("/nope/gone.md")],
+            "a file on a drive that isn't connected stays"
+        );
+        assert!(
+            s.missing_attachments.contains("/nope/gone.md") && !s.missing_attachments.contains(&here),
+            "and shows as missing"
+        );
         let saved = s.saved_drafts();
         assert_eq!(saved.len(), 2, "the orphan is dropped: {saved:?}");
         s.start_new_chat();
@@ -878,7 +1009,8 @@ mod tests {
         s.threads.push(Thread::new(4, "Four".into(), None));
         s.active_thread = Some(4);
         let here = env!("CARGO_MANIFEST_DIR").to_owned() + "/Cargo.toml";
-        let draft = |thread, text: &str, attachments| Draft { thread, text: text.into(), attachments, ..Default::default() };
+        let draft =
+            |thread, text: &str, attachments| Draft { thread, text: text.into(), attachments, ..Default::default() };
         s.restore_drafts(vec![
             draft(Some(4), "first", vec![note(&here)]),
             draft(None, "new chat", vec![]),
@@ -894,7 +1026,8 @@ mod tests {
     /// the message it was, also after a relaunch.
     #[test]
     fn sending_a_message_paused_by_archiving_settles_the_original_notice() {
-        let user = |text: &str| Item::User { text: text.into(), attachments: vec![], context: vec![], checkpoint: None };
+        let user =
+            |text: &str| Item::User { text: text.into(), attachments: vec![], context: vec![], checkpoint: None };
         let sent = |message: usize| {
             let mut p = Prompt::new("sent", vec![]);
             p.checkpoint_message = Some(message);

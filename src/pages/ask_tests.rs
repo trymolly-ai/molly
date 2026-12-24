@@ -21,10 +21,16 @@ fn draft(rt: &Runtime<Molly>, key: &str) -> Option<FieldValue> {
 
 /// No agent is running here, so what was sent ends as not delivered, with its answers kept.
 fn sent(s: &Molly) -> Vec<String> {
-    s.threads[0].items.iter().find_map(|i| match i {
-        Item::Form { state, answers, .. } if *state != FormState::Pending => Some(answers.iter().map(|(_, a)| a.clone()).collect()),
-        _ => None,
-    }).unwrap_or_default()
+    s.threads[0]
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Form { state, answers, .. } if *state != FormState::Pending => {
+                Some(answers.iter().map(|(_, a)| a.clone()).collect())
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 fn write(rt: &mut Runtime<Molly>, words: &str) {
@@ -94,7 +100,9 @@ fn delivered(rt: &mut Runtime<Molly>) {
 fn pass(rt: &mut Runtime<Molly>) {
     for at in [10.0, 10.0 + STAYS / 2.0, 10.0 + STAYS] {
         assert!(rt.find("ask").is_some());
-        rt.update(|s, tx| { tick(s, at, tx); });
+        rt.update(|s, tx| {
+            tick(s, at, tx);
+        });
         rt.settle_all();
         rt.frame(1.0 / 60.0);
     }
@@ -111,7 +119,10 @@ fn a_permission_shows_what_was_pressed_where_it_was_pressed() {
     assert_eq!((rect_of(&rt, main), rect_of(&rt, "ask")), (before, was), "nothing moves");
     // Another question never waits for it to go.
     let mut next = rt.state.threads[0].items.last().unwrap().clone();
-    if let Item::Approval { request_id, state, .. } = &mut next { *request_id = "next".into(); *state = ApprovalState::Pending; }
+    if let Item::Approval { request_id, state, .. } = &mut next {
+        *request_id = "next".into();
+        *state = ApprovalState::Pending;
+    }
     let whole = rt.state.threads[0].items.clone();
     rt.state.threads[0].items.push(next);
     rt.frame(0.0);
@@ -141,7 +152,8 @@ fn what_is_asked_takes_the_place_of_the_steps_and_gives_it_back() {
 fn the_chat_box_takes_a_number_or_words_of_your_own() {
     let mut rt = window(scenes::one, (1240.0, 780.0));
     write(&mut rt, "2");
-    let chosen = |n: usize| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&format!("ask-q1-0-{n}"))).unwrap().fill;
+    let chosen =
+        |n: usize| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&format!("ask-q1-0-{n}"))).unwrap().fill;
     let [first, second, third] = [0, 1, 2].map(chosen);
     assert_eq!(rt.state.composer.text, "2");
     assert!(first == third && second != first, "the answer it stands for shows as chosen");
@@ -185,7 +197,11 @@ fn what_is_put_off_folds_and_leaves_the_box_to_messages() {
 #[test]
 fn a_message_with_files_and_a_permission_are_not_answered_by_typing() {
     let mut rt = window(scenes::one, (1240.0, 780.0));
-    rt.state.composer_files.push(crate::thread::Attachment { path: "/tmp/a.txt".into(), name: "a.txt".into(), image: None });
+    rt.state.composer_files.push(crate::thread::Attachment {
+        path: "/tmp/a.txt".into(),
+        name: "a.txt".into(),
+        image: None,
+    });
     assert!(!rt.state.answer_typed(1, "2"));
     let mut rt = window(scenes::command, (1240.0, 780.0));
     assert!(!rt.state.answer_typed(1, "1") && !rt.state.answer_typed(1, "yes"));
@@ -202,7 +218,10 @@ fn every_answer_can_be_reached_in_a_small_window() {
             assert!(head[1] >= theme::PANE_HEADER_H && head[1] + head[3] < foot, "{size:?} {head:?}");
             assert!(ask[1] + ask[3] <= foot + 1.0, "{size:?}: {ask:?} over the box at {foot}");
             let first = rect_of(&rt, "ask-q1-0-0");
-            assert!(first[0] >= ask[0] && first[0] + first[2] <= ask[0] + ask[2] + 0.5, "{size:?}: {first:?} in {ask:?}");
+            assert!(
+                first[0] >= ask[0] && first[0] + first[2] <= ask[0] + ask[2] + 0.5,
+                "{size:?}: {first:?} in {ask:?}"
+            );
         }
     }
 }
@@ -211,14 +230,18 @@ fn every_answer_can_be_reached_in_a_small_window() {
 fn the_mark_on_an_agents_own_choice_is_read_and_put_aside() {
     assert_eq!(recommended("Kafka (Recommended)"), ("Kafka", true));
     assert_eq!(recommended("Kafka (recommended) "), ("Kafka", true));
-    for whole in ["Kafka", "(Recommended)", "カフカ", "", "é(recommended"] { assert_eq!(recommended(whole), (whole, false)); }
+    for whole in ["Kafka", "(Recommended)", "カフカ", "", "é(recommended"] {
+        assert_eq!(recommended(whole), (whole, false));
+    }
 }
 
 #[test]
 fn numbers_only_stand_for_answers_that_are_there() {
     let (one, many) = (scenes::queue(0), scenes::field(0, "", true, &[("a", "", ""), ("b", "", ""), ("c", "", "")]));
     assert_eq!(numbered(&one, "4"), [3]);
-    for not in ["", "0", "5", "1 2", "2nd", "-1", "2.5"] { assert!(numbered(&one, not).is_empty(), "{not}"); }
+    for not in ["", "0", "5", "1 2", "2nd", "-1", "2.5"] {
+        assert!(numbered(&one, not).is_empty(), "{not}");
+    }
     assert_eq!(numbered(&many, "3, 1 3"), [2, 0]);
 }
 
@@ -226,15 +249,22 @@ fn numbers_only_stand_for_answers_that_are_there() {
 fn the_line_of_work_grows_into_a_question_and_folds_back_from_the_box() {
     let mut rt = window(crate::pages::trail_scenes::team, (1240.0, 780.0));
     rt.frame(1.0 / 60.0);
-    let plate = |rt: &Runtime<Molly>| { let r = rect_of(rt, "composer-shelf-plate"); [r[1], r[1] + r[3]] };
+    let plate = |rt: &Runtime<Molly>| {
+        let r = rect_of(rt, "composer-shelf-plate");
+        [r[1], r[1] + r[3]]
+    };
     let [line, foot] = plate(&rt);
     // Each frame's top edge, while the bottom one stays with the box.
-    let film = |rt: &mut Runtime<Molly>| (0..40).map(|_| {
-        rt.frame(1.0 / 60.0);
-        let [top, bottom] = plate(rt);
-        assert!((bottom - foot).abs() < 0.6, "{bottom} left the box at {foot}");
-        top
-    }).collect::<Vec<_>>();
+    let film = |rt: &mut Runtime<Molly>| {
+        (0..40)
+            .map(|_| {
+                rt.frame(1.0 / 60.0);
+                let [top, bottom] = plate(rt);
+                assert!((bottom - foot).abs() < 0.6, "{bottom} left the box at {foot}");
+                top
+            })
+            .collect::<Vec<_>>()
+    };
     rt.update(|s, tx| {
         s.threads[0].items.push(scenes::form("q1", vec![scenes::queue(0)]));
         s.threads[0].status = ThreadStatus::Waiting;
@@ -252,11 +282,16 @@ fn the_line_of_work_grows_into_a_question_and_folds_back_from_the_box() {
 
 #[test]
 fn a_long_list_is_cut_through_an_answer_and_a_number_brings_its_answer_up() {
-    let mut rt = window(|s| {
-        let mut field = scenes::queue(0);
-        if let FieldKind::Choice { options } = &mut field.kind { *options = options.iter().cycle().take(12).cloned().collect(); }
-        scenes::chat(s, vec![scenes::form("q1", vec![field])]);
-    }, (1240.0, 780.0));
+    let mut rt = window(
+        |s| {
+            let mut field = scenes::queue(0);
+            if let FieldKind::Choice { options } = &mut field.kind {
+                *options = options.iter().cycle().take(12).cloned().collect();
+            }
+            scenes::chat(s, vec![scenes::form("q1", vec![field])]);
+        },
+        (1240.0, 780.0),
+    );
     let inside = |rt: &Runtime<Molly>, n: usize| {
         let ([_, top, _, h], [_, y, _, tall]) = (rect_of(rt, "ask-q1-0-body"), rect_of(rt, &format!("ask-q1-0-{n}")));
         ((y + tall).min(top + h) - y.max(top)).max(0.0) / tall
@@ -280,9 +315,23 @@ fn a_permission_says_each_thing_once_and_allowing_it_always_is_two_presses() {
         let at = t.items.len() - 1;
         if let Item::Approval { tool, summary, detail, diffs, .. } = &mut t.items[at] {
             (*tool, *summary, *detail) = ("Edit".into(), "bakery/index.html".into(), String::new());
-            *diffs = vec![FileDiff { path: "bakery/index.html".into(), patch: " <h1>Bakery</h1>\n+<ul id=\"hours\"></ul>".into() }];
+            *diffs = vec![FileDiff {
+                path: "bakery/index.html".into(),
+                patch: " <h1>Bakery</h1>\n+<ul id=\"hours\"></ul>".into(),
+            }];
         }
-        t.items.insert(at, Item::Tool { id: "e".into(), name: "Edit".into(), summary: "bakery/index.html".into(), state: ToolState::Running, output: String::new(), diffs: Vec::new(), steps: Vec::new() });
+        t.items.insert(
+            at,
+            Item::Tool {
+                id: "e".into(),
+                name: "Edit".into(),
+                summary: "bakery/index.html".into(),
+                state: ToolState::Running,
+                output: String::new(),
+                diffs: Vec::new(),
+                steps: Vec::new(),
+            },
+        );
         let mut rt = Runtime::new(s, view, (1240.0, 780.0), Env::new(false, 1.0));
         rt.frame(0.0);
         rt.settle_all();
@@ -317,27 +366,37 @@ fn a_permission_says_each_thing_once_and_allowing_it_always_is_two_presses() {
 #[test]
 fn a_permission_with_no_work_to_go_back_to_folds_behind_the_box() {
     let mut rt = window(scenes::command, (1240.0, 780.0));
-    let foot = { let r = rect_of(&rt, "composer-shelf-plate"); r[1] + r[3] };
+    let foot = {
+        let r = rect_of(&rt, "composer-shelf-plate");
+        r[1] + r[3]
+    };
     let surface = rect_of(&rt, "composer-surface");
     rt.frame(1.0 / 60.0);
     rt.update(|s, tx| {
         s.threads[0].items.pop();
         tick(s, 1.0, tx);
     });
-    let tall: Vec<f32> = (0..40).map(|_| {
-        rt.frame(1.0 / 60.0);
-        let r = rect_of(&rt, "composer-shelf-plate");
-        assert!((r[1] + r[3] - foot).abs() < 0.6 && rect_of(&rt, "composer-surface") == surface, "{r:?}");
-        r[3]
-    }).collect();
+    let tall: Vec<f32> = (0..40)
+        .map(|_| {
+            rt.frame(1.0 / 60.0);
+            let r = rect_of(&rt, "composer-shelf-plate");
+            assert!((r[1] + r[3] - foot).abs() < 0.6 && rect_of(&rt, "composer-surface") == surface, "{r:?}");
+            r[3]
+        })
+        .collect();
     assert!(tall.is_sorted_by(|a, b| a >= b) && tall[0] > 60.0 && tall[39] < 1.0, "{tall:?}");
 }
 
 /// A chat whose agent asks which queue to use, in a chat of its own.
-fn agent_asks() -> Runtime<Molly> { window(crate::pages::trail_scenes::team_question, (1240.0, 780.0)) }
+fn agent_asks() -> Runtime<Molly> {
+    window(crate::pages::trail_scenes::team_question, (1240.0, 780.0))
+}
 
 fn agent_state(rt: &Runtime<Molly>) -> Option<FormState> {
-    rt.state.threads.iter().find(|t| t.id == 2)?.items.iter().find_map(|i| match i { Item::Form { state, .. } => Some(*state), _ => None })
+    rt.state.threads.iter().find(|t| t.id == 2)?.items.iter().find_map(|i| match i {
+        Item::Form { state, .. } => Some(*state),
+        _ => None,
+    })
 }
 
 #[test]
@@ -347,9 +406,16 @@ fn an_agents_question_is_answered_from_the_chat_that_started_it() {
     assert!(rt.find("progress-line-1").is_none());
     click(&mut rt, "ask-q-0-1");
     assert_eq!(rt.state.active_thread, Some(1));
-    assert_eq!(rt.state.pending_focus, Some(crate::browser::COMPOSER_KEY), "the keyboard goes back to the box it was on");
+    assert_eq!(
+        rt.state.pending_focus,
+        Some(crate::browser::COMPOSER_KEY),
+        "the keyboard goes back to the box it was on"
+    );
     assert!(agent_state(&rt).is_some_and(|s| s != FormState::Pending));
-    let answered = rt.state.threads[1].items.iter().any(|i| matches!(i, Item::Form { answers, .. } if answers.iter().any(|(_, a)| a == "SQS")));
+    let answered = rt.state.threads[1]
+        .items
+        .iter()
+        .any(|i| matches!(i, Item::Form { answers, .. } if answers.iter().any(|(_, a)| a == "SQS")));
     assert!(answered);
 }
 
@@ -374,7 +440,9 @@ fn a_chats_own_question_goes_before_its_agents() {
 #[test]
 fn an_agent_that_asks_later_waits_its_turn() {
     let mut rt = agent_asks();
-    rt.update(|s, tx| { tick(s, 1.0, tx); });
+    rt.update(|s, tx| {
+        tick(s, 1.0, tx);
+    });
     // An older chat of the same team starts to ask. What's under the pointer stays.
     let mut first = crate::pages::trail_scenes::chat("Check the phone layout", "claude");
     first.id = 0;
@@ -382,7 +450,9 @@ fn an_agent_that_asks_later_waits_its_turn() {
     first.status = ThreadStatus::Waiting;
     first.items.push(scenes::form("early", vec![scenes::queue(0)]));
     rt.state.threads.insert(1, first);
-    rt.update(|s, tx| { tick(s, 2.0, tx); });
+    rt.update(|s, tx| {
+        tick(s, 2.0, tx);
+    });
     rt.frame(0.0);
     assert!(rt.find("ask-q-0-0").is_some() && rt.find("ask-early-0-0").is_none());
 }
@@ -390,7 +460,9 @@ fn an_agent_that_asks_later_waits_its_turn() {
 #[test]
 fn a_question_for_words_or_several_answers_is_asked_in_its_own_chat() {
     let mut rt = agent_asks();
-    if let Some(Item::Form { fields, .. }) = rt.state.threads[1].items.last_mut() { fields[0].kind = FieldKind::Text { format: None, min_len: None, max_len: None }; }
+    if let Some(Item::Form { fields, .. }) = rt.state.threads[1].items.last_mut() {
+        fields[0].kind = FieldKind::Text { format: None, min_len: None, max_len: None };
+    }
     rt.frame(0.0);
     rt.settle_all();
     assert!(rt.find("ask").is_none());
@@ -405,14 +477,32 @@ fn the_keyboard_goes_back_to_the_box_after_each_answer() {
     rt.update(|s, _| s.agents.scene_turn(1, "claude"));
     rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, true));
     let second = match rt.state.threads[0].items.last().cloned() {
-        Some(Item::Approval { tool, summary, detail, options, diffs, .. }) => Item::Approval { request_id: "r2".into(), tool, summary, detail, options, diffs, state: ApprovalState::Pending, choice: None },
+        Some(Item::Approval { tool, summary, detail, options, diffs, .. }) => Item::Approval {
+            request_id: "r2".into(),
+            tool,
+            summary,
+            detail,
+            options,
+            diffs,
+            state: ApprovalState::Pending,
+            choice: None,
+        },
         _ => panic!("the scene asks"),
     };
     for after in [Some(second), None] {
-        let request = match rt.state.threads[0].items.last() { Some(Item::Approval { request_id, .. }) => request_id.clone(), _ => panic!("it asks") };
-        let on_it = |rt: &mut Runtime<Molly>| { let mut on = false; rt.update(|_, tx| on = tx.focused().is_some_and(|k| k.starts_with(&format!("approval-{request}-")))); on };
+        let request = match rt.state.threads[0].items.last() {
+            Some(Item::Approval { request_id, .. }) => request_id.clone(),
+            _ => panic!("it asks"),
+        };
+        let on_it = |rt: &mut Runtime<Molly>| {
+            let mut on = false;
+            rt.update(|_, tx| on = tx.focused().is_some_and(|k| k.starts_with(&format!("approval-{request}-"))));
+            on
+        };
         for _ in 0..3 {
-            if on_it(&mut rt) { break; }
+            if on_it(&mut rt) {
+                break;
+            }
             press(&mut rt, Key::Tab, Mods { shift: true, ..Mods::default() });
         }
         assert!(on_it(&mut rt), "{request} is a step or two back from the box");
@@ -423,9 +513,14 @@ fn the_keyboard_goes_back_to_the_box_after_each_answer() {
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.threads[0].has_pending_approval(), "{request}");
         if let Some(next) = after {
-            rt.update(|s, _| { s.threads[0].items.push(next); s.threads[0].status = ThreadStatus::Waiting; });
+            rt.update(|s, _| {
+                s.threads[0].items.push(next);
+                s.threads[0].status = ThreadStatus::Waiting;
+            });
         }
-        for _ in 0..60 { rt.frame(1.0 / 60.0); }
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
         rt.poll = None;
         rt.update(|_, tx| assert!(tx.focus_within(crate::browser::COMPOSER_KEY), "{:?}", tx.focused()));
     }
@@ -440,10 +535,16 @@ fn an_answer_makes_way_sooner_once_the_agent_goes_on() {
         rt.update(|s, tx| {
             s.permit(1, "r1", "allow");
             assert!(!tick(s, 1.0, tx));
-            if goes_on { s.threads[0].items.push(Item::Assistant { text: "Added.".into() }); }
+            if goes_on {
+                s.threads[0].items.push(Item::Assistant { text: "Added.".into() });
+            }
         });
         let mut at = 1.0;
-        rt.update(|s, tx| while !tick(s, at, tx) { at += 0.05; });
+        rt.update(|s, tx| {
+            while !tick(s, at, tx) {
+                at += 0.05;
+            }
+        });
         at - 1.0
     };
     assert!((0.15..0.3).contains(&leaves(true)), "{}", leaves(true));
@@ -453,7 +554,11 @@ fn an_answer_makes_way_sooner_once_the_agent_goes_on() {
 #[test]
 fn a_long_request_says_what_it_touches_first_and_keeps_its_answers_in_sight() {
     for size in [(560.0, 480.0), (1240.0, 780.0)] {
-        for (scene, last) in [(scenes::long_change as fn(&mut Molly), "tests/ingest.rs"), (scenes::long_file, "src/ingest.rs"), (scenes::long_command, "docker")] {
+        for (scene, last) in [
+            (scenes::long_change as fn(&mut Molly), "tests/ingest.rs"),
+            (scenes::long_file, "src/ingest.rs"),
+            (scenes::long_command, "docker"),
+        ] {
             let mut rt = window(scene, size);
             let sight = |rt: &Runtime<Molly>| {
                 let (box_, yes) = (rect_of(rt, "composer-surface"), rect_of(rt, "approval-r1-allow"));
@@ -461,15 +566,22 @@ fn a_long_request_says_what_it_touches_first_and_keeps_its_answers_in_sight() {
             };
             sight(&rt);
             assert!(texts_in(&rt, "ask").join("\n").contains(last), "{size:?}");
-            if rt.find("ask-file-1/r1-1").is_none() { continue; }
+            if rt.find("ask-file-1/r1-1").is_none() {
+                continue;
+            }
             // Every file and its size, before any of their lines.
             let asked = texts_in(&rt, "ask").join("\n");
-            assert!(asked.contains("Edit 3 files?") && ["+120", "+60", "+20"].iter().all(|n| asked.contains(n)), "{asked}");
+            assert!(
+                asked.contains("Edit 3 files?") && ["+120", "+60", "+20"].iter().all(|n| asked.contains(n)),
+                "{asked}"
+            );
             assert!(!rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains("step_1("))));
             click(&mut rt, "ask-file-1/r1-1");
             rt.settle_all();
             // The lines are cut where they stop fitting, so they're looked for in the window.
-            let lines = |rt: &Runtime<Molly>| rt.elements().iter().any(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.contains("step_1(")));
+            let lines = |rt: &Runtime<Molly>| {
+                rt.elements().iter().any(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.contains("step_1(")))
+            };
             assert!(lines(&rt));
             sight(&rt);
             click(&mut rt, "ask-file-1/r1-1");
@@ -494,18 +606,26 @@ fn before_it_asks(scene: fn(&mut Molly)) -> (Runtime<Molly>, Item) {
     let mut rt = window(scene, (1240.0, 780.0));
     rt.poll = Some(crate::poll);
     let asked = rt.state.threads[0].items.pop().unwrap();
-    rt.update(|s, _| { s.agents.scene_turn(1, "claude"); s.threads[0].status = ThreadStatus::Working; });
+    rt.update(|s, _| {
+        s.agents.scene_turn(1, "claude");
+        s.threads[0].status = ThreadStatus::Working;
+    });
     wait(&mut rt, 1.0);
     rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, true));
     (rt, asked)
 }
 
 fn wait(rt: &mut Runtime<Molly>, secs: f32) {
-    for _ in 0..(secs * 60.0) as usize { rt.frame(1.0 / 60.0); }
+    for _ in 0..(secs * 60.0) as usize {
+        rt.frame(1.0 / 60.0);
+    }
 }
 
 fn arrives(rt: &mut Runtime<Molly>, asked: Item) {
-    rt.update(|s, _| { s.threads[0].items.push(asked); s.threads[0].status = ThreadStatus::Waiting; });
+    rt.update(|s, _| {
+        s.threads[0].items.push(asked);
+        s.threads[0].status = ThreadStatus::Waiting;
+    });
     rt.frame(1.0 / 60.0);
 }
 
@@ -523,7 +643,10 @@ fn what_was_being_written_as_a_question_arrives_stays_a_message() {
         }
         press(&mut rt, Key::Text(" too".into()), Mods::default());
         assert_eq!(rt.state.composer.text, format!("{typed} too"));
-        rt.update(|s, _| { s.composer.clear(); s.composer.insert(typed); });
+        rt.update(|s, _| {
+            s.composer.clear();
+            s.composer.insert(typed);
+        });
         rt.frame(1.0 / 60.0);
         press(&mut rt, Key::Enter, Mods::default());
         assert!(rt.state.threads[0].has_pending_approval(), "{typed} isn't an answer");
@@ -591,12 +714,20 @@ fn a_double_click_answers_one_question_and_picks_nothing_from_the_menu_it_opens(
     for between in [(0.05, 0.05), (0.05, 0.15), (0.05, 0.25), (0.05, 0.33), (0.0, 0.1), (0.0, 0.25), (0.0, 0.35)] {
         let (mut rt, asked) = before_it_asks(scenes::long_file);
         let mut next = asked.clone();
-        if let Item::Approval { request_id, .. } = &mut next { *request_id = "r2".into(); }
+        if let Item::Approval { request_id, .. } = &mut next {
+            *request_id = "r2".into();
+        }
         arrives(&mut rt, asked);
         // The next question waits already, so it comes as soon as the first makes way.
         rt.update(|s, _| s.threads[0].items.push(next));
         wait(&mut rt, 1.0);
-        let open = |rt: &Runtime<Molly>| rt.state.threads[0].items.iter().filter(|i| matches!(i, Item::Approval { state: ApprovalState::Pending, .. })).count();
+        let open = |rt: &Runtime<Molly>| {
+            rt.state.threads[0]
+                .items
+                .iter()
+                .filter(|i| matches!(i, Item::Approval { state: ApprovalState::Pending, .. }))
+                .count()
+        };
         assert_eq!(open(&rt), 2);
         double_click(&mut rt, "ask-more", between);
         assert_eq!(rt.state.overlay, None, "{between:?}: its menu opens and closes again");
@@ -613,7 +744,9 @@ fn a_double_click_answers_one_question_and_picks_nothing_from_the_menu_it_opens(
 
         let (mut rt, asked) = before_it_asks(scenes::long_file);
         let mut next = asked.clone();
-        if let Item::Approval { request_id, .. } = &mut next { *request_id = "r2".into(); }
+        if let Item::Approval { request_id, .. } = &mut next {
+            *request_id = "r2".into();
+        }
         arrives(&mut rt, asked);
         rt.update(|s, _| s.threads[0].items.push(next));
         wait(&mut rt, 1.0);
@@ -626,7 +759,11 @@ fn a_double_click_answers_one_question_and_picks_nothing_from_the_menu_it_opens(
 #[test]
 fn the_keyboard_comes_to_the_smallest_permission_first_and_a_hurried_return_never_picks_a_lasting_one() {
     let shift = Mods { shift: true, ..Mods::default() };
-    let on = |rt: &mut Runtime<Molly>| { let mut on = None; rt.update(|_, tx| on = tx.focused().map(str::to_owned)); on.unwrap_or_default() };
+    let on = |rt: &mut Runtime<Molly>| {
+        let mut on = None;
+        rt.update(|_, tx| on = tx.focused().map(str::to_owned));
+        on.unwrap_or_default()
+    };
     let (mut rt, asked) = before_it_asks(scenes::long_file);
     rt.on_key = Some(crate::shell::on_key);
     arrives(&mut rt, asked);
@@ -646,7 +783,10 @@ fn the_keyboard_comes_to_the_smallest_permission_first_and_a_hurried_return_neve
         assert!(matches!(rt.state.overlay, Some(crate::state::Overlay::Answers(_))), "{between}");
         press(&mut rt, Key::Enter, Mods::default());
         // Held down, it goes on saying the same.
-        for _ in 0..40 { rt.repeat_key(KeyEvent { key: Key::Enter, mods: Mods::default() }); rt.frame(1.0 / 60.0); }
+        for _ in 0..40 {
+            rt.repeat_key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+            rt.frame(1.0 / 60.0);
+        }
         assert!(rt.state.threads[0].has_pending_approval(), "{between}: a second Return allows nothing");
         press(&mut rt, Key::Escape, Mods::default());
         wait(&mut rt, 1.0);
@@ -668,7 +808,10 @@ fn a_second_click_on_open_chat_does_not_answer_what_it_opened() {
     arrives(&mut rt, asked);
     wait(&mut rt, 0.5);
     // It asked long ago, and was only now opened from another chat.
-    rt.update(|s, _| { s.threads.push(crate::thread::Thread::new(2, "Other".into(), None)); s.active_thread = Some(2); });
+    rt.update(|s, _| {
+        s.threads.push(crate::thread::Thread::new(2, "Other".into(), None));
+        s.active_thread = Some(2);
+    });
     wait(&mut rt, 0.5);
     rt.update(|s, _| s.open_chat(1));
     rt.frame(1.0 / 60.0);
@@ -705,7 +848,10 @@ fn an_answer_leaving_makes_whatever_takes_its_place_new() {
     // Coming back to the chat that started it puts it in sight again.
     rt.update(|s, _| s.open_chat(2));
     wait(&mut rt, 0.5);
-    rt.update(|s, _| { s.threads.push(crate::thread::Thread::new(3, "Other".into(), None)); s.open_chat(3); });
+    rt.update(|s, _| {
+        s.threads.push(crate::thread::Thread::new(3, "Other".into(), None));
+        s.open_chat(3);
+    });
     wait(&mut rt, 0.5);
     rt.update(|s, _| s.open_chat(1));
     rt.frame(1.0 / 60.0);

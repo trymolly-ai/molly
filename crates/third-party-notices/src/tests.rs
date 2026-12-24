@@ -84,7 +84,14 @@ fn licence_expressions_pass_only_with_an_allowed_choice() {
     ] {
         assert_eq!(check_license(ok), Ok(()), "{ok}");
     }
-    for bad in ["GPL-3.0", "MIT AND GPL-3.0", "AGPL-3.0-only OR SSPL-1.0", "Apache-2.0 WITH Classpath-exception-2.0", "MIT OR", "(MIT"] {
+    for bad in [
+        "GPL-3.0",
+        "MIT AND GPL-3.0",
+        "AGPL-3.0-only OR SSPL-1.0",
+        "Apache-2.0 WITH Classpath-exception-2.0",
+        "MIT OR",
+        "(MIT",
+    ] {
         assert!(check_license(bad).is_err(), "{bad}");
     }
 }
@@ -108,8 +115,20 @@ fn walks_normal_dependencies_and_writes_each_text_once() {
     let packages = vec![
         package(&root, "app", "MIT", None, &[]),
         package(&root, "vendored", "MIT", None, &[]),
-        package(&root, "alpha", "MIT", CRATES_IO, &[("LICENSE", &format!("Copyright (c) 2019 Alpha Devs\n\n{MIT_BODY}"))]),
-        package(&root, "beta", "MIT OR Apache-2.0", CRATES_IO, &[("LICENSE-MIT", &format!("Copyright 2021 Beta\n\n{MIT_BODY}"))]),
+        package(
+            &root,
+            "alpha",
+            "MIT",
+            CRATES_IO,
+            &[("LICENSE", &format!("Copyright (c) 2019 Alpha Devs\n\n{MIT_BODY}"))],
+        ),
+        package(
+            &root,
+            "beta",
+            "MIT OR Apache-2.0",
+            CRATES_IO,
+            &[("LICENSE-MIT", &format!("Copyright 2021 Beta\n\n{MIT_BODY}"))],
+        ),
         package(&root, "gamma", "MIT", CRATES_IO, &[]),
         package(&root, "testonly", "GPL-3.0", CRATES_IO, &[]),
         package(&root, "buildonly", "GPL-3.0", CRATES_IO, &[]),
@@ -179,8 +198,20 @@ fn a_file_that_only_names_the_licence_still_needs_its_text() {
     let root = temp_dir("noticeonly");
     let packages = vec![
         package(&root, "app", "MIT", None, &[]),
-        package(&root, "alpha", "MIT", CRATES_IO, &[("LICENSE", &format!("Copyright (c) 2019 Alpha Devs\n\n{MIT_BODY}"))]),
-        package(&root, "named", "MIT OR Apache-2.0", CRATES_IO, &[("COPYRIGHT", "Copyright 2020 Named\n\nLicensed under MIT or Apache-2.0, at your option.")]),
+        package(
+            &root,
+            "alpha",
+            "MIT",
+            CRATES_IO,
+            &[("LICENSE", &format!("Copyright (c) 2019 Alpha Devs\n\n{MIT_BODY}"))],
+        ),
+        package(
+            &root,
+            "named",
+            "MIT OR Apache-2.0",
+            CRATES_IO,
+            &[("COPYRIGHT", "Copyright 2020 Named\n\nLicensed under MIT or Apache-2.0, at your option.")],
+        ),
     ];
     let meta = json!({
         "packages": packages,
@@ -238,7 +269,10 @@ fn git_crates_find_the_repo_licence_notices_and_bundled_fonts() {
     assert_eq!(graph.repo_notices.len(), 1, "one repo's notices, once");
     let notices = render("Molly", &graph, &[]).unwrap();
     assert!(notices.contains("anomalyco/rune: THIRD_PARTY_NOTICES.md") && notices.contains("KaTeX fonts"));
-    assert!(notices.contains("Bundled with rune 1.0.0: assets/Inter-LICENSE.txt") && notices.contains("SIL Open Font License"));
+    assert!(
+        notices.contains("Bundled with rune 1.0.0: assets/Inter-LICENSE.txt")
+            && notices.contains("SIL Open Font License")
+    );
     assert!(notices.contains("rune 1.0.0: Copyright (c) 2026 Anomaly"));
     assert!(notices.contains("rune-kit 1.0.0: Copyright (c) 2026 Anomaly"));
     assert!(!notices.contains("Inter-Regular.ttf"));

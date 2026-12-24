@@ -1,8 +1,8 @@
 //! The rail's Files tab: the folder's tree (with a filter over every file), and the open file
 //! beside it. With no file open the tree fills the tab. State lives in `files.rs`.
 
-use rune::{El, Icon, ScrollSpec, Tx, col, icon, row};
 use crate::streamer::{self, one_line, text};
+use rune::{El, Icon, ScrollSpec, Tx, col, icon, row};
 use rune_kit::Kit;
 
 use crate::files::PreviewState;
@@ -42,13 +42,15 @@ fn icon_btn(
     row()
         .key(key)
         .role("button")
-        .label(label).help(label)
+        .label(label)
+        .help(label)
         .a11y_selected(on)
         .focusable(true)
         .size(28.0, 28.0)
         .radius(theme::RADIUS_ROW)
         .center()
-        .fill(if on { mc.selected } else { mc.transparent }).border(1.0, if on { mc.chosen_edge } else { mc.transparent })
+        .fill(if on { mc.selected } else { mc.transparent })
+        .border(1.0, if on { mc.chosen_edge } else { mc.transparent })
         .hover(mc.hover)
         .press(mc.press)
         .on_press_tx(on_press)
@@ -70,7 +72,9 @@ pub fn build(s: &Molly, k: &Kit, mc: &theme::MollyColors, area: (f32, f32), dark
 }
 
 /// Whether there's room for only one of the list and the file.
-fn compact(area: (f32, f32)) -> bool { area.0 < TREE_W + FILE_MIN_W }
+fn compact(area: (f32, f32)) -> bool {
+    area.0 < TREE_W + FILE_MIN_W
+}
 
 fn shown(s: &Molly, k: &Kit, mc: &theme::MollyColors, area: (f32, f32), dark: bool) -> El {
     let tree = || tree_panel(s, k, mc, dark);
@@ -79,17 +83,31 @@ fn shown(s: &Molly, k: &Kit, mc: &theme::MollyColors, area: (f32, f32), dark: bo
     };
     let compact = compact(area);
     if compact && s.browsing_compact_tree {
-        let back = crate::overlays::dialogs::quiet_button("files-back-to-preview",
-            format!("Return to {}", p.name), mc, |s| s.browsing_compact_tree = false)
-            .fill(mc.transparent).help(streamer::plain(&p.path)).min_w(0.0).shrink()
+        let back =
+            crate::overlays::dialogs::quiet_button("files-back-to-preview", format!("Return to {}", p.name), mc, |s| {
+                s.browsing_compact_tree = false
+            })
+            .fill(mc.transparent)
+            .help(streamer::plain(&p.path))
+            .min_w(0.0)
+            .shrink()
             .child(icon(&icons::ARROW_LEFT, theme::ICON_ROW).color(mc.text_muted))
             .child(text(p.name.clone()).font(k.ty.ui).color(mc.text).truncate_middle().shrink().min_w(0.0));
-        return col().key("files").w_full().grow(1.0).min_h(0.0)
-            .child(row().w_full().h(BAR_H).center_y().px(LIST_PAD).child(back)).child(tree());
+        return col()
+            .key("files")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(row().w_full().h(BAR_H).center_y().px(LIST_PAD).child(back))
+            .child(tree());
     }
     let alone = s.file_alone().is_some();
     let tree_w = if !compact && s.files_tree_open && !alone { TREE_W.min(area.0 * 0.4) } else { 0.0 };
-    let mut split = row().key("files").w_full().grow(1.0).min_h(0.0)
+    let mut split = row()
+        .key("files")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
         .child(viewer(s, p, k, mc, compact, alone, (area.0 - tree_w, area.1)).grow(1.0).min_w(0.0));
     if tree_w > 0.0 {
         split = split.child(
@@ -107,79 +125,144 @@ fn shown(s: &Molly, k: &Kit, mc: &theme::MollyColors, area: (f32, f32), dark: bo
 /// The one file the panel shows, named as the chat beside it is: its menu has the rest.
 pub(crate) fn alone_title(s: &Molly, p: &crate::files::Preview, k: &Kit, mc: &theme::MollyColors) -> El {
     let open = s.overlay == Some(crate::state::Overlay::FileMenu);
-    row().key("file-menu-trigger").role("button").expanded(open).focusable(true)
-        .label(streamer::plain(&format!("{}: view and tools", p.name))).help(streamer::file_plain(&p.path, &p.path))
-        .h(28.0).px(8.0).gap(6.0).center_y().shrink().min_w(28.0).radius(theme::RADIUS_TRACK)
-        .fill(if open { mc.selected } else { mc.transparent }).hover(mc.hover).press(mc.press)
+    row()
+        .key("file-menu-trigger")
+        .role("button")
+        .expanded(open)
+        .focusable(true)
+        .label(streamer::plain(&format!("{}: view and tools", p.name)))
+        .help(streamer::file_plain(&p.path, &p.path))
+        .h(28.0)
+        .px(8.0)
+        .gap(6.0)
+        .center_y()
+        .shrink()
+        .min_w(28.0)
+        .radius(theme::RADIUS_TRACK)
+        .fill(if open { mc.selected } else { mc.transparent })
+        .hover(mc.hover)
+        .press(mc.press)
         .on_press(|s: &mut Molly| s.toggle_overlay(crate::state::Overlay::FileMenu))
-        .child(streamer::file_words(&p.path, &p.name).font(k.ty.ui_medium).color(k.c.text_base).truncate_middle().shrink().min_w(0.0))
+        .child(
+            streamer::file_words(&p.path, &p.name)
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .truncate_middle()
+                .shrink()
+                .min_w(0.0),
+        )
         .child(icon(&icons::CHEVRON_DOWN, theme::ICON_DETAIL).color(mc.text_muted).a11y_hidden())
 }
 
-fn viewer(s: &Molly, p: &crate::files::Preview, k: &Kit, mc: &theme::MollyColors, compact: bool, alone: bool, area: (f32, f32)) -> El {
+fn viewer(
+    s: &Molly,
+    p: &crate::files::Preview,
+    k: &Kit,
+    mc: &theme::MollyColors,
+    compact: bool,
+    alone: bool,
+    area: (f32, f32),
+) -> El {
     let c = &k.c;
     let mut title = row().help(streamer::file_plain(&p.path, &p.path)).grow(1.0).min_w(0.0).gap(4.0).center_y().child(
-        streamer::file_words(&p.path, &p.name).font(k.ty.ui_medium).color(c.text_base).truncate_middle().shrink().min_w(24.0),
+        streamer::file_words(&p.path, &p.name)
+            .font(k.ty.ui_medium)
+            .color(c.text_base)
+            .truncate_middle()
+            .shrink()
+            .min_w(24.0),
     );
     if !p.dir.is_empty() {
-        title = title.child(streamer::file_words(&p.path, &p.dir).font(k.ty.ui).color(mc.text_dim).truncate_head().shrink().min_w(0.0));
+        title = title.child(
+            streamer::file_words(&p.path, &p.dir).font(k.ty.ui).color(mc.text_dim).truncate_head().shrink().min_w(0.0),
+        );
     }
     let picture = p.shows_picture();
     let text_shown = !picture && !p.edit.text.is_empty();
     // An SVG is both a picture and its source: one key flips between them.
-    let svg_toggle = (p.image.is_some() && !p.edit.text.is_empty()).then(|| icon_btn(
-        "files-code-toggle",
-        &icons::CODE_FILE,
-        if p.show_code { "Show picture" } else { "Show code" },
-        p.show_code,
-        k,
-        mc,
-        |s, _| if let Some(p) = &mut s.rail_preview { p.show_code = !p.show_code; },
-    ));
-    let head = || row()
-        .key("files-viewer-head")
-        .w_full()
-        .h(BAR_H)
-        .pl(INSET)
-        .pr(BTN_INSET)
-        .gap(2.0)
-        .center_y()
-        .child(icon(p.kind.icon(&p.name), theme::ICON_ROW).color(c.text_muted).mr(6.0))
-        .child(title)
-        .children(svg_toggle)
-        .children(crate::board::design::is_page_file(p.path.as_ref()).then(|| {
-            let path = p.path.clone();
-            icon_btn("files-open-page", &icons::GLOBE, "Open page", false, k, mc, move |s, tx| s.open_file(&path, tx))
-        }))
-        .children((text_shown && s.streamer.open_file).then(|| streamer::file_key("files-emails", &p.path)).flatten())
-        .children(text_shown.then(|| icon_btn(
-            "files-wrap-toggle",
-            &icons::WRAP_TEXT,
-            if s.files_diff.wrap() { "Stop wrapping lines" } else { "Wrap long lines" },
-            s.files_diff.wrap(),
+    let svg_toggle = (p.image.is_some() && !p.edit.text.is_empty()).then(|| {
+        icon_btn(
+            "files-code-toggle",
+            &icons::CODE_FILE,
+            if p.show_code { "Show picture" } else { "Show code" },
+            p.show_code,
             k,
             mc,
-            |s, _| { let on = !s.files_diff.wrap(); s.files_diff.set_wrap(on); },
-        )))
-        .child(icon_btn(
-            "files-tree-toggle",
-            &icons::WORKSPACE_RIGHT,
-            if compact { "Browse files" } else if s.files_tree_open { "Hide file tree" } else { "Show file tree" },
-            !compact && s.files_tree_open,
-            k,
-            mc,
-            move |s, tx| {
-                if compact { s.browsing_compact_tree = true; tx.focus("files-filter", true); }
-                else { s.files_tree_open = !s.files_tree_open; }
+            |s, _| {
+                if let Some(p) = &mut s.rail_preview {
+                    p.show_code = !p.show_code;
+                }
             },
-        ))
-        .child(icon_btn("files-close", &icons::CLOSE, "Close file", false, k, mc, |s, tx| {
-            s.rail_preview_req += 1;
-            s.rail_preview = None;
-            tx.focus_when_shown("files-filter", true);
-        }));
+        )
+    });
+    let head = || {
+        row()
+            .key("files-viewer-head")
+            .w_full()
+            .h(BAR_H)
+            .pl(INSET)
+            .pr(BTN_INSET)
+            .gap(2.0)
+            .center_y()
+            .child(icon(p.kind.icon(&p.name), theme::ICON_ROW).color(c.text_muted).mr(6.0))
+            .child(title)
+            .children(svg_toggle)
+            .children(crate::board::design::is_page_file(p.path.as_ref()).then(|| {
+                let path = p.path.clone();
+                icon_btn("files-open-page", &icons::GLOBE, "Open page", false, k, mc, move |s, tx| {
+                    s.open_file(&path, tx)
+                })
+            }))
+            .children(
+                (text_shown && s.streamer.open_file).then(|| streamer::file_key("files-emails", &p.path)).flatten(),
+            )
+            .children(text_shown.then(|| {
+                icon_btn(
+                    "files-wrap-toggle",
+                    &icons::WRAP_TEXT,
+                    if s.files_diff.wrap() { "Stop wrapping lines" } else { "Wrap long lines" },
+                    s.files_diff.wrap(),
+                    k,
+                    mc,
+                    |s, _| {
+                        let on = !s.files_diff.wrap();
+                        s.files_diff.set_wrap(on);
+                    },
+                )
+            }))
+            .child(icon_btn(
+                "files-tree-toggle",
+                &icons::WORKSPACE_RIGHT,
+                if compact {
+                    "Browse files"
+                } else if s.files_tree_open {
+                    "Hide file tree"
+                } else {
+                    "Show file tree"
+                },
+                !compact && s.files_tree_open,
+                k,
+                mc,
+                move |s, tx| {
+                    if compact {
+                        s.browsing_compact_tree = true;
+                        tx.focus("files-filter", true);
+                    } else {
+                        s.files_tree_open = !s.files_tree_open;
+                    }
+                },
+            ))
+            .child(icon_btn("files-close", &icons::CLOSE, "Close file", false, k, mc, |s, tx| {
+                s.rail_preview_req += 1;
+                s.rail_preview = None;
+                tx.focus_when_shown("files-filter", true);
+            }))
+    };
 
-    let mut body = col().w_full().grow(1.0).min_h(0.0)
+    let mut body = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
         .children(s.file_note_adrift().then(|| crate::files_note::note_card(s, k, mc).pb(theme::GUTTER)));
     if picture {
         body = body.child(picture_view(s, p, k, mc, (area.0, area.1 - if alone { 0.0 } else { BAR_H })));
@@ -190,21 +273,41 @@ fn viewer(s: &Molly, p: &crate::files::Preview, k: &Kit, mc: &theme::MollyColors
             let path = p.path.clone();
             Some(quiet_labeled("files-read-again", label, k, mc, move |s| s.open_rail_file(&path)))
         };
-        body = body.child(match p.state {
-            PreviewState::Loading => col().w_full().grow(1.0).center().child(text("Opening file").font(k.ty.ui).color(c.text_muted)),
-            PreviewState::Failed(why) => empty(why, None, again("Try again"), k),
-            _ => empty("This file is empty", None, again("Reload file"), k),
-        }.key("files-message"));
+        body = body.child(
+            match p.state {
+                PreviewState::Loading => {
+                    col().w_full().grow(1.0).center().child(text("Opening file").font(k.ty.ui).color(c.text_muted))
+                }
+                PreviewState::Failed(why) => empty(why, None, again("Try again"), k),
+                _ => empty("This file is empty", None, again("Reload file"), k),
+            }
+            .key("files-message"),
+        );
     } else {
         if let Some(note) = p.note() {
-            body = body.child(row().key("files-note").w_full().h(32.0).pl(INSET).pr(BTN_INSET).gap(theme::GUTTER).center_y().help(note.clone())
-                .child(one_line(note).font(k.ty.ui).color(c.text_muted).grow(1.0).min_w(0.0))
-                .children(p.has_earlier().then(|| part_button("files-earlier", "Show earlier lines", true, k, mc))));
+            body = body.child(
+                row()
+                    .key("files-note")
+                    .w_full()
+                    .h(32.0)
+                    .pl(INSET)
+                    .pr(BTN_INSET)
+                    .gap(theme::GUTTER)
+                    .center_y()
+                    .help(note.clone())
+                    .child(one_line(note).font(k.ty.ui).color(c.text_muted).grow(1.0).min_w(0.0))
+                    .children(p.has_earlier().then(|| part_button("files-earlier", "Show earlier lines", true, k, mc))),
+            );
         }
         body = body.child(col().w_full().grow(1.0).min_h(0.0).child(crate::files_note::view(s, k, mc)));
         if p.has_later() {
-            body = body.child(row().w_full().h(32.0).pr(BTN_INSET).justify_end().center_y()
-                .child(part_button("files-later", "Show later lines", false, k, mc)));
+            body = body.child(row().w_full().h(32.0).pr(BTN_INSET).justify_end().center_y().child(part_button(
+                "files-later",
+                "Show later lines",
+                false,
+                k,
+                mc,
+            )));
         }
     }
     col().key("files-viewer").h_full().children((!alone).then(head)).child(body)
@@ -212,8 +315,7 @@ fn viewer(s: &Molly, p: &crate::files::Preview, k: &Kit, mc: &theme::MollyColors
 
 /// Moves on or back in a file too long to show whole.
 fn part_button(key: &'static str, label: &'static str, earlier: bool, k: &Kit, mc: &theme::MollyColors) -> El {
-    quiet_labeled(key, label, k, mc, move |s| s.show_file_part(earlier))
-        .fill(mc.transparent)
+    quiet_labeled(key, label, k, mc, move |s| s.show_file_part(earlier)).fill(mc.transparent)
 }
 
 /// What opens a file the viewer can only picture or describe: the Browser tab for video and audio,
@@ -222,24 +324,38 @@ fn open_actions(p: &crate::files::Preview, k: &Kit, mc: &theme::MollyColors) -> 
     let path = p.path.clone();
     let (open, reveal) = (path.clone(), path.clone());
     let primary = if p.kind.plays() {
-        crate::overlays::dialogs::quiet_shell("files-play", "Play", mc).hover(mc.hover).press(mc.press)
+        crate::overlays::dialogs::quiet_shell("files-play", "Play", mc)
+            .hover(mc.hover)
+            .press(mc.press)
             .on_press_tx(move |s: &mut Molly, tx| s.open_file(&open, tx))
             .child(text("Play").font(k.ty.ui).color(k.c.text_base))
     } else {
         quiet_labeled("files-open-app", "Open with default app", k, mc, move |_| crate::desktop::open(&open))
     };
-    row().key("files-open-actions").gap(theme::GUTTER).center_y()
-        .child(primary)
-        .child(quiet_labeled("files-reveal", crate::desktop::REVEAL, k, mc, move |s| s.reveal_in_finder(&reveal)))
+    row().key("files-open-actions").gap(theme::GUTTER).center_y().child(primary).child(quiet_labeled(
+        "files-reveal",
+        crate::desktop::REVEAL,
+        k,
+        mc,
+        move |s| s.reveal_in_finder(&reveal),
+    ))
 }
 
 /// A file with no view of its own, or a picture that won't draw: what it is, its size, and
 /// what opens it.
 fn file_card(p: &crate::files::Preview, why: Option<&str>, k: &Kit, mc: &theme::MollyColors) -> El {
-    col().key("files-card").w_full().grow(1.0).px(INSET).center().gap(theme::GUTTER)
+    col()
+        .key("files-card")
+        .w_full()
+        .grow(1.0)
+        .px(INSET)
+        .center()
+        .gap(theme::GUTTER)
         .child(crate::shell::empty_icon(p.kind.icon(&p.name), k))
         .child(text(p.summary()).font(k.ty.ui_medium).color(mc.text).wrap().align(rune::Align::Center))
-        .children(why.map(|why| text(why.to_owned()).font(k.ty.ui).color(mc.text_muted).wrap().align(rune::Align::Center)))
+        .children(
+            why.map(|why| text(why.to_owned()).font(k.ty.ui).color(mc.text_muted).wrap().align(rune::Align::Center)),
+        )
         .child(open_actions(p, k, mc).mt(4.0))
 }
 
@@ -261,7 +377,12 @@ fn picture_view(s: &Molly, p: &crate::files::Preview, k: &Kit, mc: &theme::Molly
     }
     let Some([w, h]) = image.intrinsic_size().filter(|[w, h]| *w > 0.0 && *h > 0.0) else {
         // Something has to draw the pixels while they decode, or the cache lets the image go.
-        return col().key("files-picture").w_full().grow(1.0).center().gap(theme::GUTTER)
+        return col()
+            .key("files-picture")
+            .w_full()
+            .grow(1.0)
+            .center()
+            .gap(theme::GUTTER)
             .child(text("Opening picture").font(k.ty.ui).color(mc.text_muted))
             .child(rune::el().w(1.0).h(1.0).a11y_hidden().pixels_fit(image.pixels(), rune::SurfaceFit::Fit));
     };
@@ -269,11 +390,32 @@ fn picture_view(s: &Molly, p: &crate::files::Preview, k: &Kit, mc: &theme::Molly
     let grow = if vector { (room.0 / w).min(room.1 / h).min(8.0) } else { 1.0 };
     let fit = (room.0 / w).min(room.1 / h).min(grow).max(f32::EPSILON);
     let (dw, dh) = ((w * fit).round().max(1.0), (h * fit).round().max(1.0));
-    let untexted = untexted
-        .then(|| text("The preview leaves out this SVG's text. Its source shows it.").key("files-svg-text-note").font(k.ty.small).color(mc.text_muted).wrap().align(rune::Align::Center));
-    col().key("files-picture").w_full().grow(1.0).min_h(0.0).center().gap(PICTURE_PAD).padding(PICTURE_PAD)
-        .child(rune::el().key("files-picture-image").w(dw).h(dh).radius(theme::RADIUS_ROW).fill(mc.picture_mat)
-            .label(streamer::plain(&format!("Picture: {}", p.name))).pixels_fit(image.pixels(), rune::SurfaceFit::Fit))
+    let untexted = untexted.then(|| {
+        text("The preview leaves out this SVG's text. Its source shows it.")
+            .key("files-svg-text-note")
+            .font(k.ty.small)
+            .color(mc.text_muted)
+            .wrap()
+            .align(rune::Align::Center)
+    });
+    col()
+        .key("files-picture")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .center()
+        .gap(PICTURE_PAD)
+        .padding(PICTURE_PAD)
+        .child(
+            rune::el()
+                .key("files-picture-image")
+                .w(dw)
+                .h(dh)
+                .radius(theme::RADIUS_ROW)
+                .fill(mc.picture_mat)
+                .label(streamer::plain(&format!("Picture: {}", p.name)))
+                .pixels_fit(image.pixels(), rune::SurfaceFit::Fit),
+        )
         .child(one_line(p.summary()).font(k.ty.small).color(mc.text_muted).min_w(0.0))
         .children(untexted)
         .child(open_actions(p, k, mc))
@@ -282,7 +424,12 @@ fn picture_view(s: &Molly, p: &crate::files::Preview, k: &Kit, mc: &theme::Molly
 fn tree_panel(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool) -> El {
     let c = &k.c;
     if s.current_project().is_none() && s.workspace_root().is_none() {
-        return empty("No folder open", None, Some(quiet_labeled("files-open-folder", "Open folder", k, mc, |s| s.open_add_project())), k);
+        return empty(
+            "No folder open",
+            None,
+            Some(quiet_labeled("files-open-folder", "Open folder", k, mc, |s| s.open_add_project())),
+            k,
+        );
     }
 
     // Align the search glyph with the tree’s first column.
@@ -320,7 +467,9 @@ fn tree_panel(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool) -> El {
         Some("There are more files than fit here. Search to find the rest.")
     } else if !query.is_empty() && s.files_index.len() >= crate::files::INDEX_LIMIT {
         Some("Search limited to the first 50,000 files.")
-    } else { None };
+    } else {
+        None
+    };
     col()
         .w_full()
         .grow(1.0)
@@ -350,7 +499,9 @@ fn file_search_key(s: &mut Molly, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     let (matches, _) = s.files_index.search(&s.files_filter.text);
-    if matches.is_empty() { return false; }
+    if matches.is_empty() {
+        return false;
+    }
     let next = match (&ev.key, at) {
         (Key::Enter, _) => {
             let Some(path) = matches.get(at.unwrap_or(0)) else { return false };
@@ -375,38 +526,54 @@ fn file_search_key(s: &mut Molly, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// One row of the tree or the matches; `open` lights the file in the viewer.
-fn file_row(key: String, label: String, indent: f32, lead: El, name: String, dir: Option<String>, open: bool, k: &Kit, mc: &theme::MollyColors) -> El {
+fn file_row(
+    key: String,
+    label: String,
+    indent: f32,
+    lead: El,
+    name: String,
+    dir: Option<String>,
+    open: bool,
+    k: &Kit,
+    mc: &theme::MollyColors,
+) -> El {
     let c = &k.c;
     let dir = dir.filter(|d| !d.is_empty());
     let whole = dir.as_ref().map_or_else(|| name.clone(), |dir| format!("{dir}/{name}"));
-    let mut r = crate::tips::when_cut(row().key(key), if dir.is_some() { "folder" } else { "name" }, streamer::plain(&whole))
-        .role("button")
-        .label(streamer::plain(&label))
-        .a11y_selected(open)
-        .focusable(true)
-        .w_full()
-        .h(ROW_H)
-        .pl(indent)
-        .pr(8.0)
-        .gap(ROW_GAP)
-        .center_y()
-        .radius(theme::RADIUS_ROW)
-        .focus_ring(2.0, -2.0, c.border_focus)
-        .fill(if open { mc.selected } else { mc.transparent })
-        .hover(mc.hover)
-        .press(mc.press)
-        .child(lead)
-        .child(text(name).key("name").font(k.ty.ui).color(c.text_base).truncate_middle().shrink().min_w(24.0));
+    let mut r =
+        crate::tips::when_cut(row().key(key), if dir.is_some() { "folder" } else { "name" }, streamer::plain(&whole))
+            .role("button")
+            .label(streamer::plain(&label))
+            .a11y_selected(open)
+            .focusable(true)
+            .w_full()
+            .h(ROW_H)
+            .pl(indent)
+            .pr(8.0)
+            .gap(ROW_GAP)
+            .center_y()
+            .radius(theme::RADIUS_ROW)
+            .focus_ring(2.0, -2.0, c.border_focus)
+            .fill(if open { mc.selected } else { mc.transparent })
+            .hover(mc.hover)
+            .press(mc.press)
+            .child(lead)
+            .child(text(name).key("name").font(k.ty.ui).color(c.text_base).truncate_middle().shrink().min_w(24.0));
     if let Some(dir) = dir {
-        r = r.child(text(dir).key("folder").font(k.ty.ui).color(c.text_muted).truncate_head().shrink_by(1000.0).min_w(0.0));
+        r = r.child(
+            text(dir).key("folder").font(k.ty.ui).color(c.text_muted).truncate_head().shrink_by(1000.0).min_w(0.0),
+        );
     }
     r
 }
 
 fn navigate_tree(s: &mut Molly, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
     use rune::Key;
-    if ev.mods != rune::Mods::default() { return false; }
-    let Some(i) = tx.focused().and_then(|key| key.strip_prefix("tree-node-")).and_then(|n| n.parse::<usize>().ok()) else {
+    if ev.mods != rune::Mods::default() {
+        return false;
+    }
+    let Some(i) = tx.focused().and_then(|key| key.strip_prefix("tree-node-")).and_then(|n| n.parse::<usize>().ok())
+    else {
         return false;
     };
     let rows = &s.rail_tree;
@@ -426,7 +593,11 @@ fn navigate_tree(s: &mut Molly, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
         Key::Enter if node.note.is_some() => return true,
         Key::Enter => {
             let path = node.path.clone();
-            if node.is_dir { s.toggle_tree_dir(&path); } else { s.open_rail_file(&path); }
+            if node.is_dir {
+                s.toggle_tree_dir(&path);
+            } else {
+                s.open_rail_file(&path);
+            }
             return true;
         }
         _ => return false,
@@ -453,12 +624,18 @@ fn tree_rows(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool) -> El {
     }
     let k = k.clone();
     let mc = theme::colors(dark);
-    list.key("files-tree-rows").role("tree").label("Project files").on_key_preview(navigate_tree).growth(rune::GrowthSpec::default()).virtual_rows(
-        s.rail_tree.len(), ROW_H,
-        |s: &Molly, i| s.rail_tree[i].path.as_str().into(),
-        // The list keys each row's outer element itself; the row keeps its own key inside.
-        move |s: &Molly, i| row().w_full().child(tree_row(s, i, &k, &mc)),
-    )
+    list.key("files-tree-rows")
+        .role("tree")
+        .label("Project files")
+        .on_key_preview(navigate_tree)
+        .growth(rune::GrowthSpec::default())
+        .virtual_rows(
+            s.rail_tree.len(),
+            ROW_H,
+            |s: &Molly, i| s.rail_tree[i].path.as_str().into(),
+            // The list keys each row's outer element itself; the row keeps its own key inside.
+            move |s: &Molly, i| row().w_full().child(tree_row(s, i, &k, &mc)),
+        )
 }
 
 /// Draw only the branches with siblings below the current row.
@@ -470,19 +647,35 @@ fn tree_row(s: &Molly, i: usize, k: &Kit, mc: &theme::MollyColors) -> El {
         // The last visible column represents the immediate parent even at the indent cap.
         let continues = |depth| node.following & (1u16 << depth) != 0;
         let ancestors = (1..levels).filter(|&d| continues(d)).map(|d| {
-            rune::el().absolute((d - 1) as f32 * INDENT + LEAD_W / 2.0 - 0.5, 0.0)
-                .w(1.0).h(ROW_H + 1.0).fill(mc.divider).a11y_hidden()
+            rune::el()
+                .absolute((d - 1) as f32 * INDENT + LEAD_W / 2.0 - 0.5, 0.0)
+                .w(1.0)
+                .h(ROW_H + 1.0)
+                .fill(mc.divider)
+                .a11y_hidden()
         });
         // Files have no disclosure arrow. Carry the elbow across its empty slot.
         let reach = if node.is_dir || node.note.is_some() { 0.0 } else { INDENT };
         let elbow = crate::shell::branch_gutter(None, !continues(node.depth), reach, mc)
-            .absolute((levels - 1) as f32 * INDENT + 1.0, 0.0).h(ROW_H + 1.0);
+            .absolute((levels - 1) as f32 * INDENT + 1.0, 0.0)
+            .h(ROW_H + 1.0);
         row().w(levels as f32 * INDENT - ROW_GAP).h(ROW_H).shrink_by(0.0).children(ancestors).child(elbow)
     });
     if let Some(why) = node.note {
         // Under an open folder that shows nothing: why, in the place a first child would be.
-        return row().key(format!("tree-node-{i}")).role("treeitem").label(why).focusable(true)
-            .w_full().h(ROW_H).pl(LIST_PAD).pr(8.0).gap(ROW_GAP).center_y().radius(theme::RADIUS_ROW).focus_ring(2.0, -2.0, c.border_focus)
+        return row()
+            .key(format!("tree-node-{i}"))
+            .role("treeitem")
+            .label(why)
+            .focusable(true)
+            .w_full()
+            .h(ROW_H)
+            .pl(LIST_PAD)
+            .pr(8.0)
+            .gap(ROW_GAP)
+            .center_y()
+            .radius(theme::RADIUS_ROW)
+            .focus_ring(2.0, -2.0, c.border_focus)
             .children(guides)
             .child(row().w(LEAD_W).shrink_by(0.0))
             .child(one_line(why).font(k.ty.ui).color(mc.text_muted).shrink().min_w(0.0));
@@ -491,14 +684,15 @@ fn tree_row(s: &Molly, i: usize, k: &Kit, mc: &theme::MollyColors) -> El {
     let path = node.path.clone();
     let is_dir = node.is_dir;
     let chevron = row().w(LEAD_W).shrink_by(0.0).center().children(is_dir.then(|| {
-        icon(if node.expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, theme::ICON_DETAIL).color(c.text_muted)
+        icon(if node.expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, theme::ICON_DETAIL)
+            .color(c.text_muted)
     }));
-    let glyph = if is_dir {
-        if node.expanded { &icons::FOLDER_OPEN } else { &icons::FOLDER }
-    } else {
-        file_icon(&node.name)
-    };
-    let lead = row().gap(ROW_GAP).shrink_by(0.0).center_y()
+    let glyph =
+        if is_dir { if node.expanded { &icons::FOLDER_OPEN } else { &icons::FOLDER } } else { file_icon(&node.name) };
+    let lead = row()
+        .gap(ROW_GAP)
+        .shrink_by(0.0)
+        .center_y()
         .children(guides)
         .child(chevron)
         .child(row().w(LEAD_W).center().child(icon(glyph, theme::ICON_ROW).color(c.text_muted)));
@@ -507,7 +701,8 @@ fn tree_row(s: &Molly, i: usize, k: &Kit, mc: &theme::MollyColors) -> El {
     } else {
         node.path.clone()
     };
-    let entry = file_row(format!("tree-node-{i}"), label, LIST_PAD, lead, node.name.clone(), None, open, k, mc).role("treeitem");
+    let entry = file_row(format!("tree-node-{i}"), label, LIST_PAD, lead, node.name.clone(), None, open, k, mc)
+        .role("treeitem");
     let entry = if is_dir { entry.expanded(node.expanded) } else { entry };
     entry.on_press(move |s: &mut Molly| if is_dir { s.toggle_tree_dir(&path) } else { s.open_rail_file(&path) })
 }
@@ -541,12 +736,28 @@ fn match_rows(s: &Molly, query: &str, open: Option<&str>, k: &Kit, mc: &theme::M
         let lead = row().w(LEAD_W).center().child(icon(file_icon(name), theme::ICON_ROW).color(c.text_muted));
         let rel_owned = rel.to_owned();
         list = list.child(
-            file_row(format!("files-match-{i}"), rel.to_owned(), LIST_PAD, lead, name.to_owned(), Some(dir.to_owned()), is_open, k, mc)
-                .on_press(move |s: &mut Molly| s.open_indexed_file(&rel_owned)),
+            file_row(
+                format!("files-match-{i}"),
+                rel.to_owned(),
+                LIST_PAD,
+                lead,
+                name.to_owned(),
+                Some(dir.to_owned()),
+                is_open,
+                k,
+                mc,
+            )
+            .on_press(move |s: &mut Molly| s.open_indexed_file(&rel_owned)),
         );
     }
     if total > crate::files::MATCH_LIMIT {
-        list = list.child(text(format!("Showing {} of {total} matches", crate::files::MATCH_LIMIT)).font(k.ty.ui).color(c.text_muted).px(8.0).py(6.0));
+        list = list.child(
+            text(format!("Showing {} of {total} matches", crate::files::MATCH_LIMIT))
+                .font(k.ty.ui)
+                .color(c.text_muted)
+                .px(8.0)
+                .py(6.0),
+        );
     }
     list
 }
@@ -579,10 +790,16 @@ mod tests {
 
     fn files_runtime(root: &std::path::Path, dark: bool) -> Runtime<Molly> {
         let mut s = crate::tests::hermetic();
-        s.projects.push(crate::state::Project { id: 1, name: "Files".into(), path: root.to_string_lossy().into_owned() });
+        s.projects.push(crate::state::Project {
+            id: 1,
+            name: "Files".into(),
+            path: root.to_string_lossy().into_owned(),
+        });
         s.select_project(Some(1));
         s.rail_tab = RailTab::Files;
-        if !s.rail.is_open() { s.rail.toggle(); }
+        if !s.rail.is_open() {
+            s.rail.toggle();
+        }
         let mut rt = Runtime::new(s, crate::shell::view, (1240.0, 780.0), Env::new(dark, 1.0));
         rt.set_system_reduced_motion(true);
         rt.frame(0.016);
@@ -613,13 +830,16 @@ mod tests {
     /// the picture lands.
     fn wait_for(rt: &mut Runtime<Molly>, key: &str) {
         for _ in 0..200 {
-            if rt.find(key).is_some() { return; }
+            if rt.find(key).is_some() {
+                return;
+            }
             std::thread::sleep(std::time::Duration::from_millis(10));
             rt.update(|_, _| {});
             rt.frame(0.016);
         }
-        let shown: Vec<_> = rt.elements().into_iter().filter_map(|e| e.key.clone()).filter(|k| k.starts_with("files-")).collect();
-    panic!("{key} never showed: {shown:?}");
+        let shown: Vec<_> =
+            rt.elements().into_iter().filter_map(|e| e.key.clone()).filter(|k| k.starts_with("files-")).collect();
+        panic!("{key} never showed: {shown:?}");
     }
 
     /// A file pressed in an answer has the panel to itself: its name, its menu and a way out.
@@ -629,35 +849,58 @@ mod tests {
         let root = workspace("alone");
         let shown = root.join("data.xml").to_string_lossy().into_owned();
         let shows = |rt: &Runtime<Molly>, key: &str| rt.find(key).is_some();
-        for (menu, tab) in [("file-menu-changes", RailTab::Changes), ("file-menu-files", RailTab::Files), ("file-menu-browser", RailTab::Browser), ("file-menu-terminal", RailTab::Terminal)] {
+        for (menu, tab) in [
+            ("file-menu-changes", RailTab::Changes),
+            ("file-menu-files", RailTab::Files),
+            ("file-menu-browser", RailTab::Browser),
+            ("file-menu-terminal", RailTab::Terminal),
+        ] {
             for size in [(1240.0, 780.0), (840.0, 600.0)] {
                 let mut rt = files_runtime(&root, false);
                 rt.set_viewport(size, 1.0);
-                rt.update(|s, tx| { s.rail.toggle(); s.show_changed_file(&shown, tx); });
+                rt.update(|s, tx| {
+                    s.rail.toggle();
+                    s.show_changed_file(&shown, tx);
+                });
                 wait_for(&mut rt, "files-code");
-                for key in ["rail-tabs", "files-viewer-head", "files-tree-pane"] { assert!(!shows(&rt, key), "{key} beside one file"); }
+                for key in ["rail-tabs", "files-viewer-head", "files-tree-pane"] {
+                    assert!(!shows(&rt, key), "{key} beside one file");
+                }
                 assert!(shows(&rt, "file-menu-trigger") && shows(&rt, "rail-close"));
                 click(&mut rt, "file-menu-trigger");
                 let card = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("file-menu-card")).unwrap().rect;
-                assert!(card[0] >= 0.0 && card[0] + card[2] <= size.0 && card[1] + card[3] <= size.1, "{card:?} in {size:?}");
+                assert!(
+                    card[0] >= 0.0 && card[0] + card[2] <= size.0 && card[1] + card[3] <= size.1,
+                    "{card:?} in {size:?}"
+                );
                 click(&mut rt, "file-menu-wrap");
                 assert!(rt.state.files_diff.wrap() && rt.state.overlay.is_none());
                 click(&mut rt, "file-menu-trigger");
                 click(&mut rt, menu);
-                assert!(rt.state.overlay != Some(Overlay::FileMenu) && rt.state.rail_tab == tab && shows(&rt, "rail-tabs"));
-                if tab == RailTab::Files { wait_for(&mut rt, "files-tree-rows"); }
+                assert!(
+                    rt.state.overlay != Some(Overlay::FileMenu) && rt.state.rail_tab == tab && shows(&rt, "rail-tabs")
+                );
+                if tab == RailTab::Files {
+                    wait_for(&mut rt, "files-tree-rows");
+                }
             }
         }
         // A link to a web page shows its source, and the page itself is in the menu.
         let page = root.join("page.html");
         let mut rt = files_runtime(&root, false);
-        rt.update(|s, tx| { s.rail.toggle(); s.open_reply_link(1, &page.to_string_lossy(), tx); });
+        rt.update(|s, tx| {
+            s.rail.toggle();
+            s.open_reply_link(1, &page.to_string_lossy(), tx);
+        });
         wait_for(&mut rt, "files-code");
         click(&mut rt, "file-menu-trigger");
         assert!(shows(&rt, "file-menu-page"));
         // Closed, the panel's own key brings the tools back rather than the file alone.
         let mut rt = files_runtime(&root, false);
-        rt.update(|s, tx| { s.rail.toggle(); s.show_changed_file(&shown, tx); });
+        rt.update(|s, tx| {
+            s.rail.toggle();
+            s.show_changed_file(&shown, tx);
+        });
         rt.frame(0.016);
         click(&mut rt, "rail-close");
         assert!(!rt.state.rail.is_open());
@@ -744,7 +987,8 @@ mod tests {
             // An SVG is a picture first, scaled up to fill the room, and its source one press away.
             open(&mut rt, &root, "assets/icon.svg");
             wait_for(&mut rt, "files-picture-image");
-            let [_, _, w, h] = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("files-picture-image")).unwrap().rect;
+            let [_, _, w, h] =
+                rt.elements().into_iter().find(|e| e.key.as_deref() == Some("files-picture-image")).unwrap().rect;
             assert!(w > 24.0 && (w / h - 2.0).abs() < 0.05, "kept in proportion, larger than its 24×12: {w}×{h}");
             assert!(rt.find("files-svg-text-note").is_none(), "no text in it, so no note");
             open(&mut rt, &root, "assets/label.svg");
@@ -764,7 +1008,11 @@ mod tests {
             assert!(rt.state.rail_preview.as_ref().unwrap().edit.text.starts_with("<?xml"));
             // An archive says what it is and what opens it.
             open(&mut rt, &root, "bundle.zip");
-            assert!(rt.find("files-card").is_some() && rt.find("files-open-app").is_some() && rt.find("files-reveal").is_some());
+            assert!(
+                rt.find("files-card").is_some()
+                    && rt.find("files-open-app").is_some()
+                    && rt.find("files-reveal").is_some()
+            );
             assert!(rt.state.rail_preview.as_ref().unwrap().summary().starts_with("Archive · 6 bytes"));
             crate::tests::snap_window(&mut rt, &format!("files-archive-{dark}"));
             // Audio plays, and a page opens. With no browser set up that's in the computer's own app.

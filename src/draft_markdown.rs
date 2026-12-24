@@ -26,18 +26,25 @@ pub(crate) fn apply(editor: TextArea, edit: &TextEdit, enabled: bool, mc: &Molly
 /// `e`, a text that shows `body` as it was written, with its Markdown drawn. Code always is;
 /// `rich` draws the rest as the editor would have. What's copied keeps its marks.
 pub(crate) fn drawn(e: El, body: &str, rich: bool, mc: &MollyColors) -> El {
-    if !rich && !body.contains('`') { return e; }
+    if !rich && !body.contains('`') {
+        return e;
+    }
     let Decorations { spans, conceal, strikes } = decorations(&TextEdit::new(body), !rich, mc);
     e.spans(spans).conceal(conceal).strikes(strikes.into_iter().map(|r| (r.start, r.end, None)))
 }
 
 /// A message in parts: its words, and the code blocks among them with their language.
 #[derive(Debug, PartialEq)]
-pub(crate) enum Part<'a> { Words(&'a str), Code(&'a str, String) }
+pub(crate) enum Part<'a> {
+    Words(&'a str),
+    Code(&'a str, String),
+}
 
 pub(crate) fn parts(body: &str) -> Vec<Part<'_>> {
     use pulldown_cmark::CodeBlockKind::Fenced;
-    if !body.contains("```") { return vec![Part::Words(body)]; }
+    if !body.contains("```") {
+        return vec![Part::Words(body)];
+    }
     let mut out = Vec::new();
     let (mut at, mut depth) = (0, 0usize);
     let mut open: Option<(Range<usize>, String, Range<usize>)> = None;
@@ -48,13 +55,19 @@ pub(crate) fn parts(body: &str) -> Vec<Part<'_>> {
                 open = Some((range.clone(), lang, range.end..range.start));
                 depth += 1;
             }
-            Event::Text(_) => if let Some((_, _, code)) = &mut open { *code = code.start.min(range.start)..code.end.max(range.end); },
+            Event::Text(_) => {
+                if let Some((_, _, code)) = &mut open {
+                    *code = code.start.min(range.start)..code.end.max(range.end);
+                }
+            }
             Event::Start(_) => depth += 1,
             Event::End(_) => {
                 depth = depth.saturating_sub(1);
                 let Some((block, lang, code)) = open.take_if(|_| depth == 0) else { continue };
                 let code = body.get(code).unwrap_or_default().trim_end_matches('\n');
-                if code.trim().is_empty() { continue; }
+                if code.trim().is_empty() {
+                    continue;
+                }
                 out.push(Part::Words(&body[at..block.start]));
                 out.push(Part::Code(code, lang));
                 at = block.end;
@@ -64,7 +77,9 @@ pub(crate) fn parts(body: &str) -> Vec<Part<'_>> {
     }
     out.push(Part::Words(&body[at..]));
     for part in &mut out {
-        if let Part::Words(words) = part { *words = words.trim_matches('\n'); }
+        if let Part::Words(words) = part {
+            *words = words.trim_matches('\n');
+        }
     }
     out.retain(|part| !matches!(part, Part::Words(words) if words.trim().is_empty()));
     out
@@ -76,7 +91,9 @@ fn decorations(edit: &TextEdit, only_code: bool, mc: &MollyColors) -> Decoration
     let mut out = Decorations::default();
     let selection = edit.anchor.min(edit.focus)..edit.anchor.max(edit.focus);
     let mut decorate = |out: &mut Decorations, outer: Range<usize>, inner: Range<usize>, style: Style| {
-        if only_code && !matches!(style, Style::Code) { return; }
+        if only_code && !matches!(style, Style::Code) {
+            return;
+        }
         if inner.is_empty() || !src.is_char_boundary(inner.start) || !src.is_char_boundary(inner.end) {
             return;
         }
@@ -92,8 +109,12 @@ fn decorations(edit: &TextEdit, only_code: bool, mc: &MollyColors) -> Decoration
         }
         // Leave the syntax editable wherever the selection touches it.
         if !edit.focused || selection.end < outer.start || selection.start > outer.end {
-            if outer.start < inner.start { out.conceal.push(outer.start..inner.start); }
-            if inner.end < outer.end { out.conceal.push(inner.end..outer.end); }
+            if outer.start < inner.start {
+                out.conceal.push(outer.start..inner.start);
+            }
+            if inner.end < outer.end {
+                out.conceal.push(inner.end..outer.end);
+            }
         }
     };
     let math = if only_code { Vec::new() } else { rune_kit::markdown::math_delimiters(src) };
@@ -104,13 +125,17 @@ fn decorations(edit: &TextEdit, only_code: bool, mc: &MollyColors) -> Decoration
         for [open, close] in &math {
             decorate(&mut out, open.start..close.end, open.end..close.start, Style::Math);
             for byte in &mut masked[open.start..close.end] {
-                if !byte.is_ascii_whitespace() { *byte = b'x'; }
+                if !byte.is_ascii_whitespace() {
+                    *byte = b'x';
+                }
             }
         }
         Cow::Owned(String::from_utf8(masked).expect("masked source preserves UTF-8"))
     };
     let mut link: Option<(Range<usize>, LinkType, usize)> = None;
-    for (event, range) in Parser::new_ext(&parse, Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES).into_offset_iter() {
+    for (event, range) in
+        Parser::new_ext(&parse, Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES).into_offset_iter()
+    {
         if let Some((_, _, end)) = &mut link
             && !matches!(event, Event::End(TagEnd::Link))
         {
@@ -127,7 +152,9 @@ fn decorations(edit: &TextEdit, only_code: bool, mc: &MollyColors) -> Decoration
                 let content = &src[range.clone()];
                 let n = content.bytes().take_while(|&b| b == b'`').count();
                 if let Some(body) = content.get(n..content.len().saturating_sub(n)) {
-                    let trim = usize::from(body.starts_with([' ', '\n']) && body.ends_with([' ', '\n']) && !body.trim().is_empty());
+                    let trim = usize::from(
+                        body.starts_with([' ', '\n']) && body.ends_with([' ', '\n']) && !body.trim().is_empty(),
+                    );
                     paired(&mut out, &mut decorate, range, n + trim, Style::Code);
                 }
             }
@@ -142,7 +169,9 @@ fn decorations(edit: &TextEdit, only_code: bool, mc: &MollyColors) -> Decoration
                 } else {
                     raw.rsplit_once('\n').map_or(raw, |(body, _)| body.trim_end())
                 };
-                let start = if depth == 0 { range.start } else {
+                let start = if depth == 0 {
+                    range.start
+                } else {
                     range.start + depth + raw[depth..].len() - raw[depth..].trim_start().len()
                 };
                 decorate(&mut out, range.start..range.start + raw.len(), start..start + body.len(), Style::Heading);
@@ -167,10 +196,23 @@ fn decorations(edit: &TextEdit, only_code: bool, mc: &MollyColors) -> Decoration
 }
 
 #[derive(Clone, Copy)]
-enum Style { Bold, Italic, Code, Math, Heading, Link, Strike }
+enum Style {
+    Bold,
+    Italic,
+    Code,
+    Math,
+    Heading,
+    Link,
+    Strike,
+}
 
-fn paired(out: &mut Decorations, decorate: &mut impl FnMut(&mut Decorations, Range<usize>, Range<usize>, Style),
-    range: Range<usize>, n: usize, style: Style) {
+fn paired(
+    out: &mut Decorations,
+    decorate: &mut impl FnMut(&mut Decorations, Range<usize>, Range<usize>, Style),
+    range: Range<usize>,
+    n: usize,
+    style: Style,
+) {
     if range.len() > 2 * n {
         decorate(out, range.clone(), range.start + n..range.end - n, style);
     }
@@ -184,9 +226,10 @@ mod tests {
     fn a_message_is_its_words_and_its_code_blocks() {
         let words = Part::Words;
         assert_eq!(parts("Why `a` * b?"), [words("Why `a` * b?")]);
-        assert_eq!(parts("Fix this:\n\n```rust\nfn a() {\n\n    b()\n}\n```\nand *that*"), [
-            words("Fix this:"), Part::Code("fn a() {\n\n    b()\n}", "rust".into()), words("and *that*"),
-        ]);
+        assert_eq!(
+            parts("Fix this:\n\n```rust\nfn a() {\n\n    b()\n}\n```\nand *that*"),
+            [words("Fix this:"), Part::Code("fn a() {\n\n    b()\n}", "rust".into()), words("and *that*"),]
+        );
         // A fence that was never closed runs to the end, as it does in an answer.
         assert_eq!(parts("```\n日本\n"), [Part::Code("日本", String::new())]);
         // One inside a list, or with nothing in it, stays as it was written.
@@ -212,9 +255,11 @@ mod tests {
         for r in d.conceal.iter().chain(&d.strikes) {
             assert!(r.start < r.end && src.get(r.clone()).is_some());
         }
-        let styled = |body, test: fn(&Span) -> bool| d.spans.iter().any(|s| {
-            test(s) && src.get(s.start as usize..s.end as usize).is_some_and(|text| text == body)
-        });
+        let styled = |body, test: fn(&Span) -> bool| {
+            d.spans
+                .iter()
+                .any(|s| test(s) && src.get(s.start as usize..s.end as usize).is_some_and(|text| text == body))
+        };
         assert!(styled("Résumé", |s| s.size.is_some()));
         assert!(styled("**étoile**", |s| s.italic));
         assert!(styled("étoile", |s| s.weight.is_some()));
@@ -228,7 +273,9 @@ mod tests {
         let mut visible = String::new();
         let mut at = 0;
         for r in &d.conceal {
-            if r.start > at { visible.push_str(&src[at..r.start]); }
+            if r.start > at {
+                visible.push_str(&src[at..r.start]);
+            }
             at = at.max(r.end);
         }
         visible.push_str(&src[at..]);

@@ -35,13 +35,19 @@ fn keyed(rt: &Runtime<Molly>, key: &str) -> ElementInfo {
 /// The text inside the element with this key.
 fn said(rt: &Runtime<Molly>, key: &str, words: &str) -> ElementInfo {
     let inside = format!("/{key}/");
-    rt.elements().into_iter().find(|e| e.path.contains(&inside) && e.text.as_deref() == Some(words))
+    rt.elements()
+        .into_iter()
+        .find(|e| e.path.contains(&inside) && e.text.as_deref() == Some(words))
         .unwrap_or_else(|| panic!("{key} says {words}"))
 }
 
 /// The window as drawn, to find where ink really starts and ends: a glyph's box can sit on a
 /// line that its drawing doesn't.
-struct Drawn { width: usize, scale: f32, rgba: Vec<u8> }
+struct Drawn {
+    width: usize,
+    scale: f32,
+    rgba: Vec<u8>,
+}
 
 impl Drawn {
     fn of(rt: &mut Runtime<Molly>) -> Drawn {
@@ -59,9 +65,9 @@ impl Drawn {
         let px = |v: f32| (v * self.scale).round() as usize;
         let (left, right, top, bottom) = (px(x), px(x + w), px(y), px(y + h));
         let ground = self.at(left - 2, (top + bottom) / 2);
-        let drawn = |cx: usize| (top..bottom).any(|cy| {
-            self.at(cx, cy).iter().zip(ground).map(|(a, b)| (a - b).abs()).sum::<i32>() > 90
-        });
+        let drawn = |cx: usize| {
+            (top..bottom).any(|cy| self.at(cx, cy).iter().zip(ground).map(|(a, b)| (a - b).abs()).sum::<i32>() > 90)
+        };
         let first = (left..right).find(|&cx| drawn(cx)).expect("something is drawn");
         let last = (left..right).rev().find(|&cx| drawn(cx)).unwrap();
         (first as f32 / self.scale, (last + 1) as f32 / self.scale)
@@ -73,7 +79,9 @@ fn leading(rt: &Runtime<Molly>, headings: &[&str]) -> Vec<(String, [f32; 4])> {
     let mut found = Vec::new();
     for e in rt.elements() {
         let [x, _, w, _] = e.rect;
-        if x + w > 240.0 || x > LINE + 1.0 { continue; }
+        if x + w > 240.0 || x > LINE + 1.0 {
+            continue;
+        }
         let heading = e.text.as_deref().filter(|t| headings.contains(t));
         let icon = e.role == "icon" && (12.0..=16.0).contains(&w);
         if heading.is_some() || icon {
@@ -87,22 +95,31 @@ fn leading(rt: &Runtime<Molly>, headings: &[&str]) -> Vec<(String, [f32; 4])> {
 fn headings_icons_and_the_avatar_start_on_one_line() {
     for mode in [ColorMode::Dark, ColorMode::Light] {
         let screens: [(&[&str], usize, Runtime<Molly>); 2] = [
-            (&["Projects", "No project", "Snoozed", "Settled"], 16, sidebar(|s| {
-                super::chats_scene(s, 12);
-                s.settings.color_mode = mode;
-                s.threads[4].snoozed_until = Some(crate::clock::now() + 7_200);
-                s.threads[5].settled = true;
-            })),
-            (&[], 6, sidebar(|s| {
-                s.settings.color_mode = mode;
-                s.open_settings(SettingsSection::General);
-            })),
+            (
+                &["Projects", "No project", "Snoozed", "Settled"],
+                16,
+                sidebar(|s| {
+                    super::chats_scene(s, 12);
+                    s.settings.color_mode = mode;
+                    s.threads[4].snoozed_until = Some(crate::clock::now() + 7_200);
+                    s.threads[5].settled = true;
+                }),
+            ),
+            (
+                &[],
+                6,
+                sidebar(|s| {
+                    s.settings.color_mode = mode;
+                    s.open_settings(SettingsSection::General);
+                }),
+            ),
         ];
         for (headings, least, mut rt) in screens {
             let mut marks = leading(&rt, headings);
             assert!(marks.len() >= least, "{} of {least} marks found", marks.len());
             for heading in headings {
-                let (_, rect) = marks.iter().find(|(name, _)| name == heading).unwrap_or_else(|| panic!("{heading} shows"));
+                let (_, rect) =
+                    marks.iter().find(|(name, _)| name == heading).unwrap_or_else(|| panic!("{heading} shows"));
                 assert_eq!(rect[0], LINE - theme::LETTER_INSET, "{heading}");
             }
             let profile = keyed(&rt, "sidebar-settings").rect;
@@ -127,14 +144,19 @@ fn headings_icons_and_the_avatar_start_on_one_line() {
 /// Beside a glyph, a logo or the person's picture, in the list of chats and of settings.
 #[test]
 fn words_beside_a_mark_start_on_one_line() {
-    let starts = |rt: &Runtime<Molly>, words: &str| rt.elements().iter().find(|e| e.text.as_deref() == Some(words))
-        .unwrap_or_else(|| panic!("{words} shows")).rect[0];
+    let starts = |rt: &Runtime<Molly>, words: &str| {
+        rt.elements().iter().find(|e| e.text.as_deref() == Some(words)).unwrap_or_else(|| panic!("{words} shows")).rect
+            [0]
+    };
     let rt = sidebar(|s| super::chats_scene(s, 3));
     let line = starts(&rt, "New chat");
     assert_eq!(starts(&rt, "Settings"), line);
     let rt = sidebar(|s| s.open_settings(SettingsSection::General));
-    for words in ["Appearance", "Close Settings"] { assert_eq!(starts(&rt, words), line, "{words}"); }
-    let search = rt.elements().iter().find(|e| e.path.ends_with("settings-search/value/input")).expect("the search field").rect;
+    for words in ["Appearance", "Close Settings"] {
+        assert_eq!(starts(&rt, words), line, "{words}");
+    }
+    let search =
+        rt.elements().iter().find(|e| e.path.ends_with("settings-search/value/input")).expect("the search field").rect;
     assert_eq!(search[0], line, "what's written in the search field");
 }
 
@@ -148,9 +170,14 @@ fn marks_counts_and_times_end_on_one_line() {
         s.threads[9].unread = true;
     });
     let folded = said(&rt, "project-2", "1 unread").rect;
-    let mut ends = vec![("status-waiting", keyed(&rt, "status-waiting").rect), ("status-unread", keyed(&rt, "status-unread").rect),
-        ("folded project", folded), ("chat time", said(&rt, "thread-1", "2m").rect)];
-    let chevron = rt.elements().into_iter().rfind(|e| e.role == "icon" && e.path.contains("/sidebar-snoozed/")).unwrap();
+    let mut ends = vec![
+        ("status-waiting", keyed(&rt, "status-waiting").rect),
+        ("status-unread", keyed(&rt, "status-unread").rect),
+        ("folded project", folded),
+        ("chat time", said(&rt, "thread-1", "2m").rect),
+    ];
+    let chevron =
+        rt.elements().into_iter().rfind(|e| e.role == "icon" && e.path.contains("/sidebar-snoozed/")).unwrap();
     ends.push(("snoozed chevron", chevron.rect));
     let drawn = Drawn::of(&mut rt);
     for (name, rect) in ends {
@@ -162,7 +189,10 @@ fn marks_counts_and_times_end_on_one_line() {
 #[test]
 fn a_chats_facts_never_move_its_title_or_its_row() {
     // In the order they were started: by activity, a chat with no time goes last.
-    let mut rt = sidebar(|s| { super::chats_scene(s, 3); s.chat_sort = crate::state::ChatSort::NewestFirst; });
+    let mut rt = sidebar(|s| {
+        super::chats_scene(s, 3);
+        s.chat_sort = crate::state::ChatSort::NewestFirst;
+    });
     let title = "Fix the login redirect";
     let (row, words) = (keyed(&rt, "thread-1").rect, said(&rt, "thread-1", title).rect);
     assert_eq!(row[3], theme::CHAT_ROW_H);
@@ -216,7 +246,8 @@ fn a_subagent_chats_name_has_the_line_to_itself() {
         crate::pages::trail_scenes::team(s);
         s.active_thread = Some(3);
     });
-    let words: Vec<String> = rt.elements().into_iter().filter(|e| e.path.contains("/thread-3/")).filter_map(|e| e.text).collect();
+    let words: Vec<String> =
+        rt.elements().into_iter().filter(|e| e.path.contains("/thread-3/")).filter_map(|e| e.text).collect();
     assert_eq!(words, ["Translate the page to German"]);
 }
 
@@ -225,7 +256,9 @@ fn a_screen_reader_hears_the_facts_the_row_shows() {
     let rt = chats(12);
     let described = |key: &str| {
         fn find(n: &serde_json::Value, key: &str) -> Option<String> {
-            if n["key"] == key { return n["description"].as_str().map(str::to_owned); }
+            if n["key"] == key {
+                return n["description"].as_str().map(str::to_owned);
+            }
             n["children"].as_array()?.iter().find_map(|c| find(c, key))
         }
         find(&rt.accessibility_json(), key).unwrap_or_else(|| panic!("{key} is described"))
@@ -266,7 +299,12 @@ fn long_list() -> Runtime<Molly> {
 }
 
 fn listed(rt: &Runtime<Molly>) -> usize {
-    rt.elements().iter().filter(|e| e.key.as_deref().and_then(|k| k.strip_prefix("thread-")).is_some_and(|id| id.parse::<usize>().is_ok())).count()
+    rt.elements()
+        .iter()
+        .filter(|e| {
+            e.key.as_deref().and_then(|k| k.strip_prefix("thread-")).is_some_and(|id| id.parse::<usize>().is_ok())
+        })
+        .count()
 }
 
 /// Whether a chat's row is in sight in the list.
@@ -286,7 +324,9 @@ fn a_long_list_draws_only_the_chats_near_what_shows() {
         rt.wheel(100.0, 500.0, -400.0);
         rt.frame(1.0 / 60.0);
     }
-    for id in [200, 201, 202] { in_sight(&rt, id); }
+    for id in [200, 201, 202] {
+        in_sight(&rt, id);
+    }
     assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("thread-1")), "the first ones are not");
     assert!(super::out_of_sight(&rt.state, 1) && !super::out_of_sight(&rt.state, 200));
 }
@@ -301,24 +341,52 @@ fn a_number_opens_its_chat_from_far_down_a_long_list() {
         rt.frame(1.0 / 60.0);
     }
     let held = rune::Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Default::default() };
-    rt.update(|s, tx| assert!(crate::chat_numbers::on_key(s, &rune::KeyEvent { key: rune::Key::Command('3'), mods: held }, tx)));
-    for _ in 0..90 { rt.frame(1.0 / 60.0); }
+    rt.update(|s, tx| {
+        assert!(crate::chat_numbers::on_key(s, &rune::KeyEvent { key: rune::Key::Command('3'), mods: held }, tx))
+    });
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+    }
     assert_eq!(rt.state.active_thread, Some(3));
     in_sight(&rt, 3);
-    let numbers = |rt: &Runtime<Molly>| (1..=10).map(|id| rt.elements().iter().any(|e| e.path.contains(&format!("/thread-{id}/")) && e.text.as_deref() == Some(id.to_string().as_str()))).collect::<Vec<_>>();
+    let numbers = |rt: &Runtime<Molly>| {
+        (1..=10)
+            .map(|id| {
+                rt.elements().iter().any(|e| {
+                    e.path.contains(&format!("/thread-{id}/")) && e.text.as_deref() == Some(id.to_string().as_str())
+                })
+            })
+            .collect::<Vec<_>>()
+    };
     assert_eq!(numbers(&rt), [false; 10]);
     rt.update(|s, _| s.chat_numbers = crate::chat_numbers::Numbers::held());
     rt.frame(0.0);
-    assert_eq!(numbers(&rt), [true, true, true, true, true, true, true, true, true, false], "the numbers show while they're asked for");
+    assert_eq!(
+        numbers(&rt),
+        [true, true, true, true, true, true, true, true, true, false],
+        "the numbers show while they're asked for"
+    );
 }
 
 #[test]
 fn the_next_chat_comes_into_sight_however_far_it_is() {
     let mut rt = long_list();
     // Before the first comes the last, which is in the row of the chat above it.
-    for (previous, at) in [(true, 202), (true, 201), (true, 200), (true, 199), (false, 200), (false, 201), (false, 202), (false, 1), (false, 2)] {
+    for (previous, at) in [
+        (true, 202),
+        (true, 201),
+        (true, 200),
+        (true, 199),
+        (false, 200),
+        (false, 201),
+        (false, 202),
+        (false, 1),
+        (false, 2),
+    ] {
         rt.update(|s, tx| s.adjacent_chat(previous, tx));
-        for _ in 0..90 { rt.frame(1.0 / 60.0); }
+        for _ in 0..90 {
+            rt.frame(1.0 / 60.0);
+        }
         assert_eq!(rt.state.active_thread, Some(at));
         in_sight(&rt, at);
     }
@@ -328,7 +396,12 @@ fn the_next_chat_comes_into_sight_however_far_it_is() {
 fn the_keyboard_selects_chats_all_through_a_long_list() {
     let mut rt = long_list();
     let down = rune::KeyEvent { key: rune::Key::Down, mods: rune::Mods { shift: true, ..Default::default() } };
-    let step = |rt: &mut Runtime<Molly>| { rt.key(down.clone()); for _ in 0..20 { rt.frame(1.0 / 60.0); } };
+    let step = |rt: &mut Runtime<Molly>| {
+        rt.key(down.clone());
+        for _ in 0..20 {
+            rt.frame(1.0 / 60.0);
+        }
+    };
     rt.update(|_, tx| tx.focus("thread-1", true));
     rt.frame(0.0);
     for at in 2..=60 {
@@ -359,17 +432,32 @@ fn new_chat_lists_a_question_only_while_its_row_cant_be_read() {
         s.threads[1].status = ThreadStatus::Idle;
         s.threads[1].items.clear();
     });
-    let settle = |rt: &mut Runtime<Molly>| for _ in 0..4 { rt.frame(0.05); };
+    let settle = |rt: &mut Runtime<Molly>| {
+        for _ in 0..4 {
+            rt.frame(0.05);
+        }
+    };
     settle(&mut rt);
     assert!(rt.find("resume-40").is_some(), "its row is far below");
     assert!(rt.find("resume-1").is_none(), "nothing else is said twice");
     rt.update(|_, tx| tx.scroll_into_view("thread-40"));
     settle(&mut rt);
     assert!(rt.find("launch-recent").is_none(), "now its own row says it");
-    rt.update(|s, _| { let project = s.threads[39].project; s.collapsed_projects.extend(project); s.chat_pinned_only = project.is_none(); });
+    rt.update(|s, _| {
+        let project = s.threads[39].project;
+        s.collapsed_projects.extend(project);
+        s.chat_pinned_only = project.is_none();
+    });
     settle(&mut rt);
     assert!(rt.find("resume-40").is_some(), "folded away, only a dot would show");
     click(&mut rt, "sidebar-toggle");
     settle(&mut rt);
-    assert_eq!(rt.elements().iter().filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with("resume-"))).count(), 3, "without a sidebar it's the way back");
+    assert_eq!(
+        rt.elements()
+            .iter()
+            .filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with("resume-")))
+            .count(),
+        3,
+        "without a sidebar it's the way back"
+    );
 }

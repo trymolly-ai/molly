@@ -41,23 +41,38 @@ impl Gone {
 impl Molly {
     /// `kept` as its page shows it: what was just taken out is still in its place, and marked.
     pub fn with_gone<'a, T>(&'a self, kept: &'a [T], of: impl Fn(&'a Gone) -> Option<&'a T>) -> Vec<(&'a T, bool)> {
-        let mut gone: Vec<(usize, &T)> = self.just_now.iter()
-            .filter_map(|now| match now { JustNow::Gone(at, gone) => Some((*at, of(gone)?)), _ => None }).collect();
+        let mut gone: Vec<(usize, &T)> = self
+            .just_now
+            .iter()
+            .filter_map(|now| match now {
+                JustNow::Gone(at, gone) => Some((*at, of(gone)?)),
+                _ => None,
+            })
+            .collect();
         gone.sort_by_key(|(at, _)| *at);
         let mut all: Vec<(&T, bool)> = kept.iter().map(|one| (one, false)).collect();
-        for (at, one) in gone { all.insert(at.min(all.len()), (one, true)); }
+        for (at, one) in gone {
+            all.insert(at.min(all.len()), (one, true));
+        }
         all
     }
 
     fn pull_gone(&mut self, is: impl Fn(&Gone) -> bool) -> Option<(usize, Gone)> {
         let i = self.just_now.iter().position(|now| matches!(now, JustNow::Gone(_, gone) if is(gone)))?;
-        match self.just_now.remove(i) { JustNow::Gone(at, gone) => Some((at, gone)), _ => None }
+        match self.just_now.remove(i) {
+            JustNow::Gone(at, gone) => Some((at, gone)),
+            _ => None,
+        }
     }
 
     /// Takes back what was taken out, to be put where the number says among those its list has.
     pub fn take_gone(&mut self, is: impl Fn(&Gone) -> bool) -> Option<(usize, Gone)> {
         let (at, gone) = self.pull_gone(is)?;
-        let before = self.just_now.iter().filter(|now| matches!(now, JustNow::Gone(other, one) if *other < at && one.shares_a_list_with(&gone))).count();
+        let before = self
+            .just_now
+            .iter()
+            .filter(|now| matches!(now, JustNow::Gone(other, one) if *other < at && one.shares_a_list_with(&gone)))
+            .count();
         Some((at.saturating_sub(before), gone))
     }
 
@@ -65,7 +80,12 @@ impl Molly {
     pub fn forget_gone(&mut self, is: impl Fn(&Gone) -> bool) {
         let Some((at, gone)) = self.pull_gone(is) else { return };
         for now in &mut self.just_now {
-            if let JustNow::Gone(other, one) = now && *other > at && one.shares_a_list_with(&gone) { *other -= 1; }
+            if let JustNow::Gone(other, one) = now
+                && *other > at
+                && one.shares_a_list_with(&gone)
+            {
+                *other -= 1;
+            }
         }
     }
 }

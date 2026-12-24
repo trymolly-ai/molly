@@ -73,7 +73,9 @@ impl History {
             match item {
                 Item::User { .. } => {
                     said.push(i);
-                    if let Some(pair) = tail.take() { replies.push(pair); }
+                    if let Some(pair) = tail.take() {
+                        replies.push(pair);
+                    }
                 }
                 Item::Assistant { text } if !text.trim().is_empty() => {
                     tail = Some((i, tail.map_or(i, |(_, first)| first)));
@@ -82,11 +84,22 @@ impl History {
                 _ => {}
             }
         }
-        Self { rows: Default::default(), replies, tail, sign_in, said, stamp: NEXT.fetch_add(1, Ordering::Relaxed), pages: Default::default(), files: OnceLock::new() }
+        Self {
+            rows: Default::default(),
+            replies,
+            tail,
+            sign_in,
+            said,
+            stamp: NEXT.fetch_add(1, Ordering::Relaxed),
+            pages: Default::default(),
+            files: OnceLock::new(),
+        }
     }
 
     /// Names this state of the items, so what is drawn from them knows when to be drawn again.
-    pub fn stamp(&self) -> u64 { self.stamp }
+    pub fn stamp(&self) -> u64 {
+        self.stamp
+    }
 
     /// `items` are the ones this was made from.
     pub fn rows(&self, items: &[Item], tail: Tail) -> &Rows {
@@ -96,10 +109,16 @@ impl History {
     /// The web pages behind an answer at `i`. `items` are the ones this was made from.
     pub fn pages(&self, items: &[Item], i: usize) -> Arc<Pages> {
         let from = turn_start(items, i);
-        self.pages.lock().unwrap_or_else(PoisonError::into_inner).entry(from).or_insert_with(|| {
-            let to = items[from..].iter().position(|i| matches!(i, Item::User { .. })).map_or(items.len(), |n| from + n);
-            Arc::new(Pages::of(&items[from..to]))
-        }).clone()
+        self.pages
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(from)
+            .or_insert_with(|| {
+                let to =
+                    items[from..].iter().position(|i| matches!(i, Item::User { .. })).map_or(items.len(), |n| from + n);
+                Arc::new(Pages::of(&items[from..to]))
+            })
+            .clone()
     }
 
     /// The files the agent opened or changed in this chat, which works in `cwd`.
@@ -126,7 +145,13 @@ pub(crate) fn turn_start(items: &[Item], i: usize) -> usize {
 
 impl Rows {
     fn index(items: &[Item], tail: Tail) -> Self {
-        let mut rows = Rows { starts: Vec::with_capacity(items.len()), kinds: Vec::with_capacity(items.len()), turns: Vec::with_capacity(items.len()), left_out: Vec::new(), keys: 0 };
+        let mut rows = Rows {
+            starts: Vec::with_capacity(items.len()),
+            kinds: Vec::with_capacity(items.len()),
+            turns: Vec::with_capacity(items.len()),
+            left_out: Vec::new(),
+            keys: 0,
+        };
         let mut from = 0;
         let mut turn = 0;
         while from < items.len() {
@@ -135,11 +160,14 @@ impl Rows {
                 rows.push(from, Row::Item, turn);
                 from += 1;
             }
-            let to = items[from..].iter().position(|i| matches!(i, Item::User { .. })).map_or(items.len(), |n| from + n);
+            let to =
+                items[from..].iter().position(|i| matches!(i, Item::User { .. })).map_or(items.len(), |n| from + n);
             rows.turn(items, from, to, turn, if to == items.len() { tail } else { Tail::Settled });
             from = to;
         }
-        if items.is_empty() && tail == Tail::Working { rows.push(0, Row::Trail { answered: false, last: true }, turn); }
+        if items.is_empty() && tail == Tail::Working {
+            rows.push(0, Row::Trail { answered: false, last: true }, turn);
+        }
         let mut hash = DefaultHasher::new();
         rows.starts.hash(&mut hash);
         rows.kinds.hash(&mut hash);
@@ -164,16 +192,20 @@ impl Rows {
         let mut at = from;
         while at < to {
             let plan = matches!(&items[at], Item::Approval { tool, .. } if tool == "ExitPlanMode");
-            let told = items[at].says_stopped() && (line_over || self.kinds[first_row..].iter().any(|k| matches!(k, Row::Trail { .. })));
+            let told = items[at].says_stopped()
+                && (line_over || self.kinds[first_row..].iter().any(|k| matches!(k, Row::Trail { .. })));
             if told || crate::limits::is_notice(&items[at]) || items[at].asked_on_box() && !plan {
                 self.left_out.push(at);
                 at += 1;
                 continue;
             }
             if !joins(at) {
-                let more = at > 0 && (matches!(items[at], Item::Switch { .. }) && matches!(items[at - 1], Item::Switch { .. })
-                    || items[at].is_listed() && items[at - 1].is_listed());
-                if !more { self.push(at, Row::Item, turn); }
+                let more = at > 0
+                    && (matches!(items[at], Item::Switch { .. }) && matches!(items[at - 1], Item::Switch { .. })
+                        || items[at].is_listed() && items[at - 1].is_listed());
+                if !more {
+                    self.push(at, Row::Item, turn);
+                }
                 at += 1;
                 continue;
             }
@@ -181,26 +213,38 @@ impl Rows {
             let end = (at..to).find(|&i| !joins(i)).unwrap_or(to);
             let work = (at..end).rev().find(|&i| crate::trail::is_work(&items[i])).map_or(at, |i| i + 1);
             let grows = tail == Tail::Working && end == to;
-            if work > at || grows { self.push(at, Row::Trail { answered: answer && tail == Tail::Settled, last: false }, turn); }
-            if !grows { for i in work..end { self.push(i, Row::Item, turn); } }
+            if work > at || grows {
+                self.push(at, Row::Trail { answered: answer && tail == Tail::Settled, last: false }, turn);
+            }
+            if !grows {
+                for i in work..end {
+                    self.push(i, Row::Item, turn);
+                }
+            }
             at = end;
         }
         // Work about to start gets its row now, so the line that follows it never moves.
         if tail == Tail::Working && (from == to || !joins(to - 1)) {
             self.push(to, Row::Trail { answered: false, last: false }, turn);
         }
-        if let Some(Row::Trail { last, .. }) = self.kinds[first_row..].iter_mut().rev().find(|k| matches!(k, Row::Trail { .. })) {
+        if let Some(Row::Trail { last, .. }) =
+            self.kinds[first_row..].iter_mut().rev().find(|k| matches!(k, Row::Trail { .. }))
+        {
             *last = true;
         }
     }
 
     /// Whether it's long enough to lay out only the rows near the page.
-    pub fn is_long(&self) -> bool { self.starts.len() > 64 }
+    pub fn is_long(&self) -> bool {
+        self.starts.len() > 64
+    }
 
     /// Where row `row` ends.
     pub fn end(&self, row: usize, items: usize) -> usize {
         let mut end = self.starts.get(row + 1).copied().unwrap_or(items);
-        while end > self.starts[row] && self.left_out.binary_search(&(end - 1)).is_ok() { end -= 1; }
+        while end > self.starts[row] && self.left_out.binary_search(&(end - 1)).is_ok() {
+            end -= 1;
+        }
         end
     }
 
@@ -234,7 +278,18 @@ mod tests {
         let stopped = || Item::Notice { text: "Stopped".into(), error: false, action: None };
         let ask = || Item::User { text: "ask".into(), attachments: vec![], context: vec![], checkpoint: None };
         let mut t = Thread::new(1, String::new(), None);
-        for item in [ask(), Item::Thought { text: "plan".into() }, stopped(), ask(), stopped(), ask(), Item::Assistant { text: "It".into() }, stopped()] { t.push(item); }
+        for item in [
+            ask(),
+            Item::Thought { text: "plan".into() },
+            stopped(),
+            ask(),
+            stopped(),
+            ask(),
+            Item::Assistant { text: "It".into() },
+            stopped(),
+        ] {
+            t.push(item);
+        }
         assert_eq!(t.history().rows(&t.items, Tail::Settled).starts, [0, 1, 3, 4, 5, 6]);
     }
 
@@ -324,8 +379,14 @@ mod tests {
     fn a_pending_request_splits_the_trail_and_an_answered_one_joins_it() {
         use crate::thread::ApprovalState;
         let ask = |state| Item::Approval {
-            request_id: "r".into(), tool: "Bash".into(), summary: "rm old".into(), detail: String::new(), state,
-            options: vec![], diffs: vec![], choice: None,
+            request_id: "r".into(),
+            tool: "Bash".into(),
+            summary: "rm old".into(),
+            detail: String::new(),
+            state,
+            options: vec![],
+            diffs: vec![],
+            choice: None,
         };
         let mut t = Thread::new(7, "Requests".into(), None);
         t.push(Item::User { text: "go".into(), attachments: vec![], context: vec![], checkpoint: None });

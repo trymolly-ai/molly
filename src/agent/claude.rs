@@ -14,7 +14,10 @@ use super::conn::{Cmd, Driver, Io};
 use super::models::ModelOption;
 use super::{AgentEvent, SpawnConfig, ToolPatch, TurnConfig, diff, summarize_tool};
 use crate::state::Permission;
-use crate::thread::{ApprovalOption, FieldKind, FieldOption, FormField, OptionKind, PlanEntry, PlanStatus, Prompt, SlashCommand, ToolState, Usage};
+use crate::thread::{
+    ApprovalOption, FieldKind, FieldOption, FormField, OptionKind, PlanEntry, PlanStatus, Prompt, SlashCommand,
+    ToolState, Usage,
+};
 
 pub fn command(bin: &Path, cfg: &SpawnConfig) -> Command {
     let mut cmd = crate::desktop::command(bin);
@@ -65,12 +68,15 @@ pub fn command(bin: &Path, cfg: &SpawnConfig) -> Command {
     }
     if let Some(sid) = &cfg.resume {
         cmd.args(["--resume", sid]);
-        if cfg.copy { cmd.arg("--fork-session"); }
+        if cfg.copy {
+            cmd.arg("--fork-session");
+        }
     }
     cmd.current_dir(&cfg.cwd);
     // Molly's own tool server (browser and delegation) reaches Claude Code here; its other MCP
     // servers stay in Claude's own settings.
-    let ours: Vec<crate::mcp::McpServer> = cfg.mcp.iter().filter(|s| s.name == crate::browser_agent::SERVER).cloned().collect();
+    let ours: Vec<crate::mcp::McpServer> =
+        cfg.mcp.iter().filter(|s| s.name == crate::browser_agent::SERVER).cloned().collect();
     if let Some(config) = crate::mcp::claude_config(&ours) {
         cmd.args(["--mcp-config", &config.to_string()]);
         // The tools run without a further prompt; the server itself gates what they may do.
@@ -98,25 +104,43 @@ fn permission_rule(suggestions: &Value, cwd: &str) -> String {
         };
         let what: Vec<String> = match change["type"].as_str()? {
             "addRules" if change["behavior"] == "allow" => {
-                let rules: Vec<_> = change["rules"].as_array()?.iter()
-                    .map(|rule| Some((rule["toolName"].as_str()?, rule["ruleContent"].as_str().unwrap_or("")))).collect::<Option<_>>()?;
-                let starts: Vec<_> = rules.iter().filter_map(|&(tool, pattern)| command_start(tool, pattern)).map(|s| format!("“{s}”")).collect();
-                let others = rules.iter().filter(|(tool, pattern)| command_start(tool, pattern).is_none()).map(|&(tool, pattern)| rule_words(tool, pattern));
+                let rules: Vec<_> = change["rules"]
+                    .as_array()?
+                    .iter()
+                    .map(|rule| Some((rule["toolName"].as_str()?, rule["ruleContent"].as_str().unwrap_or(""))))
+                    .collect::<Option<_>>()?;
+                let starts: Vec<_> = rules
+                    .iter()
+                    .filter_map(|&(tool, pattern)| command_start(tool, pattern))
+                    .map(|s| format!("“{s}”"))
+                    .collect();
+                let others = rules
+                    .iter()
+                    .filter(|(tool, pattern)| command_start(tool, pattern).is_none())
+                    .map(|&(tool, pattern)| rule_words(tool, pattern));
                 starts_with(&starts).into_iter().chain(others).collect()
             }
-            "addDirectories" => change["directories"].as_array()?.iter()
-                .map(|dir| Some(format!("working in {}", dir.as_str()?))).collect::<Option<_>>()?,
+            "addDirectories" => change["directories"]
+                .as_array()?
+                .iter()
+                .map(|dir| Some(format!("working in {}", dir.as_str()?)))
+                .collect::<Option<_>>()?,
             _ => return None,
         };
         (!what.is_empty()).then(|| format!("{}, {place}", what.join(" and ")))
     };
     let parts: Option<Vec<String>> = suggestions.as_array().and_then(|all| all.iter().map(part).collect());
-    parts.map(|parts| parts.join("; ")).unwrap_or_else(|| serde_json::to_string_pretty(suggestions).unwrap_or_else(|_| suggestions.to_string()))
+    parts
+        .map(|parts| parts.join("; "))
+        .unwrap_or_else(|| serde_json::to_string_pretty(suggestions).unwrap_or_else(|_| suggestions.to_string()))
 }
 
 /// What a rule's commands start with, when that's all it says about them.
 fn command_start<'a>(tool: &str, pattern: &'a str) -> Option<&'a str> {
-    pattern.strip_suffix(":*").or_else(|| pattern.strip_suffix(" *")).filter(|start| tool == "Bash" && !start.contains('*'))
+    pattern
+        .strip_suffix(":*")
+        .or_else(|| pattern.strip_suffix(" *"))
+        .filter(|start| tool == "Bash" && !start.contains('*'))
 }
 
 /// One line for every way a command may start, so a command of several parts names them all.
@@ -208,25 +232,45 @@ struct Pending {
 
 /// An `AskUserQuestion` call's questions as a form's, each under its place in the list.
 fn questions(input: &Value) -> Vec<FormField> {
-    input["questions"].as_array().into_iter().flatten().enumerate().map(|(at, q)| {
-        let options: Vec<_> = q["options"].as_array().into_iter().flatten().filter_map(|o| {
-            let label = o["label"].as_str()?.to_owned();
-            let words = |key: &str| o[key].as_str().unwrap_or("").to_owned();
-            Some(FieldOption { value: label.clone(), label, description: words("description"), preview: words("preview") })
-        }).collect();
-        FormField {
-            key: at.to_string(),
-            title: q["question"].as_str().unwrap_or("Claude has a question").to_owned(),
-            description: String::new(),
-            kind: if options.is_empty() { FieldKind::Text { format: None, min_len: None, max_len: None } }
-                else if q["multiSelect"] == true { FieldKind::Multi { options, min: None, max: None } }
-                else { FieldKind::Choice { options } },
-            required: true,
-            default: None,
-            secret: false,
-            open: true,
-        }
-    }).collect()
+    input["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(at, q)| {
+            let options: Vec<_> = q["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|o| {
+                    let label = o["label"].as_str()?.to_owned();
+                    let words = |key: &str| o[key].as_str().unwrap_or("").to_owned();
+                    Some(FieldOption {
+                        value: label.clone(),
+                        label,
+                        description: words("description"),
+                        preview: words("preview"),
+                    })
+                })
+                .collect();
+            FormField {
+                key: at.to_string(),
+                title: q["question"].as_str().unwrap_or("Claude has a question").to_owned(),
+                description: String::new(),
+                kind: if options.is_empty() {
+                    FieldKind::Text { format: None, min_len: None, max_len: None }
+                } else if q["multiSelect"] == true {
+                    FieldKind::Multi { options, min: None, max: None }
+                } else {
+                    FieldKind::Choice { options }
+                },
+                required: true,
+                default: None,
+                secret: false,
+                open: true,
+            }
+        })
+        .collect()
 }
 
 /// What Claude Code hears about them: its own input with the answers added, or that they were skipped.
@@ -346,10 +390,7 @@ impl Claude {
             self.open.retain(|(uuid, _)| !answered.contains(uuid));
         }
         let stopped = self.stopping;
-        io.emit(AgentEvent::TurnDone {
-            error: if stopped { None } else { error },
-            stopped,
-        });
+        io.emit(AgentEvent::TurnDone { error: if stopped { None } else { error }, stopped });
         if self.open.is_empty() {
             self.settle(io);
         }
@@ -435,7 +476,11 @@ impl Driver for Claude {
             }
             // "summary" is worked out on this machine; the full answer would count tokens online.
             Cmd::Context => self.control(io, json!({ "subtype": "get_context_usage", "detail": "summary" }), CONTEXT),
-            Cmd::SetControl { .. } | Cmd::Authenticate { .. } | Cmd::AwaitLogin { .. } | Cmd::CancelSignIn | Cmd::Close => {}
+            Cmd::SetControl { .. }
+            | Cmd::Authenticate { .. }
+            | Cmd::AwaitLogin { .. }
+            | Cmd::CancelSignIn
+            | Cmd::Close => {}
         }
     }
 
@@ -474,7 +519,9 @@ impl Driver for Claude {
                 // The full set of live background tasks (a shell or sub-agent the turn left
                 // running): while any runs, the process isn't idle.
                 Some("background_tasks_changed") => {
-                    let running = v["tasks"].as_array().is_some_and(|tasks| tasks.iter().any(|t| !t["ambient"].as_bool().unwrap_or(false)));
+                    let running = v["tasks"]
+                        .as_array()
+                        .is_some_and(|tasks| tasks.iter().any(|t| !t["ambient"].as_bool().unwrap_or(false)));
                     io.emit(AgentEvent::Background(running));
                 }
                 _ => {}
@@ -482,7 +529,10 @@ impl Driver for Claude {
             "control_cancel_request" => {
                 // The CLI withdrew a permission request (the turn moved on without it).
                 let rid = v["request_id"].as_str().unwrap_or("").to_owned();
-                if self.approvals.remove(&rid).is_some() || self.forms.remove(&rid) || self.asking.remove(&rid).is_some() {
+                if self.approvals.remove(&rid).is_some()
+                    || self.forms.remove(&rid)
+                    || self.asking.remove(&rid).is_some()
+                {
                     io.emit(AgentEvent::ApprovalGone { request_id: rid });
                 }
             }
@@ -535,7 +585,10 @@ impl Driver for Claude {
                     let body = &r["response"];
                     // Asked for fast mode, but the account can't use it: say why once.
                     if self.applied.fast_tier.is_some() && body["fast_mode_state"].as_str() == Some("off") {
-                        io.emit(AgentEvent::Notice { text: fast_mode_off(body["fast_mode_disabled_reason"].as_str()), error: false });
+                        io.emit(AgentEvent::Notice {
+                            text: fast_mode_off(body["fast_mode_disabled_reason"].as_str()),
+                            error: false,
+                        });
                     }
                     // Ultracode needs dynamic workflows on in Claude Code: check it took.
                     if self.applied.ultracode == Some(true) {
@@ -576,7 +629,10 @@ impl Driver for Claude {
                 }
                 // The CLI's words for a failed request, written as a reply. The turn ends with the same
                 // ones as its error, and the chat says them there.
-                if v["is_api_error_message"] == true || v["message"]["model"] == "<synthetic>" && v["error"].is_string() { return; }
+                if v["is_api_error_message"] == true || v["message"]["model"] == "<synthetic>" && v["error"].is_string()
+                {
+                    return;
+                }
                 if v["message"]["usage"].is_object() {
                     self.last_usage = v["message"]["usage"].clone();
                 }
@@ -755,12 +811,16 @@ impl Driver for Claude {
                     .flatten()
                     .filter_map(|u| u.as_str().map(str::to_owned))
                     .collect();
-                if self.open.is_empty() || (!answered.is_empty() && !self.open.iter().any(|(u, _)| answered.contains(u))) {
+                if self.open.is_empty()
+                    || (!answered.is_empty() && !self.open.iter().any(|(u, _)| answered.contains(u)))
+                {
                     // Already settled (a dropped prompt): nothing left to finish.
                     return;
                 }
                 let mut usage = result_usage(&v, &self.last_usage);
-                if usage.size == 0 { usage.size = self.window; }
+                if usage.size == 0 {
+                    usage.size = self.window;
+                }
                 self.window = usage.size;
                 if self.last_usage.as_object().is_some_and(|u| u.is_empty()) {
                     // It compacted and nothing has counted what's left.
@@ -785,14 +845,23 @@ impl Driver for Claude {
                 self.limit_rejected = false;
                 // Some turns deliver the only answer in the final result envelope.
                 let seen = std::mem::take(&mut self.reply_seen);
-                if ok && !limited && !self.stopping && !seen
-                    && let Some(reply) = v["result"].as_str().filter(|r| !r.trim().is_empty()) {
-                        io.emit(AgentEvent::Text(reply.to_owned()));
-                    }
+                if ok
+                    && !limited
+                    && !self.stopping
+                    && !seen
+                    && let Some(reply) = v["result"].as_str().filter(|r| !r.trim().is_empty())
+                {
+                    io.emit(AgentEvent::Text(reply.to_owned()));
+                }
                 if limited {
                     // Older CLIs append the reset to the message: "…limit reached|1749924000".
-                    let appended = error.as_deref().and_then(|e| e.rsplit_once('|')).and_then(|(_, n)| n.trim().parse::<u64>().ok());
-                    io.emit(AgentEvent::Limit { resets_at: appended.map(crate::limits::epoch_secs).or(self.limit_reset) });
+                    let appended = error
+                        .as_deref()
+                        .and_then(|e| e.rsplit_once('|'))
+                        .and_then(|(_, n)| n.trim().parse::<u64>().ok());
+                    io.emit(AgentEvent::Limit {
+                        resets_at: appended.map(crate::limits::epoch_secs).or(self.limit_reset),
+                    });
                 }
                 self.finish_turn(io, &answered, if limited { None } else { error });
             }
@@ -820,14 +889,11 @@ pub(crate) fn commands(list: &Value) -> Vec<SlashCommand> {
             let name = c["name"].as_str()?.to_owned();
             let mut description = c["description"].as_str().unwrap_or("").to_owned();
             if let Some(end) = c["descriptionEnding"].as_str()
-                && let Some(trimmed) = description.strip_suffix(end) {
-                    description = trimmed.to_owned();
-                }
-            Some(SlashCommand {
-                name,
-                description,
-                hint: c["argumentHint"].as_str().unwrap_or("").to_owned(),
-            })
+                && let Some(trimmed) = description.strip_suffix(end)
+            {
+                description = trimmed.to_owned();
+            }
+            Some(SlashCommand { name, description, hint: c["argumentHint"].as_str().unwrap_or("").to_owned() })
         })
         .collect()
 }
@@ -895,8 +961,7 @@ pub(super) fn models(body: &Value) -> Vec<ModelOption> {
                     provider_default: m["isDefault"] == true,
                     efforts,
                     default_effort: m["defaultEffortLevel"].as_str().map(str::to_owned),
-                    fast_tier: (m["supportsFastMode"] == true && fast_offered)
-                        .then(|| "fast".to_owned()),
+                    fast_tier: (m["supportsFastMode"] == true && fast_offered).then(|| "fast".to_owned()),
                     thinking_off: m["supportsThinkingOff"].as_bool().unwrap_or(false),
                     ultracode,
                     auto_mode: m["supportsAutoMode"] == true,
@@ -935,7 +1000,9 @@ pub(crate) fn edit_diffs(name: &str, input: &Value, cwd: &str) -> Vec<crate::thr
             .as_array()
             .into_iter()
             .flatten()
-            .map(|e| diff::file_diff(&path, e["old_string"].as_str().unwrap_or(""), e["new_string"].as_str().unwrap_or("")))
+            .map(|e| {
+                diff::file_diff(&path, e["old_string"].as_str().unwrap_or(""), e["new_string"].as_str().unwrap_or(""))
+            })
             .collect(),
         "Write" => vec![diff::file_diff(&path, "", s("content"))],
         _ => Vec::new(),
@@ -945,11 +1012,9 @@ pub(crate) fn edit_diffs(name: &str, input: &Value, cwd: &str) -> Vec<crate::thr
 pub(crate) fn tool_result_text(content: &Value) -> String {
     match content {
         Value::String(s) => s.clone(),
-        Value::Array(parts) => parts
-            .iter()
-            .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
-            .collect::<Vec<_>>()
-            .join("\n"),
+        Value::Array(parts) => {
+            parts.iter().filter_map(|p| p.get("text").and_then(|t| t.as_str())).collect::<Vec<_>>().join("\n")
+        }
         _ => String::new(),
     }
 }
@@ -981,35 +1046,61 @@ mod tests {
         assert_eq!(permission_rule(&change, "/w/app"), "commands that start with “cargo test”, in this chat");
         let mut saved = change.clone();
         saved[0]["destination"] = json!("localSettings");
-        assert_eq!(permission_rule(&saved, "/w/app"), "commands that start with “cargo test”, in the app folder, for you");
+        assert_eq!(
+            permission_rule(&saved, "/w/app"),
+            "commands that start with “cargo test”, in the app folder, for you"
+        );
         saved[0]["destination"] = json!("userSettings");
         assert_eq!(permission_rule(&saved, "/w/app"), "commands that start with “cargo test”, in every project");
         saved[0]["rules"] = json!([{"toolName":"Bash","ruleContent":"git status"},{"toolName":"WebFetch","ruleContent":"domain:docs.rs"},
             {"toolName":"mcp__docs__search"},{"toolName":"Bash","ruleContent":"npm * --force"}]);
-        assert_eq!(permission_rule(&saved, "/w/app"),
-            "the command “git status” and pages on docs.rs and every use of mcp__docs__search and Bash(npm * --force), in every project");
+        assert_eq!(
+            permission_rule(&saved, "/w/app"),
+            "the command “git status” and pages on docs.rs and every use of mcp__docs__search and Bash(npm * --force), in every project"
+        );
         let both = json!([change[0], {"type":"addDirectories","directories":["/tmp/out"],"destination":"session"}]);
-        assert_eq!(permission_rule(&both, "/w/app"), "commands that start with “cargo test”, in this chat; working in /tmp/out, in this chat");
+        assert_eq!(
+            permission_rule(&both, "/w/app"),
+            "commands that start with “cargo test”, in this chat; working in /tmp/out, in this chat"
+        );
         // A command of several parts names every start it allows.
         let parts = json!([{"type":"addRules","destination":"localSettings","behavior":"allow","rules":[
             {"toolName":"Bash","ruleContent":"rm -rf dist"},{"toolName":"Bash","ruleContent":"npm run build:*"},{"toolName":"Bash","ruleContent":"rsync:*"},{"toolName":"Bash","ruleContent":"scp:*"}]}]);
-        assert_eq!(permission_rule(&parts, "/w/app"), "commands that start with “npm run build”, “rsync” or “scp” and the command “rm -rf dist”, in the app folder, for you");
+        assert_eq!(
+            permission_rule(&parts, "/w/app"),
+            "commands that start with “npm run build”, “rsync” or “scp” and the command “rm -rf dist”, in the app folder, for you"
+        );
         let unknown = json!([{"type":"custom","setting":"new"}]);
         assert_eq!(serde_json::from_str::<Value>(&permission_rule(&unknown, "/w/app")).unwrap(), unknown);
         let mixed = json!([change[0], unknown[0]]);
-        assert_eq!(serde_json::from_str::<Value>(&permission_rule(&mixed, "/w/app")).unwrap(), mixed, "one unfamiliar part shows them all");
+        assert_eq!(
+            serde_json::from_str::<Value>(&permission_rule(&mixed, "/w/app")).unwrap(),
+            mixed,
+            "one unfamiliar part shows them all"
+        );
     }
 
     #[test]
     fn allowing_edits_from_a_card_ends_with_the_turn() {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Claude::new(&cfg);
         let (mut io, sent, events) = Io::for_test_wire();
         let modes = || -> Vec<String> {
-            sent.try_iter().filter_map(|line| {
-                let v: Value = serde_json::from_str(&line).unwrap();
-                (v["request"]["subtype"] == "set_permission_mode").then(|| v["request"]["mode"].as_str().unwrap().to_owned())
-            }).collect()
+            sent.try_iter()
+                .filter_map(|line| {
+                    let v: Value = serde_json::from_str(&line).unwrap();
+                    (v["request"]["subtype"] == "set_permission_mode")
+                        .then(|| v["request"]["mode"].as_str().unwrap().to_owned())
+                })
+                .collect()
         };
         driver.command(Cmd::Prompt { seq: 1, prompt: Prompt::new("edit", Vec::new()), cfg: cfg.turn }, &mut io);
         driver.line(&json!({ "type": "control_request", "request_id": "r1", "request": {
@@ -1031,30 +1122,60 @@ mod tests {
     /// the failure as another reply, and then the same as how the turn ended.
     #[test]
     fn a_failed_request_is_an_error_and_never_a_reply() {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Claude::new(&cfg);
         let (mut io, _sent, events) = Io::for_test_wire();
         let why = "API Error: Connection refused (ECONNREFUSED)";
         driver.command(Cmd::Prompt { seq: 1, prompt: Prompt::new("tides", Vec::new()), cfg: cfg.turn }, &mut io);
         driver.line(&json!({ "type": "assistant", "message": { "model": "m", "content": [{ "type": "text", "text": "The tide turns" }] } }).to_string(), &mut io);
         driver.line(&json!({ "type": "assistant", "message": { "model": "<synthetic>", "content": [{ "type": "text", "text": why }] }, "error": "server_error", "is_api_error_message": true }).to_string(), &mut io);
-        driver.line(&json!({ "type": "result", "subtype": "success", "is_error": true, "result": why }).to_string(), &mut io);
+        driver.line(
+            &json!({ "type": "result", "subtype": "success", "is_error": true, "result": why }).to_string(),
+            &mut io,
+        );
         let events: Vec<_> = events.try_iter().map(|m| m.event).collect();
-        let said: Vec<&str> = events.iter().filter_map(|e| if let AgentEvent::Text(t) = e { Some(t.as_str()) } else { None }).collect();
+        let said: Vec<&str> =
+            events.iter().filter_map(|e| if let AgentEvent::Text(t) = e { Some(t.as_str()) } else { None }).collect();
         assert_eq!(said, ["The tide turns"]);
-        assert!(events.iter().any(|e| matches!(e, AgentEvent::TurnDone { error: Some(e), stopped: false } if e == why)), "{events:?}");
+        assert!(
+            events.iter().any(|e| matches!(e, AgentEvent::TurnDone { error: Some(e), stopped: false } if e == why)),
+            "{events:?}"
+        );
     }
 
     #[test]
     fn the_context_is_read_quietly_and_counted_again_after_compacting() {
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Claude::new(&cfg);
         let (mut io, sent, events) = Io::for_test_wire();
-        let asked = || sent.try_iter().filter_map(|line| {
-            let v: Value = serde_json::from_str(&line).unwrap();
-            (v["request"]["subtype"] == "get_context_usage").then(|| v["request_id"].as_str().unwrap().to_owned())
-        }).last();
-        let answer = |id: &str, response: Value| json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id, "response": response } }).to_string();
+        let asked = || {
+            sent.try_iter()
+                .filter_map(|line| {
+                    let v: Value = serde_json::from_str(&line).unwrap();
+                    (v["request"]["subtype"] == "get_context_usage")
+                        .then(|| v["request_id"].as_str().unwrap().to_owned())
+                })
+                .last()
+        };
+        let answer = |id: &str, response: Value| {
+            json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id, "response": response } }).to_string()
+        };
         let seen = || events.try_iter().map(|m| m.event).collect::<Vec<_>>();
 
         driver.command(Cmd::Context, &mut io);
@@ -1067,34 +1188,79 @@ mod tests {
 
         let turn = |driver: &mut Claude, io: &mut Io, seq, lines: &[Value]| {
             driver.command(Cmd::Prompt { seq, prompt: Prompt::new("go", Vec::new()), cfg: cfg.turn.clone() }, io);
-            for line in lines { driver.line(&line.to_string(), io); }
+            for line in lines {
+                driver.line(&line.to_string(), io);
+            }
             driver.line(r#"{"type":"result","subtype":"success","is_error":false,"result":"","modelUsage":{"m":{"contextWindow":200000}}}"#, io);
         };
-        let used = |events: &[AgentEvent]| events.iter().filter_map(|e| if let AgentEvent::Usage(u) = e { Some(u.used) } else { None }).collect::<Vec<_>>();
-        turn(&mut driver, &mut io, 1, &[json!({ "type": "assistant", "message": { "id": "a", "content": [], "usage": { "input_tokens": 150_000 } } })]);
+        let used = |events: &[AgentEvent]| {
+            events
+                .iter()
+                .filter_map(|e| if let AgentEvent::Usage(u) = e { Some(u.used) } else { None })
+                .collect::<Vec<_>>()
+        };
+        turn(
+            &mut driver,
+            &mut io,
+            1,
+            &[
+                json!({ "type": "assistant", "message": { "id": "a", "content": [], "usage": { "input_tokens": 150_000 } } }),
+            ],
+        );
         assert_eq!(used(&seen()), [150_000]);
-        turn(&mut driver, &mut io, 2, &[json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "manual", "pre_tokens": 150_000, "post_tokens": 21_000 } })]);
+        turn(
+            &mut driver,
+            &mut io,
+            2,
+            &[
+                json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "manual", "pre_tokens": 150_000, "post_tokens": 21_000 } }),
+            ],
+        );
         assert_eq!(used(&seen()), [21_000, 21_000]);
         assert_eq!(asked(), None);
-        turn(&mut driver, &mut io, 3, &[json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "manual", "pre_tokens": 21_000 } })]);
+        turn(
+            &mut driver,
+            &mut io,
+            3,
+            &[
+                json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "manual", "pre_tokens": 21_000 } }),
+            ],
+        );
         let events = seen();
-        assert!(events.contains(&AgentEvent::Compacted) && used(&events).is_empty(), "the old count is of what's gone: {events:?}");
+        assert!(
+            events.contains(&AgentEvent::Compacted) && used(&events).is_empty(),
+            "the old count is of what's gone: {events:?}"
+        );
         assert!(asked().is_some(), "so it asks what's left");
     }
 
     #[test]
     fn withdrawing_questions_retires_them_before_the_turn_ends() {
         let (mut io, events) = Io::for_test();
-        let cfg = SpawnConfig { turn: TurnConfig::default(), cwd: String::new(), resume: None, copy: false, mcp: Vec::new(), codex: Default::default(), saved_controls: Vec::new() };
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
         let mut driver = Claude::new(&cfg);
-        driver.line(&json!({
-            "type": "control_request", "request_id": "question",
-            "request": {"subtype":"can_use_tool", "tool_name":"AskUserQuestion", "input":{"questions":[
-                {"question":"First?", "options":[{"label":"A"}]},
-                {"question":"Second?", "options":[{"label":"B"}]}
-            ]}}
-        }).to_string(), &mut io);
-        assert!(matches!(events.try_recv().unwrap().event, AgentEvent::Form { request_id, fields, .. } if request_id == "question" && fields.len() == 2));
+        driver.line(
+            &json!({
+                "type": "control_request", "request_id": "question",
+                "request": {"subtype":"can_use_tool", "tool_name":"AskUserQuestion", "input":{"questions":[
+                    {"question":"First?", "options":[{"label":"A"}]},
+                    {"question":"Second?", "options":[{"label":"B"}]}
+                ]}}
+            })
+            .to_string(),
+            &mut io,
+        );
+        assert!(
+            matches!(events.try_recv().unwrap().event, AgentEvent::Form { request_id, fields, .. } if request_id == "question" && fields.len() == 2)
+        );
         driver.line(r#"{"type":"control_cancel_request","request_id":"question"}"#, &mut io);
         let AgentEvent::ApprovalGone { request_id } = events.try_recv().unwrap().event else {
             panic!("expected withdrawn question");
@@ -1109,9 +1275,12 @@ mod tests {
             { "question": "Name?" },
         ]});
         let fields = questions(&input);
-        assert!(matches!(&fields[0].kind, FieldKind::Multi { options, .. } if options[0].preview == "[x]" && options[1].description == "Far"));
+        assert!(
+            matches!(&fields[0].kind, FieldKind::Multi { options, .. } if options[0].preview == "[x]" && options[1].description == "Far")
+        );
         assert!(matches!(fields[1].kind, FieldKind::Text { .. }) && fields.iter().all(|f| f.open && f.required));
-        let reply = answered(input.clone(), &json!({ "action": "accept", "content": { "0": ["Here", "There"], "1": "Ada" } }));
+        let reply =
+            answered(input.clone(), &json!({ "action": "accept", "content": { "0": ["Here", "There"], "1": "Ada" } }));
         assert_eq!(reply["updatedInput"]["answers"], json!({ "Where?": "Here, There", "Name?": "Ada" }));
         assert_eq!(reply["updatedInput"]["questions"], input["questions"]);
         assert_eq!(answered(input, &json!({ "action": "decline" }))["behavior"], "deny");

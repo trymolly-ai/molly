@@ -9,7 +9,12 @@ fn chat(s: &mut Molly, provider: &str, model: &str) {
     s.settings.backdrop.source = crate::backdrop::Source::Off;
     let mut t = Thread::new(1, "Tidy the checkout page".into(), None);
     t.provider = provider.into();
-    t.push(Item::User { text: "The total jumps when a code is applied. Can you steady it?".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+    t.push(Item::User {
+        text: "The total jumps when a code is applied. Can you steady it?".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
     t.push(Item::Assistant { text: "The total is laid out after the discount row, so it moves when the row arrives. I'll give the row its height from the start.".into() });
     s.threads.push(t);
     s.next_thread_id = 2;
@@ -46,10 +51,14 @@ fn painting(name: &str) -> Attachment {
 /// A picture `w` by `h`, blue to orange, to see what a square keeps of it.
 fn drawn(name: &str, w: u32, h: u32) -> Attachment {
     let path = std::env::temp_dir().join(name);
-    let rgba: Vec<u8> = (0..h).flat_map(|y| (0..w).flat_map(move |x| {
-        let at = ((x * 255 / w) as u8, (y * 255 / h) as u8);
-        [60 + at.0 / 2, 110, 220 - at.1 / 2, 255]
-    })).collect();
+    let rgba: Vec<u8> = (0..h)
+        .flat_map(|y| {
+            (0..w).flat_map(move |x| {
+                let at = ((x * 255 / w) as u8, (y * 255 / h) as u8);
+                [60 + at.0 / 2, 110, 220 - at.1 / 2, 255]
+            })
+        })
+        .collect();
     if let Some(png) = (rune::FramePixels { width: w, height: h, scale: 1.0, rgba: rgba.into() }).to_png() {
         let _ = std::fs::write(&path, png);
     }
@@ -58,11 +67,19 @@ fn drawn(name: &str, w: u32, h: u32) -> Attachment {
 
 /// Part of a board, with its picture.
 fn plan() -> ContextRef {
-    ContextRef { picture: Some(drawn("plan.png", 640, 400).path), ..ContextRef::new(ContextKind::Board, "Checkout plan", "Board", "the plan") }
+    ContextRef {
+        picture: Some(drawn("plan.png", 640, 400).path),
+        ..ContextRef::new(ContextKind::Board, "Checkout plan", "Board", "the plan")
+    }
 }
 
 fn context() -> Vec<ContextRef> {
-    let mut pick = ContextRef::new(ContextKind::Element, "button \"Apply code\"", "localhost:5173", "Element: button \"Apply code\"");
+    let mut pick = ContextRef::new(
+        ContextKind::Element,
+        "button \"Apply code\"",
+        "localhost:5173",
+        "Element: button \"Apply code\"",
+    );
     pick.note = "Keep it on one line".into();
     vec![
         pick,
@@ -80,15 +97,26 @@ fn context() -> Vec<ContextRef> {
 pub fn attachments(s: &mut Molly) {
     chat(s, "claude", "claude-opus-5-5");
     s.composer_files = vec![
-        painting("heade-point-judith.jpg"), Attachment { path: "/tmp/checkout/".into(), ..file("checkout") }, drawn("very-wide.png", 1600, 90), drawn("very-tall.png", 90, 1600), file("gone.png"),
-        file("Checkout redesign - final.pdf"), file("quarterly-totals-2026-export-eu.csv"), file("quarterly-totals-2026-export-us.csv"),
-        file("total.rs"), file("demo.mp4"), file("fonts.zip"), file("README"),
+        painting("heade-point-judith.jpg"),
+        Attachment { path: "/tmp/checkout/".into(), ..file("checkout") },
+        drawn("very-wide.png", 1600, 90),
+        drawn("very-tall.png", 90, 1600),
+        file("gone.png"),
+        file("Checkout redesign - final.pdf"),
+        file("quarterly-totals-2026-export-eu.csv"),
+        file("quarterly-totals-2026-export-us.csv"),
+        file("total.rs"),
+        file("demo.mp4"),
+        file("fonts.zip"),
+        file("README"),
     ];
     write(s, "Match these, and keep the total where it is.");
 }
 
 fn log() -> String {
-    (1..=212).map(|n| format!("2026-12-24T09:{:02}:{:02}Z checkout[41]: retry {n} of 212, total 84.20\n", n / 60, n % 60)).collect()
+    (1..=212)
+        .map(|n| format!("2026-12-24T09:{:02}:{:02}Z checkout[41]: retry {n} of 212, total 84.20\n", n / 60, n % 60))
+        .collect()
 }
 
 /// A log pasted into the box, on its tile and opened.
@@ -104,8 +132,15 @@ pub fn long_paste_sent(s: &mut Molly) {
     long_paste(s);
     let context = std::mem::take(&mut s.composer_context);
     write(s, "");
-    s.threads[0].push(Item::User { text: "Why does this keep retrying?".into(), attachments: Vec::new(), context, checkpoint: None });
-    s.threads[0].push(Item::Assistant { text: "The total never settles, so the check that ends the loop never passes.".into() });
+    s.threads[0].push(Item::User {
+        text: "Why does this keep retrying?".into(),
+        attachments: Vec::new(),
+        context,
+        checkpoint: None,
+    });
+    s.threads[0].push(Item::Assistant {
+        text: "The total never settles, so the check that ends the loop never passes.".into(),
+    });
     s.open_chip(crate::state::ChipRef::Sent { item: 2, n: 0 });
 }
 
@@ -124,9 +159,19 @@ pub fn one_attachment(s: &mut Molly) {
 
 pub fn twenty_attachments(s: &mut Molly) {
     chat(s, "claude", "claude-opus-5-5");
-    s.composer_files = (1..=20).map(|n| if n % 4 == 1 { painting("bradford-coast-of-labrador.jpg") } else { file(&format!("receipt-2026-{n:02}.pdf")) }).collect();
+    s.composer_files = (1..=20)
+        .map(|n| {
+            if n % 4 == 1 {
+                painting("bradford-coast-of-labrador.jpg")
+            } else {
+                file(&format!("receipt-2026-{n:02}.pdf"))
+            }
+        })
+        .collect();
     // Each picture is a file of its own.
-    for (n, f) in s.composer_files.iter_mut().enumerate().filter(|(n, _)| n % 4 == 0) { f.name = format!("scan-{n:02}.jpg"); }
+    for (n, f) in s.composer_files.iter_mut().enumerate().filter(|(n, _)| n % 4 == 0) {
+        f.name = format!("scan-{n:02}.jpg");
+    }
     s.composer_files.dedup_by(|a, b| a.path == b.path);
 }
 
@@ -135,14 +180,27 @@ pub fn sent(s: &mut Molly) {
     chat(s, "claude", "claude-opus-5-5");
     let t = &mut s.threads[0];
     t.push(Item::User {
-        text: "Match these, and keep the total where it is.".into(), context: std::iter::once(plan()).chain(context().into_iter().take(2)).collect(), checkpoint: None,
-        attachments: vec![painting("heade-point-judith.jpg"), drawn("very-tall.png", 90, 1600), file("Checkout redesign - final.pdf")],
+        text: "Match these, and keep the total where it is.".into(),
+        context: std::iter::once(plan()).chain(context().into_iter().take(2)).collect(),
+        checkpoint: None,
+        attachments: vec![
+            painting("heade-point-judith.jpg"),
+            drawn("very-tall.png", 90, 1600),
+            file("Checkout redesign - final.pdf"),
+        ],
     });
     t.push(Item::Assistant { text: "The total holds still now, and the colours come from the picture.".into() });
-    t.push(Item::User { text: String::new(), attachments: vec![file("quarterly-totals-2026-export-eu.csv")], context: Vec::new(), checkpoint: None });
+    t.push(Item::User {
+        text: String::new(),
+        attachments: vec![file("quarterly-totals-2026-export-eu.csv")],
+        context: Vec::new(),
+        checkpoint: None,
+    });
     t.followups.push(crate::drafts::Draft {
-        thread: Some(1), text: "Then use this one on the receipt".into(),
-        attachments: vec![painting("bradford-coast-of-labrador.jpg"), file("receipt.pdf")], context: context().into_iter().take(3).collect(),
+        thread: Some(1),
+        text: "Then use this one on the receipt".into(),
+        attachments: vec![painting("bradford-coast-of-labrador.jpg"), file("receipt.pdf")],
+        context: context().into_iter().take(3).collect(),
         ..Default::default()
     });
     work(s);
@@ -214,8 +272,11 @@ pub fn worktree(s: &mut Molly) {
 pub fn long_model(s: &mut Molly) {
     chat(s, "claude", "claude-opus-5-5");
     s.models.push(crate::agent::models::ModelOption {
-        provider: "claude", id: "research".into(), name: "Research workspace / Claude Sonnet · extended context · international development".into(),
-        efforts: ["low", "medium", "high"].map(str::to_owned).to_vec(), ..Default::default()
+        provider: "claude",
+        id: "research".into(),
+        name: "Research workspace / Claude Sonnet · extended context · international development".into(),
+        efforts: ["low", "medium", "high"].map(str::to_owned).to_vec(),
+        ..Default::default()
     });
     s.choose_model("research");
     s.mode = InteractionMode::Plan;
@@ -223,7 +284,14 @@ pub fn long_model(s: &mut Molly) {
 
 pub fn long_text(s: &mut Molly) {
     chat(s, "claude", "claude-opus-5-5");
-    let words = (1..=60).map(|n| format!("{n}. The total should hold still while the discount row, the tax row and the shipping row load in.")).collect::<Vec<_>>().join("\n");
+    let words = (1..=60)
+        .map(|n| {
+            format!(
+                "{n}. The total should hold still while the discount row, the tax row and the shipping row load in."
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     write(s, &words);
 }
 
@@ -231,11 +299,23 @@ pub fn long_text(s: &mut Molly) {
 pub fn full(s: &mut Molly) {
     twenty_attachments(s);
     let long = "Then do the same on the receipt page, where the total also jumps when the discount row, the tax row and the shipping row load in one after the other. Leave the printed receipt as it is.";
-    for (text, attachments) in [(long, Vec::new()), ("Use this one for the header", vec![painting("heade-point-judith.jpg"), file("receipt.pdf")]), ("Write the changelog entry", Vec::new())] {
-        s.threads[0].followups.push(crate::drafts::Draft { thread: Some(1), text: text.into(), attachments, ..Default::default() });
+    for (text, attachments) in [
+        (long, Vec::new()),
+        ("Use this one for the header", vec![painting("heade-point-judith.jpg"), file("receipt.pdf")]),
+        ("Write the changelog entry", Vec::new()),
+    ] {
+        s.threads[0].followups.push(crate::drafts::Draft {
+            thread: Some(1),
+            text: text.into(),
+            attachments,
+            ..Default::default()
+        });
     }
     work(s);
-    let words = (1..=20).map(|n| format!("{n}. The total should hold still while the discount row and the tax row load in.")).collect::<Vec<_>>().join("\n");
+    let words = (1..=20)
+        .map(|n| format!("{n}. The total should hold still while the discount row and the tax row load in."))
+        .collect::<Vec<_>>()
+        .join("\n");
     write(s, &words);
 }
 
@@ -250,7 +330,9 @@ pub fn signed_out(s: &mut Molly) {
 }
 
 pub fn no_agent(s: &mut Molly) {
-    for p in &mut s.providers { p.enabled = false; }
+    for p in &mut s.providers {
+        p.enabled = false;
+    }
 }
 
 pub fn menu(s: &mut Molly) {
@@ -290,10 +372,18 @@ fn three_drafts(s: &mut Molly) {
 pub fn drafts_menu(s: &mut Molly) {
     chat(s, "claude", "claude-opus-5-5");
     let lines = [
-        "Steady the discount row first, before anything else", "## Receipt page\n\nIt has the same jump", "",
+        "Steady the discount row first, before anything else",
+        "## Receipt page\n\nIt has the same jump",
+        "",
         "Can the total count up instead of snapping when a code is applied, and still be right if someone applies two of them quickly?",
-        "Ask maya@example.com which currencies ship first", "- [ ] empty basket\n- [ ] one item", "Look at how the old checkout did it",
-        "Dark theme for the receipt", "Write the changelog entry", "What would it take to drop the polyfill?", "Rename `total.rs`", "Tidy the test names",
+        "Ask maya@example.com which currencies ship first",
+        "- [ ] empty basket\n- [ ] one item",
+        "Look at how the old checkout did it",
+        "Dark theme for the receipt",
+        "Write the changelog entry",
+        "What would it take to drop the polyfill?",
+        "Rename `total.rs`",
+        "Tidy the test names",
     ];
     for line in lines {
         let attachments = if line.is_empty() { vec![file("Checkout redesign - final.pdf")] } else { Vec::new() };
@@ -315,8 +405,16 @@ pub fn panes(s: &mut Molly) {
     crate::scene_models(s);
     crate::panes::scenes::grid(s);
     s.restore_drafts(vec![crate::drafts::Draft {
-        thread: Some(2), text: "Use these colours".into(),
-        attachments: vec![painting("heade-point-judith.jpg"), file("Checkout redesign - final.pdf"), file("total.rs"), file("fonts.zip"), file("demo.mp4"), file("notes.md")],
+        thread: Some(2),
+        text: "Use these colours".into(),
+        attachments: vec![
+            painting("heade-point-judith.jpg"),
+            file("Checkout redesign - final.pdf"),
+            file("total.rs"),
+            file("fonts.zip"),
+            file("demo.mp4"),
+            file("notes.md"),
+        ],
         context: context().into_iter().take(1).collect(),
         ..Default::default()
     }]);
@@ -329,7 +427,10 @@ pub fn panes(s: &mut Molly) {
 pub fn full_pane(s: &mut Molly) {
     panes(s);
     s.composer_files = vec![painting("heade-point-judith.jpg"), file("receipt.pdf"), file("notes.md")];
-    let words = (1..=20).map(|n| format!("{n}. The total should hold still while the rows load in.")).collect::<Vec<_>>().join("\n");
+    let words = (1..=20)
+        .map(|n| format!("{n}. The total should hold still while the rows load in."))
+        .collect::<Vec<_>>()
+        .join("\n");
     write(s, &words);
 }
 

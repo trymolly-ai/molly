@@ -26,7 +26,10 @@ fn settle(rt: &mut Runtime<Molly>) {
 }
 
 fn element(rt: &Runtime<Molly>, key: &str) -> rune::ElementInfo {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key} is drawn"))
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+        .unwrap_or_else(|| panic!("{key} is drawn"))
 }
 
 fn label(rt: &Runtime<Molly>, key: &str) -> String {
@@ -67,8 +70,13 @@ fn user(text: &str) -> Item {
 
 fn call(id: usize, state: ToolState) -> Item {
     Item::Tool {
-        id: format!("c{id}"), name: "Shell".into(), summary: format!("step {id}"), state,
-        output: format!("output of step {id}"), diffs: Vec::new(), steps: Vec::new(),
+        id: format!("c{id}"),
+        name: "Shell".into(),
+        summary: format!("step {id}"),
+        state,
+        output: format!("output of step {id}"),
+        diffs: Vec::new(),
+        steps: Vec::new(),
     }
 }
 
@@ -110,7 +118,9 @@ fn a_failed_step_opens_from_the_run_header() {
             let (x, y) = rt.find("run-1-failed").unwrap();
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
-            for _ in 0..4 { rt.frame(0.016); }
+            for _ in 0..4 {
+                rt.frame(0.016);
+            }
         };
         show(&mut rt);
         let step = element(&rt, "tool-18-c17").rect;
@@ -157,10 +167,14 @@ fn a_working_run_says_when_a_step_has_failed() {
 fn an_answer_keeps_the_trail_as_it_was_read() {
     for reading in [false, true] {
         let mut rt = window(run_chat(3, &[], ThreadStatus::Working), (1100.0, 720.0));
-        rt.update(|s, tx| { crate::pages::trail::tick(s, 0.0, tx); });
+        rt.update(|s, tx| {
+            crate::pages::trail::tick(s, 0.0, tx);
+        });
         settle(&mut rt);
         assert!(rt.find("step-1").is_none(), "one line while it works");
-        if reading { press(&mut rt, "run-1"); }
+        if reading {
+            press(&mut rt, "run-1");
+        }
         rt.update(|s, tx| {
             s.threads[0].streaming = "Most of them pass.".into();
             crate::pages::trail::tick(s, 1.0, tx);
@@ -183,7 +197,9 @@ fn file_lines_are_read_as_lines_not_changes() {
     s.projects.push(crate::state::Project { id: 1, name: "Notes".into(), path: dir.to_string_lossy().into_owned() });
     s.select_project(Some(1));
     s.rail_tab = crate::state::RailTab::Files;
-    if !s.rail.is_open() { s.rail.toggle(); }
+    if !s.rail.is_open() {
+        s.rail.toggle();
+    }
     s.open_rail_file(&dir.join("notes.txt").to_string_lossy());
     let rt = window(s, (1240.0, 780.0));
     let read = rt.accessibility_json().to_string();
@@ -232,10 +248,13 @@ fn read_only_chats_mention_a_draft_only_when_there_is_one() {
     assert!(s.draft_protection(None).unwrap().contains("Copy your draft"));
 
     let mut s = hermetic();
-    crate::scene_recovery(&mut s, &[
-        ("workspace.json", r#"{"threads":[{"id":7,"title":"Review the import"}],"active_thread":7}"#),
-        ("threads/7.json/not-a-file", ""),
-    ]);
+    crate::scene_recovery(
+        &mut s,
+        &[
+            ("workspace.json", r#"{"threads":[{"id":7,"title":"Review the import"}],"active_thread":7}"#),
+            ("threads/7.json/not-a-file", ""),
+        ],
+    );
     assert!(!s.draft_protection(Some(7)).unwrap().contains("draft"));
 }
 
@@ -244,10 +263,13 @@ fn storage_alerts_name_what_could_not_be_read() {
     for (files, named) in [
         (&[("workspace.json", r#"{"version":4294967295}"#)][..], &["workspace.json"][..]),
         (&[("workspace.json", "{")], &["chat list was damaged", "No chats could be read"]),
-        (&[
-            ("workspace.json", r#"{"threads":[{"id":7,"title":"Review the import"}],"active_thread":7}"#),
-            ("threads/7.json/not-a-file", ""),
-        ], &["couldn’t read some chats", "Review the import"]),
+        (
+            &[
+                ("workspace.json", r#"{"threads":[{"id":7,"title":"Review the import"}],"active_thread":7}"#),
+                ("threads/7.json/not-a-file", ""),
+            ],
+            &["couldn’t read some chats", "Review the import"],
+        ),
     ] {
         let mut s = hermetic();
         crate::scene_recovery(&mut s, files);
@@ -261,12 +283,19 @@ fn storage_alerts_name_what_could_not_be_read() {
 #[test]
 fn a_turn_cut_short_names_the_folder_to_check() {
     let root = std::env::temp_dir().join(format!("molly-design-{}", uuid::Uuid::now_v7()));
-    crate::store::write_atomic(&root.join("workspace.json"), br#"{"version":1,"projects":[{"id":1,"name":"Net","path":"/Projects/network"}],
-        "threads":[{"id":7,"title":"Fix it","project":1}],"interrupted":{"7":[0,"Half a reply"]}}"#).unwrap();
+    crate::store::write_atomic(
+        &root.join("workspace.json"),
+        br#"{"version":1,"projects":[{"id":1,"name":"Net","path":"/Projects/network"}],
+        "threads":[{"id":7,"title":"Fix it","project":1}],"interrupted":{"7":[0,"Half a reply"]}}"#,
+    )
+    .unwrap();
     let mut s = hermetic();
     s.apply_workspace(crate::store::Store::open_at(root.clone()).1);
     let _ = std::fs::remove_dir_all(root);
-    let notice = s.threads[0].items.iter().find_map(|i| match i { Item::Notice { text, .. } => Some(text.clone()), _ => None });
+    let notice = s.threads[0].items.iter().find_map(|i| match i {
+        Item::Notice { text, .. } => Some(text.clone()),
+        _ => None,
+    });
     assert!(notice.as_ref().is_some_and(|n| n.contains("look in Net before")), "{notice:?} {:?}", s.threads[0].items);
 }
 
@@ -280,7 +309,9 @@ fn a_question_out_of_view_stays_one_press_away() {
         let chat = crate::pages::chat::timeline_key(1);
         rt.update(|_, tx| tx.scroll_to_instant_f64(&chat, 0.0, 0.0));
         // `settle_all` would finish the transcript's own follow and take it back to the end.
-        for _ in 0..120 { rt.frame(1.0 / 60.0); }
+        for _ in 0..120 {
+            rt.frame(1.0 / 60.0);
+        }
         // A permission is on the chat box, wherever the conversation is.
         let allow = element(&rt, "approval-r1-allow").rect;
         assert!(allow[1] + allow[3] <= element(&rt, "composer-surface").rect[1], "{allow:?}");
@@ -293,7 +324,9 @@ fn a_question_out_of_view_stays_one_press_away() {
         });
         rt.settle_all();
         rt.update(|_, tx| tx.scroll_to_instant_f64(&chat, 0.0, 0.0));
-        for _ in 0..120 { rt.frame(1.0 / 60.0); }
+        for _ in 0..120 {
+            rt.frame(1.0 / 60.0);
+        }
         assert!(label(&rt, "jump-to-latest").contains("Provide details for github"));
         press(&mut rt, "jump-to-latest");
         assert!(within(element(&rt, "form-f1-send").rect, element(&rt, &chat).rect));
@@ -310,11 +343,26 @@ fn the_key_over_a_chat_never_covers_what_tab_reaches() {
         for _ in 0..45 {
             rt.key(rune::KeyEvent { key: rune::Key::Tab, mods: Default::default() });
             // `settle_all` would take the transcript back to its end.
-            for _ in 0..30 { rt.frame(1.0 / 60.0); }
-            let (Some(at), Some(key)) = (rt.elements().into_iter().rfind(|e| e.focused), rt.elements().into_iter().find(|e| e.key.as_deref() == Some("jump-to-latest"))) else { continue };
-            if at.key == key.key { continue; }
+            for _ in 0..30 {
+                rt.frame(1.0 / 60.0);
+            }
+            let (Some(at), Some(key)) = (
+                rt.elements().into_iter().rfind(|e| e.focused),
+                rt.elements().into_iter().find(|e| e.key.as_deref() == Some("jump-to-latest")),
+            ) else {
+                continue;
+            };
+            if at.key == key.key {
+                continue;
+            }
             let ([x, y, w, h], [kx, ky, kw, kh]) = (at.rect, key.rect);
-            assert!(x + w <= kx || kx + kw <= x || y + h <= ky || ky + kh <= y, "{:?} at {:?} is behind {:?}", at.key, at.rect, key.rect);
+            assert!(
+                x + w <= kx || kx + kw <= x || y + h <= ky || ky + kh <= y,
+                "{:?} at {:?} is behind {:?}",
+                at.key,
+                at.rect,
+                key.rect
+            );
             beside += 1;
         }
         assert!(beside > 5, "{beside}");
@@ -325,24 +373,38 @@ fn the_key_over_a_chat_never_covers_what_tab_reaches() {
 fn the_ring_around_a_row_is_whole_in_every_list_that_scrolls() {
     let scenes: [(&str, fn(&mut Molly), &str); 7] = [
         ("a chat's menu", crate::chat_org::row_menu_scene, "chat-menu-"),
-        ("the merge menu", |s| { crate::pr_detail::journey_scene(s, "confirm"); s.overlay = Some(crate::state::Overlay::MergeMethod); }, "pr-method-"),
+        (
+            "the merge menu",
+            |s| {
+                crate::pr_detail::journey_scene(s, "confirm");
+                s.overlay = Some(crate::state::Overlay::MergeMethod);
+            },
+            "pr-method-",
+        ),
         ("chats for the board", crate::board::scenes::chat_list, "board-chat-"),
         ("the board's shapes", crate::board::scenes::sketch_picked, "board-box"),
         ("changed files", crate::review_scene::files, "changes-file-"),
         ("connecting agents", crate::agent_watch::scenes::sheet, "onboarding-more-agents"),
-        ("terminals", |s| {
-            s.rail.toggle();
-            s.rail_tab = crate::state::RailTab::Terminal;
-            s.new_terminal();
-            s.new_terminal();
-        }, "terminal-tab-"),
+        (
+            "terminals",
+            |s| {
+                s.rail.toggle();
+                s.rail_tab = crate::state::RailTab::Terminal;
+                s.new_terminal();
+                s.new_terminal();
+            },
+            "terminal-tab-",
+        ),
     ];
     for (name, scene, rows) in scenes {
         let mut s = hermetic();
         scene(&mut s);
         let all = window(s, (1240.0, 780.0)).elements();
         let holds = |[x, y, w, h]: [f32; 4], ring: f32, [ox, oy, ow, oh]: [f32; 4]| {
-            x - ring >= ox - 0.5 && y - ring >= oy - 0.5 && x + w + ring <= ox + ow + 0.5 && y + h + ring <= oy + oh + 0.5
+            x - ring >= ox - 0.5
+                && y - ring >= oy - 0.5
+                && x + w + ring <= ox + ow + 0.5
+                && y + h + ring <= oy + oh + 0.5
         };
         let mut seen = 0;
         for row in all.iter().filter(|e| e.focusable && e.key.as_deref().is_some_and(|key| key.starts_with(rows))) {
@@ -350,7 +412,14 @@ fn the_ring_around_a_row_is_whole_in_every_list_that_scrolls() {
             while let Some(e) = over.map(|i| &all[i]) {
                 // A row scrolled out of view has its turn once it's back.
                 if e.clips && holds(row.rect, 0.0, e.rect) {
-                    assert!(holds(row.rect, crate::theme::RING, e.rect), "{name}: {:?} at {:?} in {:?} at {:?}", row.key, row.rect, e.key, e.rect);
+                    assert!(
+                        holds(row.rect, crate::theme::RING, e.rect),
+                        "{name}: {:?} at {:?} in {:?} at {:?}",
+                        row.key,
+                        row.rect,
+                        e.key,
+                        e.rect
+                    );
                 }
                 over = e.parent;
             }
@@ -370,13 +439,19 @@ fn send_is_one_arrow_unless_it_goes_in_right_away() {
         s.composer = TextEdit::new("And the docs");
         crate::tests::agents_on(&mut s);
         let mut rt = window(s, (1100.0, 720.0));
-        looks.push((label(&rt, "composer-send"), rt.capture_subtree_pixels("composer-send").unwrap().to_rgba().unwrap().2));
-        if busy { snap_window(&mut rt, "design-queue-key"); }
+        looks.push((
+            label(&rt, "composer-send"),
+            rt.capture_subtree_pixels("composer-send").unwrap().to_rgba().unwrap().2,
+        ));
+        if busy {
+            snap_window(&mut rt, "design-queue-key");
+        }
     }
     assert_eq!((looks[0].0.as_str(), looks[1].0.as_str()), ("Send message", "Send when this answer is done"));
     assert!(looks[0].1 == looks[1].1, "the message itself shows that it waits, in the chat");
     // Steering needs a live agent that takes it, so its look is checked by name.
-    let glyphs = [Act::Start, Act::Running(Queue), Act::Running(Steer)].map(|act| crate::pages::send_button::look(act).1.name);
+    let glyphs =
+        [Act::Start, Act::Running(Queue), Act::Running(Steer)].map(|act| crate::pages::send_button::look(act).1.name);
     assert!(glyphs[0] == glyphs[1] && glyphs[2] != glyphs[0], "{glyphs:?}");
 }
 
@@ -389,10 +464,19 @@ fn a_pane_leaves_saying_it_works_or_asks_to_the_chat_in_it() {
     let rt = window(s, (1400.0, 900.0));
     let reads = |pane: usize, words: &str| {
         let name = element(&rt, &format!("pane-name-{pane}")).rect;
-        rt.elements().iter().any(|e| e.text.as_deref() == Some(words) && e.rect[1] >= name[1] && e.rect[1] < name[1] + name[3] && e.rect[0] >= name[0] && e.rect[0] < name[0] + name[2])
+        rt.elements().iter().any(|e| {
+            e.text.as_deref() == Some(words)
+                && e.rect[1] >= name[1]
+                && e.rect[1] < name[1] + name[3]
+                && e.rect[0] >= name[0]
+                && e.rect[0] < name[0] + name[2]
+        })
     };
     assert!(!reads(2, "In progress") && !reads(3, "Needs input"));
-    assert!(label(&rt, "pane-name-2").contains("In progress") && label(&rt, "pane-name-3").contains("Needs input"), "a screen reader hears it with the name");
+    assert!(
+        label(&rt, "pane-name-2").contains("In progress") && label(&rt, "pane-name-3").contains("Needs input"),
+        "a screen reader hears it with the name"
+    );
 }
 
 #[test]
@@ -414,9 +498,13 @@ fn split_panes_are_headed_by_their_chat() {
     let mut s = hermetic();
     crate::panes::scenes::grid(&mut s);
     let mut rt = window(s, (1240.0, 780.0));
-    for (id, title) in [(1, "Fix the login redirect"), (2, "Add dark mode to settings"), (3, "Speed up the test suite")] {
+    for (id, title) in [(1, "Fix the login redirect"), (2, "Add dark mode to settings"), (3, "Speed up the test suite")]
+    {
         let bar = element(&rt, &format!("pane-bar-{id}")).rect;
-        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(title) && within(e.rect, bar)), "{title} heads its pane");
+        assert!(
+            rt.elements().iter().any(|e| e.text.as_deref() == Some(title) && within(e.rect, bar)),
+            "{title} heads its pane"
+        );
     }
     snap_window(&mut rt, "design-split-grid");
 }
@@ -427,7 +515,9 @@ fn tools_over_the_chat_dim_it_and_step_aside_for_a_comment() {
         let mut s = hermetic();
         crate::scene_timeline(&mut s);
         s.settings.color_mode = mode;
-        if !s.rail.is_open() { s.rail.toggle(); }
+        if !s.rail.is_open() {
+            s.rail.toggle();
+        }
         let mut rt = window(s, (560.0, 480.0));
         let (shade, sheet) = (element(&rt, "rail-dismiss").rect, element(&rt, "main-sheet").rect);
         assert_eq!(shade, sheet, "all of the chat is dimmed");
@@ -449,7 +539,12 @@ fn tools_over_the_chat_dim_it_and_step_aside_for_a_comment() {
         rt.update(|s, _| s.rail.toggle());
         settle(&mut rt);
         rt.update(|s, tx| {
-            let line = crate::thread::ContextRef::new(crate::thread::ContextKind::Element, "line 3", "notes.txt", "notes.txt line 3");
+            let line = crate::thread::ContextRef::new(
+                crate::thread::ContextKind::Element,
+                "line 3",
+                "notes.txt",
+                "notes.txt line 3",
+            );
             s.add_to_composer(line, "Why?", tx);
         });
         settle(&mut rt);
@@ -463,7 +558,12 @@ fn tools_over_the_chat_dim_it_and_step_aside_for_a_comment() {
         settle(&mut rt);
         assert!(rt.find("rail-dismiss").is_none());
         rt.update(|s, tx| {
-            let line = crate::thread::ContextRef::new(crate::thread::ContextKind::Element, "line 4", "notes.txt", "notes.txt line 4");
+            let line = crate::thread::ContextRef::new(
+                crate::thread::ContextKind::Element,
+                "line 4",
+                "notes.txt",
+                "notes.txt line 4",
+            );
             s.add_to_composer(line, "", tx);
         });
         assert!(rt.state.rail.is_open());
@@ -515,8 +615,12 @@ fn clear_all_lines_up_with_the_files_it_clears() {
         snap_window(&mut rt, &format!("design-clear-all-{count}"));
         let middle = |r: [f32; 4]| r[1] + r[3] / 2.0;
         let clear = middle(element(&rt, "composer-clear-attachments").rect);
-        let rows: Vec<f32> = rt.elements().into_iter()
-            .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("file-/tmp/"))).map(|e| middle(e.rect)).collect();
+        let rows: Vec<f32> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("file-/tmp/")))
+            .map(|e| middle(e.rect))
+            .collect();
         assert!(rows.iter().any(|row| (row - clear).abs() < 0.6), "{count}: {clear} beside {rows:?}");
     }
 }
@@ -530,10 +634,16 @@ fn recovery_and_environment_screens_draw() {
                 let mut s = hermetic();
                 match name {
                     "newer" => crate::scene_newer_workspace(&mut s),
-                    "damaged" => crate::scene_recovery(&mut s, &[
-                        ("workspace.json", r#"{"threads":[{"id":7,"title":"Review the import"}],"active_thread":7}"#),
-                        ("threads/7.json", "["),
-                    ]),
+                    "damaged" => crate::scene_recovery(
+                        &mut s,
+                        &[
+                            (
+                                "workspace.json",
+                                r#"{"threads":[{"id":7,"title":"Review the import"}],"active_thread":7}"#,
+                            ),
+                            ("threads/7.json", "["),
+                        ],
+                    ),
                     _ => {
                         crate::scene_timeline(&mut s);
                         s.threads[0].worktree_branch = Some("molly/fix-the-login-redirect-1".into());
@@ -632,8 +742,20 @@ fn the_line_of_work_never_moves() {
         s.threads.push(t);
         s.active_thread = Some(1);
         let mut rt = window(s, (1100.0, 720.0));
-        let at = |rt: &mut Runtime<Molly>, t: f64| { rt.update(move |s, tx| { crate::pages::trail::tick(s, t, tx); }); settle(rt); };
-        let lines = |rt: &Runtime<Molly>| rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.strip_prefix("run-").is_some_and(|n| n.parse::<usize>().is_ok()))).count();
+        let at = |rt: &mut Runtime<Molly>, t: f64| {
+            rt.update(move |s, tx| {
+                crate::pages::trail::tick(s, t, tx);
+            });
+            settle(rt);
+        };
+        let lines = |rt: &Runtime<Molly>| {
+            rt.elements()
+                .into_iter()
+                .filter(|e| {
+                    e.key.as_deref().is_some_and(|k| k.strip_prefix("run-").is_some_and(|n| n.parse::<usize>().is_ok()))
+                })
+                .count()
+        };
         at(&mut rt, 10.0);
         let place = element(&rt, "run-1").rect;
         let stays = |rt: &Runtime<Molly>, says: &str, words: Option<f32>| -> Option<f32> {
@@ -650,7 +772,9 @@ fn the_line_of_work_never_moves() {
         // It goes quiet: it is at something nobody has heard of yet.
         at(&mut rt, 12.0);
         stays(&rt, "Thinking", words);
-        rt.update(|s, _| { s.threads[0].flush_streams(); });
+        rt.update(|s, _| {
+            s.threads[0].flush_streams();
+        });
         at(&mut rt, 14.0);
         stays(&rt, "Thinking", words);
         if steps {
@@ -658,7 +782,11 @@ fn the_line_of_work_never_moves() {
             at(&mut rt, 16.0);
             stays(&rt, "", words);
         }
-        rt.update(|s, _| { let t = &mut s.threads[0]; t.settle_turn(); t.status = ThreadStatus::Idle; });
+        rt.update(|s, _| {
+            let t = &mut s.threads[0];
+            t.settle_turn();
+            t.status = ThreadStatus::Idle;
+        });
         at(&mut rt, 18.0);
         stays(&rt, if steps { "Worked for" } else { "Thought for" }, words);
     }
@@ -674,15 +802,23 @@ fn a_turn_of_many_sentences_has_one_line_of_work() {
         t.push(call(n, ToolState::Done));
     }
     let mut rt = window(s, (1100.0, 720.0));
-    let lines = |rt: &Runtime<Molly>| rt.elements().into_iter().filter_map(|e| e.key.clone())
-        .filter(|k| k.strip_prefix("run-").is_some_and(|n| n.parse::<usize>().is_ok())).count();
+    let lines = |rt: &Runtime<Molly>| {
+        rt.elements()
+            .into_iter()
+            .filter_map(|e| e.key.clone())
+            .filter(|k| k.strip_prefix("run-").is_some_and(|n| n.parse::<usize>().is_ok()))
+            .count()
+    };
     assert_eq!(lines(&rt), 1);
     assert!(!said(&rt, "Sentence 3.") && said(&rt, "Sentence 4."), "what it says next takes the place of what it said");
     let line = element(&rt, "run-1").rect;
     assert!(line[1] < element(&rt, "item-1-7").rect[1], "the line keeps its place over it");
     press(&mut rt, "run-1");
     press(&mut rt, "run-1-earlier");
-    assert!(["step-1", "tool-4-c2", "tool-6-c3", "tool-8-c4"].iter().all(|k| rt.find(k).is_some()), "one press shows every step");
+    assert!(
+        ["step-1", "tool-4-c2", "tool-6-c3", "tool-8-c4"].iter().all(|k| rt.find(k).is_some()),
+        "one press shows every step"
+    );
     assert!(said(&rt, "Sentence 3."), "with what it said among them");
     assert_eq!(lines(&rt), 1);
     press(&mut rt, "run-1");
@@ -703,10 +839,23 @@ fn the_line_stays_on_working_while_the_answer_is_written() {
     let mut t = Thread::new(1, "List the folder".into(), None);
     t.status = crate::thread::ThreadStatus::Working;
     t.push(user("List the folder"));
-    t.push(Item::Tool { id: "a".into(), name: "Bash".into(), summary: "ls src".into(), state: ToolState::Done, output: "a.html".into(), diffs: Vec::new(), steps: Vec::new() });
     t.push(Item::Tool {
-        id: "b".into(), name: "Write".into(), summary: "a.html".into(), state: ToolState::Done, output: String::new(),
-        diffs: vec![crate::thread::FileDiff { path: "a.html".into(), patch: "+<p>".into() }], steps: Vec::new(),
+        id: "a".into(),
+        name: "Bash".into(),
+        summary: "ls src".into(),
+        state: ToolState::Done,
+        output: "a.html".into(),
+        diffs: Vec::new(),
+        steps: Vec::new(),
+    });
+    t.push(Item::Tool {
+        id: "b".into(),
+        name: "Write".into(),
+        summary: "a.html".into(),
+        state: ToolState::Done,
+        output: String::new(),
+        diffs: vec![crate::thread::FileDiff { path: "a.html".into(), patch: "+<p>".into() }],
+        steps: Vec::new(),
     });
     t.streaming = "There is one page".into();
     s.threads.push(t);
@@ -738,15 +887,31 @@ fn the_line_stays_on_working_while_the_answer_is_written() {
 fn an_opened_trail_is_a_plain_list_that_loses_nothing() {
     let mut s = hermetic();
     crate::pages::trail_scenes::web(&mut s);
-    if let Some(Item::Tool { output, .. }) = s.threads.last_mut().and_then(|t| t.items.iter_mut().rfind(|i| matches!(i, Item::Tool { .. }))) { output.clear(); }
+    if let Some(Item::Tool { output, .. }) =
+        s.threads.last_mut().and_then(|t| t.items.iter_mut().rfind(|i| matches!(i, Item::Tool { .. })))
+    {
+        output.clear();
+    }
     let mut rt = window(s, (1100.0, 720.0));
-    let trail = rt.elements().into_iter().filter_map(|e| e.key).find(|k| k.strip_prefix("run-").is_some_and(|n| n.parse::<usize>().is_ok())).unwrap();
+    let trail = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .find(|k| k.strip_prefix("run-").is_some_and(|n| n.parse::<usize>().is_ok()))
+        .unwrap();
     press(&mut rt, &trail);
-    let keys = |rt: &Runtime<Molly>, start: &str| -> Vec<String> { rt.elements().into_iter().filter_map(|e| e.key).filter(|k| k.starts_with(start)).collect() };
+    let keys = |rt: &Runtime<Molly>, start: &str| -> Vec<String> {
+        rt.elements().into_iter().filter_map(|e| e.key).filter(|k| k.starts_with(start)).collect()
+    };
     let step = keys(&rt, "step-").into_iter().find(|k| k["step-".len()..].parse::<usize>().is_ok()).unwrap();
     press(&mut rt, &step);
     let calls = |rt: &Runtime<Molly>, role: &str| -> Vec<String> {
-        rt.elements().into_iter().filter(|e| e.role == role).filter_map(|e| e.key).filter(|k| k.starts_with("tool-")).collect()
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.role == role)
+            .filter_map(|e| e.key)
+            .filter(|k| k.starts_with("tool-"))
+            .collect()
     };
     assert_eq!(calls(&rt, "link").len(), 1, "a page with nothing more to show opens from its row");
     for call in calls(&rt, "button") {
@@ -761,10 +926,17 @@ fn a_turn_that_ends_without_an_answer_lists_what_it_changed() {
     let mut s = hermetic();
     crate::pages::trail_scenes::many_failed(&mut s);
     let rt = window(s, (1100.0, 720.0));
-    let lists: Vec<String> = rt.elements().into_iter().filter_map(|e| e.key).filter(|k| k.starts_with("msg-") && k.ends_with("-files")).collect();
+    let lists: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .filter(|k| k.starts_with("msg-") && k.ends_with("-files"))
+        .collect();
     assert_eq!(lists.len(), 1, "{lists:?}");
     // The line itself says how it ended, in sight without a pointer.
-    assert!(rt.elements().into_iter().any(|e| e.key.as_deref().is_some_and(|k| k.starts_with("run-")) && e.label.as_deref().is_some_and(|l| l.contains("stopped unexpectedly")) && e.opacity == 1.0));
+    assert!(rt.elements().into_iter().any(|e| e.key.as_deref().is_some_and(|k| k.starts_with("run-"))
+        && e.label.as_deref().is_some_and(|l| l.contains("stopped unexpectedly"))
+        && e.opacity == 1.0));
 }
 
 #[test]
@@ -783,11 +955,20 @@ fn an_answer_lists_each_changed_file_once() {
     let mut t = Thread::new(1, "Rename the helper".into(), None);
     t.push(user("Rename the helper"));
     let edit = |n: usize, path: String, state| Item::Tool {
-        id: format!("e{n}"), name: "Edit".into(), summary: path.clone(), state, output: String::new(),
-        diffs: vec![FileDiff { path, patch: "-old\n+new".into() }], steps: Vec::new(),
+        id: format!("e{n}"),
+        name: "Edit".into(),
+        summary: path.clone(),
+        state,
+        output: String::new(),
+        diffs: vec![FileDiff { path, patch: "-old\n+new".into() }],
+        steps: Vec::new(),
     };
-    for n in 0..5 { t.push(edit(n, format!("src/part_{n}.rs"), ToolState::Done)); }
-    for n in 5..7 { t.push(edit(n, format!("src/part_{n}/mod.rs"), ToolState::Done)); }
+    for n in 0..5 {
+        t.push(edit(n, format!("src/part_{n}.rs"), ToolState::Done));
+    }
+    for n in 5..7 {
+        t.push(edit(n, format!("src/part_{n}/mod.rs"), ToolState::Done));
+    }
     t.push(edit(7, "src/part_0.rs".into(), ToolState::Done));
     t.push(edit(8, "src/never.rs".into(), ToolState::Failed));
     t.push(Item::Assistant { text: "Renamed.".into() });
@@ -814,8 +995,13 @@ fn an_answer_lists_a_file_its_agent_only_named() {
     (t.cwd, t.worktree_branch) = (Some("/work".into()), Some("water".into()));
     t.push(user("Water the plants"));
     let call = |name: &str, summary: &str, patch: Option<&str>, steps| Item::Tool {
-        id: summary.into(), name: name.into(), summary: summary.into(), state: ToolState::Done, output: String::new(),
-        diffs: patch.map(|p| FileDiff { path: summary.into(), patch: p.into() }).into_iter().collect(), steps,
+        id: summary.into(),
+        name: name.into(),
+        summary: summary.into(),
+        state: ToolState::Done,
+        output: String::new(),
+        diffs: patch.map(|p| FileDiff { path: summary.into(), patch: p.into() }).into_iter().collect(),
+        steps,
     };
     t.push(call("Edit", "src/plants.js", Some("-old\n+new"), Vec::new()));
     t.push(call("Edit", "test/plants.test.js", None, Vec::new()));
@@ -823,7 +1009,12 @@ fn an_answer_lists_a_file_its_agent_only_named() {
     t.push(call("Edit", "/work/src/plants.js", None, Vec::new()));
     t.push(call("Edit", "write", None, Vec::new()));
     t.push(call("Edit", "3 files", None, Vec::new()));
-    let step = |name: &str, summary: &str| ToolStep { id: summary.into(), name: name.into(), summary: summary.into(), state: ToolState::Done };
+    let step = |name: &str, summary: &str| ToolStep {
+        id: summary.into(),
+        name: name.into(),
+        summary: summary.into(),
+        state: ToolState::Done,
+    };
     t.push(call("Task", "Write the page", None, vec![step("Read", "seen.md"), step("Edit", "page.md")]));
     t.push(Item::Assistant { text: "Watered.".into() });
     s.threads.push(t);
@@ -837,12 +1028,23 @@ fn an_answer_lists_a_file_its_agent_only_named() {
 
 #[test]
 fn stopping_shows_at_once_and_the_line_over_the_work_says_it_stopped() {
-    let tool = |state| Item::Tool { id: "a".into(), name: "Bash".into(), summary: "ls src".into(), state, output: String::new(), diffs: Vec::new(), steps: Vec::new() };
+    let tool = |state| Item::Tool {
+        id: "a".into(),
+        name: "Bash".into(),
+        summary: "ls src".into(),
+        state,
+        output: String::new(),
+        diffs: Vec::new(),
+        steps: Vec::new(),
+    };
     let stopped = || Item::Notice { text: "Stopped".into(), error: false, action: None };
     for streaming in ["", "There is one"] {
         let mut s = run_chat(0, &[], ThreadStatus::Working);
         let t = &mut s.threads[0];
-        t.items = vec![user("List the folder"), tool(if streaming.is_empty() { ToolState::Running } else { ToolState::Done })];
+        t.items = vec![
+            user("List the folder"),
+            tool(if streaming.is_empty() { ToolState::Running } else { ToolState::Done }),
+        ];
         t.streaming = streaming.into();
         t.touch();
         let mut rt = window(s, (1100.0, 720.0));
@@ -885,10 +1087,12 @@ fn stopping_shows_at_once_and_the_line_over_the_work_says_it_stopped() {
     assert!(ends == ["Stopped after 6s"] || ends == ["Stopped after 7s"], "{ends:?}");
     // However long the answer is.
     let mut s = run_chat(0, &[], ThreadStatus::Idle);
-    s.threads[0].items = vec![user("List the folder"), Item::Assistant { text: "There is one file in it.\n\n".repeat(12) }, stopped()];
+    s.threads[0].items =
+        vec![user("List the folder"), Item::Assistant { text: "There is one file in it.\n\n".repeat(12) }, stopped()];
     s.threads[0].worked.insert(1, 6);
     s.threads[0].touch();
-    let ends: Vec<String> = words(&window(s, (1100.0, 720.0))).into_iter().filter(|w| w.starts_with("Stopped")).collect();
+    let ends: Vec<String> =
+        words(&window(s, (1100.0, 720.0))).into_iter().filter(|w| w.starts_with("Stopped")).collect();
     assert_eq!(ends, ["Stopped after 6s"]);
     // Stopped before it did anything, there's no line to say it.
     let mut s = run_chat(0, &[], ThreadStatus::Idle);

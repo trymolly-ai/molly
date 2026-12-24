@@ -3,8 +3,9 @@
 use std::io::{self, Read, Write};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::{
-    Arc, mpsc,
+    Arc,
     atomic::{AtomicBool, Ordering},
+    mpsc,
 };
 use std::thread;
 use std::time::{Duration, Instant};
@@ -28,15 +29,25 @@ pub(crate) fn crashed(status: ExitStatus) -> bool {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn crashed(_: ExitStatus) -> bool { false }
+pub(crate) fn crashed(_: ExitStatus) -> bool {
+    false
+}
 
 /// Takes away the lock on `dir`'s index that a Git which crashed left behind, or every later
 /// commit there would be refused, an agent's too. One from before it `began` is another program's.
 pub(crate) fn unlock(dir: &std::path::Path, began: std::time::SystemTime) {
     // A little earlier, since files are dated by a clock that ticks slower.
     let began = began - Duration::from_millis(20);
-    let Ok(out) = run(crate::agent::git_command().args(["rev-parse", "--git-path", "index.lock"]).current_dir(dir).env_remove("GIT_INDEX_FILE")) else { return };
-    if !out.status.success() { return; }
+    let Ok(out) = run(crate::agent::git_command()
+        .args(["rev-parse", "--git-path", "index.lock"])
+        .current_dir(dir)
+        .env_remove("GIT_INDEX_FILE"))
+    else {
+        return;
+    };
+    if !out.status.success() {
+        return;
+    }
     let lock = dir.join(crate::agent::git_path_line(&String::from_utf8_lossy(&out.stdout)));
     if lock.symlink_metadata().and_then(|m| m.modified()).is_ok_and(|at| at >= began) {
         let _ = std::fs::remove_file(lock);
@@ -71,7 +82,12 @@ pub(crate) fn run_until(
 }
 
 /// Git and everything it starts keep `held` open until they end.
-pub(crate) fn run_holding(cmd: &mut Command, held: std::fs::File, cancel: Option<&Cancel>, deadline: Instant) -> Result<Output, String> {
+pub(crate) fn run_holding(
+    cmd: &mut Command,
+    held: std::fs::File,
+    cancel: Option<&Cancel>,
+    deadline: Instant,
+) -> Result<Output, String> {
     let (status, stdout, stderr) = run_collecting(cmd, held.into(), None, cancel, deadline, capture)?;
     Ok(Output { status, stdout, stderr })
 }
@@ -138,20 +154,26 @@ fn collect<T: Send + 'static>(
     let (tx, rx) = mpsc::channel();
     let stdout = child.stdout.take().expect("piped stdout");
     let send = tx.clone();
-    thread::Builder::new().spawn(move || {
-        let _ = send.send(Pipe::Stdout(read(stdout)));
-    }).map_err(|e| e.to_string())?;
+    thread::Builder::new()
+        .spawn(move || {
+            let _ = send.send(Pipe::Stdout(read(stdout)));
+        })
+        .map_err(|e| e.to_string())?;
     let stderr = child.stderr.take().expect("piped stderr");
     let send = tx.clone();
-    thread::Builder::new().spawn(move || {
-        let _ = send.send(Pipe::Stderr(capture(stderr)));
-    }).map_err(|e| e.to_string())?;
+    thread::Builder::new()
+        .spawn(move || {
+            let _ = send.send(Pipe::Stderr(capture(stderr)));
+        })
+        .map_err(|e| e.to_string())?;
     if let Some(bytes) = input {
         let mut stdin = child.stdin.take().expect("piped stdin");
         let bytes = bytes.to_vec();
-        thread::Builder::new().spawn(move || {
-            let _ = tx.send(Pipe::Input(stdin.write_all(&bytes)));
-        }).map_err(|e| e.to_string())?;
+        thread::Builder::new()
+            .spawn(move || {
+                let _ = tx.send(Pipe::Input(stdin.write_all(&bytes)));
+            })
+            .map_err(|e| e.to_string())?;
     }
     let (mut stdout, mut stderr, mut status) = (None, None, None);
     let mut input_done = input.is_none();
@@ -199,18 +221,24 @@ fn terminate(mut child: Child) {
     while Instant::now() < deadline {
         let reaped = matches!(child.try_wait(), Ok(Some(_)));
         // SAFETY: signal zero only checks whether the process group still exists.
-        if unsafe { libc::kill(group, 0) } != 0 && reaped { return; }
+        if unsafe { libc::kill(group, 0) } != 0 && reaped {
+            return;
+        }
         thread::sleep(POLL);
     }
     // SAFETY: the group can outlive the Git leader while a hook is still running.
     unsafe { libc::kill(group, libc::SIGKILL) };
     let deadline = Instant::now() + Duration::from_millis(150);
     while Instant::now() < deadline {
-        if matches!(child.try_wait(), Ok(Some(_))) { return; }
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return;
+        }
         thread::sleep(POLL);
     }
     // A child stuck in a kernel call must not delay the result delivered to the chat.
-    let _ = thread::Builder::new().spawn(move || { let _ = child.wait(); });
+    let _ = thread::Builder::new().spawn(move || {
+        let _ = child.wait();
+    });
 }
 
 #[cfg(not(unix))]
@@ -234,29 +262,46 @@ mod tests {
             let repo = Self(root);
             for args in [
                 &["init", "-q"][..],
-                &["-c", "user.name=Molly", "-c", "user.email=test@example.invalid",
-                  "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "base"],
+                &[
+                    "-c",
+                    "user.name=Molly",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "--allow-empty",
+                    "-qm",
+                    "base",
+                ],
             ] {
                 assert!(run(crate::agent::git_command().current_dir(&repo.0).args(args)).unwrap().status.success());
             }
             let hooks = repo.0.join("hooks");
             std::fs::create_dir(&hooks).unwrap();
             let hook = hooks.join("post-checkout");
-            std::fs::write(&hook, r#"#!/bin/sh
+            std::fs::write(
+                &hook,
+                r#"#!/bin/sh
 trap '' TERM
 echo "$$" > "$HOOK_ROOT/hook.pid"
 /bin/sh -c 'trap "" TERM; echo "$$" > "$HOOK_ROOT/descendant.pid"; while :; do /bin/sleep 1; done' &
 wait
-"#).unwrap();
+"#,
+            )
+            .unwrap();
             std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
             repo
         }
 
         fn checkout(&self, cancel: Option<&Cancel>, timeout: Duration) -> Result<Output, String> {
             let mut git = crate::agent::git_command();
-            git.current_dir(&self.0).env("HOOK_ROOT", &self.0)
-                .arg("-c").arg(format!("core.hooksPath={}", self.0.join("hooks").display()))
-                .args(["worktree", "add", "-b", "molly/test"]).arg(self.0.join("worktree"));
+            git.current_dir(&self.0)
+                .env("HOOK_ROOT", &self.0)
+                .arg("-c")
+                .arg(format!("core.hooksPath={}", self.0.join("hooks").display()))
+                .args(["worktree", "add", "-b", "molly/test"])
+                .arg(self.0.join("worktree"));
             run_until(&mut git, None, cancel, Instant::now() + timeout)
         }
 
@@ -264,7 +309,8 @@ wait
             for file in ["hook.pid", "descendant.pid"] {
                 let pid = std::fs::read_to_string(self.0.join(file)).expect("hook process started");
                 let gone = || {
-                    let out = crate::desktop::command("/bin/ps").args(["-o", "stat=", "-p", pid.trim()]).output().unwrap();
+                    let out =
+                        crate::desktop::command("/bin/ps").args(["-o", "stat=", "-p", pid.trim()]).output().unwrap();
                     let status = String::from_utf8_lossy(&out.stdout);
                     status.trim().is_empty() || status.trim_start().starts_with('Z')
                 };

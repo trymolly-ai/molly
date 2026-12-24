@@ -2,8 +2,8 @@
 //! list of comments, and the card that opens by a pin. The pins themselves are the page's to
 //! draw, so they move with it.
 
-use rune::{El, Icon, Key, Transition, Tx, col, el, icon, row};
 use crate::streamer::{self, one_line, text};
+use rune::{El, Icon, Key, Transition, Tx, col, el, icon, row};
 use rune_kit::{Kit, RollingText, TextArea};
 
 use crate::browser::{NOTE_KEY, SURFACE_KEY};
@@ -39,7 +39,16 @@ pub(crate) fn nav_button(s: &Molly, unavailable: Option<&'static str>, k: &Kit, 
     let waiting = s.browser.notes_here().map_or(0, |s| s.notes.len());
     let act = |s: &mut Molly, tx: &mut Tx| s.toggle_page_notes(tx);
     // Leaving always works, whatever the page is doing.
-    let b = toggle_btn("browser-comment", &icons::COMMENT, "Comment on the page", on, unavailable.filter(|_| !on), k, mc, act);
+    let b = toggle_btn(
+        "browser-comment",
+        &icons::COMMENT,
+        "Comment on the page",
+        on,
+        unavailable.filter(|_| !on),
+        k,
+        mc,
+        act,
+    );
     if on || waiting == 0 {
         return b;
     }
@@ -53,7 +62,9 @@ pub(crate) fn layer(s: &Molly, set: &Set, k: &Kit, mc: &theme::MollyColors, area
     let ready = s.browser.notes.ready();
     if !ready && set.tool != Tool::Use {
         // Until the page can take a mark, a click must not follow a link instead.
-        out.push(el().key("browser-notes-wait").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_press(|_: &mut Molly| {}));
+        out.push(
+            el().key("browser-notes-wait").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_press(|_: &mut Molly| {}),
+        );
     }
     let room = (area.0, area.1 - BAR_H - GAP);
     // In a page too short for both, the open card's own keys come before the toolbar.
@@ -63,7 +74,8 @@ pub(crate) fn layer(s: &Molly, set: &Set, k: &Kit, mc: &theme::MollyColors, area
         out.extend(card(s, set, note, k, mc, room));
     }
     let foot = |key: &'static str, bottom: f32| {
-        let row = row().key(key).pin(Some(GAP), None, Some(GAP), Some(bottom)).justify_center().gap(GAP).on_key_preview(keys);
+        let row =
+            row().key(key).pin(Some(GAP), None, Some(GAP), Some(bottom)).justify_center().gap(GAP).on_key_preview(keys);
         if still(k) { at_once(row) } else { row }
     };
     // Apart from the toolbar, so opening it moves nothing else.
@@ -74,13 +86,20 @@ pub(crate) fn layer(s: &Molly, set: &Set, k: &Kit, mc: &theme::MollyColors, area
         let (tools, count) = (toolbar(set, ready, k, mc), pill(set, k, mc, area.0));
         let foot = foot("browser-notes", GAP);
         let side = || row().w(0.0).grow(1.0);
-        out.push(if area.0 < COUNT_BESIDE { foot.child(tools).children(count) } else { foot.child(side()).child(tools).child(side().children(count)) });
+        out.push(if area.0 < COUNT_BESIDE {
+            foot.child(tools).children(count)
+        } else {
+            foot.child(side()).child(tools).child(side().children(count))
+        });
     }
     out
 }
 
 fn float(e: El, mc: &theme::MollyColors) -> El {
-    e.fill(mc.popover_bg).border(1.0, mc.card_edge).box_shadow(mc.elevation.modal_contact).box_shadow(mc.elevation.modal_ambient)
+    e.fill(mc.popover_bg)
+        .border(1.0, mc.card_edge)
+        .box_shadow(mc.elevation.modal_contact)
+        .box_shadow(mc.elevation.modal_ambient)
 }
 
 /// Reduce Motion: the count, list and card come, change and go without so much as a fade.
@@ -122,7 +141,9 @@ fn toolbar(set: &Set, ready: bool, k: &Kit, mc: &theme::MollyColors) -> El {
         .child(tool(TOOLS_KEY, &icons::POINTER, "Use the page", Tool::Use, None))
         .child(tool("browser-notes-point", &icons::COMMENT, "Comment on an element or region", Tool::Point, wait))
         .child(tool("browser-notes-draw", &icons::PENCIL, "Draw on the page", Tool::Draw, wait))
-        .child(icon_btn("browser-notes-page", &icons::IMAGE, "Comment on the visible page", wait, k, mc, |s, tx| s.note_whole_page(tx)))
+        .child(icon_btn("browser-notes-page", &icons::IMAGE, "Comment on the visible page", wait, k, mc, |s, tx| {
+            s.note_whole_page(tx)
+        }))
         .child(icon_btn("browser-notes-close", &icons::CLOSE, "Stop commenting", None, k, mc, |s, tx| {
             s.browser.stop_notes();
             tx.focus(SURFACE_KEY, false);
@@ -145,7 +166,12 @@ fn pill(set: &Set, k: &Kit, mc: &theme::MollyColors, width: f32) -> Option<El> {
         return None;
     }
     let label = if set.list { format!("Hide {}", count(n)) } else { format!("Show {}", count(n)) };
-    let digits = RollingText::new("browser-notes-count", n.to_string()).font(number_font(k)).color(mc.on_pin).duration(0.36).reduced_motion(still(k)).build(k);
+    let digits = RollingText::new("browser-notes-count", n.to_string())
+        .font(number_font(k))
+        .color(mc.on_pin)
+        .duration(0.36)
+        .reduced_motion(still(k))
+        .build(k);
     let b = float(row(), mc)
         .key(PILL_KEY)
         .role("button")
@@ -166,7 +192,11 @@ fn pill(set: &Set, k: &Kit, mc: &theme::MollyColors, width: f32) -> Option<El> {
     // Over the open list, a tip would cover its Add key.
     let b = if set.list { b } else { b.help(streamer::plain(&label)) };
     // A narrow page keeps the number and lets the word go.
-    Some(if width < 300.0 { b } else { b.pr(12.0).child(text(if n == 1 { "comment" } else { "comments" }).font(k.ty.ui_medium).color(k.c.text_base)) })
+    Some(if width < 300.0 {
+        b
+    } else {
+        b.pr(12.0).child(text(if n == 1 { "comment" } else { "comments" }).font(k.ty.ui_medium).color(k.c.text_base))
+    })
 }
 
 /// The field a comment is written in, on its card or in its row, where it lies just over the
@@ -214,7 +244,8 @@ fn card(s: &Molly, set: &Set, note: &Note, k: &Kit, mc: &theme::MollyColors, roo
     let id = note.id;
     let more = set.notes.iter().filter(|n| n.on && n.id != id).count();
     let add = if more == 0 { "Add to chat".to_owned() } else { format!("Add {} to chat", more + 1) };
-    let mut glyph = pin(text(number.to_string()).font(number_font(k)).color(mc.on_pin), mc).key("browser-note-card-pin");
+    let mut glyph =
+        pin(text(number.to_string()).font(number_font(k)).color(mc.on_pin), mc).key("browser-note-card-pin");
     if set.notes.is_empty() {
         glyph = glyph.matched(PIN_FLIGHT);
     }
@@ -229,9 +260,13 @@ fn card(s: &Molly, set: &Set, note: &Note, k: &Kit, mc: &theme::MollyColors, roo
             row()
                 .gap(2.0)
                 .children(open.new.is_none().then(|| {
-                    icon_btn("browser-note-remove", &icons::TRASH, "Remove comment", None, k, mc, move |s, tx| s.remove_page_note(id, false, tx))
+                    icon_btn("browser-note-remove", &icons::TRASH, "Remove comment", None, k, mc, move |s, tx| {
+                        s.remove_page_note(id, false, tx)
+                    })
                 }))
-                .child(icon_btn("browser-note-cancel", &icons::CLOSE, "Close without saving", None, k, mc, |s, tx| s.cancel_page_note(tx))),
+                .child(icon_btn("browser-note-cancel", &icons::CLOSE, "Close without saving", None, k, mc, |s, tx| {
+                    s.cancel_page_note(tx)
+                })),
         );
     // Concentric: 12 = field and buttons 6 + padding 6.
     let card = float(col(), mc)
@@ -335,7 +370,11 @@ fn note_row(s: &Molly, set: &Set, note: &Note, k: &Kit, mc: &theme::MollyColors)
     let editing = set.open.as_ref().is_some_and(|o| o.in_list && o.id == id);
     let about = format!("#{number} · {}", note.mark.label());
     let gone = whereabouts(s, note);
-    let label = [Some(words_or(note)), Some(about.as_str()), gone.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(", ");
+    let label = [Some(words_or(note)), Some(about.as_str()), gone.as_deref()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", ");
     let tick = row()
         .key(format!("browser-note-tick-{id}"))
         .role("checkbox")
@@ -365,7 +404,10 @@ fn note_row(s: &Molly, set: &Set, note: &Note, k: &Kit, mc: &theme::MollyColors)
     let said = if editing {
         field(set, note, k)
     } else {
-        text(words_or(note).to_owned()).font(k.ty.ui).color(if note.text.is_empty() { c.text_muted } else { c.text_base }).max_lines(2)
+        text(words_or(note).to_owned())
+            .font(k.ty.ui)
+            .color(if note.text.is_empty() { c.text_muted } else { c.text_base })
+            .max_lines(2)
     };
     let body = col()
         .grow(1.0)
@@ -481,12 +523,17 @@ mod tests {
     #[test]
     fn ticked_comments_go_to_the_chat_box_together() {
         let mut rt = molly(scene::list);
-        rt.update(|s, _| s.browser.set_here().unwrap().notes[1].picture = Some(Picture(b"\x89PNG\r\n\x1a\n"[..].into())));
+        rt.update(|s, _| {
+            s.browser.set_here().unwrap().notes[1].picture = Some(Picture(b"\x89PNG\r\n\x1a\n"[..].into()))
+        });
         rest(&mut rt);
         click(&mut rt, "browser-notes-add");
         let sent = &rt.state.composer_context;
         assert_eq!(sent.len(), 2);
-        assert_eq!((sent[0].title.as_str(), sent[0].note.as_str()), ("button \"See the new glazes\"", "Make this the only filled button on the page"));
+        assert_eq!(
+            (sent[0].title.as_str(), sent[0].note.as_str()),
+            ("button \"See the new glazes\"", "Make this the only filled button on the page")
+        );
         assert_eq!(sent[1].title, "Region with 1 drawing");
         let files = rt.state.composer_files.clone();
         assert_eq!(files.len(), 1, "only the region has a picture");
@@ -518,7 +565,11 @@ mod tests {
 
         let mut rt = molly(scene::list);
         rt.update(|s, _| {
-            let file = |n: usize| crate::thread::Attachment { path: format!("/nonexistent/{n}.txt"), name: format!("{n}.txt"), image: None };
+            let file = |n: usize| crate::thread::Attachment {
+                path: format!("/nonexistent/{n}.txt"),
+                name: format!("{n}.txt"),
+                image: None,
+            };
             s.composer_files = (0..crate::agent::MAX_ATTACHMENTS).map(file).collect();
             s.browser.set_here().unwrap().notes[1].picture = picture();
         });
@@ -550,7 +601,11 @@ mod tests {
             if by_key {
                 rt.update(|_, tx| tx.focus(NOTE_KEY, false));
                 rest(&mut rt);
-                let mods = if cfg!(target_os = "macos") { Mods { cmd: true, ..Mods::default() } } else { Mods { ctrl: true, ..Mods::default() } };
+                let mods = if cfg!(target_os = "macos") {
+                    Mods { cmd: true, ..Mods::default() }
+                } else {
+                    Mods { ctrl: true, ..Mods::default() }
+                };
                 press(&mut rt, Key::Enter, mods);
             } else {
                 click(&mut rt, "browser-note-add");
@@ -677,7 +732,9 @@ mod tests {
         // A tall section fills the page, so the card goes by the pin instead.
         let section = place(Some([0.0, -400.0, 504.0, 2000.0, 300.0, 500.0]), card, room);
         assert!(inside(section), "{section:?}");
-        for at in [None, Some([-500.0, -500.0, 10.0, 10.0, -495.0, -495.0]), Some([900.0, 2000.0, 10.0, 10.0, 905.0, 2005.0])] {
+        for at in
+            [None, Some([-500.0, -500.0, 10.0, 10.0, -495.0, -495.0]), Some([900.0, 2000.0, 10.0, 10.0, 905.0, 2005.0])]
+        {
             assert!(inside(place(at, card, room)), "{at:?}");
         }
     }

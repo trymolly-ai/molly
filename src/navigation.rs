@@ -4,11 +4,7 @@
 pub fn adjacent(at: Option<usize>, len: usize, forward: bool) -> Option<usize> {
     let last = len.checked_sub(1)?;
     let Some(i) = at.map(|i| i.min(last)) else { return Some(if forward { 0 } else { last }) };
-    Some(if forward {
-        if i == last { 0 } else { i + 1 }
-    } else {
-        i.checked_sub(1).unwrap_or(last)
-    })
+    Some(if forward { if i == last { 0 } else { i + 1 } } else { i.checked_sub(1).unwrap_or(last) })
 }
 
 #[cfg(test)]

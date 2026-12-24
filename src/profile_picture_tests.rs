@@ -17,7 +17,12 @@ fn file(name: &str, bytes: &[u8]) -> PathBuf {
 fn encoded(image: RgbaImage, format: ImageFormat) -> Vec<u8> {
     let mut out = Cursor::new(Vec::new());
     let image = DynamicImage::ImageRgba8(image);
-    if format == ImageFormat::Jpeg { image.to_rgb8().write_to(&mut out, format) } else { image.write_to(&mut out, format) }.unwrap();
+    if format == ImageFormat::Jpeg {
+        image.to_rgb8().write_to(&mut out, format)
+    } else {
+        image.write_to(&mut out, format)
+    }
+    .unwrap();
     out.into_inner()
 }
 
@@ -40,7 +45,9 @@ fn window(s: Molly, size: (f32, f32)) -> Runtime<Molly> {
 
 fn settle(rt: &mut Runtime<Molly>) {
     rt.invalidate();
-    for _ in 0..4 { rt.frame(0.016); }
+    for _ in 0..4 {
+        rt.frame(0.016);
+    }
     rt.settle_all();
     rt.frame(0.016);
 }
@@ -69,7 +76,9 @@ fn drop_on(rt: &mut Runtime<Molly>, key: &str, path: PathBuf) {
     settle(rt);
 }
 
-fn chosen(rt: &Runtime<Molly>) -> &Picture { &rt.state.settings.profile_picture }
+fn chosen(rt: &Runtime<Molly>) -> &Picture {
+    &rt.state.settings.profile_picture
+}
 
 #[test]
 fn older_settings_keep_the_picture_from_the_name_and_odd_ones_still_load() {
@@ -103,11 +112,23 @@ fn a_photo_starts_centred_and_never_leaves_a_gap_in_the_circle() {
         for step in 0..400 {
             // Far throws, out of step with the zooms, which go past both ends.
             let by = [(step as f32 * 1.7).sin() * 3.0, (step as f32 * 2.3).cos() * 3.0];
-            view = if step % 3 == 0 { view.zoomed((step as f32 * 0.7).sin() * 4.0 + 2.0, [by[0] / 6.0, by[1] / 6.0]) } else { view.moved(by) };
+            view = if step % 3 == 0 {
+                view.zoomed((step as f32 * 0.7).sin() * 4.0 + 2.0, [by[0] / 6.0, by[1] / 6.0])
+            } else {
+                view.moved(by)
+            };
             let [x, y, w, h] = view.place();
-            assert!(x <= 1e-3 && y <= 1e-3 && x + w >= 0.999 && y + h >= 0.999, "{size:?} step {step}: {:?}", view.place());
+            assert!(
+                x <= 1e-3 && y <= 1e-3 && x + w >= 0.999 && y + h >= 0.999,
+                "{size:?} step {step}: {:?}",
+                view.place()
+            );
             let [left, top, side] = view.square();
-            assert!(side >= 1 && left + side <= size[0] as u32 && top + side <= size[1] as u32, "{size:?} step {step}: {:?}", view.square());
+            assert!(
+                side >= 1 && left + side <= size[0] as u32 && top + side <= size[1] as u32,
+                "{size:?} step {step}: {:?}",
+                view.square()
+            );
         }
     }
 }
@@ -118,7 +139,10 @@ fn a_photo_follows_the_pointer_and_zooms_about_it() {
     let (before, after) = (view.place(), view.moved([0.1, -0.2]).place());
     assert!((after[0] - before[0] - 0.1).abs() < 1e-4 && (after[1] - before[1] + 0.2).abs() < 1e-4);
     // The pixel under the pointer, as a fraction of the photo, stays under it.
-    let under = |view: View, at: [f32; 2]| { let [x, y, w, h] = view.place(); [(0.5 + at[0] - x) / w, (0.5 + at[1] - y) / h] };
+    let under = |view: View, at: [f32; 2]| {
+        let [x, y, w, h] = view.place();
+        [(0.5 + at[0] - x) / w, (0.5 + at[1] - y) / h]
+    };
     let at = [0.3, -0.25];
     let (was, is) = (under(view, at), under(view.zoomed(3.1, at), at));
     assert!((was[0] - is[0]).abs() < 1e-4 && (was[1] - is[1]).abs() < 1e-4, "{was:?} {is:?}");
@@ -181,7 +205,11 @@ fn a_photo_that_never_says_it_ends_opens_if_all_of_it_is_there() {
     let unmarked = whole.strip_suffix(&[0xff, 0xd9]).unwrap();
     assert_eq!((end(&whole), end(unmarked), end(&whole[..200])), (End::Marked, End::Unmarked, End::Short));
     let scan = whole.windows(2).position(|pair| pair == [0xff, 0xda]).unwrap();
-    assert_eq!(end(&[&whole[..scan], &[0; 3], &whole[scan..]].concat()), End::Marked, "stray bytes between its parts are stepped over");
+    assert_eq!(
+        end(&[&whole[..scan], &[0; 3], &whole[scan..]].concat()),
+        End::Marked,
+        "stray bytes between its parts are stepped over"
+    );
     let (a, b) = (read(&file("whole.jpg", &whole)).unwrap(), read(&file("unmarked.jpg", unmarked)).unwrap());
     assert!(a.size == b.size && a.rgba == b.rgba, "the same picture, to its last row");
     for missing in [40, 400, whole.len() / 2] {
@@ -230,7 +258,11 @@ fn using_replacing_and_removing_a_photo_keeps_one_small_copy() {
         assert_eq!(image::image_dimensions(&copy).unwrap(), (SIDE, SIDE));
         copies.push(copy);
     }
-    assert_eq!(copies.iter().map(|copy| copy.exists()).collect::<Vec<_>>(), [false, false, false, true], "those before are gone");
+    assert_eq!(
+        copies.iter().map(|copy| copy.exists()).collect::<Vec<_>>(),
+        [false, false, false, true],
+        "those before are gone"
+    );
     press(&mut rt, "settings-picture");
     press(&mut rt, "picture-remove");
     assert_eq!(chosen(&rt), &Picture::default());
@@ -246,7 +278,11 @@ fn a_missing_or_damaged_copy_shows_the_drawn_picture() {
     assert_eq!(first.size(), (40, 40), "exactly the pixels it covers");
     assert_eq!(first.signature(), shown(&good, 40).unwrap().signature(), "and the same ones on the next frame");
     let largest = shown(&good, 300).unwrap();
-    assert_eq!((largest.size(), largest.signature()), ((SIDE, SIDE), shown(&good, 300).unwrap().signature()), "larger than the copy too");
+    assert_eq!(
+        (largest.size(), largest.signature()),
+        ((SIDE, SIDE), shown(&good, 300).unwrap().signature()),
+        "larger than the copy too"
+    );
     let damaged = save(scenes::photo(SIDE, SIDE)).unwrap();
     std::fs::write(copy_of(&damaged).unwrap(), b"\x89PNG\r\n\x1a\nnot really").unwrap();
     assert!(shown(&damaged, 40).is_none() && shown("picture-gone.png", 40).is_none());
@@ -283,7 +319,13 @@ fn the_keyboard_chooses_places_and_leaves() {
     rt.update(|_, tx| tx.focus(id, true));
     key(&mut rt, Key::Enter);
     assert_eq!(rt.state.overlay, Some(Overlay::ProfilePicture(id)));
-    for (arrow, want) in [(Key::Right, Drawn::Tide), (Key::Down, Drawn::Ripple), (Key::Left, Drawn::Bloom), (Key::Up, Drawn::Name), (Key::End, Drawn::Honey)] {
+    for (arrow, want) in [
+        (Key::Right, Drawn::Tide),
+        (Key::Down, Drawn::Ripple),
+        (Key::Left, Drawn::Bloom),
+        (Key::Up, Drawn::Name),
+        (Key::End, Drawn::Honey),
+    ] {
         key(&mut rt, arrow);
         assert_eq!(chosen(&rt).drawn, want);
     }
@@ -291,7 +333,10 @@ fn the_keyboard_chooses_places_and_leaves() {
     key(&mut rt, Key::Escape);
     assert_eq!((rt.state.overlay, &rt.state.route), (None, &page), "Escape only closes the picker");
 
-    rt.update(|s, _| { s.overlay = Some(Overlay::ProfilePicture(id)); s.open_photo(lighthouse()); });
+    rt.update(|s, _| {
+        s.overlay = Some(Overlay::ProfilePicture(id));
+        s.open_photo(lighthouse());
+    });
     settle(&mut rt);
     let before = rt.state.picture.crop.as_ref().unwrap().points();
     key(&mut rt, Key::Text("+".into()));
@@ -317,7 +362,9 @@ fn a_drag_moves_the_photo_by_as_much_and_the_picker_fits_the_smallest_window() {
     s.open_settings(SettingsSection::General);
     let mut rt = window(s, (560.0, 480.0));
     press(&mut rt, "settings-picture");
-    let card = |rt: &Runtime<Molly>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("picture-card") && !e.exiting).unwrap().rect;
+    let card = |rt: &Runtime<Molly>| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("picture-card") && !e.exiting).unwrap().rect
+    };
     let pictures = card(&rt);
     rt.update(|s, _| s.open_photo(lighthouse()));
     settle(&mut rt);
@@ -333,7 +380,10 @@ fn a_drag_moves_the_photo_by_as_much_and_the_picker_fits_the_smallest_window() {
     rt.pointer_move(x + 17.0, y - 9.0);
     rt.frame(0.016);
     let after = rt.state.picture.crop.as_ref().unwrap().points();
-    assert!((after[0] - before[0] - 17.0).abs() < 0.01 && (after[1] - before[1] + 9.0).abs() < 0.01, "{before:?} {after:?}");
+    assert!(
+        (after[0] - before[0] - 17.0).abs() < 0.01 && (after[1] - before[1] + 9.0).abs() < 0.01,
+        "{before:?} {after:?}"
+    );
     rt.pointer_up(x + 17.0, y - 9.0);
     // Clicking away closes it.
     rt.pointer_down(20.0, 460.0);

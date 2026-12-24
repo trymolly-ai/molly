@@ -153,13 +153,17 @@ impl Item {
     /// The questions of a form that is nothing else: each is asked on its own.
     pub fn questions(&self) -> Option<&[FormField]> {
         match self {
-            Item::Form { fields, url: None, .. } if !fields.is_empty() && fields.iter().all(FormField::is_question) => Some(fields),
+            Item::Form { fields, url: None, .. } if !fields.is_empty() && fields.iter().all(FormField::is_question) => {
+                Some(fields)
+            }
             _ => None,
         }
     }
 
     /// The person stopped the turn here.
-    pub(crate) fn says_stopped(&self) -> bool { matches!(self, Item::Notice { text, error: false, .. } if text == "Stopped") }
+    pub(crate) fn says_stopped(&self) -> bool {
+        matches!(self, Item::Notice { text, error: false, .. } if text == "Stopped")
+    }
 
     /// The first of them in its agent's words. A question that comes alone is the form's own message:
     /// its field can be called as little as "Choice".
@@ -227,11 +231,13 @@ pub struct FormField {
 impl FormField {
     /// Whether it can be asked on its own, as a question with its answers under it.
     fn is_question(&self) -> bool {
-        self.required && !self.secret && match &self.kind {
-            FieldKind::Choice { options } | FieldKind::Multi { options, .. } => !options.is_empty(),
-            FieldKind::Text { .. } => self.open,
-            FieldKind::Number { .. } | FieldKind::Bool => false,
-        }
+        self.required
+            && !self.secret
+            && match &self.kind {
+                FieldKind::Choice { options } | FieldKind::Multi { options, .. } => !options.is_empty(),
+                FieldKind::Text { .. } => self.open,
+                FieldKind::Number { .. } | FieldKind::Bool => false,
+            }
     }
 }
 
@@ -336,14 +342,20 @@ impl From<CheckpointSaved> for Checkpoint {
 #[serde(rename_all = "snake_case")]
 pub enum NoticeAction {
     OpenProviders,
-    ProviderUnavailable { newer_messages: usize },
+    ProviderUnavailable {
+        newer_messages: usize,
+    },
     Reconnect,
     /// Send the chat's last message to the agent again.
     SendAgain,
     /// A usage limit resets at `at` (Unix seconds): wait for it, then continue (`limits.rs`).
-    ResumeAtReset { at: i64 },
+    ResumeAtReset {
+        at: i64,
+    },
     /// The chat is waiting for the reset at `at`.
-    CancelResume { at: i64 },
+    CancelResume {
+        at: i64,
+    },
     /// The chat's worktree couldn't be re-created and its messages wait (`worktrees.rs`).
     WorktreeFailed,
     /// The chat's folder is gone and its messages wait for the user to choose another.
@@ -391,10 +403,16 @@ impl Attachment {
     pub fn from_folder(path: &std::path::Path) -> Option<Attachment> {
         let name = path.file_name().filter(|_| path.is_dir())?.to_string_lossy().into_owned();
         let path = path.to_string_lossy();
-        Some(Attachment { path: format!("{}{}", path.trim_end_matches(std::path::is_separator), std::path::MAIN_SEPARATOR), name, image: None })
+        Some(Attachment {
+            path: format!("{}{}", path.trim_end_matches(std::path::is_separator), std::path::MAIN_SEPARATOR),
+            name,
+            image: None,
+        })
     }
 
-    pub fn is_folder(&self) -> bool { self.path.ends_with(std::path::is_separator) }
+    pub fn is_folder(&self) -> bool {
+        self.path.ends_with(std::path::is_separator)
+    }
 
     /// Whether it's still where it was.
     pub fn is_there(&self) -> bool {
@@ -514,8 +532,20 @@ pub struct ContextRef {
 }
 
 impl ContextRef {
-    pub fn new(kind: ContextKind, title: impl Into<String>, source: impl Into<String>, body: impl Into<String>) -> Self {
-        ContextRef { kind, title: title.into(), source: source.into(), body: body.into(), note: String::new(), picture: None }
+    pub fn new(
+        kind: ContextKind,
+        title: impl Into<String>,
+        source: impl Into<String>,
+        body: impl Into<String>,
+    ) -> Self {
+        ContextRef {
+            kind,
+            title: title.into(),
+            source: source.into(),
+            body: body.into(),
+            note: String::new(),
+            picture: None,
+        }
     }
 
     /// The same piece of the page, whatever note is on it.
@@ -531,7 +561,8 @@ impl ContextRef {
 
     /// One block for the agent: what the piece is, where from, and the person's request about it.
     pub fn for_agent(&self) -> String {
-        let mut out = format!("<context type=\"{}\" source=\"{}\">\n{}", self.kind.noun(), self.source, self.body.trim_end());
+        let mut out =
+            format!("<context type=\"{}\" source=\"{}\">\n{}", self.kind.noun(), self.source, self.body.trim_end());
         if let Some(picture) = self.picture_file() {
             out.push_str(&format!("\nA picture of it is attached as {}.", picture.name));
         }
@@ -592,8 +623,17 @@ pub enum PromptDelivery {
 
 impl Prompt {
     pub fn new(text: impl Into<String>, files: Vec<Attachment>) -> Prompt {
-        Prompt { text: text.into(), files, access: None, workflow: false, delivery: PromptDelivery::Unsent, recovering: false,
-            provider_message: None, checkpoint_message: None, skip_checkpoint: false }
+        Prompt {
+            text: text.into(),
+            files,
+            access: None,
+            workflow: false,
+            delivery: PromptDelivery::Unsent,
+            recovering: false,
+            provider_message: None,
+            checkpoint_message: None,
+            skip_checkpoint: false,
+        }
     }
 
     /// A message as its agent gets it, with its context.
@@ -673,12 +713,7 @@ pub struct ApprovalOption {
 
 impl ApprovalOption {
     pub fn new(id: &str, label: &str, kind: OptionKind) -> ApprovalOption {
-        ApprovalOption {
-            id: id.to_owned(),
-            label: label.to_owned(),
-            kind,
-            rule: None,
-        }
+        ApprovalOption { id: id.to_owned(), label: label.to_owned(), kind, rule: None }
     }
 
     /// An answer that lasts, and what it goes on allowing.
@@ -749,11 +784,7 @@ pub struct Control {
 
 impl Control {
     pub fn current_name(&self) -> &str {
-        self.choices
-            .iter()
-            .find(|c| c.value == self.current)
-            .map(|c| c.name.as_str())
-            .unwrap_or(&self.current)
+        self.choices.iter().find(|c| c.value == self.current).map(|c| c.name.as_str()).unwrap_or(&self.current)
     }
 }
 
@@ -799,7 +830,9 @@ impl Preparing {
 }
 
 impl From<&str> for Preparing {
-    fn from(what: &str) -> Preparing { Preparing { what: what.into(), since: std::time::Instant::now() } }
+    fn from(what: &str) -> Preparing {
+        Preparing { what: what.into(), since: std::time::Instant::now() }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -989,10 +1022,7 @@ pub struct Thread {
 }
 
 pub fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 impl Thread {
@@ -1000,30 +1030,41 @@ impl Thread {
     /// Such a title is made again from its message, or loses its broken end.
     pub(crate) fn mend_title(&mut self) {
         let Some(cut) = self.title.strip_suffix('…').filter(|cut| cut.chars().count() == 41) else { return };
-        let asked = self.items.iter().find_map(|i| match i { Item::User { text, .. } => Some(title_from_prompt(text)), _ => None });
+        let asked = self.items.iter().find_map(|i| match i {
+            Item::User { text, .. } => Some(title_from_prompt(text)),
+            _ => None,
+        });
         self.title = asked.filter(|title| title.starts_with(cut)).unwrap_or_else(|| start_of(cut, 40).to_owned());
     }
 
     /// A folder decision belongs to the user even across a quit and relaunch.
     pub fn waiting_for_folder(&self) -> bool {
-        self.items.iter().any(|item| matches!(item, Item::Notice {
-            action: Some(NoticeAction::FolderMissing | NoticeAction::WorktreeFailed), ..
-        }))
+        self.items.iter().any(|item| {
+            matches!(
+                item,
+                Item::Notice { action: Some(NoticeAction::FolderMissing | NoticeAction::WorktreeFailed), .. }
+            )
+        })
     }
 
     /// The same words the notice in the chat has, short enough for a row.
     pub(crate) fn folder_trouble(&self) -> &'static str {
         let copy = self.items.iter().rev().find_map(|item| match item {
-            Item::Notice { action: Some(action @ (NoticeAction::FolderMissing | NoticeAction::WorktreeFailed)), .. } => Some(*action == NoticeAction::WorktreeFailed),
+            Item::Notice {
+                action: Some(action @ (NoticeAction::FolderMissing | NoticeAction::WorktreeFailed)),
+                ..
+            } => Some(*action == NoticeAction::WorktreeFailed),
             _ => None,
         });
         if copy == Some(true) { "Couldn’t open its copy" } else { "Its folder is gone" }
     }
 
     pub(crate) fn waiting_for_checkpoint(&self) -> bool {
-        !self.held.is_empty() && self.items.iter().any(|item| matches!(item, Item::Notice {
-            action: Some(NoticeAction::CheckpointFailed), ..
-        }))
+        !self.held.is_empty()
+            && self
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Notice { action: Some(NoticeAction::CheckpointFailed), .. }))
     }
 
     pub(crate) fn clear_checkpoint_failure(&mut self) {
@@ -1036,8 +1077,11 @@ impl Thread {
 
     /// What the chat says between sending a message and the agent's first sign of work.
     pub(crate) fn starting(&self) -> Option<&str> {
-        if let Some(p) = &self.preparing { return Some(p.slow().unwrap_or(STARTING)); }
-        let silent = self.thinking.trim().is_empty() && self.streaming.trim().is_empty()
+        if let Some(p) = &self.preparing {
+            return Some(p.slow().unwrap_or(STARTING));
+        }
+        let silent = self.thinking.trim().is_empty()
+            && self.streaming.trim().is_empty()
             && matches!(self.items.last(), Some(Item::User { .. }));
         let fresh = self.turn_since.is_some_and(|since| crate::clock::now() - since < AGENT_STARTS_SECS);
         (silent && fresh).then_some(STARTING)
@@ -1045,7 +1089,9 @@ impl Thread {
 
     /// Whether the chat works in a worktree, or in one still being made.
     pub fn in_worktree(&self) -> bool {
-        self.worktree_pending || self.worktree_branch.is_some() || self.preparing.as_ref().is_some_and(|p| p.what.contains("own copy"))
+        self.worktree_pending
+            || self.worktree_branch.is_some()
+            || self.preparing.as_ref().is_some_and(|p| p.what.contains("own copy"))
     }
 
     pub fn new(id: usize, title: String, project: Option<usize>) -> Thread {
@@ -1129,19 +1175,19 @@ impl Thread {
     /// won't open here, and the next message carries the conversation instead. Codex takes the
     /// folder as it opens a session, and keeps its own. `key`: the chat's agent, as a session key.
     pub(crate) fn move_to(&mut self, cwd: String, key: String) {
-        if self.cwd.as_deref() == Some(cwd.as_str()) { return; }
+        if self.cwd.as_deref() == Some(cwd.as_str()) {
+            return;
+        }
         self.cwd = Some(cwd);
         let keeps = |key: &str| crate::accounts::key_provider(key) == "codex";
         self.sessions.retain(|key, _| keeps(key));
-        if !keeps(&key) && self.session_id.take().is_some() { self.handoff_from.get_or_insert(key); }
+        if !keeps(&key) && self.session_id.take().is_some() {
+            self.handoff_from.get_or_insert(key);
+        }
     }
 
     pub fn notice(&mut self, text: impl Into<String>, error: bool) {
-        self.push(Item::Notice {
-            text: text.into(),
-            error,
-            action: None,
-        });
+        self.push(Item::Notice { text: text.into(), error, action: None });
     }
 
     pub fn push(&mut self, item: Item) {
@@ -1154,7 +1200,9 @@ impl Thread {
     pub fn touch(&mut self) {
         self.history.take();
         self.rev += 1;
-        if !self.reconnecting() { self.updated_at = now_secs(); }
+        if !self.reconnecting() {
+            self.updated_at = now_secs();
+        }
     }
 
     /// The agent is waiting on the user: an approval or a form is open.
@@ -1162,30 +1210,18 @@ impl Thread {
         self.items.iter().any(|i| {
             matches!(
                 i,
-                Item::Approval {
-                    state: ApprovalState::Pending,
-                    ..
-                } | Item::Form {
-                    state: FormState::Pending,
-                    ..
-                }
+                Item::Approval { state: ApprovalState::Pending, .. } | Item::Form { state: FormState::Pending, .. }
             )
         })
     }
 
     #[cfg(all(test, unix))]
     pub fn tool(&self, tool_id: &str) -> Option<&Item> {
-        self.items
-            .iter()
-            .rev()
-            .find(|i| matches!(i, Item::Tool { id, .. } if id == tool_id))
+        self.items.iter().rev().find(|i| matches!(i, Item::Tool { id, .. } if id == tool_id))
     }
 
     pub fn tool_mut(&mut self, start: usize, tool_id: &str) -> Option<&mut Item> {
-        self.items.get_mut(start..)?
-            .iter_mut()
-            .rev()
-            .find(|i| matches!(i, Item::Tool { id, .. } if id == tool_id))
+        self.items.get_mut(start..)?.iter_mut().rev().find(|i| matches!(i, Item::Tool { id, .. } if id == tool_id))
     }
 
     /// Nothing is running any more (a restart, or a turn that ended): running tools stop and
@@ -1226,7 +1262,12 @@ impl Thread {
         self.review_dispatched();
         let mut drafts = Vec::new();
         for p in self.held.drain(..).chain(self.queued.drain(..)).filter(|p| !p.workflow) {
-            let draft = crate::drafts::Draft { thread: Some(self.id), text: p.text, attachments: p.files, ..Default::default() };
+            let draft = crate::drafts::Draft {
+                thread: Some(self.id),
+                text: p.text,
+                attachments: p.files,
+                ..Default::default()
+            };
             if let Some(message) = p.checkpoint_message {
                 self.paused.push((message, draft.clone()));
             }
@@ -1242,7 +1283,9 @@ impl Thread {
         // One that archiving turned into a draft goes out as a new message.
         let sent = self.items.iter().filter(|i| matches!(i, Item::User { .. })).nth(message);
         let Some(Item::User { text, attachments, .. }) = sent else { return };
-        let Some(at) = self.paused.iter().position(|(_, d)| d.text == *text && d.attachments == *attachments) else { return };
+        let Some(at) = self.paused.iter().position(|(_, d)| d.text == *text && d.attachments == *attachments) else {
+            return;
+        };
         let (original, _) = self.paused.remove(at);
         self.settle_send_again(original, "Sent later in this chat.");
     }
@@ -1252,7 +1295,9 @@ impl Thread {
         for item in &mut self.items {
             match item {
                 Item::User { .. } => users += 1,
-                Item::Notice { text, action, .. } if users == message + 1 && *action == Some(NoticeAction::SendAgain) => {
+                Item::Notice { text, action, .. }
+                    if users == message + 1 && *action == Some(NoticeAction::SendAgain) =>
+                {
                     *action = None;
                     if text == NOT_SENT_YET {
                         *text = sent.into();
@@ -1271,9 +1316,20 @@ impl Thread {
     pub(crate) fn review_dispatched(&mut self) {
         // The turn that was cut short already says so, with the way to send its message again.
         let cut = matches!(self.items.last(), Some(Item::Notice { action: Some(NoticeAction::SendAgain), .. }));
-        let mut cut = self.items.iter().rev().find_map(|i| match i { Item::User { text, context, .. } => Some(with_context(text, context)), _ => None }).filter(|_| cut);
+        let mut cut = self
+            .items
+            .iter()
+            .rev()
+            .find_map(|i| match i {
+                Item::User { text, context, .. } => Some(with_context(text, context)),
+                _ => None,
+            })
+            .filter(|_| cut);
         // The message at the very end, on its way or just gone when Molly closed.
-        let last = match self.items.last() { Some(Item::User { text, context, .. }) => Some(with_context(text, context)), _ => None };
+        let last = match self.items.last() {
+            Some(Item::User { text, context, .. }) => Some(with_context(text, context)),
+            _ => None,
+        };
         let mut unheard = false;
         let mut review = Vec::new();
         let mut settle = |p: &Prompt, uncertain: bool| {
@@ -1284,7 +1340,11 @@ impl Thread {
                 }
                 // What went with it is the agent's to read: here it's what the person typed.
                 let sent = self.items.iter().rev().find_map(|i| match i {
-                    Item::User { text, context, .. } if !context.is_empty() && with_context(text, context) == p.text => Some((text, context)),
+                    Item::User { text, context, .. }
+                        if !context.is_empty() && with_context(text, context) == p.text =>
+                    {
+                        Some((text, context))
+                    }
                     _ => None,
                 });
                 let line = crate::agent::first_line(sent.map_or(&p.text, |(typed, _)| typed));
@@ -1309,7 +1369,10 @@ impl Thread {
         }
         if unheard {
             self.push(Item::Notice {
-                text: format!("{} Part of it may already be done, so look over this chat’s folder before you send it again.", crate::trouble::CLOSED),
+                text: format!(
+                    "{} Part of it may already be done, so look over this chat’s folder before you send it again.",
+                    crate::trouble::CLOSED
+                ),
                 error: true,
                 action: Some(NoticeAction::SendAgain),
             });
@@ -1344,7 +1407,9 @@ impl Thread {
         let Some(last) = self.items[from..].iter().rposition(crate::trail::is_work) else { return false };
         let work = &mut self.items[from..=from + last];
         let moves = work.iter().any(is_board);
-        if moves { work.sort_by_key(is_board); }
+        if moves {
+            work.sort_by_key(is_board);
+        }
         moves
     }
 
@@ -1374,8 +1439,13 @@ impl Thread {
 /// A short title from the first line of a prompt. A design is named after what was asked for.
 pub fn title_from_prompt(body: &str) -> String {
     let line = body.lines().next().unwrap_or("New chat").trim();
-    let wish = crate::skills::leading(line, [&*crate::skills::DESIGN]).map(|(_, wish)| wish.trim()).filter(|wish| !wish.is_empty());
-    let named = wish.map(|wish| { let mut rest = wish.chars(); rest.next().map_or(String::new(), |first| first.to_uppercase().chain(rest).collect()) });
+    let wish = crate::skills::leading(line, [&*crate::skills::DESIGN])
+        .map(|(_, wish)| wish.trim())
+        .filter(|wish| !wish.is_empty());
+    let named = wish.map(|wish| {
+        let mut rest = wish.chars();
+        rest.next().map_or(String::new(), |first| first.to_uppercase().chain(rest).collect())
+    });
     let title = named.as_deref().unwrap_or(line);
     if title.is_empty() { "New chat".to_owned() } else { start_of(title, TITLE_CHARS).to_owned() }
 }
@@ -1389,6 +1459,7 @@ pub(crate) fn start_of(text: &str, most: usize) -> &str {
     let Some((cut, next)) = text.char_indices().nth(most) else { return text };
     let head = &text[..cut];
     // A first word longer than that is cut inside.
-    let whole = if next.is_whitespace() { head } else { head.rfind(char::is_whitespace).map_or(head, |at| &head[..at]) };
+    let whole =
+        if next.is_whitespace() { head } else { head.rfind(char::is_whitespace).map_or(head, |at| &head[..at]) };
     whole.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | '.' | ':' | ';' | '(' | '-' | '–' | '—'))
 }

@@ -89,7 +89,9 @@ impl Tone {
         }
     }
 
-    fn is_plain(&self) -> bool { *self == Tone::Plain }
+    fn is_plain(&self) -> bool {
+        *self == Tone::Plain
+    }
 }
 
 /// How large words on the page are.
@@ -151,7 +153,9 @@ impl Heads {
     pub const ALL: [Heads; 3] = [Heads::None, Heads::End, Heads::Both];
 
     /// Whether the line has one where it starts and where it ends.
-    pub fn ends(self) -> [bool; 2] { [self == Heads::Both, self != Heads::None] }
+    pub fn ends(self) -> [bool; 2] {
+        [self == Heads::Both, self != Heads::None]
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -161,7 +165,9 @@ impl Heads {
         }
     }
 
-    fn is_usual(&self) -> bool { *self == Heads::End }
+    fn is_usual(&self) -> bool {
+        *self == Heads::End
+    }
 }
 
 /// What an arrow's end holds on to: a card, wherever it goes, or a point of the board.
@@ -173,7 +179,9 @@ pub enum End {
 }
 
 impl End {
-    pub fn card(self) -> Option<CardId> { if let End::Card(id) = self { Some(id) } else { None } }
+    pub fn card(self) -> Option<CardId> {
+        if let End::Card(id) = self { Some(id) } else { None }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -193,7 +201,10 @@ pub enum Kind {
     /// Another chat, live.
     Chat { chat: usize },
     /// A named area. Whatever's middle lies in it moves with it.
-    Group { #[serde(default)] title: String },
+    Group {
+        #[serde(default)]
+        title: String,
+    },
     /// Something to use, made of parts (`widget.rs`).
     Widget(Widget),
     /// Words straight on the page.
@@ -246,7 +257,8 @@ pub enum Kind {
 }
 
 /// What `kind` says in the file for every kind there is here.
-const KINDS: [&str; 11] = ["note", "file", "chat", "group", "widget", "text", "shape", "arrow", "ink", "drawing", "design"];
+const KINDS: [&str; 11] =
+    ["note", "file", "chat", "group", "widget", "text", "shape", "arrow", "ink", "drawing", "design"];
 
 impl Kind {
     pub fn note(text: impl Into<String>) -> Kind {
@@ -260,14 +272,26 @@ impl Kind {
         all.get("kind").and_then(Value::as_str).is_some_and(|kind| !kind.is_empty() && !KINDS.contains(&kind))
     }
 
-    pub fn is_group(&self) -> bool { matches!(self, Kind::Group { .. }) }
+    pub fn is_group(&self) -> bool {
+        matches!(self, Kind::Group { .. })
+    }
 
     /// Whether it needs a place of its own. Lines go over and between what does.
-    pub fn takes_room(&self) -> bool { !matches!(self, Kind::Arrow { .. } | Kind::Ink { .. }) }
+    pub fn takes_room(&self) -> bool {
+        !matches!(self, Kind::Arrow { .. } | Kind::Ink { .. })
+    }
 
     /// Whether it can have a colour.
     pub fn takes_tone(&self) -> bool {
-        matches!(self, Kind::Note { .. } | Kind::Group { .. } | Kind::Text { .. } | Kind::Shape { .. } | Kind::Arrow { .. } | Kind::Ink { .. })
+        matches!(
+            self,
+            Kind::Note { .. }
+                | Kind::Group { .. }
+                | Kind::Text { .. }
+                | Kind::Shape { .. }
+                | Kind::Arrow { .. }
+                | Kind::Ink { .. }
+        )
     }
 
     /// The least it can be across and down.
@@ -293,7 +317,9 @@ impl Kind {
     /// The words a person can write on it.
     pub fn text(&self) -> Option<&String> {
         match self {
-            Kind::Note { text, .. } | Kind::Text { text, .. } | Kind::Shape { text, .. } | Kind::Arrow { text, .. } => Some(text),
+            Kind::Note { text, .. } | Kind::Text { text, .. } | Kind::Shape { text, .. } | Kind::Arrow { text, .. } => {
+                Some(text)
+            }
             Kind::Group { title } => Some(title),
             _ => None,
         }
@@ -301,7 +327,9 @@ impl Kind {
 
     pub fn text_mut(&mut self) -> Option<&mut String> {
         match self {
-            Kind::Note { text, .. } | Kind::Text { text, .. } | Kind::Shape { text, .. } | Kind::Arrow { text, .. } => Some(text),
+            Kind::Note { text, .. } | Kind::Text { text, .. } | Kind::Shape { text, .. } | Kind::Arrow { text, .. } => {
+                Some(text)
+            }
             Kind::Group { title } => Some(title),
             _ => None,
         }
@@ -330,12 +358,20 @@ pub struct Card {
 }
 
 impl Card {
-    pub fn rect(&self) -> [f32; 4] { [self.x, self.y, self.w, self.h] }
-    pub fn middle(&self) -> [f32; 2] { [self.x + self.w / 2.0, self.y + self.h / 2.0] }
+    pub fn rect(&self) -> [f32; 4] {
+        [self.x, self.y, self.w, self.h]
+    }
+    pub fn middle(&self) -> [f32; 2] {
+        [self.x + self.w / 2.0, self.y + self.h / 2.0]
+    }
 
     /// What an arrow holds on to while the card lies in `r`.
     pub fn held_at(&self, r: [f32; 4]) -> wire::Hold {
-        if matches!(self.kind, Kind::Shape { form: Form::Oval | Form::Diamond, .. }) { wire::Hold::Round(r) } else { wire::Hold::Card(r) }
+        if matches!(self.kind, Kind::Shape { form: Form::Oval | Form::Diamond, .. }) {
+            wire::Hold::Round(r)
+        } else {
+            wire::Hold::Card(r)
+        }
     }
 
     /// Moves it. An arrow's end on a card stays with the card.
@@ -343,7 +379,11 @@ impl Card {
         self.x += dx;
         self.y += dy;
         let Kind::Arrow { from, to, .. } = &mut self.kind else { return };
-        for end in [from, to] { if let End::At([x, y]) = end { (*x, *y) = (*x + dx, *y + dy); } }
+        for end in [from, to] {
+            if let End::At([x, y]) = end {
+                (*x, *y) = (*x + dx, *y + dy);
+            }
+        }
     }
 
     /// Which of two groups can hold the other. Never equal, so groups can't hold each other.
@@ -352,7 +392,9 @@ impl Card {
     }
 }
 
-fn no_number() -> f32 { f32::NAN }
+fn no_number() -> f32 {
+    f32::NAN
+}
 
 /// A number, or NaN for anything else (JSON writes a NaN as `null`): `tidy` finds it a sound one.
 fn number<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -375,7 +417,11 @@ fn items_in<T: DeserializeOwned>(list: Value) -> Vec<T> {
 
 /// Where the page was looking: the board's point at its middle, and how large it drew.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct View { pub scale: f32, pub x: f32, pub y: f32 }
+pub struct View {
+    pub scale: f32,
+    pub x: f32,
+    pub y: f32,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Board {
@@ -405,18 +451,39 @@ impl<'de> Deserialize<'de> for Board {
 
 /// How `Board::arrange` lays cards out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Layout { Row, Column, Grid, /** Each stays where it is against the others. */ Kept, /** Along the arrows between them. */ Flow }
+pub enum Layout {
+    Row,
+    Column,
+    Grid,
+    /** Each stays where it is against the others. */
+    Kept,
+    /** Along the arrows between them. */
+    Flow,
+}
 
 /// Which side of its place in a layout a card keeps to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Side { #[default] Start, Middle, End }
+pub enum Side {
+    #[default]
+    Start,
+    Middle,
+    End,
+}
 
 /// A layout, and how it's spaced.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Lay { pub how: Layout, pub gap: f32, pub side: Side, /** How many go beside each other in a grid. */ pub across: Option<usize> }
+pub struct Lay {
+    pub how: Layout,
+    pub gap: f32,
+    pub side: Side,
+    /** How many go beside each other in a grid. */
+    pub across: Option<usize>,
+}
 
 impl From<Layout> for Lay {
-    fn from(how: Layout) -> Lay { Lay { how, gap: GAP, side: Side::Start, across: None } }
+    fn from(how: Layout) -> Lay {
+        Lay { how, gap: GAP, side: Side::Start, across: None }
+    }
 }
 
 pub fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
@@ -445,18 +512,26 @@ pub fn in_reading_order(mut cards: Vec<&Card>) -> Vec<&Card> {
             _ => lines.push(vec![c]),
         }
     }
-    for line in &mut lines { line.sort_by(|a, b| a.x.total_cmp(&b.x)); }
+    for line in &mut lines {
+        line.sort_by(|a, b| a.x.total_cmp(&b.x));
+    }
     lines.concat()
 }
 
-pub fn snap(v: f32) -> f32 { (v / GRID).round() * GRID }
+pub fn snap(v: f32) -> f32 {
+    (v / GRID).round() * GRID
+}
 
 /// `v` if it's a number, within `lo..=hi`; `or` when it isn't one.
-fn sound(v: f32, or: f32, lo: f32, hi: f32) -> f32 { (if v.is_finite() { v } else { or }).clamp(lo, hi) }
+fn sound(v: f32, or: f32, lo: f32, hi: f32) -> f32 {
+    (if v.is_finite() { v } else { or }).clamp(lo, hi)
+}
 
 /// `text` cut to `max` characters.
 pub fn cut(text: &mut String, max: usize) {
-    if let Some((at, _)) = text.char_indices().nth(max) { text.truncate(at); }
+    if let Some((at, _)) = text.char_indices().nth(max) {
+        text.truncate(at);
+    }
 }
 
 /// Which group holds each card that's in one, as the board lies. Taken before cards move, it
@@ -485,15 +560,29 @@ impl Holders {
 
 /// What new things come in line with: what's in the part of the board that's `seen`, and `ids`
 /// wherever they are. `page` is how much of a board shows at its full size.
-pub struct By { pub seen: [f32; 4], pub ids: BTreeSet<CardId>, pub page: [f32; 2] }
+pub struct By {
+    pub seen: [f32; 4],
+    pub ids: BTreeSet<CardId>,
+    pub page: [f32; 2],
+}
 
 /// Where something `w` by `h` goes beside or under one of `there`, or all of it, its edge in line
 /// with theirs and clear of all that's `taken`: where everything together shows largest on a `page`, then where
 /// it takes the least of one, then nearest to `near`. The top `over` of it is room for a name.
-fn in_line(there: &[[f32; 4]], taken: &[[f32; 4]], [w, h]: [f32; 2], over: f32, near: [f32; 2], page: [f32; 2]) -> Option<[f32; 2]> {
+fn in_line(
+    there: &[[f32; 4]],
+    taken: &[[f32; 4]],
+    [w, h]: [f32; 2],
+    over: f32,
+    near: [f32; 2],
+    page: [f32; 2],
+) -> Option<[f32; 2]> {
     let all = bounds(there.iter().copied())?;
     let up = |v: f32| (v / GRID).ceil() * GRID;
-    let mut spots: Vec<([f32; 2], [f32; 3])> = there.iter().chain([&all]).flat_map(|&[x, y, tw, th]| [[up(x + tw + GAP), y - over], [x, up(y + th + GAP)]])
+    let mut spots: Vec<([f32; 2], [f32; 3])> = there
+        .iter()
+        .chain([&all])
+        .flat_map(|&[x, y, tw, th]| [[up(x + tw + GAP), y - over], [x, up(y + th + GAP)]])
         .filter(|&[x, y]| x.min(y) >= -REACH && x + w <= REACH && y + h <= REACH)
         .map(|spot| {
             let [_, _, aw, ah] = bounds([all, [spot[0], spot[1], w, h]]).unwrap_or(all);
@@ -501,8 +590,11 @@ fn in_line(there: &[[f32; 4]], taken: &[[f32; 4]], [w, h]: [f32; 2], over: f32, 
             let far = (spot[0] + w / 2.0 - near[0]).hypot(spot[1] + h / 2.0 - near[1]);
             // How much smaller it shows counts in steps of a fiftieth: less than that nobody sees.
             (spot, [(across.max(down).max(1.0) * 50.0).round(), across + down, far])
-        }).collect();
-    spots.sort_by(|(_, a), (_, b)| a.iter().zip(b).map(|(a, b)| a.total_cmp(b)).find(|o| o.is_ne()).unwrap_or(std::cmp::Ordering::Equal));
+        })
+        .collect();
+    spots.sort_by(|(_, a), (_, b)| {
+        a.iter().zip(b).map(|(a, b)| a.total_cmp(b)).find(|o| o.is_ne()).unwrap_or(std::cmp::Ordering::Equal)
+    });
     spots.into_iter().map(|(spot, _)| spot).find(|&[x, y]| {
         let room = [x - GAP, y - GAP, w + 2.0 * GAP, h + 2.0 * GAP];
         !taken.iter().any(|&r| overlaps(room, r))
@@ -514,10 +606,14 @@ fn around([x, y, w, h]: [f32; 4]) -> [f32; 4] {
     [x - GAP, y - GROUP_HEAD, w + 2.0 * GAP, h + GROUP_HEAD + GAP]
 }
 
-fn name_room(kind: &Kind) -> f32 { if matches!(kind, Kind::Design { .. }) { NAME_ROOM } else { 0.0 } }
+fn name_room(kind: &Kind) -> f32 {
+    if matches!(kind, Kind::Design { .. }) { NAME_ROOM } else { 0.0 }
+}
 
 /// `r` with the space between cards on every side.
-fn spaced([x, y, w, h]: [f32; 4]) -> [f32; 4] { [x - GAP, y - GAP, w + 2.0 * GAP, h + 2.0 * GAP] }
+fn spaced([x, y, w, h]: [f32; 4]) -> [f32; 4] {
+    [x - GAP, y - GAP, w + 2.0 * GAP, h + 2.0 * GAP]
+}
 
 /// Where a `w` by `h` card lies nearest to having its middle at `near`, on the grid, within
 /// reach, and with `GAP` to every rect of `taken`. When there's nowhere, simply `near`.
@@ -531,8 +627,11 @@ fn nearest_clear(taken: &[[f32; 4]], [w, h]: [f32; 2], near: [f32; 2]) -> [f32; 
         snap(sound(near[1], 0.0, -REACH, REACH) - h / 2.0).clamp(-REACH, most[1]),
     ];
     // Where the corner can't be, for each rect: strictly between left and right, top and bottom.
-    let mut shut: Vec<[f32; 4]> = taken.iter().map(|&[x, y, tw, th]| [x - w - GAP, x + tw + GAP, y - h - GAP, y + th + GAP]).collect();
-    if !shut.iter().any(|s| s[0] < at[0] && at[0] < s[1] && s[2] < at[1] && at[1] < s[3]) { return at; }
+    let mut shut: Vec<[f32; 4]> =
+        taken.iter().map(|&[x, y, tw, th]| [x - w - GAP, x + tw + GAP, y - h - GAP, y + th + GAP]).collect();
+    if !shut.iter().any(|s| s[0] < at[0] && at[0] < s[1] && s[2] < at[1] && at[1] < s[3]) {
+        return at;
+    }
     let mut rising = shut.clone();
     rising.sort_by(|a, b| b[3].total_cmp(&a[3]));
     shut.sort_by(|a, b| a[2].total_cmp(&b[2]));
@@ -540,46 +639,69 @@ fn nearest_clear(taken: &[[f32; 4]], [w, h]: [f32; 2], near: [f32; 2]) -> [f32; 
     let nearest_y = |x: f32| {
         let (mut below, mut above) = (at[1], at[1]);
         for s in shut.iter().filter(|s| s[0] < x && x < s[1]) {
-            if s[2] < below && below < s[3] { below = up(s[3]); }
+            if s[2] < below && below < s[3] {
+                below = up(s[3]);
+            }
         }
         for s in rising.iter().filter(|s| s[0] < x && x < s[1]) {
-            if s[2] < above && above < s[3] { above = down(s[2]); }
+            if s[2] < above && above < s[3] {
+                above = down(s[2]);
+            }
         }
-        [below, above].into_iter().filter(|y| (-REACH..=most[1]).contains(y)).min_by(|a, b| (a - at[1]).abs().total_cmp(&(b - at[1]).abs()))
+        [below, above]
+            .into_iter()
+            .filter(|y| (-REACH..=most[1]).contains(y))
+            .min_by(|a, b| (a - at[1]).abs().total_cmp(&(b - at[1]).abs()))
     };
     // The nearest spot is straight above or below, or rests against something's side.
-    let mut xs: Vec<f32> = shut.iter().flat_map(|s| [down(s[0]), up(s[1])]).filter(|x| (-REACH..=most[0]).contains(x)).collect();
+    let mut xs: Vec<f32> =
+        shut.iter().flat_map(|s| [down(s[0]), up(s[1])]).filter(|x| (-REACH..=most[0]).contains(x)).collect();
     xs.push(at[0]);
     xs.sort_by(|a, b| (a - at[0]).abs().total_cmp(&(b - at[0]).abs()).then(b.total_cmp(a)));
     xs.dedup();
     let mut best = (at, f32::INFINITY);
     for x in xs {
         let dx = (x - at[0]).abs();
-        if dx >= best.1 { break; }
+        if dx >= best.1 {
+            break;
+        }
         let Some(y) = nearest_y(x) else { continue };
         let far = dx.hypot(y - at[1]);
-        if far < best.1 { best = ([x, y], far); }
+        if far < best.1 {
+            best = ([x, y], far);
+        }
     }
     best.0
 }
 
 impl Board {
-    pub fn is_blank(&self) -> bool { *self == Board::default() }
+    pub fn is_blank(&self) -> bool {
+        *self == Board::default()
+    }
 
     /// Makes the person's own what they have rewritten since `before`, so the agent that made it
     /// asks before changing their words. Ticking a box in it is no rewriting.
     pub fn claim(&mut self, before: &[Card]) {
         let words = |k: &Kind| k.text().map(|text| text.replace("[x]", "[ ]").replace("[X]", "[ ]"));
-        let was: BTreeMap<CardId, &Kind> = before.iter().filter(|c| c.by == Author::Agent).map(|c| (c.id, &c.kind)).collect();
+        let was: BTreeMap<CardId, &Kind> =
+            before.iter().filter(|c| c.by == Author::Agent).map(|c| (c.id, &c.kind)).collect();
         for c in &mut self.cards {
-            if was.get(&c.id).is_some_and(|was| **was != c.kind && words(was) != words(&c.kind)) { c.by = Author::You; }
+            if was.get(&c.id).is_some_and(|was| **was != c.kind && words(was) != words(&c.kind)) {
+                c.by = Author::You;
+            }
         }
     }
 
-    pub fn get(&self, id: CardId) -> Option<&Card> { self.cards.iter().find(|c| c.id == id) }
-    pub fn get_mut(&mut self, id: CardId) -> Option<&mut Card> { self.cards.iter_mut().find(|c| c.id == id) }
+    pub fn get(&self, id: CardId) -> Option<&Card> {
+        self.cards.iter().find(|c| c.id == id)
+    }
+    pub fn get_mut(&mut self, id: CardId) -> Option<&mut Card> {
+        self.cards.iter_mut().find(|c| c.id == id)
+    }
 
-    pub fn bounds(&self) -> Option<[f32; 4]> { bounds(self.cards.iter().map(Card::rect)) }
+    pub fn bounds(&self) -> Option<[f32; 4]> {
+        bounds(self.cards.iter().map(Card::rect))
+    }
 
     /// An id no card has. One is only used again once every number has been.
     fn new_id(&mut self) -> CardId {
@@ -590,7 +712,9 @@ impl Board {
 
     /// Puts a card in front (a group, behind the rest). `None` when the board is full.
     pub fn add(&mut self, kind: Kind, [x, y, w, h]: [f32; 4], by: Author) -> Option<CardId> {
-        if self.cards.len() >= MAX_CARDS { return None; }
+        if self.cards.len() >= MAX_CARDS {
+            return None;
+        }
         let id = self.new_id();
         self.cards.push(Card { id, x, y, w, h, by, tone: Tone::Plain, kind });
         self.stack();
@@ -609,7 +733,8 @@ impl Board {
     pub fn add_copies(&mut self, from: &[Card], by: [f32; 2], author: Author) -> Vec<CardId> {
         let mut copies = BTreeMap::new();
         // Arrows last: what they join has its copy by then.
-        let (solid, arrows): (Vec<&Card>, Vec<&Card>) = from.iter().partition(|c| !matches!(c.kind, Kind::Arrow { .. }));
+        let (solid, arrows): (Vec<&Card>, Vec<&Card>) =
+            from.iter().partition(|c| !matches!(c.kind, Kind::Arrow { .. }));
         for c in solid.into_iter().chain(arrows) {
             let mut c = c.clone();
             c.shift(by[0], by[1]);
@@ -618,17 +743,23 @@ impl Board {
                     End::Card(id) => copies.get(id).map(|&copy| *id = copy).is_some(),
                     End::At(_) => true,
                 });
-                if ends.filter(|there| !there).count() > 0 { continue; }
+                if ends.filter(|there| !there).count() > 0 {
+                    continue;
+                }
             }
             let Some(id) = self.add(c.kind, [c.x, c.y, c.w, c.h], author) else { break };
-            if let Some(copy) = self.get_mut(id) { copy.tone = c.tone; }
+            if let Some(copy) = self.get_mut(id) {
+                copy.tone = c.tone;
+            }
             copies.insert(c.id, id);
         }
         copies.into_values().collect()
     }
 
     /// Takes cards away. What a group held stays where it is.
-    pub fn remove(&mut self, ids: &BTreeSet<CardId>) { self.cards.retain(|c| !ids.contains(&c.id)); }
+    pub fn remove(&mut self, ids: &BTreeSet<CardId>) {
+        self.cards.retain(|c| !ids.contains(&c.id));
+    }
 
     /// Takes groups away and leaves what they held. An arrow to one of them stays where it was.
     pub fn ungroup(&mut self, ids: &BTreeSet<CardId>) {
@@ -647,13 +778,16 @@ impl Board {
 
     /// The smallest group around a card's middle. A group is only held by a larger one.
     fn holder(&self, card: &Card) -> Option<CardId> {
-        if let Kind::Arrow { from, to, .. } = card.kind { return self.around_both(from, to); }
+        if let Kind::Arrow { from, to, .. } = card.kind {
+            return self.around_both(from, to);
+        }
         self.around(card, card.middle(), |_| false)
     }
 
     /// The smallest group that would hold `card` with its middle at `at`, but for those to `skip`.
     fn around(&self, card: &Card, at: [f32; 2], skip: impl Fn(CardId) -> bool) -> Option<CardId> {
-        self.cards.iter()
+        self.cards
+            .iter()
             .filter(|g| g.kind.is_group() && g.id != card.id && contains(g.rect(), at) && !skip(g.id))
             .filter(|g| !card.kind.is_group() || g.size_order(card).is_gt())
             .min_by(|a, b| a.size_order(b))
@@ -664,10 +798,16 @@ impl Board {
     fn around_both(&self, from: End, to: End) -> Option<CardId> {
         let inside = |end: End| -> BTreeSet<CardId> {
             match end {
-                End::At(p) => self.cards.iter().filter(|g| g.kind.is_group() && contains(g.rect(), p)).map(|g| g.id).collect(),
+                End::At(p) => {
+                    self.cards.iter().filter(|g| g.kind.is_group() && contains(g.rect(), p)).map(|g| g.id).collect()
+                }
                 // An arrow to an arrow can't be: `tidy` takes it away.
-                End::Card(id) => std::iter::successors(self.get(id), |c| if c.kind.takes_room() { self.get(self.holder(c)?) } else { None })
-                    .skip(1).map(|g| g.id).collect(),
+                End::Card(id) => std::iter::successors(self.get(id), |c| {
+                    if c.kind.takes_room() { self.get(self.holder(c)?) } else { None }
+                })
+                .skip(1)
+                .map(|g| g.id)
+                .collect(),
             }
         };
         let both = &inside(from) & &inside(to);
@@ -684,7 +824,9 @@ impl Board {
         let mut arrows: HashMap<CardId, Vec<&Card>> = HashMap::new();
         for c in &self.cards {
             let Kind::Arrow { from, to, .. } = c.kind else { continue };
-            for id in [from, to].into_iter().filter_map(End::card) { arrows.entry(id).or_default().push(c); }
+            for id in [from, to].into_iter().filter_map(End::card) {
+                arrows.entry(id).or_default().push(c);
+            }
         }
         Wires { cards: self.cards.iter().map(|c| (c.id, c)).collect(), arrows }
     }
@@ -704,13 +846,20 @@ impl Board {
     }
 
     /// The group a card is in.
-    pub fn group_of(&self, id: CardId) -> Option<CardId> { self.holder(self.get(id)?) }
+    pub fn group_of(&self, id: CardId) -> Option<CardId> {
+        self.holder(self.get(id)?)
+    }
 
     /// Each thing in one of `groups`, however deep, and the outermost of them it's in.
     pub fn told_by(&self, groups: &BTreeSet<CardId>) -> BTreeMap<CardId, CardId> {
-        if groups.is_empty() { return BTreeMap::new(); }
+        if groups.is_empty() {
+            return BTreeMap::new();
+        }
         let holders = self.holders();
-        self.cards.iter().filter_map(|c| Some((c.id, holders.above(c.id).filter(|group| groups.contains(group)).last()?))).collect()
+        self.cards
+            .iter()
+            .filter_map(|c| Some((c.id, holders.above(c.id).filter(|group| groups.contains(group)).last()?)))
+            .collect()
     }
 
     /// `ids` with everything the groups among them hold, however deep.
@@ -720,7 +869,9 @@ impl Board {
 
     /// `ids` without what the groups among them hold.
     pub fn tops(&self, ids: &BTreeSet<CardId>) -> BTreeSet<CardId> {
-        if self.no_groups(ids) { return ids.clone(); }
+        if self.no_groups(ids) {
+            return ids.clone();
+        }
         let holders = self.holders();
         ids.iter().copied().filter(|&id| !holders.above(id).any(|group| ids.contains(&group))).collect()
     }
@@ -729,10 +880,14 @@ impl Board {
     /// goes with it.
     pub fn landing(&self, ids: &BTreeSet<CardId>, [dx, dy]: [f32; 2]) -> BTreeSet<CardId> {
         let moving = |id: CardId| ids.contains(&id);
-        self.cards.iter().filter(|c| moving(c.id) && !matches!(c.kind, Kind::Arrow { .. }) && !self.holder(c).is_some_and(moving)).filter_map(|c| {
-            let [x, y] = c.middle();
-            self.around(c, [x + dx, y + dy], moving)
-        }).collect()
+        self.cards
+            .iter()
+            .filter(|c| moving(c.id) && !matches!(c.kind, Kind::Arrow { .. }) && !self.holder(c).is_some_and(moving))
+            .filter_map(|c| {
+                let [x, y] = c.middle();
+                self.around(c, [x + dx, y + dy], moving)
+            })
+            .collect()
     }
 
     /// Moves `ids`, and what the groups among them hold, by the same amount. The whole lot stops
@@ -744,10 +899,16 @@ impl Board {
 
     /// `shift` for exactly these cards. Gives back how far they went.
     fn slide(&mut self, ids: &BTreeSet<CardId>, dx: f32, dy: f32) -> [f32; 2] {
-        let Some([x, y, w, h]) = bounds(self.cards.iter().filter(|c| ids.contains(&c.id)).map(Card::rect)) else { return [0.0; 2] };
-        let stop = |d: f32, at: f32, len: f32| if d.is_finite() { d.clamp((-REACH - at).min(0.0), (REACH - at - len).max(0.0)) } else { 0.0 };
+        let Some([x, y, w, h]) = bounds(self.cards.iter().filter(|c| ids.contains(&c.id)).map(Card::rect)) else {
+            return [0.0; 2];
+        };
+        let stop = |d: f32, at: f32, len: f32| {
+            if d.is_finite() { d.clamp((-REACH - at).min(0.0), (REACH - at - len).max(0.0)) } else { 0.0 }
+        };
         let (dx, dy) = (stop(dx, x, w), stop(dy, y, h));
-        for c in self.cards.iter_mut().filter(|c| ids.contains(&c.id)) { c.shift(dx, dy); }
+        for c in self.cards.iter_mut().filter(|c| ids.contains(&c.id)) {
+            c.shift(dx, dy);
+        }
         [dx, dy]
     }
 
@@ -765,8 +926,11 @@ impl Board {
 
     /// The smallest group around `at`.
     pub fn group_at(&self, at: [f32; 2]) -> Option<CardId> {
-        self.cards.iter().filter(|c| c.kind.is_group() && contains(c.rect(), at))
-            .min_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h))).map(|g| g.id)
+        self.cards
+            .iter()
+            .filter(|c| c.kind.is_group() && contains(c.rect(), at))
+            .min_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h)))
+            .map(|g| g.id)
     }
 
     /// Where a `w` by `h` card fits nearest to having its middle at `near`, clear of every card.
@@ -786,10 +950,14 @@ impl Board {
 
     /// The rects of what takes room, with the names over designs.
     fn rooms_but(&self, skip: impl Fn(&Card) -> bool) -> Vec<[f32; 4]> {
-        self.cards.iter().filter(|c| c.kind.takes_room() && !skip(c)).map(|c| {
-            let ([x, y, w, h], over) = (c.rect(), name_room(&c.kind));
-            [x, y - over, w, h + over]
-        }).collect()
+        self.cards
+            .iter()
+            .filter(|c| c.kind.takes_room() && !skip(c))
+            .map(|c| {
+                let ([x, y, w, h], over) = (c.rect(), name_room(&c.kind));
+                [x, y - over, w, h + over]
+            })
+            .collect()
     }
 
     /// The groups whose room counts as clear for something that goes in `into`.
@@ -804,23 +972,38 @@ impl Board {
     /// The arrows that join two of `ids`, or what's in a group among them, which moves along with it.
     fn links(&self, ids: &[CardId], holders: &Holders) -> Vec<Link> {
         let place: BTreeMap<CardId, usize> = ids.iter().enumerate().map(|(n, &id)| (id, n)).collect();
-        let top = |end: End| end.card().and_then(|id| std::iter::once(id).chain(holders.above(id)).filter_map(|id| place.get(&id).copied()).last());
-        self.cards.iter().filter_map(|c| {
-            let Kind::Arrow { from, to, text, .. } = &c.kind else { return None };
-            let ends = [top(*from)?, top(*to)?];
-            let words = if text.trim().is_empty() { [0.0; 2] } else { super::cards::page::label_size(text) };
-            (ends[0] != ends[1]).then_some(Link { ends, words })
-        }).collect()
+        let top = |end: End| {
+            end.card().and_then(|id| {
+                std::iter::once(id).chain(holders.above(id)).filter_map(|id| place.get(&id).copied()).last()
+            })
+        };
+        self.cards
+            .iter()
+            .filter_map(|c| {
+                let Kind::Arrow { from, to, text, .. } = &c.kind else { return None };
+                let ends = [top(*from)?, top(*to)?];
+                let words = if text.trim().is_empty() { [0.0; 2] } else { super::cards::page::label_size(text) };
+                (ends[0] != ends[1]).then_some(Link { ends, words })
+            })
+            .collect()
     }
 
     /// Whether an arrow joins two of `ids`.
-    pub fn joined(&self, ids: &[CardId]) -> bool { !self.links(ids, &self.holders()).is_empty() }
+    pub fn joined(&self, ids: &[CardId]) -> bool {
+        !self.links(ids, &self.holders()).is_empty()
+    }
 
     /// The room to leave between `ids` when they're laid out: more when an arrow joins two of them,
     /// or a design's name has to fit in it.
     pub fn gap_between(&self, ids: &[CardId]) -> f32 {
         let named = |c: &Card| ids.contains(&c.id) && matches!(c.kind, Kind::Design { .. });
-        if self.joined(ids) { ARROW_GAP } else if self.cards.iter().any(named) { NAME_ROOM } else { GAP }
+        if self.joined(ids) {
+            ARROW_GAP
+        } else if self.cards.iter().any(named) {
+            NAME_ROOM
+        } else {
+            GAP
+        }
     }
 
     /// Lays `ids` out in the order given with a gap between them, from `at`. Without a place they
@@ -830,16 +1013,20 @@ impl Board {
     pub fn arrange(&mut self, ids: &[CardId], how: impl Into<Lay>, at: Option<[f32; 2]>) {
         let holders = self.holders();
         let Some((tops, moved, block)) = self.lay(ids, how.into(), at, &holders) else { return };
-        if at.is_some() { return; }
+        if at.is_some() {
+            return;
+        }
         let group = holders.shared(tops.iter().copied());
-        let open: BTreeSet<CardId> = group.into_iter().chain(group.into_iter().flat_map(|id| holders.above(id))).collect();
+        let open: BTreeSet<CardId> =
+            group.into_iter().chain(group.into_iter().flat_map(|id| holders.above(id))).collect();
         let rest = self.rects_but(|c| moved.contains(&c.id) || open.contains(&c.id));
         let crowded = self.cards.iter().any(|c| tops.contains(&c.id) && rest.iter().any(|&r| overlaps(r, c.rect())));
         match group {
             Some(group) if crowded => self.settle(&moved, block, group, &holders),
             Some(group) => self.grow(group, block, &holders),
             None if crowded => {
-                let [x, y] = nearest_clear(&rest, [block[2], block[3]], [block[0] + block[2] / 2.0, block[1] + block[3] / 2.0]);
+                let [x, y] =
+                    nearest_clear(&rest, [block[2], block[3]], [block[0] + block[2] / 2.0, block[1] + block[3] / 2.0]);
                 self.slide(&moved, x - block[0], y - block[1]);
             }
             None => {}
@@ -853,8 +1040,12 @@ impl Board {
         let held = self.cards.iter().filter(|c| holders.0.get(&c.id) == Some(&group)).collect();
         let ids: Vec<CardId> = in_reading_order(held).into_iter().map(|c| c.id).collect();
         let Some([x, y, ..]) = self.get(group).map(Card::rect) else { return false };
-        let Some((_, _, block)) = self.lay(&ids, how.into(), Some([x + GAP, y + GROUP_HEAD]), &holders) else { return false };
-        if let Some(card) = self.get_mut(group) { [card.x, card.y, card.w, card.h] = [block[0] - GAP, block[1] - GROUP_HEAD, 0.0, 0.0]; }
+        let Some((_, _, block)) = self.lay(&ids, how.into(), Some([x + GAP, y + GROUP_HEAD]), &holders) else {
+            return false;
+        };
+        if let Some(card) = self.get_mut(group) {
+            [card.x, card.y, card.w, card.h] = [block[0] - GAP, block[1] - GROUP_HEAD, 0.0, 0.0];
+        }
         self.grow(group, block, &holders);
         true
     }
@@ -865,9 +1056,13 @@ impl Board {
         let holders = self.holders();
         let nested = |a: CardId, b: CardId| holders.above(a).any(|g| g == b) || holders.above(b).any(|g| g == a);
         let solid: Vec<&Card> = self.cards.iter().filter(|c| c.kind.takes_room()).collect();
-        solid.iter().enumerate()
+        solid
+            .iter()
+            .enumerate()
             .flat_map(|(i, a)| solid[i + 1..].iter().map(move |b| (*a, *b)))
-            .filter(|(a, b)| (ids.contains(&a.id) || ids.contains(&b.id)) && overlaps(a.rect(), b.rect()) && !nested(a.id, b.id))
+            .filter(|(a, b)| {
+                (ids.contains(&a.id) || ids.contains(&b.id)) && overlaps(a.rect(), b.rect()) && !nested(a.id, b.id)
+            })
             .map(|(a, b)| [a.id, b.id])
             .collect()
     }
@@ -878,8 +1073,13 @@ impl Board {
         let Some((_, moved, block)) = self.lay(ids, how.into(), None, &self.holders()) else { return };
         let over = self.cards.iter().filter(|c| moved.contains(&c.id)).map(|c| name_room(&c.kind)).fold(0.0, f32::max);
         let (taken, size) = (self.rooms_but(|c| moved.contains(&c.id)), [block[2], block[3] + over]);
-        let there: BTreeSet<CardId> = self.cards.iter().filter(|c| c.kind.takes_room() && !moved.contains(&c.id))
-            .filter(|c| by.ids.contains(&c.id) || overlaps(by.seen, c.rect())).map(|c| c.id).collect();
+        let there: BTreeSet<CardId> = self
+            .cards
+            .iter()
+            .filter(|c| c.kind.takes_room() && !moved.contains(&c.id))
+            .filter(|c| by.ids.contains(&c.id) || overlaps(by.seen, c.rect()))
+            .map(|c| c.id)
+            .collect();
         let tops = self.tops(&there);
         let there: Vec<[f32; 4]> = self.cards.iter().filter(|c| tops.contains(&c.id)).map(Card::rect).collect();
         let [x, y] = in_line(&there, &taken, size, over, near, by.page)
@@ -889,10 +1089,17 @@ impl Board {
 
     /// Puts `ids` in rows. Gives back those that got a place of their own, everything that moved,
     /// and the rect they fill.
-    fn lay(&mut self, ids: &[CardId], how: Lay, at: Option<[f32; 2]>, holders: &Holders) -> Option<(BTreeSet<CardId>, BTreeSet<CardId>, [f32; 4])> {
+    fn lay(
+        &mut self,
+        ids: &[CardId],
+        how: Lay,
+        at: Option<[f32; 2]>,
+        holders: &Holders,
+    ) -> Option<(BTreeSet<CardId>, BTreeSet<CardId>, [f32; 4])> {
         let listed: BTreeSet<CardId> = ids.iter().copied().collect();
         let mut seen = BTreeSet::new();
-        let tops: Vec<(CardId, [f32; 4])> = ids.iter()
+        let tops: Vec<(CardId, [f32; 4])> = ids
+            .iter()
             .filter(|&&id| seen.insert(id) && !holders.above(id).any(|group| listed.contains(&group)))
             .filter_map(|&id| Some((id, self.get(id).filter(|c| c.kind.takes_room())?.rect())))
             .collect();
@@ -902,13 +1109,13 @@ impl Board {
         let own = match how.how {
             Layout::Kept => Some(tidy::straighten(&rects, &over, &self.links(&ids, holders))),
             Layout::Flow => {
-                let holds: Vec<wire::Hold> = ids.iter().filter_map(|&id| self.get(id)).map(|c| c.held_at(c.rect())).collect();
+                let holds: Vec<wire::Hold> =
+                    ids.iter().filter_map(|&id| self.get(id)).map(|c| c.held_at(c.rect())).collect();
                 Some(tidy::flow(&holds, &over, &self.links(&ids, holders)))
             }
             _ => None,
-        }.filter(|to| {
-            to.iter().zip(&rects).all(|(to, r)| to[0] + r[2] <= 2.0 * REACH && to[1] + r[3] <= 2.0 * REACH)
-        });
+        }
+        .filter(|to| to.iter().zip(&rects).all(|(to, r)| to[0] + r[2] <= 2.0 * REACH && to[1] + r[3] <= 2.0 * REACH));
         let to = own.unwrap_or_else(|| in_lines(&rects, how));
         let [.., w, h] = bounds(to.iter().zip(&rects).map(|(to, r)| [to[0], to[1], r[2], r[3]]).chain([[0.0; 4]]))?;
         let [left, top] = at.unwrap_or([left, top]).map(|v| snap(sound(v, 0.0, -REACH, REACH)));
@@ -917,7 +1124,9 @@ impl Board {
         let mut moved = BTreeSet::new();
         for ((&id, from), to) in ids.iter().zip(&rects).zip(to) {
             let whole = holders.with_held(&BTreeSet::from([id]));
-            for c in self.cards.iter_mut().filter(|c| whole.contains(&c.id)) { c.shift(left + to[0] - from[0], top + to[1] - from[1]); }
+            for c in self.cards.iter_mut().filter(|c| whole.contains(&c.id)) {
+                c.shift(left + to[0] - from[0], top + to[1] - from[1]);
+            }
             moved.extend(whole);
         }
         Some((ids.into_iter().collect(), moved, [left, top, w, h]))
@@ -934,7 +1143,9 @@ impl Board {
         let chosen = solid(self, &self.tops(ids));
         let was = (self.cards.clone(), self.last);
         let id = self.box_in(title.clone(), ids, by)?;
-        if chosen.is_empty() || solid(self, &self.held_by(id).into_iter().collect()) == chosen { return Some(id); }
+        if chosen.is_empty() || solid(self, &self.held_by(id).into_iter().collect()) == chosen {
+            return Some(id);
+        }
         (self.cards, self.last) = was;
         self.group_apart(title, &chosen, by)
     }
@@ -972,7 +1183,12 @@ impl Board {
     fn box_in(&mut self, title: String, ids: &BTreeSet<CardId>, by: Author) -> Option<CardId> {
         let r = around(bounds(self.cards.iter().filter(|c| ids.contains(&c.id)).map(Card::rect))?);
         let mut holders = self.holders();
-        let tops: Vec<CardId> = self.cards.iter().map(|c| c.id).filter(|id| ids.contains(id) && !holders.above(*id).any(|g| ids.contains(&g))).collect();
+        let tops: Vec<CardId> = self
+            .cards
+            .iter()
+            .map(|c| c.id)
+            .filter(|id| ids.contains(id) && !holders.above(*id).any(|g| ids.contains(&g)))
+            .collect();
         let outer = holders.shared(tops.iter().copied());
         let id = self.add(Kind::Group { title }, r, by)?;
         if let Some(outer) = outer {
@@ -989,13 +1205,17 @@ impl Board {
     pub fn put_in(&mut self, id: CardId, group: CardId, at: Option<[f32; 2]>) -> bool {
         let mut holders = self.holders();
         let Some(card) = self.get(id).map(Card::rect) else { return false };
-        if !self.get(group).is_some_and(|g| g.kind.is_group()) || id == group || holders.above(group).any(|g| g == id) { return false; }
+        if !self.get(group).is_some_and(|g| g.kind.is_group()) || id == group || holders.above(group).any(|g| g == id) {
+            return false;
+        }
         holders.0.insert(id, group);
         let whole = holders.with_held(&BTreeSet::from([id]));
         match at {
             Some([x, y]) => {
                 self.slide(&whole, x - card[0], y - card[1]);
-                if let Some(r) = self.get(id).map(Card::rect) { self.grow(group, r, &holders); }
+                if let Some(r) = self.get(id).map(Card::rect) {
+                    self.grow(group, r, &holders);
+                }
             }
             None => self.settle(&whole, card, group, &holders),
         }
@@ -1009,7 +1229,9 @@ impl Board {
         let Some(card) = self.get(id).filter(|c| !matches!(c.kind, Kind::Arrow { .. })) else { return false };
         let ([w, h], near) = ([card.w, card.h], card.middle());
         let Some(group) = holders.0.get(&id) else { return false };
-        if let Some(&outer) = holders.0.get(group) { return self.put_in(id, outer, None); }
+        if let Some(&outer) = holders.0.get(group) {
+            return self.put_in(id, outer, None);
+        }
         let whole = holders.with_held(&BTreeSet::from([id]));
         let from = card.rect();
         let [x, y] = nearest_clear(&self.rects_but(|c| whole.contains(&c.id)), [w, h], near);
@@ -1018,13 +1240,16 @@ impl Board {
     }
 
     /// The largest group around `id`, or `id` itself.
-    pub fn outermost(&self, id: CardId) -> CardId { self.holders().above(id).last().unwrap_or(id) }
+    pub fn outermost(&self, id: CardId) -> CardId {
+        self.holders().above(id).last().unwrap_or(id)
+    }
 
     /// `put_in` for a `group` that has no place of its own yet: what's around it doesn't shape it,
     /// and all of it goes to the clear spot nearest to `near`.
     pub fn put_in_loose(&mut self, id: CardId, group: CardId, near: [f32; 2]) -> bool {
         let whole = self.with_held(&BTreeSet::from([self.outermost(group), id]));
-        let (own, mut rest): (Vec<Card>, Vec<Card>) = std::mem::take(&mut self.cards).into_iter().partition(|c| whole.contains(&c.id));
+        let (own, mut rest): (Vec<Card>, Vec<Card>) =
+            std::mem::take(&mut self.cards).into_iter().partition(|c| whole.contains(&c.id));
         self.cards = own;
         let done = self.put_in(id, group, None);
         if let Some([x, y, w, h]) = self.bounds() {
@@ -1042,14 +1267,27 @@ impl Board {
     fn settle(&mut self, moving: &BTreeSet<CardId>, block: [f32; 4], group: CardId, holders: &Holders) {
         let Some(area) = self.get(group).map(Card::rect) else { return };
         let open: BTreeSet<CardId> = std::iter::once(group).chain(holders.above(group)).collect();
-        let (held, rest): (Vec<&Card>, Vec<&Card>) = self.cards.iter()
+        let (held, rest): (Vec<&Card>, Vec<&Card>) = self
+            .cards
+            .iter()
             .filter(|c| c.kind.takes_room() && !moving.contains(&c.id) && !open.contains(&c.id))
             .partition(|c| holders.above(c.id).any(|g| g == group));
-        let (held, rest): (Vec<[f32; 4]>, Vec<[f32; 4]>) = (held.into_iter().map(Card::rect).collect(), rest.into_iter().map(Card::rect).collect());
+        let (held, rest): (Vec<[f32; 4]>, Vec<[f32; 4]>) =
+            (held.into_iter().map(Card::rect).collect(), rest.into_iter().map(Card::rect).collect());
         let [_, _, w, h] = block;
         let (left, top) = (area[0] + GAP, area[1] + GROUP_HEAD);
-        let mut xs: Vec<f32> = held.iter().map(|r| r[0] + r[2] + GAP).chain([left]).filter(|x| *x >= left && x + w + GAP <= area[0] + area[2]).collect();
-        let mut ys: Vec<f32> = held.iter().map(|r| r[1] + r[3] + GAP).chain([top]).filter(|y| *y >= top && y + h + GAP <= area[1] + area[3]).collect();
+        let mut xs: Vec<f32> = held
+            .iter()
+            .map(|r| r[0] + r[2] + GAP)
+            .chain([left])
+            .filter(|x| *x >= left && x + w + GAP <= area[0] + area[2])
+            .collect();
+        let mut ys: Vec<f32> = held
+            .iter()
+            .map(|r| r[1] + r[3] + GAP)
+            .chain([top])
+            .filter(|y| *y >= top && y + h + GAP <= area[1] + area[3])
+            .collect();
         for list in [&mut xs, &mut ys] {
             list.sort_by(f32::total_cmp);
             list.dedup();
@@ -1099,15 +1337,23 @@ impl Board {
         // As it lay before anything grew.
         let mut short = Board { cards: self.cards.clone(), ..Board::default() };
         for c in &mut short.cards {
-            let less = was.get(&c.id).filter(|[y, h]| *y == c.y && *h < c.h && super::cards::natural_height(&c.kind, c.w).is_some());
-            if let Some(&[_, h]) = less { c.h = h; }
+            let less = was
+                .get(&c.id)
+                .filter(|[y, h]| *y == c.y && *h < c.h && super::cards::natural_height(&c.kind, c.w).is_some());
+            if let Some(&[_, h]) = less {
+                c.h = h;
+            }
         }
-        if short.cards == self.cards { return false; }
+        if short.cards == self.cards {
+            return false;
+        }
         let holders = short.holders();
         let mut within: BTreeMap<Option<CardId>, Vec<(CardId, [f32; 4])>> = BTreeMap::new();
         short.cards.retain(|c| c.kind.takes_room());
         short.cards.sort_by(|a, b| a.y.total_cmp(&b.y));
-        for c in &short.cards { within.entry(holders.0.get(&c.id).copied()).or_default().push((c.id, c.rect())); }
+        for c in &short.cards {
+            within.entry(holders.0.get(&c.id).copied()).or_default().push((c.id, c.rect()));
+        }
         let mut tall: BTreeMap<CardId, f32> = self.cards.iter().map(|c| (c.id, c.h)).collect();
         let mut down: BTreeMap<CardId, f32> = BTreeMap::new();
         // What a group holds says how tall it is, so the innermost come first.
@@ -1117,18 +1363,31 @@ impl Board {
             let mut feet: Vec<f32> = Vec::with_capacity(held.len());
             let mut needs = f32::NEG_INFINITY;
             for (n, &(id, r)) in held.iter().enumerate() {
-                let y = held.iter().zip(&feet).filter(|((_, over), _)| over[0] < r[0] + r[2] && r[0] < over[0] + over[2])
-                    .map(|((_, over), foot)| (r[1] - over[1] - over[3], foot)).filter(|(gap, _)| *gap >= 0.0)
-                    .map(|(gap, foot)| foot + gap.min(GAP)).fold(r[1], f32::max);
-                if y > r[1] { down.insert(id, y - r[1]); }
+                let y = held
+                    .iter()
+                    .zip(&feet)
+                    .filter(|((_, over), _)| over[0] < r[0] + r[2] && r[0] < over[0] + over[2])
+                    .map(|((_, over), foot)| (r[1] - over[1] - over[3], foot))
+                    .filter(|(gap, _)| *gap >= 0.0)
+                    .map(|(gap, foot)| foot + gap.min(GAP))
+                    .fold(r[1], f32::max);
+                if y > r[1] {
+                    down.insert(id, y - r[1]);
+                }
                 feet.push(y + tall[&id]);
-                if y > r[1] || tall[&id] > r[3] { needs = needs.max(feet[n] + GAP); }
+                if y > r[1] || tall[&id] > r[3] {
+                    needs = needs.max(feet[n] + GAP);
+                }
             }
-            if let Some(card) = group.and_then(|id| short.get(id)) { tall.insert(card.id, card.h.max(needs - card.y)); }
+            if let Some(card) = group.and_then(|id| short.get(id)) {
+                tall.insert(card.id, card.h.max(needs - card.y));
+            }
         }
         let was = self.cards.clone();
         for c in &mut self.cards {
-            if c.kind.is_group() { c.h = tall[&c.id]; }
+            if c.kind.is_group() {
+                c.h = tall[&c.id];
+            }
             c.shift(0.0, std::iter::once(c.id).chain(holders.above(c.id)).filter_map(|id| down.get(&id)).sum());
         }
         self.cards != was
@@ -1139,41 +1398,66 @@ impl Board {
     /// moved, sized or given something since stays as it is. Gives back whether anything had to go.
     pub fn close_up(&mut self, before: &Board) -> bool {
         let (was, holders) = (before.holders(), self.holders());
-        let mut groups: Vec<CardId> = self.cards.iter().filter(|c| c.kind.is_group() && before.get(c.id).is_some_and(|b| b.rect() == c.rect())).map(|c| c.id).collect();
+        let mut groups: Vec<CardId> = self
+            .cards
+            .iter()
+            .filter(|c| c.kind.is_group() && before.get(c.id).is_some_and(|b| b.rect() == c.rect()))
+            .map(|c| c.id)
+            .collect();
         // What a group holds says how tall it is, so the innermost come first.
         groups.sort_by_key(|&id| std::cmp::Reverse(holders.above(id).count()));
         let mut closed = false;
         for group in groups {
             let in_order = |b: &Board, holders: &Holders| {
-                let mut held: Vec<(CardId, [f32; 4])> = b.cards.iter().filter(|c| c.kind.takes_room() && holders.0.get(&c.id) == Some(&group)).map(|c| (c.id, c.rect())).collect();
+                let mut held: Vec<(CardId, [f32; 4])> = b
+                    .cards
+                    .iter()
+                    .filter(|c| c.kind.takes_room() && holders.0.get(&c.id) == Some(&group))
+                    .map(|c| (c.id, c.rect()))
+                    .collect();
                 held.sort_by(|(_, a), (_, b)| a[1].total_cmp(&b[1]));
                 held
             };
             let (old, new) = (in_order(before, &was), in_order(self, &holders));
             let there = |id: CardId| old.iter().position(|(o, _)| *o == id);
-            if new.is_empty() || old.iter().map(|(_, r)| r[3]).eq(new.iter().map(|(_, r)| r[3])) { continue; }
-            if !new.iter().all(|&(id, r)| there(id).is_some_and(|n| old[n].1[..2] == r[..2])) { continue; }
-            let foot = |held: &[(CardId, [f32; 4])]| held.iter().map(|(_, r)| r[1] + r[3]).fold(f32::NEG_INFINITY, f32::max);
-            let column = old.windows(2).all(|two| two[0].1[1] + two[0].1[3] <= two[1].1[1] && two[0].1[0] < two[1].1[0] + two[1].1[2] && two[1].1[0] < two[0].1[0] + two[0].1[2]);
+            if new.is_empty() || old.iter().map(|(_, r)| r[3]).eq(new.iter().map(|(_, r)| r[3])) {
+                continue;
+            }
+            if !new.iter().all(|&(id, r)| there(id).is_some_and(|n| old[n].1[..2] == r[..2])) {
+                continue;
+            }
+            let foot =
+                |held: &[(CardId, [f32; 4])]| held.iter().map(|(_, r)| r[1] + r[3]).fold(f32::NEG_INFINITY, f32::max);
+            let column = old.windows(2).all(|two| {
+                two[0].1[1] + two[0].1[3] <= two[1].1[1]
+                    && two[0].1[0] < two[1].1[0] + two[1].1[2]
+                    && two[1].1[0] < two[0].1[0] + two[0].1[2]
+            });
             let mut placed = new.clone();
             if column {
                 let mut y = old[0].1[1];
                 for (n, (id, r)) in placed.iter_mut().enumerate() {
                     // As far from what's over it as it was from what was.
                     let at = there(*id).unwrap_or(0);
-                    if n > 0 { y += old[at].1[1] - old[at - 1].1[1] - old[at - 1].1[3]; }
+                    if n > 0 {
+                        y += old[at].1[1] - old[at - 1].1[1] - old[at - 1].1[3];
+                    }
                     r[1] = y;
                     y += r[3];
                 }
             }
-            if foot(&placed) >= foot(&old) { continue; }
+            if foot(&placed) >= foot(&old) {
+                continue;
+            }
             for (&(id, from), &(_, to)) in new.iter().zip(&placed).filter(|(from, to)| from.1 != to.1) {
                 let whole = holders.with_held(&BTreeSet::from([id]));
                 self.slide(&whole, 0.0, to[1] - from[1]);
             }
             let Some(card) = self.get_mut(group) else { continue };
             let room = card.y + card.h - foot(&old);
-            if (0.0..=2.0 * GAP).contains(&room) { card.h = foot(&placed) + room - card.y; }
+            if (0.0..=2.0 * GAP).contains(&room) {
+                card.h = foot(&placed) + room - card.y;
+            }
             closed = true;
         }
         closed
@@ -1182,7 +1466,8 @@ impl Board {
     /// Lays every arrow between what it joins. One whose end is gone goes too.
     fn settle_arrows(&mut self) {
         let wires = self.wires();
-        let places: BTreeMap<CardId, [f32; 4]> = self.cards.iter().filter_map(|c| Some((c.id, wires.of(c, Card::rect)?.bounds()))).collect();
+        let places: BTreeMap<CardId, [f32; 4]> =
+            self.cards.iter().filter_map(|c| Some((c.id, wires.of(c, Card::rect)?.bounds()))).collect();
         self.cards.retain_mut(|c| {
             let Kind::Arrow { from, to, .. } = c.kind else { return true };
             let Some(&[x, y, w, h]) = places.get(&c.id).filter(|_| from != to) else { return false };
@@ -1212,7 +1497,10 @@ impl Board {
         for c in &mut self.cards {
             match &mut c.kind {
                 Kind::Note { text, .. } | Kind::Text { text, .. } => cut(text, MAX_TEXT),
-                Kind::Group { title: text } | Kind::Shape { text, .. } | Kind::Arrow { text, .. } | Kind::Drawing { title: text, .. } => cut(text, MAX_TITLE),
+                Kind::Group { title: text }
+                | Kind::Shape { text, .. }
+                | Kind::Arrow { text, .. }
+                | Kind::Drawing { title: text, .. } => cut(text, MAX_TITLE),
                 Kind::Design { page, title, was } => {
                     cut(title, MAX_TITLE);
                     *page = page.take().filter(PageId::is_sound);
@@ -1223,22 +1511,32 @@ impl Board {
                 Kind::Widget(w) => w.tidy(),
                 Kind::File { .. } | Kind::Chat { .. } | Kind::Ink { .. } | Kind::Later(_) => {}
             }
-            if !c.kind.takes_tone() && !matches!(c.kind, Kind::Later(_)) { c.tone = Tone::Plain; }
+            if !c.kind.takes_tone() && !matches!(c.kind, Kind::Later(_)) {
+                c.tone = Tone::Plain;
+            }
             if let Kind::Arrow { from, to, .. } = &mut c.kind {
-                for end in [from, to] { if let End::At(p) = end { *p = p.map(|v| sound(v, 0.0, -REACH, REACH)); } }
+                for end in [from, to] {
+                    if let End::At(p) = end {
+                        *p = p.map(|v| sound(v, 0.0, -REACH, REACH));
+                    }
+                }
                 continue;
             }
             let [max_w, max_h] = c.kind.most();
             c.w = sound(c.w, NOTE_W, c.kind.least()[0], max_w);
             let min_h = super::cards::least_height(&c.kind, c.w);
-            if let Some(h) = super::cards::natural_height(&c.kind, c.w) { c.h = h; }
+            if let Some(h) = super::cards::natural_height(&c.kind, c.w) {
+                c.h = h;
+            }
             c.h = sound(c.h, min_h, min_h, max_h);
             c.x = sound(c.x, 0.0, -REACH, REACH - c.w);
             c.y = sound(c.y, 0.0, -REACH, REACH - c.h);
         }
         self.settle_arrows();
         self.stack();
-        self.view = self.view.filter(|v| [v.scale, v.x, v.y].iter().all(|n| n.is_finite()) && v.scale > 0.0)
+        self.view = self
+            .view
+            .filter(|v| [v.scale, v.x, v.y].iter().all(|n| n.is_finite()) && v.scale > 0.0)
             .map(|v| View { x: v.x.clamp(-REACH, REACH), y: v.y.clamp(-REACH, REACH), ..v });
     }
 }
@@ -1250,8 +1548,14 @@ fn in_lines(rects: &[[f32; 4]], how: Lay) -> Vec<[f32; 2]> {
         None => columns(how.how, rects.iter().map(|&[_, _, w, h]| [w, h])),
     };
     let mut widths = vec![0.0f32; columns];
-    for (i, r) in rects.iter().enumerate() { widths[i % columns] = widths[i % columns].max(r[2]); }
-    let aside = |room: f32| match how.side { Side::Start => 0.0, Side::Middle => (room / 2.0).round(), Side::End => room };
+    for (i, r) in rects.iter().enumerate() {
+        widths[i % columns] = widths[i % columns].max(r[2]);
+    }
+    let aside = |room: f32| match how.side {
+        Side::Start => 0.0,
+        Side::Middle => (room / 2.0).round(),
+        Side::End => room,
+    };
     let mut to = Vec::with_capacity(rects.len());
     let mut y = 0.0;
     for line in rects.chunks(columns) {
@@ -1294,7 +1598,9 @@ pub struct Wires<'a> {
 }
 
 impl Wires<'_> {
-    pub fn card(&self, id: CardId) -> Option<&Card> { self.cards.get(&id).copied() }
+    pub fn card(&self, id: CardId) -> Option<&Card> {
+        self.cards.get(&id).copied()
+    }
 
     /// Where an arrow runs, with every card where `of` says it is. One that leaves from where another
     /// arrives starts a little beside it, so neither looks as if it goes both ways.
@@ -1307,16 +1613,25 @@ impl Wires<'_> {
             let (mut arrives, mut from_side) = (None, 0.0);
             for c in self.arrows.get(&id).into_iter().flatten() {
                 let Kind::Arrow { from, to, heads, .. } = c.kind else { continue };
-                for (m, _) in [from, to].into_iter().enumerate().filter(|(m, end)| c.id != card.id && end.card() == Some(id) && heads.ends()[*m]) {
+                for (m, _) in [from, to]
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(m, end)| c.id != card.id && end.card() == Some(id) && heads.ends()[*m])
+                {
                     let Some(other) = self.alone(c, &of).map(|w| w.0) else { continue };
-                    if (other[3 * m][0] - here[0]).hypot(other[3 * m][1] - here[1]) > 1.0 { continue; }
+                    if (other[3 * m][0] - here[0]).hypot(other[3 * m][1] - here[1]) > 1.0 {
+                        continue;
+                    }
                     from_side += other[3 - 3 * m][i] - here[i];
                     arrives = arrives.max(Some(c.id));
                 }
             }
             let Some(arrives) = arrives else { continue };
             // Away from what arrives, else towards where it goes, else each of two its own way.
-            let away = [-from_side, there[i] - here[i]].into_iter().find(|by| by.abs() > 1.0).unwrap_or(if card.id > arrives { 1.0 } else { -1.0 });
+            let away = [-from_side, there[i] - here[i]]
+                .into_iter()
+                .find(|by| by.abs() > 1.0)
+                .unwrap_or(if card.id > arrives { 1.0 } else { -1.0 });
             let r = of(self.cards.get(&id)?);
             return Some(own.beside(n, away.signum() * BESIDE.min(r[i + 2] / 4.0)));
         }
@@ -1328,7 +1643,11 @@ impl Wires<'_> {
         let mut c = c.clone();
         let ends = self.of(&c, Card::rect).map(|w| [w.0[0], w.0[3]]);
         if let (Kind::Arrow { from: first, to: last, .. }, Some(at)) = (&mut c.kind, ends) {
-            for (end, at) in [first, last].into_iter().zip(at) { if end.card().is_some_and(&from) { *end = End::At(at); } }
+            for (end, at) in [first, last].into_iter().zip(at) {
+                if end.card().is_some_and(&from) {
+                    *end = End::At(at);
+                }
+            }
         }
         c
     }
@@ -1346,8 +1665,11 @@ impl Wires<'_> {
         let Some(other) = wire::Wire::other_way(first, last) else { return Some(own) };
         let over = |wire: &wire::Wire| {
             let points: Vec<_> = wire.points().collect();
-            self.cards.values().filter(|c| c.kind.takes_room() && !c.kind.is_group() && ![from, to].contains(&End::Card(c.id)))
-                .filter(|c| wire::crosses(&points, of(c))).count()
+            self.cards
+                .values()
+                .filter(|c| c.kind.takes_room() && !c.kind.is_group() && ![from, to].contains(&End::Card(c.id)))
+                .filter(|c| wire::crosses(&points, of(c)))
+                .count()
         };
         let here = over(&own);
         Some(if here > 0 && over(&other) < here { other } else { own })
@@ -1366,7 +1688,9 @@ pub struct Step {
 impl Step {
     /// What changed between two states of a board, or `None` when nothing did.
     pub fn between(before: Vec<Card>, after: &[Card], by: Author, what: &'static str) -> Option<Step> {
-        if before == after { return None; }
+        if before == after {
+            return None;
+        }
         let order = [before.iter().map(|c| c.id).collect(), after.iter().map(|c| c.id).collect()];
         let new: BTreeMap<CardId, &Card> = after.iter().map(|c| (c.id, c)).collect();
         let old: BTreeMap<CardId, &Card> = before.iter().map(|c| (c.id, c)).collect();
@@ -1376,68 +1700,98 @@ impl Step {
     }
 
     /// The ids of the cards this step added, changed or moved (not those it took away).
-    pub fn touched(&self) -> impl Iterator<Item = CardId> + '_ { self.cards[1].iter().map(|c| c.id) }
+    pub fn touched(&self) -> impl Iterator<Item = CardId> + '_ {
+        self.cards[1].iter().map(|c| c.id)
+    }
 
     /// Whether what this step did was put `id` on the board, with the arrows to it. A group may
     /// have grown to hold it.
     pub fn made(&self, id: CardId) -> bool {
         let [was, now] = &self.cards;
         let joins = |c: &Card| matches!(c.kind, Kind::Arrow { from, to, .. } if [from, to].contains(&End::Card(id)));
-        now.iter().any(|c| c.id == id) && was.iter().all(|c| c.kind.is_group() && now.iter().any(|n| n.id == c.id))
+        now.iter().any(|c| c.id == id)
+            && was.iter().all(|c| c.kind.is_group() && now.iter().any(|n| n.id == c.id))
             && now.iter().all(|c| c.id == id || joins(c) || was.iter().any(|w| w.id == c.id))
     }
 
     /// Every card this step still remembers, before and after.
-    pub fn remembered(&self) -> impl Iterator<Item = &Card> { self.cards.iter().flatten() }
+    pub fn remembered(&self) -> impl Iterator<Item = &Card> {
+        self.cards.iter().flatten()
+    }
 
     /// Makes the board what it was before this step or, with `redo`, after it. What the person
     /// has set on a widget since then stays: setting it is no step of its own.
     pub fn apply(&mut self, board: &mut Board, redo: bool) {
-        let mut cards: BTreeMap<CardId, Card> = std::mem::take(&mut board.cards).into_iter().map(|c| (c.id, c)).collect();
+        let mut cards: BTreeMap<CardId, Card> =
+            std::mem::take(&mut board.cards).into_iter().map(|c| (c.id, c)).collect();
         let [was, now] = &mut self.cards;
         let (leaving, back) = if redo { (was, now) } else { (now, was) };
         for c in leaving {
-            let (Kind::Widget(then), Some(Kind::Widget(live))) = (&mut c.kind, cards.get(&c.id).map(|c| &c.kind)) else { continue };
+            let (Kind::Widget(then), Some(Kind::Widget(live))) = (&mut c.kind, cards.get(&c.id).map(|c| &c.kind))
+            else {
+                continue;
+            };
             let mut since = live.clone();
             since.values.retain(|id, v| then.values.get(id) != Some(v));
-            if since.values.is_empty() { continue; }
+            if since.values.is_empty() {
+                continue;
+            }
             if let Some(Kind::Widget(w)) = back.iter_mut().find(|b| b.id == c.id).map(|b| &mut b.kind) {
                 w.values.retain(|id, _| !since.values.contains_key(id));
                 w.keep(&since);
             }
             then.values.clone_from(&live.values);
         }
-        for c in back.iter() { cards.insert(c.id, c.clone()); }
+        for c in back.iter() {
+            cards.insert(c.id, c.clone());
+        }
         board.cards = self.order[usize::from(redo)].iter().filter_map(|id| cards.remove(id)).collect();
     }
 }
 
 /// A board's Undo and Redo.
 #[derive(Debug, Default)]
-pub struct History { undo: Vec<Step>, redo: Vec<Step> }
+pub struct History {
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+}
 
 impl History {
     /// Remembers a change. Gives back the steps it lets go of, for the pictures only they held.
     pub fn push(&mut self, step: Step) -> Vec<Step> {
         let mut gone = std::mem::take(&mut self.redo);
         self.undo.push(step);
-        if self.undo.len() > UNDO_STEPS { gone.push(self.undo.remove(0)); }
+        if self.undo.len() > UNDO_STEPS {
+            gone.push(self.undo.remove(0));
+        }
         gone
     }
 
-    pub fn can(&self, redo: bool) -> bool { !if redo { &self.redo } else { &self.undo }.is_empty() }
+    pub fn can(&self, redo: bool) -> bool {
+        !if redo { &self.redo } else { &self.undo }.is_empty()
+    }
 
     /// The change Undo would take back.
-    pub fn last(&self) -> Option<&Step> { self.undo.last() }
+    pub fn last(&self) -> Option<&Step> {
+        self.undo.last()
+    }
 
-    pub fn take(&mut self, redo: bool) -> Option<Step> { if redo { &mut self.redo } else { &mut self.undo }.pop() }
+    pub fn take(&mut self, redo: bool) -> Option<Step> {
+        if redo { &mut self.redo } else { &mut self.undo }.pop()
+    }
 
-    pub fn taken(&mut self, step: Step, redo: bool) { if redo { &mut self.undo } else { &mut self.redo }.push(step); }
+    pub fn taken(&mut self, step: Step, redo: bool) {
+        if redo { &mut self.undo } else { &mut self.redo }.push(step);
+    }
 
-    pub fn steps(&self) -> impl Iterator<Item = &Step> { self.undo.iter().chain(&self.redo) }
+    pub fn steps(&self) -> impl Iterator<Item = &Step> {
+        self.undo.iter().chain(&self.redo)
+    }
 
     /// How many steps can be taken back. The next change drops those that already were.
-    pub fn done(&self) -> usize { self.undo.len() }
+    pub fn done(&self) -> usize {
+        self.undo.len()
+    }
 }
 
 #[cfg(test)]
@@ -1450,16 +1804,28 @@ mod tests {
 
     fn checklist(items: &[&str]) -> Kind {
         let items = items.iter().map(|i| (*i).to_owned()).collect();
-        Kind::Widget(Widget { title: "Launch".into(), parts: vec![Part::Checklist { id: "done".into(), items }], ..Widget::default() })
+        Kind::Widget(Widget {
+            title: "Launch".into(),
+            parts: vec![Part::Checklist { id: "done".into(), items }],
+            ..Widget::default()
+        })
     }
 
-    fn set(ids: &[CardId]) -> BTreeSet<CardId> { ids.iter().copied().collect() }
+    fn set(ids: &[CardId]) -> BTreeSet<CardId> {
+        ids.iter().copied().collect()
+    }
 
-    fn put(b: &mut Board, kind: Kind, r: [f32; 4]) -> CardId { b.add(kind, r, Author::You).expect("there's room") }
+    fn put(b: &mut Board, kind: Kind, r: [f32; 4]) -> CardId {
+        b.add(kind, r, Author::You).expect("there's room")
+    }
 
-    fn group_at(b: &mut Board, r: [f32; 4]) -> CardId { put(b, Kind::Group { title: "Group".into() }, r) }
+    fn group_at(b: &mut Board, r: [f32; 4]) -> CardId {
+        put(b, Kind::Group { title: "Group".into() }, r)
+    }
 
-    fn rect(b: &Board, id: CardId) -> [f32; 4] { b.get(id).expect("still there").rect() }
+    fn rect(b: &Board, id: CardId) -> [f32; 4] {
+        b.get(id).expect("still there").rect()
+    }
 
     /// Any number at all, most of them ones a board has.
     fn wild() -> impl Strategy<Value = f32> {
@@ -1477,16 +1843,22 @@ mod tests {
         ]
     }
 
-    fn author() -> impl Strategy<Value = Author> { prop_oneof![Just(Author::You), Just(Author::Agent)] }
+    fn author() -> impl Strategy<Value = Author> {
+        prop_oneof![Just(Author::You), Just(Author::Agent)]
+    }
 
     /// A board as a person leaves one, groups lying anywhere over each other.
     fn board() -> impl Strategy<Value = Board> {
-        vec((kind(), -900.0f32..900.0, -900.0f32..900.0, 40.0f32..900.0, 40.0f32..900.0, author()), 0..16).prop_map(|cards| {
-            let mut b = Board::default();
-            for (kind, x, y, w, h, by) in cards { b.add(kind, [snap(x), snap(y), snap(w), snap(h)], by); }
-            b.tidy();
-            b
-        })
+        vec((kind(), -900.0f32..900.0, -900.0f32..900.0, 40.0f32..900.0, 40.0f32..900.0, author()), 0..16).prop_map(
+            |cards| {
+                let mut b = Board::default();
+                for (kind, x, y, w, h, by) in cards {
+                    b.add(kind, [snap(x), snap(y), snap(w), snap(h)], by);
+                }
+                b.tidy();
+                b
+            },
+        )
     }
 
     #[derive(Clone, Debug)]
@@ -1510,7 +1882,8 @@ mod tests {
             (0usize..20, wild(), wild()).prop_map(|(i, x, y)| Edit::Move(i, x, y)),
             some().prop_map(Edit::Raise),
             (0usize..20, kind()).prop_map(|(i, k)| Edit::Write(i, k)),
-            (some(), prop_oneof![Just(Layout::Row), Just(Layout::Column), Just(Layout::Grid)]).prop_map(|(i, how)| Edit::Arrange(i, how)),
+            (some(), prop_oneof![Just(Layout::Row), Just(Layout::Column), Just(Layout::Grid)])
+                .prop_map(|(i, how)| Edit::Arrange(i, how)),
             some().prop_map(Edit::Group),
             (0usize..20, 0usize..20).prop_map(|(a, b)| Edit::PutIn(a, b)),
             Just(Edit::Nothing),
@@ -1525,13 +1898,36 @@ mod tests {
                 let at = b.free_spot([240.0, 80.0], *near, None);
                 b.add(kind.clone(), [at[0], at[1], 240.0, 80.0], Author::Agent);
             }
-            Edit::Remove(list) => { let ids = ids(list).into_iter().collect(); b.remove(&ids); }
-            Edit::Move(i, x, y) => { let ids = set(&[id(i)]); b.shift(&ids, *x, *y); }
-            Edit::Raise(list) => { let ids = ids(list).into_iter().collect(); b.raise(&ids); }
-            Edit::Write(i, kind) => { let id = id(i); if let Some(c) = b.get_mut(id) { c.kind = kind.clone(); } }
-            Edit::Arrange(list, how) => { let ids = ids(list); b.arrange(&ids, *how, None); }
-            Edit::Group(list) => { let ids = ids(list).into_iter().collect(); b.group("New".into(), &ids, Author::You); }
-            Edit::PutIn(card, group) => { let (card, group) = (id(card), id(group)); b.put_in(card, group, None); }
+            Edit::Remove(list) => {
+                let ids = ids(list).into_iter().collect();
+                b.remove(&ids);
+            }
+            Edit::Move(i, x, y) => {
+                let ids = set(&[id(i)]);
+                b.shift(&ids, *x, *y);
+            }
+            Edit::Raise(list) => {
+                let ids = ids(list).into_iter().collect();
+                b.raise(&ids);
+            }
+            Edit::Write(i, kind) => {
+                let id = id(i);
+                if let Some(c) = b.get_mut(id) {
+                    c.kind = kind.clone();
+                }
+            }
+            Edit::Arrange(list, how) => {
+                let ids = ids(list);
+                b.arrange(&ids, *how, None);
+            }
+            Edit::Group(list) => {
+                let ids = ids(list).into_iter().collect();
+                b.group("New".into(), &ids, Author::You);
+            }
+            Edit::PutIn(card, group) => {
+                let (card, group) = (id(card), id(group));
+                b.put_in(card, group, None);
+            }
             Edit::Nothing => {}
         }
         b.tidy();
@@ -1754,7 +2150,10 @@ mod tests {
         assert_eq!(b.held_by(ids[0]), [note]);
         assert_eq!((b.group_of(ids[0]), b.group_of(ids[1]), b.group_of(ids[2])), (Some(ids[1]), Some(ids[2]), None));
         b.shift(&set(&ids), 80.0, 0.0);
-        assert!(b.cards.iter().all(|c| c.x == if c.id == note { 180.0 } else { 80.0 }), "moved once, not once for each group");
+        assert!(
+            b.cards.iter().all(|c| c.x == if c.id == note { 180.0 } else { 80.0 }),
+            "moved once, not once for each group"
+        );
         // The smallest lies on top, where it can be reached.
         assert_eq!(b.cards.iter().map(|c| c.id).collect::<Vec<_>>(), [ids[2], ids[1], ids[0], note]);
     }
@@ -1780,7 +2179,9 @@ mod tests {
     fn arranging_where_they_are_keeps_a_group_and_clears_the_rest() {
         let mut b = Board::default();
         let group = group_at(&mut b, [0.0, 0.0, 272.0, 400.0]);
-        let ids: Vec<CardId> = (0..4).map(|n| put(&mut b, Kind::File { path: "a".into() }, [16.0, 40.0 + 56.0 * n as f32, 240.0, 40.0])).collect();
+        let ids: Vec<CardId> = (0..4)
+            .map(|n| put(&mut b, Kind::File { path: "a".into() }, [16.0, 40.0 + 56.0 * n as f32, 240.0, 40.0]))
+            .collect();
         let beside = put(&mut b, Kind::note("beside"), [288.0, 0.0, 240.0, 40.0]);
         b.tidy();
         b.arrange(&ids, Layout::Row, None);
@@ -1818,12 +2219,16 @@ mod tests {
         assert!(b.make_room(&was.cards));
         b.tidy();
         let more = rect(&b, first)[3] - short;
-        for id in [second, third] { assert_eq!(rect(&b, id)[1], rect(&was, id)[1] + more, "down by as much as it grew"); }
+        for id in [second, third] {
+            assert_eq!(rect(&b, id)[1], rect(&was, id)[1] + more, "down by as much as it grew");
+        }
         assert_eq!(b.held_by(group), [first, second, third], "still in their group");
         let [_, _, w, h] = rect(&b, group);
         assert_eq!((w, 0.0 + h), (272.0, rect(&b, third)[1] + short + GAP), "which goes round them");
         assert_eq!(rect(&b, below)[1], h + GAP, "and what's under the group makes way too");
-        for id in [beside, far] { assert_eq!(rect(&b, id), rect(&was, id), "nothing else moves"); }
+        for id in [beside, far] {
+            assert_eq!(rect(&b, id), rect(&was, id), "nothing else moves");
+        }
         let done = b.clone();
         assert!(!b.make_room(&done.cards) && b == done);
         // Put over another on purpose, it stays where it was put.
@@ -1841,7 +2246,8 @@ mod tests {
     fn what_goes_from_a_group_leaves_no_hole_in_it() {
         let mut b = Board::default();
         let group = group_at(&mut b, [0.0, 0.0, 272.0, 40.0 + 3.0 * 56.0]);
-        let [one, two, three] = [0.0, 1.0, 2.0].map(|n| put(&mut b, Kind::note("One"), [16.0, 40.0 + 56.0 * n, 240.0, 40.0]));
+        let [one, two, three] =
+            [0.0, 1.0, 2.0].map(|n| put(&mut b, Kind::note("One"), [16.0, 40.0 + 56.0 * n, 240.0, 40.0]));
         let outside = put(&mut b, Kind::note("Under it"), [16.0, 400.0, 240.0, 40.0]);
         let before = b.clone();
         b.remove(&set(&[two]));
@@ -1864,7 +2270,11 @@ mod tests {
         let before = b.clone();
         b.remove(&set(&ids[..1]));
         b.close_up(&before);
-        assert_eq!((rect(&b, wide), rect(&b, ids[1])), (rect(&before, wide), rect(&before, ids[1])), "what stood beside it stays");
+        assert_eq!(
+            (rect(&b, wide), rect(&b, ids[1])),
+            (rect(&before, wide), rect(&before, ids[1])),
+            "what stood beside it stays"
+        );
     }
 
     #[test]
@@ -1883,14 +2293,17 @@ mod tests {
         assert_eq!(b.clashes(&set(&[over])), [[first, over]]);
         assert!(b.clashes(&set(&[third])).is_empty());
         let empty = group_at(&mut b, [2_000.0, 0.0, 300.0, 300.0]);
-        assert!(!b.arrange_in(empty, Layout::Row) && !b.arrange_in(99, Layout::Row) && !b.arrange_in(first, Layout::Row));
+        assert!(
+            !b.arrange_in(empty, Layout::Row) && !b.arrange_in(99, Layout::Row) && !b.arrange_in(first, Layout::Row)
+        );
         assert_eq!(rect(&b, empty), [2_000.0, 0.0, 300.0, 300.0]);
     }
 
     #[test]
     fn more_than_the_board_can_reach_wraps() {
         let mut b = Board::default();
-        let ids: Vec<CardId> = (0..MAX_CARDS).map(|_| put(&mut b, Kind::File { path: "a".into() }, [0.0, 0.0, MAX_W, MAX_H])).collect();
+        let ids: Vec<CardId> =
+            (0..MAX_CARDS).map(|_| put(&mut b, Kind::File { path: "a".into() }, [0.0, 0.0, MAX_W, MAX_H])).collect();
         for how in [Layout::Row, Layout::Column, Layout::Grid] {
             b.arrange(&ids, how, Some([REACH, REACH]));
             let laid = b.clone();
@@ -1914,13 +2327,19 @@ mod tests {
         let inner = b.group("Same".into(), &set(&[near, far]), Author::Agent).unwrap();
         b.tidy();
         assert_eq!((b.held_by(inner), b.held_by(all)), (vec![near, far], vec![inner]));
-        assert!(!b.put_in(all, inner, None) && !b.put_in(all, all, None) && !b.put_in(near, far, None) && !b.put_in(99, all, None));
+        assert!(
+            !b.put_in(all, inner, None)
+                && !b.put_in(all, all, None)
+                && !b.put_in(near, far, None)
+                && !b.put_in(99, all, None)
+        );
     }
 
     #[test]
     fn a_group_around_some_things_leaves_what_lies_between_them_out() {
         let mut b = Board::default();
-        let row: Vec<CardId> = (0..3).map(|n| put(&mut b, Kind::note("n"), [n as f32 * 300.0, 0.0, 240.0, 40.0])).collect();
+        let row: Vec<CardId> =
+            (0..3).map(|n| put(&mut b, Kind::note("n"), [n as f32 * 300.0, 0.0, 240.0, 40.0])).collect();
         let ink = put(&mut b, Kind::Ink { path: "M0 0L40 40".into() }, [20.0, 60.0, 40.0, 40.0]);
         b.tidy();
         let between = rect(&b, row[1]);
@@ -1929,14 +2348,23 @@ mod tests {
         assert_eq!((b.held_by(g), rect(&b, row[1])), (vec![row[0], row[2]], between));
         assert!(b.clashes(&set(&[g])).is_empty());
         b.remove(&set(&[g]));
-        for (id, x) in [(row[0], 0.0), (row[2], 600.0)] { let c = b.get_mut(id).unwrap(); (c.x, c.y) = (x, 0.0); }
+        for (id, x) in [(row[0], 0.0), (row[2], 600.0)] {
+            let c = b.get_mut(id).unwrap();
+            (c.x, c.y) = (x, 0.0);
+        }
         // What was drawn on them keeps its place to them.
         let g = b.group("Ends".into(), &set(&[row[0], row[2], ink]), Author::You).unwrap();
         b.tidy();
         let [a, c, line] = [row[0], row[2], ink].map(|id| rect(&b, id));
-        assert_eq!((set(&b.held_by(g)), [c[0] - a[0], c[1] - a[1], line[0] - a[0], line[1] - a[1]]), (set(&[row[0], row[2], ink]), [600.0, 0.0, 20.0, 60.0]));
+        assert_eq!(
+            (set(&b.held_by(g)), [c[0] - a[0], c[1] - a[1], line[0] - a[0], line[1] - a[1]]),
+            (set(&[row[0], row[2], ink]), [600.0, 0.0, 20.0, 60.0])
+        );
         // With nothing between them they stay where they are.
-        let (x, y) = (put(&mut b, Kind::note("x"), [5_000.0, 0.0, 240.0, 40.0]), put(&mut b, Kind::note("y"), [5_300.0, 0.0, 240.0, 40.0]));
+        let (x, y) = (
+            put(&mut b, Kind::note("x"), [5_000.0, 0.0, 240.0, 40.0]),
+            put(&mut b, Kind::note("y"), [5_300.0, 0.0, 240.0, 40.0]),
+        );
         b.group(String::new(), &set(&[x, y]), Author::You).unwrap();
         assert_eq!([rect(&b, x), rect(&b, y)], [[5_000.0, 0.0, 240.0, 40.0], [5_300.0, 0.0, 240.0, 40.0]]);
     }
@@ -1944,12 +2372,24 @@ mod tests {
     #[test]
     fn an_arrow_leaves_beside_one_that_arrives() {
         let mut b = Board::default();
-        let [one, two, three, below] = [[0.0, 0.0], [400.0, 0.0], [800.0, 0.0], [400.0, 400.0]].map(|[x, y]| put(&mut b, Kind::note("n"), [x, y, 240.0, 44.0]));
-        let mut join = |from, to| put(&mut b, Kind::Arrow { from: End::Card(from), to: End::Card(to), text: String::new(), heads: Heads::End }, [0.0; 4]);
-        let [there, back, on, out, up, down] = [join(one, two), join(two, one), join(two, three), join(one, below), join(below, two), join(three, below)];
+        let [one, two, three, below] = [[0.0, 0.0], [400.0, 0.0], [800.0, 0.0], [400.0, 400.0]]
+            .map(|[x, y]| put(&mut b, Kind::note("n"), [x, y, 240.0, 44.0]));
+        let mut join = |from, to| {
+            put(
+                &mut b,
+                Kind::Arrow { from: End::Card(from), to: End::Card(to), text: String::new(), heads: Heads::End },
+                [0.0; 4],
+            )
+        };
+        let [there, back, on, out, up, down] =
+            [join(one, two), join(two, one), join(two, three), join(one, below), join(below, two), join(three, below)];
         let runs = |b: &Board, id| b.wire(b.get(id).unwrap(), Card::rect).unwrap().0;
         // There and back are two level lines.
-        let [there, back] = [there, back].map(|id| { let [a, .., d] = runs(&b, id); assert_eq!(a[1], d[1]); a[1] });
+        let [there, back] = [there, back].map(|id| {
+            let [a, .., d] = runs(&b, id);
+            assert_eq!(a[1], d[1]);
+            a[1]
+        });
         assert_eq!((there - back).abs(), 2.0 * BESIDE);
         // What nothing meets stays in the middle, and so do those that arrive at one place.
         assert_eq!((runs(&b, on)[0][1], runs(&b, out)[0][0]), (22.0, 120.0));
@@ -1961,11 +2401,18 @@ mod tests {
     fn an_arrow_round_two_close_cards_keeps_off_the_ones_beside_them() {
         for (beside, x) in [("right", 260.0), ("left", -260.0)] {
             let mut b = Board::default();
-            let [one, two, _] = [[0.0, 0.0], [0.0, 60.0], [x, 0.0]].map(|[x, y]| put(&mut b, Kind::note("n"), [x, y, 240.0, 50.0]));
+            let [one, two, _] =
+                [[0.0, 0.0], [0.0, 60.0], [x, 0.0]].map(|[x, y]| put(&mut b, Kind::note("n"), [x, y, 240.0, 50.0]));
             put(&mut b, Kind::note("n"), [x, 60.0, 240.0, 50.0]);
-            let arrow = put(&mut b, Kind::Arrow { from: End::Card(one), to: End::Card(two), text: String::new(), heads: Heads::End }, [0.0; 4]);
+            let arrow = put(
+                &mut b,
+                Kind::Arrow { from: End::Card(one), to: End::Card(two), text: String::new(), heads: Heads::End },
+                [0.0; 4],
+            );
             let points: Vec<_> = b.wire(b.get(arrow).unwrap(), Card::rect).unwrap().points().collect();
-            for c in b.cards.iter().filter(|c| c.kind.takes_room()) { assert!(!wire::crosses(&points, c.rect()), "with cards on the {beside}: over {:?}", c.rect()); }
+            for c in b.cards.iter().filter(|c| c.kind.takes_room()) {
+                assert!(!wire::crosses(&points, c.rect()), "with cards on the {beside}: over {:?}", c.rect());
+            }
         }
     }
 
@@ -1974,12 +2421,18 @@ mod tests {
         let mut b = Board::default();
         let g = group_at(&mut b, [0.0, 0.0, 400.0, 200.0]);
         let note = put(&mut b, Kind::note("n"), [800.0, 80.0, 240.0, 40.0]);
-        let arrow = put(&mut b, Kind::Arrow { from: End::Card(g), to: End::Card(note), text: String::new(), heads: Heads::End }, [0.0; 4]);
+        let arrow = put(
+            &mut b,
+            Kind::Arrow { from: End::Card(g), to: End::Card(note), text: String::new(), heads: Heads::End },
+            [0.0; 4],
+        );
         b.tidy();
         let ran = b.wire(b.get(arrow).unwrap(), Card::rect).unwrap().0;
         b.ungroup(&set(&[g]));
         b.tidy();
-        let Kind::Arrow { from: End::At(at), to: End::Card(to), .. } = b.get(arrow).expect("still there").kind else { panic!("a point and a card") };
+        let Kind::Arrow { from: End::At(at), to: End::Card(to), .. } = b.get(arrow).expect("still there").kind else {
+            panic!("a point and a card")
+        };
         assert_eq!((at, to), (ran[0], note));
     }
 
@@ -2020,14 +2473,29 @@ mod tests {
         put(&mut b, Kind::note("雪".repeat(MAX_TEXT + 5)), [0.0, 0.0, 240.0, 40.0]);
         put(&mut b, Kind::Group { title: "雪".repeat(MAX_TITLE + 5) }, [0.0, 0.0, 240.0, 40.0]);
         b.tidy();
-        let lengths: Vec<usize> = b.cards.iter().map(|c| match &c.kind { Kind::Note { text, .. } => text.chars().count(), Kind::Group { title } => title.chars().count(), _ => 0 }).collect();
+        let lengths: Vec<usize> = b
+            .cards
+            .iter()
+            .map(|c| match &c.kind {
+                Kind::Note { text, .. } => text.chars().count(),
+                Kind::Group { title } => title.chars().count(),
+                _ => 0,
+            })
+            .collect();
         assert_eq!(lengths, [MAX_TITLE, MAX_TEXT]);
     }
 
     #[test]
     fn undo_keeps_what_was_set_on_a_widget_since() {
-        let ticked = |b: &Board, item: usize| match &b.cards[0].kind { Kind::Widget(w) => w.ticked("done", item), _ => false };
-        let tick = |b: &mut Board, item: usize| if let Kind::Widget(w) = &mut b.cards[0].kind { w.tick("done", item, true); };
+        let ticked = |b: &Board, item: usize| match &b.cards[0].kind {
+            Kind::Widget(w) => w.ticked("done", item),
+            _ => false,
+        };
+        let tick = |b: &mut Board, item: usize| {
+            if let Kind::Widget(w) = &mut b.cards[0].kind {
+                w.tick("done", item, true);
+            }
+        };
         let mut b = Board::default();
         let mut steps = Vec::new();
         let mut step = |b: &mut Board, edit: &dyn Fn(&mut Board)| {
@@ -2036,7 +2504,9 @@ mod tests {
             b.tidy();
             steps.push(Step::between(before, &b.cards, Author::Agent, "Change").unwrap());
         };
-        step(&mut b, &|b| { put(b, checklist(&["Name", "Site", "Post"]), [0.0, 0.0, 240.0, 40.0]); });
+        step(&mut b, &|b| {
+            put(b, checklist(&["Name", "Site", "Post"]), [0.0, 0.0, 240.0, 40.0]);
+        });
         tick(&mut b, 0);
         step(&mut b, &|b| b.cards[0].x = 80.0);
         tick(&mut b, 2);
@@ -2044,13 +2514,25 @@ mod tests {
         step(&mut b, &|b| {
             let Kind::Widget(old) = b.cards[0].kind.clone() else { unreachable!() };
             b.cards[0].kind = checklist(&["Post", "Site"]);
-            if let Kind::Widget(w) = &mut b.cards[0].kind { w.keep(&old); }
+            if let Kind::Widget(w) = &mut b.cards[0].kind {
+                w.keep(&old);
+            }
         });
         assert!(ticked(&b, 0) && !ticked(&b, 1));
         tick(&mut b, 1);
-        for s in steps.iter_mut().rev() { s.apply(&mut b, false); b.tidy(); if !b.cards.is_empty() { assert!(ticked(&b, 1) && ticked(&b, 2), "ticks follow their words"); } }
+        for s in steps.iter_mut().rev() {
+            s.apply(&mut b, false);
+            b.tidy();
+            if !b.cards.is_empty() {
+                assert!(ticked(&b, 1) && ticked(&b, 2), "ticks follow their words");
+            }
+        }
         assert!(b.cards.is_empty());
-        for s in &mut steps { s.apply(&mut b, true); b.tidy(); assert!(ticked(&b, 1), "and come back with it"); }
+        for s in &mut steps {
+            s.apply(&mut b, true);
+            b.tidy();
+            assert!(ticked(&b, 1), "and come back with it");
+        }
         assert_eq!(b.cards[0].x, 80.0);
     }
 
@@ -2064,11 +2546,16 @@ mod tests {
             put(&mut b, Kind::note("n"), [0.0; 4]);
             history.push(Step::between(before, &b.cards, Author::You, "Add").unwrap())
         };
-        for _ in 0..UNDO_STEPS { assert!(change(&mut history).is_empty()); }
+        for _ in 0..UNDO_STEPS {
+            assert!(change(&mut history).is_empty());
+        }
         let gone = change(&mut history);
         assert_eq!(gone.iter().flat_map(Step::touched).collect::<Vec<_>>(), [1], "the oldest one");
         assert_eq!(history.steps().count(), UNDO_STEPS);
-        for _ in 0..3 { let step = history.take(false).unwrap(); history.taken(step, false); }
+        for _ in 0..3 {
+            let step = history.take(false).unwrap();
+            history.taken(step, false);
+        }
         assert!(history.can(true));
         assert_eq!(change(&mut history).len(), 3, "a new change ends Redo");
         assert!(!history.can(true));
@@ -2082,10 +2569,19 @@ mod tests {
             b.tidy();
             b
         };
-        for v in [json!(null), json!(3), json!("board"), json!([]), json!({}), json!({"cards": null, "last": -1, "open": "yes", "view": {"scale": null, "x": 0, "y": 0}}), json!({"cards": {"0": {}}, "view": 7})] {
+        for v in [
+            json!(null),
+            json!(3),
+            json!("board"),
+            json!([]),
+            json!({}),
+            json!({"cards": null, "last": -1, "open": "yes", "view": {"scale": null, "x": 0, "y": 0}}),
+            json!({"cards": {"0": {}}, "view": 7}),
+        ] {
             assert_eq!(read(v), Board::default());
         }
-        let b = read(json!({ "open": true, "last": 2, "colour": "red", "view": { "scale": 1.5, "x": 1e30, "y": -8 }, "cards": [
+        let b = read(
+            json!({ "open": true, "last": 2, "colour": "red", "view": { "scale": 1.5, "x": 1e30, "y": -8 }, "cards": [
             { "id": 1, "x": 8, "y": 16, "w": 240, "h": 40, "by": "agent", "kind": "note", "text": "whole", "colour": "red" },
             { "id": 2, "x": null, "y": "far", "w": 1e300, "by": "someone", "kind": "note", "text": "no place" },
             { "id": 2, "x": 0, "y": 0, "w": 240, "h": 40, "kind": "file", "path": "/a.png" },
@@ -2097,18 +2593,24 @@ mod tests {
             { "id": 9, "kind": "widget", "title": "Odd", "parts": 4 },
             { "id": 10, "kind": "group" },
             "card", null, 4, [],
-        ] }));
+        ] }),
+        );
         assert_eq!(b.view, Some(View { scale: 1.5, x: REACH, y: -8.0 }));
         assert!(b.open && b.cards[0].kind.is_group());
         let ids: BTreeSet<CardId> = b.cards.iter().map(|c| c.id).collect();
         assert_eq!((ids.len(), b.cards.len()), (7, 7));
         // What a newer Molly made is kept as it was written; what is only broken goes.
-        assert!(matches!(&b.get(6).unwrap().kind, Kind::Later(all) if all["kind"] == "sticker" && all["of"] == "a newer Molly"));
+        assert!(
+            matches!(&b.get(6).unwrap().kind, Kind::Later(all) if all["kind"] == "sticker" && all["of"] == "a newer Molly")
+        );
         assert_eq!(b.cards.iter().filter(|c| matches!(c.kind, Kind::Later(_))).count(), 1);
         assert_eq!(b.get(1).map(|c| (c.rect()[..3].to_vec(), c.by)), Some((vec![8.0, 16.0, 240.0], Author::Agent)));
         let odd = b.get(2).unwrap();
         assert_eq!((odd.x, odd.y, odd.w, odd.by), (0.0, 0.0, NOTE_W, Author::You));
         assert!(b.cards.iter().any(|c| matches!(&c.kind, Kind::Note { text, files, context } if text == "files" && files.len() == 1 && context.is_empty())));
-        assert!(b.cards.iter().any(|c| c.kind == Kind::File { path: "/a.png".into() }) && b.cards.iter().any(|c| c.kind == Kind::Chat { chat: 4 }));
+        assert!(
+            b.cards.iter().any(|c| c.kind == Kind::File { path: "/a.png".into() })
+                && b.cards.iter().any(|c| c.kind == Kind::Chat { chat: 4 })
+        );
     }
 }

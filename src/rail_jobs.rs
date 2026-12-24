@@ -24,30 +24,42 @@ fn read_added(path: &Path) -> AddedFile {
     let Ok(meta) = std::fs::symlink_metadata(path) else { return AddedFile::Unavailable };
     if meta.is_symlink() {
         // A link is the path it holds, as git keeps it. What it leads to isn't part of the change.
-        return std::fs::read_link(path).map_or(AddedFile::Unavailable, |to| AddedFile::Text(to.to_string_lossy().into_owned(), false));
+        return std::fs::read_link(path)
+            .map_or(AddedFile::Unavailable, |to| AddedFile::Text(to.to_string_lossy().into_owned(), false));
     }
-    if !meta.is_file() { return AddedFile::Unavailable; }
+    if !meta.is_file() {
+        return AddedFile::Unavailable;
+    }
     let Ok(file) = std::fs::File::open(path) else { return AddedFile::Unavailable };
     let mut buf = Vec::new();
-    if BufReader::new(file).take(UNTRACKED_BYTES + 1).read_to_end(&mut buf).is_err() { return AddedFile::Unavailable; }
-    if buf.contains(&0) { return AddedFile::Binary; }
+    if BufReader::new(file).take(UNTRACKED_BYTES + 1).read_to_end(&mut buf).is_err() {
+        return AddedFile::Unavailable;
+    }
+    if buf.contains(&0) {
+        return AddedFile::Binary;
+    }
     let more = buf.len() as u64 > UNTRACKED_BYTES;
     // Only its start was read, so its last line may not be whole.
-    if more { buf.truncate(memchr::memrchr(b'\n', &buf).map_or(0, |end| end + 1)); }
+    if more {
+        buf.truncate(memchr::memrchr(b'\n', &buf).map_or(0, |end| end + 1));
+    }
     let text = String::from_utf8_lossy(&buf);
     let mut lines = text.split_inclusive('\n').peekable();
     let mut head = String::new();
     for _ in 0..UNTRACKED_LINES {
-        let Some(line) = lines.next_if(|l| {
-            l.lines().next().unwrap_or_default().len() < patch_preview::LINE_BYTES as usize
-        }) else { break };
+        let Some(line) =
+            lines.next_if(|l| l.lines().next().unwrap_or_default().len() < patch_preview::LINE_BYTES as usize)
+        else {
+            break;
+        };
         head.push_str(line);
     }
     AddedFile::Text(head, more || lines.next().is_some())
 }
 
 fn git(dir: &str, args: &[&str], deadline: Instant) -> Result<Option<String>, String> {
-    let out = crate::git_process::run_until(crate::agent::git_command().args(args).current_dir(dir), None, None, deadline)?;
+    let out =
+        crate::git_process::run_until(crate::agent::git_command().args(args).current_dir(dir), None, None, deadline)?;
     Ok(out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 
@@ -72,14 +84,23 @@ pub(crate) fn read_changes(dir: &str, commit: Option<&str>, deadline: Instant) -
         return Ok((branch, preview.files, preview.total, preview.partial));
     }
     let failed = "Couldn’t read Git changes.";
-    let (branch, mut preview, paths) = if let Some(branch) = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"], deadline)? {
+    let (branch, mut preview, paths) = if let Some(branch) = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"], deadline)?
+    {
         let patch = patch_preview::tracked(dir, &["HEAD"], &[], deadline)?;
-        let paths = git(dir, &["ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", ":/"], deadline)?.ok_or(failed)?;
+        let paths =
+            git(dir, &["ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", ":/"], deadline)?
+                .ok_or(failed)?;
         (branch, patch, paths)
     } else {
         // Before the first commit the baseline is empty, including for files already staged.
-        let branch = git(dir, &["symbolic-ref", "--short", "HEAD"], deadline)?.ok_or("Couldn’t open a Git repository here.")?;
-        let paths = git(dir, &["ls-files", "--cached", "--others", "--exclude-standard", "--full-name", "-z", "--", ":/"], deadline)?.ok_or(failed)?;
+        let branch =
+            git(dir, &["symbolic-ref", "--short", "HEAD"], deadline)?.ok_or("Couldn’t open a Git repository here.")?;
+        let paths = git(
+            dir,
+            &["ls-files", "--cached", "--others", "--exclude-standard", "--full-name", "-z", "--", ":/"],
+            deadline,
+        )?
+        .ok_or(failed)?;
         (branch, patch_preview::Preview::default(), paths)
     };
     // New files are the whole repository's, as git's patch and a commit are, however deep the folder is.
@@ -100,7 +121,9 @@ pub(crate) fn read_changes(dir: &str, commit: Option<&str>, deadline: Instant) -
         }
         let (text, binary) = match read_added(&full) {
             AddedFile::Text(text, cut) => {
-                if cut { preview.partial.push(patch_preview::only_start(path)); }
+                if cut {
+                    preview.partial.push(patch_preview::only_start(path));
+                }
                 (text, false)
             }
             AddedFile::Binary => (String::new(), true),
@@ -154,7 +177,9 @@ pub struct AutoRefresh {
 impl Molly {
     /// The Changes tab is on screen.
     pub fn changes_visible(&self) -> bool {
-        self.route == crate::state::Route::Chat && self.rail.is_open() && self.rail_tab == crate::state::RailTab::Changes
+        self.route == crate::state::Route::Chat
+            && self.rail.is_open()
+            && self.rail_tab == crate::state::RailTab::Changes
     }
 
     /// A Changes read is on its way.
@@ -168,7 +193,9 @@ impl Molly {
     pub(crate) fn refresh_outside_changes(&mut self) {
         self.browser.refresh_files();
         // What was last read is still there once the drive is back.
-        if self.tools_away().is_some() { return; }
+        if self.tools_away().is_some() {
+            return;
+        }
         self.files_watch.stale = true;
         if self.files_shown() {
             self.refresh_files_view();
@@ -226,14 +253,20 @@ impl Molly {
                 wait = Some(left);
             }
         }
-        if !self.rail.is_open() { self.git.committed = None; }
-        if !self.changes_visible() || self.git.committed.is_some() { self.checkpoints.undo_here = false; }
+        if !self.rail.is_open() {
+            self.git.committed = None;
+        }
+        if !self.changes_visible() || self.git.committed.is_some() {
+            self.checkpoints.undo_here = false;
+        }
         let (files, changes) = (self.files_shown(), self.changes_visible() && self.workspace_root().is_some());
         let shown = std::mem::replace(&mut self.auto_refresh.shown, changes);
         if changes && !shown {
             self.auto_refresh.returning = true;
             // Its tab started one already.
-            if !self.changes_reading() { self.refresh_rail_diff(); }
+            if !self.changes_reading() {
+                self.refresh_rail_diff();
+            }
         }
         if !(files || changes) || self.workspace_root().is_none() {
             self.auto_refresh.last = None;
@@ -293,7 +326,10 @@ impl Molly {
     fn finish_changes_read(&mut self, req: u64, dir: &str, target: Option<&str>, read: Result<Changes, String>) {
         self.auto_refresh.landed = self.auto_refresh.landed.max(req);
         self.auto_refresh.returning = false;
-        if self.rail_req == req && self.workspace_root().as_deref() == Some(dir) && self.turn_target().as_deref() == target {
+        if self.rail_req == req
+            && self.workspace_root().as_deref() == Some(dir)
+            && self.turn_target().as_deref() == target
+        {
             match read {
                 Ok((branch, files, total, partial)) => self.land_changes(req, dir, branch, files, total, partial),
                 Err(why) => self.reset_changes(Some(why)),
@@ -309,8 +345,11 @@ impl Molly {
         self.rail_branch.clear();
         self.rail_diffs.set_files(Vec::new());
         // The comment is about lines it holds itself, and can still go to the chat.
-        if self.diff_note.as_ref().is_some_and(|n| !n.edit.text.trim().is_empty()) { crate::rail::refresh_diff_note(self); }
-        else { crate::rail::close_diff_note(self); }
+        if self.diff_note.as_ref().is_some_and(|n| !n.edit.text.trim().is_empty()) {
+            crate::rail::refresh_diff_note(self);
+        } else {
+            crate::rail::close_diff_note(self);
+        }
     }
 
     /// Once the read on its way has landed, runs the reread asked for meanwhile.
@@ -338,7 +377,15 @@ impl Molly {
 
     /// Shows a Changes read, unless a newer one started or the folder changed since, or it
     /// found what's already shown.
-    pub(crate) fn land_changes(&mut self, req: u64, dir: &str, branch: String, mut files: Vec<FileDiff>, total: usize, partial: Vec<String>) {
+    pub(crate) fn land_changes(
+        &mut self,
+        req: u64,
+        dir: &str,
+        branch: String,
+        mut files: Vec<FileDiff>,
+        total: usize,
+        partial: Vec<String>,
+    ) {
         self.auto_refresh.landed = self.auto_refresh.landed.max(req);
         if self.rail_req != req || self.workspace_root().as_deref() != Some(dir) {
             return;
@@ -353,7 +400,8 @@ impl Molly {
         if self.rail_branch == branch && self.rail_diffs.files() == files.as_slice() {
             return;
         }
-        self.streamer.changed = files.iter().filter(|f| crate::streamer::in_change(f)).map(|f| f.path().to_owned()).collect();
+        self.streamer.changed =
+            files.iter().filter(|f| crate::streamer::in_change(f)).map(|f| f.path().to_owned()).collect();
         self.rail_branch = branch;
         self.set_changes(files);
     }
@@ -365,7 +413,9 @@ impl Molly {
             (0..st.files().len()).filter(|&i| st.collapsed(i)).map(|i| st.files()[i].path().to_owned()).collect();
         let fold_all = if st.files().is_empty() { files.len() >= 5 } else { folded.len() == st.files().len() };
         // A file whose patch was cut short would show its later changes as unchanged lines.
-        let cut = |path: &str| self.auto_refresh.partial.iter().any(|p| p.strip_prefix(path).is_some_and(|rest| rest.starts_with(" · ")));
+        let cut = |path: &str| {
+            self.auto_refresh.partial.iter().any(|p| p.strip_prefix(path).is_some_and(|rest| rest.starts_with(" · ")))
+        };
         let fold = |file: &FileDiff| (fold_all || folded.contains(file.path())) && !changed_since.contains(file.path());
         st.set_patches(files, fold, |file| !cut(file.path()));
         crate::rail::refresh_diff_note(self);
@@ -382,15 +432,21 @@ impl Molly {
             let text = read_whole(&dir, &whole);
             Box::new(move |s: &mut Molly| {
                 // What shows by now may be another diff: only a text its patch fits is taken.
-                if let Some(i) = s.rail_diffs.file_index(&path) { s.rail_diffs.set_text(i, text.as_deref()); }
+                if let Some(i) = s.rail_diffs.file_index(&path) {
+                    s.rail_diffs.set_text(i, text.as_deref());
+                }
             })
         });
-        if !asked { self.rail_diffs.set_text(file, None); }
+        if !asked {
+            self.rail_diffs.set_text(file, None);
+        }
     }
 
     pub(crate) fn toggle_streamer_mode(&mut self) {
         self.settings.streamer_mode = !self.settings.streamer_mode;
-        if self.streamer.parts.is_empty() || self.rail_diffs.files().is_empty() { return; }
+        if self.streamer.parts.is_empty() || self.rail_diffs.files().is_empty() {
+            return;
+        }
         let mut files = self.rail_diffs.files().to_vec();
         crate::streamer::name_parts(&mut files, &self.streamer.parts, self.settings.streamer_mode);
         self.set_changes(files);
@@ -422,8 +478,19 @@ mod tests {
         run(&["init", "-q", "-b", "main"]);
         std::fs::write(dir.join("kept.txt"), "before\n").unwrap();
         run(&["add", "."]);
-        run(&["-c", "core.hooksPath=/dev/null", "-c", "user.email=molly@example.invalid", "-c", "user.name=Molly",
-            "-c", "commit.gpgsign=false", "commit", "-qm", "start"]);
+        run(&[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "user.email=molly@example.invalid",
+            "-c",
+            "user.name=Molly",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "start",
+        ]);
         std::fs::write(dir.join("kept.txt"), "after\n").unwrap();
         // A pipe that nobody writes to, where only a diff looks: Git waits on it for as long as it's left to.
         let order = dir.join(".git/order");
@@ -437,15 +504,19 @@ mod tests {
         let start = Instant::now();
         let deadline = start + Duration::from_secs(2);
         let (timed_out, reached) = std::thread::scope(|scope| {
-            let reached = scope.spawn(|| loop {
-                match reader() {
-                    // Held open until the time is up, or Git would read to the end and go on.
-                    Ok(_held) => {
-                        std::thread::sleep((deadline + Duration::from_secs(1)).saturating_duration_since(Instant::now()));
-                        return true;
+            let reached = scope.spawn(|| {
+                loop {
+                    match reader() {
+                        // Held open until the time is up, or Git would read to the end and go on.
+                        Ok(_held) => {
+                            std::thread::sleep(
+                                (deadline + Duration::from_secs(1)).saturating_duration_since(Instant::now()),
+                            );
+                            return true;
+                        }
+                        Err(_) if Instant::now() >= deadline => return false,
+                        Err(_) => std::thread::sleep(Duration::from_millis(5)),
                     }
-                    Err(_) if Instant::now() >= deadline => return false,
-                    Err(_) => std::thread::sleep(Duration::from_millis(5)),
                 }
             });
             (super::read_changes(d, None, deadline), reached.join().unwrap())
@@ -454,7 +525,10 @@ mod tests {
         assert_eq!(reader().unwrap_err().raw_os_error(), Some(libc::ENXIO), "Git should be stopped, not left waiting");
         assert!(start.elapsed() < Duration::from_secs(5));
         assert_eq!(timed_out.as_ref().err().map(String::as_str), Some("Git took too long, so Molly stopped it."));
-        assert_eq!(super::git(d, &["ls-files", "--others", "-z"], Instant::now()).unwrap_err(), "Git took too long, so Molly stopped it.");
+        assert_eq!(
+            super::git(d, &["ls-files", "--others", "-z"], Instant::now()).unwrap_err(),
+            "Git took too long, so Molly stopped it."
+        );
 
         let mut s = crate::tests::hermetic();
         s.projects.push(crate::state::Project { id: 1, name: "fixture".into(), path: d.to_owned() });
@@ -473,17 +547,40 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("molly-changes-around-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(dir.join("inner")).unwrap();
         let d = dir.to_str().unwrap();
-        let lines = |change: &str| (1..=50).map(|n| if n == 25 { format!("{change}\n") } else { format!("line {n}\n") }).collect::<String>();
+        let lines = |change: &str| {
+            (1..=50).map(|n| if n == 25 { format!("{change}\n") } else { format!("line {n}\n") }).collect::<String>()
+        };
         assert!(git(d, &["init", "-q", "-b", "main"]).is_some());
         std::fs::write(dir.join("inner/a.txt"), lines("old")).unwrap();
         assert!(git(d, &["add", "."]).is_some());
-        assert!(git(d, &["-c", "core.hooksPath=/dev/null", "-c", "user.email=molly@example.invalid", "-c", "user.name=Molly",
-            "-c", "commit.gpgsign=false", "commit", "-qm", "start"]).is_some());
+        assert!(
+            git(
+                d,
+                &[
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "-c",
+                    "user.email=molly@example.invalid",
+                    "-c",
+                    "user.name=Molly",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-qm",
+                    "start"
+                ]
+            )
+            .is_some()
+        );
         std::fs::write(dir.join("inner/a.txt"), lines("new")).unwrap();
 
         // A project that is a folder inside the repository: paths are still from its root.
         let mut s = crate::tests::hermetic();
-        s.projects.push(crate::state::Project { id: 1, name: "fixture".into(), path: dir.join("inner").to_string_lossy().into_owned() });
+        s.projects.push(crate::state::Project {
+            id: 1,
+            name: "fixture".into(),
+            path: dir.join("inner").to_string_lossy().into_owned(),
+        });
         s.select_project(Some(1));
         s.auto_refresh.root = s.workspace_root();
         s.refresh_rail_diff();
@@ -507,7 +604,9 @@ mod tests {
         s.projects.push(crate::state::Project { id: 1, name: "fixture".into(), path: d.to_owned() });
         s.select_project(Some(1));
         s.rail_tab = crate::state::RailTab::Changes;
-        if s.rail.is_open() { s.rail.toggle(); }
+        if s.rail.is_open() {
+            s.rail.toggle();
+        }
         s.sync_auto_refresh(0.0);
         assert!(s.rail_diffs.files().is_empty() && s.rail_branch == "main");
 
@@ -519,7 +618,8 @@ mod tests {
         assert!(s.changes_reading(), "at once, not when the timer is next due");
         let mut rt = rune::Runtime::new(s, crate::shell::view, (1440.0, 900.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
-        let says = |rt: &rune::Runtime<Molly>, words: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(words));
+        let says =
+            |rt: &rune::Runtime<Molly>, words: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(words));
         assert!(says(&rt, "Reading changes") && !says(&rt, "No uncommitted changes"));
         rt.update(|s, _| s.finish_jobs());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -592,10 +692,28 @@ mod tests {
         let run = |args: &[&str]| assert!(git(d, args).is_some(), "git {args:?}");
         run(&["init", "-q", "-b", "main"]);
         let body = |change: &str| format!("one\n\nthree\nfour\n{change}\nsix\n\neight\nnine\n");
-        for name in ["a/é ü/kept.txt", "a/moved.txt"] { std::fs::write(dir.join(name), body("old")).unwrap(); }
+        for name in ["a/é ü/kept.txt", "a/moved.txt"] {
+            std::fs::write(dir.join(name), body("old")).unwrap();
+        }
         run(&["init", "-q", "inner"]);
-        let commit = |at: &str| run(&["-C", at, "-c", "core.hooksPath=/dev/null", "-c", "user.email=molly@example.invalid", "-c", "user.name=Molly",
-            "-c", "commit.gpgsign=false", "commit", "-qm", "start", "--allow-empty"]);
+        let commit = |at: &str| {
+            run(&[
+                "-C",
+                at,
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "user.email=molly@example.invalid",
+                "-c",
+                "user.name=Molly",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "start",
+                "--allow-empty",
+            ])
+        };
         commit("inner");
         run(&["add", "."]);
         commit(".");
@@ -604,21 +722,47 @@ mod tests {
         run(&["mv", "a/moved.txt", "b.txt"]);
         let shown = || {
             let (_, files, total, partial) = read_changes(d).unwrap();
-            let files: Vec<_> = files.iter().map(|f| (f.path().to_owned(), f.old_path.clone(), f.status,
-                f.hunks.iter().map(|h| h.lines.iter().map(|l| l.text.to_string()).collect()).collect::<Vec<Vec<String>>>())).collect();
+            let files: Vec<_> = files
+                .iter()
+                .map(|f| {
+                    (
+                        f.path().to_owned(),
+                        f.old_path.clone(),
+                        f.status,
+                        f.hunks
+                            .iter()
+                            .map(|h| h.lines.iter().map(|l| l.text.to_string()).collect())
+                            .collect::<Vec<Vec<String>>>(),
+                    )
+                })
+                .collect();
             (files, total, partial)
         };
         let plain = shown();
         assert_eq!(plain.0.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["a/é ü/kept.txt", "b.txt", "inner"]);
         let mut changed = Vec::new();
-        for (key, value) in [("diff.noprefix", "true"), ("diff.mnemonicPrefix", "true"), ("diff.srcPrefix", "old/"), ("diff.dstPrefix", "new/"),
-            ("diff.suppressBlankEmpty", "true"), ("diff.submodule", "log"), ("diff.submodule", "diff"), ("diff.context", "0"),
-            ("diff.interHunkContext", "9"), ("diff.renames", "false"), ("core.quotePath", "false"),
-            ("color.ui", "always"), ("diff.colorMoved", "zebra"), ("diff.wordRegex", "."), ("diff.relative", "true"),
-            ("status.showUntrackedFiles", "no")]
-        {
+        for (key, value) in [
+            ("diff.noprefix", "true"),
+            ("diff.mnemonicPrefix", "true"),
+            ("diff.srcPrefix", "old/"),
+            ("diff.dstPrefix", "new/"),
+            ("diff.suppressBlankEmpty", "true"),
+            ("diff.submodule", "log"),
+            ("diff.submodule", "diff"),
+            ("diff.context", "0"),
+            ("diff.interHunkContext", "9"),
+            ("diff.renames", "false"),
+            ("core.quotePath", "false"),
+            ("color.ui", "always"),
+            ("diff.colorMoved", "zebra"),
+            ("diff.wordRegex", "."),
+            ("diff.relative", "true"),
+            ("status.showUntrackedFiles", "no"),
+        ] {
             run(&["config", key, value]);
-            if shown() != plain { changed.push(format!("{key} {value}")); }
+            if shown() != plain {
+                changed.push(format!("{key} {value}"));
+            }
             run(&["config", "--unset", key]);
         }
         assert_eq!(changed, [""; 0]);
@@ -672,7 +816,9 @@ mod tests {
         // link is where it leads, even to a folder or to nothing.
         let large = dir.join("large");
         std::fs::write(&large, "ten chars\n".repeat(UNTRACKED_BYTES as usize / 10 + 9)).unwrap();
-        assert!(matches!(read_added(&large), AddedFile::Text(head, true) if head.starts_with("ten chars\n") && head.ends_with("chars\n")));
+        assert!(
+            matches!(read_added(&large), AddedFile::Text(head, true) if head.starts_with("ten chars\n") && head.ends_with("chars\n"))
+        );
         std::fs::write(&large, vec![0; UNTRACKED_BYTES as usize + 9]).unwrap();
         assert!(matches!(read_added(&large), AddedFile::Binary));
         std::fs::remove_file(large).unwrap();
@@ -711,11 +857,25 @@ mod tests {
         let file = dir.join("restored.txt");
         std::fs::write(&file, "original\n").unwrap();
         run(&["add", "restored.txt"]);
-        run(&["-c", "user.email=molly@example.invalid", "-c", "user.name=Molly", "-c", "commit.gpgsign=false", "commit", "-qm", "start"]);
+        run(&[
+            "-c",
+            "user.email=molly@example.invalid",
+            "-c",
+            "user.name=Molly",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "start",
+        ]);
         let index = dir.join(".git/index");
         let before = std::fs::read(&index).unwrap();
-        std::fs::File::options().write(true).open(&file).unwrap()
-            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000)).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+            .unwrap();
         let (_, files, _, _) = read_changes(d).unwrap();
         let after = std::fs::read(index).unwrap();
         std::fs::remove_dir_all(dir).unwrap();

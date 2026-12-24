@@ -9,7 +9,9 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::pull_requests::{Checks, NOT_STARTED, PrError, RawCheck, Review, check_state, classify, gh_binary, latest, parse_time, run_gh};
+use crate::pull_requests::{
+    Checks, NOT_STARTED, PrError, RawCheck, Review, check_state, classify, gh_binary, latest, parse_time, run_gh,
+};
 use crate::state::{Molly, Route};
 use crate::thread::{ContextKind, ContextRef, FileDiff};
 
@@ -261,7 +263,14 @@ pub fn no_lines(file: &PrFile, diff: Option<&PrDiff>) -> Option<(&'static str, &
     } else if file.additions + file.deletions > 0 {
         ("Not shown", "GitHub left this file’s lines out of the diff.")
     } else if diff.from.is_some() {
-        ("", if file.change == "copied" { "Copied without changes to its contents." } else { "Renamed without changes to its contents." })
+        (
+            "",
+            if file.change == "copied" {
+                "Copied without changes to its contents."
+            } else {
+                "Renamed without changes to its contents."
+            },
+        )
     } else if diff.mode {
         ("Permissions", "Only this file’s permissions changed.")
     } else if matches!(file.change.as_str(), "added" | "deleted") {
@@ -447,8 +456,18 @@ pub fn parse(json: &str) -> Result<PrDetail, serde_json::Error> {
         .reviews
         .into_iter()
         .filter(|rv| !rv.body.trim().is_empty() || !matches!(rv.state.as_str(), "COMMENTED" | "PENDING"))
-        .map(|rv| PrEvent { verdict: verdict(&rv.state), when: parse_time(&rv.submitted_at), body: rv.body, author: who(rv.author) })
-        .chain(r.comments.into_iter().map(|c| PrEvent { verdict: None, when: parse_time(&c.created_at), body: c.body, author: who(c.author) }))
+        .map(|rv| PrEvent {
+            verdict: verdict(&rv.state),
+            when: parse_time(&rv.submitted_at),
+            body: rv.body,
+            author: who(rv.author),
+        })
+        .chain(r.comments.into_iter().map(|c| PrEvent {
+            verdict: None,
+            when: parse_time(&c.created_at),
+            body: c.body,
+            author: who(c.author),
+        }))
         .collect();
     events.sort_by_key(|e| e.when.unwrap_or(0));
 
@@ -494,7 +513,12 @@ pub fn parse(json: &str) -> Result<PrDetail, serde_json::Error> {
         files: r
             .files
             .into_iter()
-            .map(|f| PrFile { path: f.path, additions: f.additions, deletions: f.deletions, change: f.change_type.to_ascii_lowercase() })
+            .map(|f| PrFile {
+                path: f.path,
+                additions: f.additions,
+                deletions: f.deletions,
+                change: f.change_type.to_ascii_lowercase(),
+            })
             .collect(),
         commits: r
             .commits
@@ -502,7 +526,12 @@ pub fn parse(json: &str) -> Result<PrDetail, serde_json::Error> {
             .map(|c| PrCommit {
                 oid: c.oid.chars().take(7).collect(),
                 headline: c.message_headline,
-                author: c.authors.into_iter().next().map(|a| a.name.filter(|n| !n.is_empty()).unwrap_or(a.login)).unwrap_or_default(),
+                author: c
+                    .authors
+                    .into_iter()
+                    .next()
+                    .map(|a| a.name.filter(|n| !n.is_empty()).unwrap_or(a.login))
+                    .unwrap_or_default(),
                 when: parse_time(&c.committed_date),
             })
             .collect(),
@@ -527,18 +556,29 @@ fn parse_threads(json: &str) -> Option<Vec<PrThread>> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let nodes = v["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"].as_array()?;
     let words = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_owned();
-    Some(nodes.iter().map(|t| PrThread {
-        path: words(&t["path"]),
-        line: t["line"].as_u64().or_else(|| t["originalLine"].as_u64()),
-        resolved: t["isResolved"].as_bool().unwrap_or(false),
-        code: t["comments"]["nodes"][0]["diffHunk"].as_str().map(lines_about).unwrap_or_default(),
-        comments: t["comments"]["nodes"].as_array().into_iter().flatten().map(|c| PrEvent {
-            author: c["author"]["login"].as_str().unwrap_or("ghost").to_owned(),
-            when: c["createdAt"].as_str().and_then(parse_time),
-            body: words(&c["body"]),
-            verdict: None,
-        }).collect(),
-    }).filter(|t| !t.comments.is_empty()).collect())
+    Some(
+        nodes
+            .iter()
+            .map(|t| PrThread {
+                path: words(&t["path"]),
+                line: t["line"].as_u64().or_else(|| t["originalLine"].as_u64()),
+                resolved: t["isResolved"].as_bool().unwrap_or(false),
+                code: t["comments"]["nodes"][0]["diffHunk"].as_str().map(lines_about).unwrap_or_default(),
+                comments: t["comments"]["nodes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|c| PrEvent {
+                        author: c["author"]["login"].as_str().unwrap_or("ghost").to_owned(),
+                        when: c["createdAt"].as_str().and_then(parse_time),
+                        body: words(&c["body"]),
+                        verdict: None,
+                    })
+                    .collect(),
+            })
+            .filter(|t| !t.comments.is_empty())
+            .collect(),
+    )
 }
 
 /// The comments on the code, whether the pull request is the reader's own, and who they are.
@@ -546,7 +586,12 @@ fn read_threads(gh: &Path, d: &PrDetail, dir: &str) -> Option<(Option<Vec<PrThre
     let repo = d.repo();
     let mut parts = repo.rsplitn(3, '/');
     let (name, owner) = (parts.next()?, parts.next()?);
-    let (host, name, owner, number) = (parts.next().unwrap_or("github.com"), format!("name={name}"), format!("owner={owner}"), format!("number={}", d.number));
+    let (host, name, owner, number) = (
+        parts.next().unwrap_or("github.com"),
+        format!("name={name}"),
+        format!("owner={owner}"),
+        format!("number={}", d.number),
+    );
     // `-F` sends the number as one.
     let args = ["api", "--hostname", host, "graphql", "-f", THREADS, "-f", &owner, "-f", &name, "-F", &number];
     match run_gh(gh, &args, dir) {
@@ -621,9 +666,15 @@ pub fn split_diff(diff: &str) -> Vec<PrDiff> {
         }
         let Some(file) = out.last_mut() else { continue };
         if !in_hunk {
-            let path = line.strip_prefix("+++ ").and_then(|p| patch_path(p, "b/"))
+            let path = line
+                .strip_prefix("+++ ")
+                .and_then(|p| patch_path(p, "b/"))
                 .or_else(|| line.strip_prefix("--- ").and_then(|p| patch_path(p, "a/")))
-                .or_else(|| line.strip_prefix("rename to ").or_else(|| line.strip_prefix("copy to ")).and_then(|p| patch_path(p, "")));
+                .or_else(|| {
+                    line.strip_prefix("rename to ")
+                        .or_else(|| line.strip_prefix("copy to "))
+                        .and_then(|p| patch_path(p, ""))
+                });
             if let Some(path) = path {
                 file.lines.path = path;
             }
@@ -722,7 +773,8 @@ impl PrAction {
     /// The gh arguments for this pull request; `body` is the review or comment text.
     pub fn args(self, d: &PrDetail, body: &str) -> Vec<String> {
         let (url, head) = (d.url.as_str(), d.head_oid.as_str());
-        let (id, on, host) = (format!("id={}", d.id), format!("head={head}"), url.split('/').nth(2).unwrap_or("github.com"));
+        let (id, on, host) =
+            (format!("id={}", d.id), format!("head={head}"), url.split('/').nth(2).unwrap_or("github.com"));
         let method;
         let a: Vec<&str> = match self {
             PrAction::Merge(m) => vec!["pr", "merge", url, m.flag(), "--match-head-commit", head],
@@ -877,7 +929,8 @@ fn perform(gh: &Path, dir: &str, action: PrAction, url: &str, args: &[String]) -
     if !action.merges() {
         return ran.map(|()| action.done());
     }
-    let now = run_gh(gh, &["pr", "view", url, "--json", "state,autoMergeRequest"], dir).ok()
+    let now = run_gh(gh, &["pr", "view", url, "--json", "state,autoMergeRequest"], dir)
+        .ok()
         .filter(|(code, _, _)| *code == Some(0))
         .and_then(|(_, out, _)| serde_json::from_str::<serde_json::Value>(&out).ok());
     let auto = now.as_ref().is_some_and(|v| v["autoMergeRequest"].is_object());
@@ -907,7 +960,8 @@ fn fetch_past(dir: &str, number: u64, past: Option<(String, Vec<PrDiff>)>) -> Re
         return Err(PrError::Failed(why.to_owned()));
     }
     let n = number.to_string();
-    let (code, stdout, stderr) = run_gh(&gh, &["pr", "view", &n, "--json", FIELDS], dir).map_err(|e| PrError::Failed(e.to_string()))?;
+    let (code, stdout, stderr) =
+        run_gh(&gh, &["pr", "view", &n, "--json", FIELDS], dir).map_err(|e| PrError::Failed(e.to_string()))?;
     if code != Some(0) {
         return Err(classify(code, &stderr));
     }
@@ -978,7 +1032,12 @@ pub struct CiLog {
 
 /// The failed steps of a check's own job, or its whole log when none failed. A link without a job
 /// gets its run's failed steps.
-pub(crate) fn read_log(gh: &Path, run: u64, job: Option<u64>, dir: &str) -> std::io::Result<(Option<i32>, String, String)> {
+pub(crate) fn read_log(
+    gh: &Path,
+    run: u64,
+    job: Option<u64>,
+    dir: &str,
+) -> std::io::Result<(Option<i32>, String, String)> {
     let Some(job) = job.map(|j| j.to_string()) else {
         return run_gh(gh, &["run", "view", &run.to_string(), "--log-failed"], dir);
     };
@@ -1027,10 +1086,9 @@ impl Molly {
                 }
             })
         });
-        if !started
-            && let Some(log) = self.ci_log.as_mut() {
-                log.result = Some(Err(NOT_STARTED.into()));
-            }
+        if !started && let Some(log) = self.ci_log.as_mut() {
+            log.result = Some(Err(NOT_STARTED.into()));
+        }
     }
 
     /// Links the pull request on screen to the chat in view.
@@ -1067,8 +1125,11 @@ impl Molly {
         let row = self.pr_listing().and_then(|listing| listing.as_ref().ok()).and_then(|rows| {
             rows.iter().find(|pr| Some(pr.number) == number && crate::pull_requests::matches(pr, &self.pr_search.text))
         });
-        let first = || if self.prs_have_a_bar() { None } else { self.pr_rows_in_order().first().map(|(pr, _)| pr.number) };
-        row.map(|pr| pr.number).or_else(first).map_or_else(|| crate::pull_requests::filter_key(self.pr_filter), |number| format!("pr-row-{number}"))
+        let first =
+            || if self.prs_have_a_bar() { None } else { self.pr_rows_in_order().first().map(|(pr, _)| pr.number) };
+        row.map(|pr| pr.number)
+            .or_else(first)
+            .map_or_else(|| crate::pull_requests::filter_key(self.pr_filter), |number| format!("pr-row-{number}"))
     }
 
     /// Rereads the open pull request; the last answer stays on screen until it lands.
@@ -1116,7 +1177,9 @@ impl Molly {
         if self.route != Route::PullRequests || !self.molly_in_front() {
             return None;
         }
-        matches!(self.pr_shown(), Some(Ok(d)) if matches!(d.status, PrStatus::Open | PrStatus::Draft)).then(|| self.detail_key()).flatten()
+        matches!(self.pr_shown(), Some(Ok(d)) if matches!(d.status, PrStatus::Open | PrStatus::Draft))
+            .then(|| self.detail_key())
+            .flatten()
     }
 
     /// Keeps the open pull request current while you look at it (`clock::tick`): new checks,
@@ -1155,7 +1218,8 @@ impl Molly {
         if d.busy.is_some() {
             return;
         }
-        let was = matches!(d.cache.get(&key), Some(Ok(old)) if detail.as_ref().is_ok_and(|new| old.head_oid == new.head_oid)) || detail.is_err();
+        let was = matches!(d.cache.get(&key), Some(Ok(old)) if detail.as_ref().is_ok_and(|new| old.head_oid == new.head_oid))
+            || detail.is_err();
         // One that fails tries again later: what shows was true a moment ago.
         if let Ok(new) = detail {
             // A press that asked about other commits doesn't count for these.
@@ -1248,7 +1312,11 @@ impl Molly {
         }
         let body = self.pr_detail.replies.get(&key).map(|r| r.text.clone()).unwrap_or_default();
         if action.needs_body() && body.trim().is_empty() {
-            self.notify(if action == PrAction::Comment { "Write a comment first." } else { "Say what to change first." });
+            self.notify(if action == PrAction::Comment {
+                "Write a comment first."
+            } else {
+                "Say what to change first."
+            });
             return;
         }
         if action.confirms() && self.pr_detail.armed != Some(action) {
@@ -1320,7 +1388,11 @@ impl Molly {
         };
         d.ended = matches!(d.status, PrStatus::Merged | PrStatus::Closed).then(crate::pull_requests::now);
         // So do the chats it's linked to.
-        let state = match d.status { PrStatus::Merged => "MERGED", PrStatus::Closed => "CLOSED", PrStatus::Open | PrStatus::Draft => "OPEN" };
+        let state = match d.status {
+            PrStatus::Merged => "MERGED",
+            PrStatus::Closed => "CLOSED",
+            PrStatus::Open | PrStatus::Draft => "OPEN",
+        };
         for link in self.threads.iter_mut().flat_map(|t| &mut t.links).filter(|l| l.url == d.url) {
             link.state = state.into();
         }
@@ -1429,12 +1501,39 @@ pub fn trouble_scene(s: &mut Molly, fix: crate::pr_fix::PrFix) {
             d.mergeable = Mergeable::Blocked;
             d.review = Some(Review::ChangesRequested);
             d.reviewers[0].verdict = Some(Verdict::ChangesRequested);
-            (d.events[1].body, d.events[1].verdict) = ("Nearly there. Two things on the code.".into(), Some(Verdict::ChangesRequested));
-            let said = |author: &str, ago: i64, body: &str| PrEvent { author: author.into(), when: Some(now - ago), body: body.into(), verdict: None };
-            let on = |path: &str, line, resolved, code: &str, comments| PrThread { path: path.into(), line: Some(line), resolved, code: code.into(), comments };
+            (d.events[1].body, d.events[1].verdict) =
+                ("Nearly there. Two things on the code.".into(), Some(Verdict::ChangesRequested));
+            let said = |author: &str, ago: i64, body: &str| PrEvent {
+                author: author.into(),
+                when: Some(now - ago),
+                body: body.into(),
+                verdict: None,
+            };
+            let on = |path: &str, line, resolved, code: &str, comments| PrThread {
+                path: path.into(),
+                line: Some(line),
+                resolved,
+                code: code.into(),
+                comments,
+            };
             d.threads = Some(vec![
-                on("src/net/fetch.rs", 18, false, "+            Err(_) => sleep(delay),\n+        }\n+        delay *= 2;", vec![said("sam", 7300, "This can wait up to 1.4 s. Please stop after one second in total."), said("chloe", 5400, "Good point, I’ll cap it.")]),
-                on("src/net/tests.rs", 31, false, " #[test]\n+fn gives_up_on_a_client_error() {\n+    let server = answers(&[400]);", vec![said("sam", 7250, "Can you add a test for a `404`?")]),
+                on(
+                    "src/net/fetch.rs",
+                    18,
+                    false,
+                    "+            Err(_) => sleep(delay),\n+        }\n+        delay *= 2;",
+                    vec![
+                        said("sam", 7300, "This can wait up to 1.4 s. Please stop after one second in total."),
+                        said("chloe", 5400, "Good point, I’ll cap it."),
+                    ],
+                ),
+                on(
+                    "src/net/tests.rs",
+                    31,
+                    false,
+                    " #[test]\n+fn gives_up_on_a_client_error() {\n+    let server = answers(&[400]);",
+                    vec![said("sam", 7250, "Can you add a test for a `404`?")],
+                ),
                 on("src/net/fetch.rs", 11, true, "", vec![said("sam", 90_000, "Name this `BASE_DELAY`.")]),
             ]);
         }
@@ -1464,7 +1563,10 @@ pub fn journey_scene(s: &mut Molly, step: &str) {
             (d.checks[0].state, d.checks[0].outcome) = (Checks::Pending, "In progress".into());
             d.mergeable = Mergeable::Blocked;
         }
-        "merged" => (d.status, d.merged_by, d.ended) = (PrStatus::Merged, Some("chloe".into()), Some(crate::pull_requests::now())),
+        "merged" => {
+            (d.status, d.merged_by, d.ended) =
+                (PrStatus::Merged, Some("chloe".into()), Some(crate::pull_requests::now()))
+        }
         _ => {}
     }
 }
@@ -1498,13 +1600,18 @@ mod tests {
             ],
             "mergeable": "UNKNOWN", "mergeStateStatus": "UNKNOWN", "assignees": [], "milestone": null
         }"#;
-        for (state, expected) in [("CLEAN", Mergeable::Clean), ("UNSTABLE", Mergeable::Unstable), ("HAS_HOOKS", Mergeable::Clean)] {
+        for (state, expected) in
+            [("CLEAN", Mergeable::Clean), ("UNSTABLE", Mergeable::Unstable), ("HAS_HOOKS", Mergeable::Clean)]
+        {
             let data = json.replace("UNKNOWN", state).replace("APPROVED", "REVIEW_REQUIRED");
             let detail = parse(&data).unwrap();
             assert_eq!((detail.mergeable, detail.review), (expected, Some(Review::Required)));
         }
         let d = parse(json).unwrap();
-        assert_eq!((d.status, d.author.as_str(), d.merged_by.as_deref()), (PrStatus::Merged, "github-actions", Some("babakks")));
+        assert_eq!(
+            (d.status, d.author.as_str(), d.merged_by.as_deref()),
+            (PrStatus::Merged, "github-actions", Some("babakks"))
+        );
         assert_eq!(d.repo(), "cli/cli");
         assert_eq!(d.commits[0].oid, "b9fc8ef");
         assert_eq!(d.commits[0].author, "cli automation");
@@ -1520,11 +1627,17 @@ mod tests {
         let said: Vec<&str> = d.events.iter().map(|e| e.author.as_str()).collect();
         assert_eq!(said, ["bot", "andy", "babakks"], "reviews and comments in time order; empty comments left out");
         assert_eq!(d.checks[0].outcome, "Success");
-        assert_eq!((d.checks[1].name.as_str(), d.checks[1].state, d.checks[1].outcome.as_str()), ("ci/legacy", Checks::Pending, "Pending"));
+        assert_eq!(
+            (d.checks[1].name.as_str(), d.checks[1].state, d.checks[1].outcome.as_str()),
+            ("ci/legacy", Checks::Pending, "Pending")
+        );
         assert_eq!(d.checks_rollup(), Some(Checks::Pending));
         assert_eq!(d.labels, ["deps"]);
         let ctx = d.context();
-        assert_eq!((ctx.kind, ctx.title.as_str(), ctx.source.as_str()), (ContextKind::PullRequest, "#15306 Bump Go", "cli/cli"));
+        assert_eq!(
+            (ctx.kind, ctx.title.as_str(), ctx.source.as_str()),
+            (ContextKind::PullRequest, "#15306 Bump Go", "cli/cli")
+        );
         assert!(ctx.body.starts_with("Pull request #15306 in cli/cli: Bump Go (https://github.com/cli/cli/pull/15306)\nBranch: bump-go → trunk · Merged"));
     }
 
@@ -1532,10 +1645,32 @@ mod tests {
     fn actions_run_gh_with_the_right_words() {
         let url = "https://github.com/acme/rocket/pull/7";
         let d = parse(&format!(r#"{{"number": 7, "id": "PR_7", "url": "{url}", "headRefOid": "abc123"}}"#)).unwrap();
-        assert_eq!(PrAction::Merge(MergeMethod::Squash).args(&d, "private review draft"), ["pr", "merge", url, "--squash", "--match-head-commit", "abc123"]);
-        assert_eq!(PrAction::AutoMerge(MergeMethod::Rebase).args(&d, ""), ["api", "graphql", "--hostname", "github.com", "-f", AUTO_MERGE, "-f", "id=PR_7", "-f", "method=REBASE", "-f", "head=abc123"]);
+        assert_eq!(
+            PrAction::Merge(MergeMethod::Squash).args(&d, "private review draft"),
+            ["pr", "merge", url, "--squash", "--match-head-commit", "abc123"]
+        );
+        assert_eq!(
+            PrAction::AutoMerge(MergeMethod::Rebase).args(&d, ""),
+            [
+                "api",
+                "graphql",
+                "--hostname",
+                "github.com",
+                "-f",
+                AUTO_MERGE,
+                "-f",
+                "id=PR_7",
+                "-f",
+                "method=REBASE",
+                "-f",
+                "head=abc123"
+            ]
+        );
         assert_eq!(PrAction::ToDraft.args(&d, ""), ["pr", "ready", url, "--undo"]);
-        assert_eq!(PrAction::RequestChanges.args(&d, " cap the wait "), ["pr", "review", url, "--request-changes", "--body", "cap the wait"]);
+        assert_eq!(
+            PrAction::RequestChanges.args(&d, " cap the wait "),
+            ["pr", "review", url, "--request-changes", "--body", "cap the wait"]
+        );
         assert_eq!(PrAction::Comment.args(&d, "thanks"), ["pr", "comment", url, "--body", "thanks"]);
         assert_eq!(PrAction::Approve.args(&d, ""), ["pr", "review", url, "--approve"]);
     }
@@ -1546,8 +1681,17 @@ mod tests {
         scene(&mut s);
         let (key, url) = (s.detail_key().unwrap(), s.pr_shown().unwrap().as_ref().unwrap().url.clone());
         s.threads.push(crate::thread::Thread::new(1, "Retry".into(), None));
-        s.threads[0].links.push(crate::links::placeholder(crate::thread::LinkKind::PullRequest, "acme/rocket", 412, &url));
-        for (action, ended) in [(PrAction::Close, Some("Closed")), (PrAction::Reopen, None), (PrAction::Merge(MergeMethod::Squash), Some("Merged"))] {
+        s.threads[0].links.push(crate::links::placeholder(
+            crate::thread::LinkKind::PullRequest,
+            "acme/rocket",
+            412,
+            &url,
+        ));
+        for (action, ended) in [
+            (PrAction::Close, Some("Closed")),
+            (PrAction::Reopen, None),
+            (PrAction::Merge(MergeMethod::Squash), Some("Merged")),
+        ] {
             s.pr_now(&key, action);
             assert_eq!(s.threads[0].links[0].ended(), ended);
         }
@@ -1558,10 +1702,18 @@ mod tests {
         let mut s = crate::tests::hermetic();
         scene(&mut s);
         s.pr_action(PrAction::Merge(MergeMethod::Squash));
-        assert_eq!((s.pr_detail.armed, s.pr_detail.busy.as_ref()), (Some(PrAction::Merge(MergeMethod::Squash)), None), "the first press arms");
+        assert_eq!(
+            (s.pr_detail.armed, s.pr_detail.busy.as_ref()),
+            (Some(PrAction::Merge(MergeMethod::Squash)), None),
+            "the first press arms"
+        );
         s.pr_action(PrAction::Merge(MergeMethod::Squash));
         assert_eq!(s.pr_detail.armed, None);
-        assert_eq!(s.toast.as_ref().map(|t| t.message.as_str()), Some("GitHub action failed on #412. GitHub CLI isn't installed"), "the second runs (no gh in tests)");
+        assert_eq!(
+            s.toast.as_ref().map(|t| t.message.as_str()),
+            Some("GitHub action failed on #412. GitHub CLI isn't installed"),
+            "the second runs (no gh in tests)"
+        );
         s.pr_action(PrAction::RequestChanges);
         assert_eq!(s.toast.as_ref().map(|t| t.message.as_str()), Some("Say what to change first."));
     }
@@ -1580,7 +1732,9 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let gh = Self(dir);
-            gh.write("gh", r#"#!/bin/sh
+            gh.write(
+                "gh",
+                r#"#!/bin/sh
 d="$(dirname "$0")"
 printf '%s\n' "$*" >> "$d/calls.log"
 case "$1 $2" in
@@ -1592,7 +1746,8 @@ case "$1 $2" in
   *) if [ -f "$d/after.json" ]; then cp "$d/after.json" "$d/view.json"; fi
      if [ -f "$d/act.err" ]; then cat "$d/act.err" >&2; exit 1; fi ;;
 esac
-"#);
+"#,
+            );
             std::fs::set_permissions(gh.0.join("gh"), std::fs::Permissions::from_mode(0o755)).unwrap();
             gh.write("list.json", "[]");
             gh.write("view.json", &Self::view("OPEN", "CLEAN", "false"));
@@ -1602,8 +1757,10 @@ esac
 
         fn view(state: &str, merge: &str, auto: &str) -> String {
             let auto = if auto == "true" { r#"{"mergeMethod": "SQUASH"}"# } else { "null" };
-            format!(r#"{{"id": "PR_node", "number": 412, "title": "Retry fetch", "state": "{state}", "url": "https://github.com/acme/rocket/pull/412",
-                "headRefName": "retry-fetch", "headRefOid": "e4f5a6b7", "baseRefName": "main", "mergeable": "MERGEABLE", "mergeStateStatus": "{merge}", "autoMergeRequest": {auto}}}"#)
+            format!(
+                r#"{{"id": "PR_node", "number": 412, "title": "Retry fetch", "state": "{state}", "url": "https://github.com/acme/rocket/pull/412",
+                "headRefName": "retry-fetch", "headRefOid": "e4f5a6b7", "baseRefName": "main", "mergeable": "MERGEABLE", "mergeStateStatus": "{merge}", "autoMergeRequest": {auto}}}"#
+            )
         }
 
         fn write(&self, name: &str, text: &str) {
@@ -1616,13 +1773,22 @@ esac
 
         /// The calls so far that start with `prefix`.
         fn calls(&self, prefix: &str) -> Vec<String> {
-            std::fs::read_to_string(self.0.join("calls.log")).unwrap_or_default().lines().filter(|l| l.starts_with(prefix)).map(str::to_owned).collect()
+            std::fs::read_to_string(self.0.join("calls.log"))
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| l.starts_with(prefix))
+                .map(str::to_owned)
+                .collect()
         }
 
         /// Molly with a project here and #412 open on the page, read through this gh.
         fn molly(&self) -> Molly {
             let mut s = crate::tests::hermetic();
-            s.projects.push(crate::state::Project { id: 901, name: "rocket".into(), path: self.0.to_string_lossy().into_owned() });
+            s.projects.push(crate::state::Project {
+                id: 901,
+                name: "rocket".into(),
+                path: self.0.to_string_lossy().into_owned(),
+            });
             s.active_project = Some(901);
             s.open_pr(412);
             assert!(matches!(s.pr_shown(), Some(Ok(_))), "{:?}", s.pr_shown());
@@ -1653,7 +1819,10 @@ esac
         let mut s = gh.molly();
         gh.write("after.json", &FakeGh::view("MERGED", "UNKNOWN", "false"));
         let said = twice(&mut s, PrAction::Merge(MergeMethod::Squash));
-        assert_eq!(gh.calls("pr merge"), ["pr merge https://github.com/acme/rocket/pull/412 --squash --match-head-commit e4f5a6b7"]);
+        assert_eq!(
+            gh.calls("pr merge"),
+            ["pr merge https://github.com/acme/rocket/pull/412 --squash --match-head-commit e4f5a6b7"]
+        );
         assert_eq!(said, "#412 · Pull request merged");
         assert!(s.toast.is_none() && s.pr_did(PrAction::Merge(MergeMethod::Squash)), "the page says so");
         assert_eq!(s.pr_shown().unwrap().as_ref().unwrap().status, PrStatus::Merged);
@@ -1667,9 +1836,24 @@ esac
         let mut s = gh.molly();
         gh.write("after.json", &FakeGh::view("OPEN", "BLOCKED", "true"));
         let said = twice(&mut s, PrAction::AutoMerge(MergeMethod::Rebase));
-        assert!(gh.calls("pr merge").is_empty(), "`gh pr merge --auto` merges at once when no required check is missing");
+        assert!(
+            gh.calls("pr merge").is_empty(),
+            "`gh pr merge --auto` merges at once when no required check is missing"
+        );
         let asked = gh.calls("api graphql");
-        assert!(asked.len() == 1 && ["enablePullRequestAutoMerge", "id=PR_node", "method=REBASE", "head=e4f5a6b7", "--hostname github.com"].iter().all(|w| asked[0].contains(w)), "{asked:?}");
+        assert!(
+            asked.len() == 1
+                && [
+                    "enablePullRequestAutoMerge",
+                    "id=PR_node",
+                    "method=REBASE",
+                    "head=e4f5a6b7",
+                    "--hostname github.com"
+                ]
+                .iter()
+                .all(|w| asked[0].contains(w)),
+            "{asked:?}"
+        );
         assert!(said.contains("Auto-merge is on"), "{said}");
 
         // GitHub has nothing to wait for: Molly says so and shows where it stands, unmerged.
@@ -1699,7 +1883,10 @@ esac
         s.refresh_pr();
         gh.write("act.err", "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)");
         gh.write("after.json", &FakeGh::view("OPEN", "BLOCKED", "false"));
-        assert_eq!(twice(&mut s, PrAction::Merge(MergeMethod::Merge)), "GitHub action failed on #412. Head branch was modified. Review and try the merge again. (mergePullRequest)");
+        assert_eq!(
+            twice(&mut s, PrAction::Merge(MergeMethod::Merge)),
+            "GitHub action failed on #412. Head branch was modified. Review and try the merge again. (mergePullRequest)"
+        );
         assert_eq!(s.pr_shown().unwrap().as_ref().unwrap().mergeable, Mergeable::Blocked);
     }
 
@@ -1717,13 +1904,23 @@ esac
         assert_eq!(s.pr_shown().unwrap().as_ref().map(|d| d.status), Ok(PrStatus::Merged), "the last copy stays");
         let mut rt = rune::Runtime::new(s, crate::shell::view, (1100.0, 760.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
-        let banner = rt.elements().into_iter().filter_map(|e| e.text.clone()).find(|t| t.contains("previous version")).expect("it says the copy is old");
+        let banner = rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.text.clone())
+            .find(|t| t.contains("previous version"))
+            .expect("it says the copy is old");
         assert!(banner.contains("Can’t reach GitHub"), "{banner}");
         crate::tests::snap_window(&mut rt, "pr-stale");
         // Coming back to the page reads it again too.
         gh.remove("view.err");
         gh.write("view.json", &FakeGh::view("CLOSED", "UNKNOWN", "false"));
-        rt.update(|s, _| { s.route = Route::Chat; s.sync_pull_requests(); s.route = Route::PullRequests; s.sync_pull_requests(); });
+        rt.update(|s, _| {
+            s.route = Route::Chat;
+            s.sync_pull_requests();
+            s.route = Route::PullRequests;
+            s.sync_pull_requests();
+        });
         assert_eq!(rt.state.pr_shown().unwrap().as_ref().unwrap().status, PrStatus::Closed);
     }
 
@@ -1755,7 +1952,11 @@ esac
         gh.write("job.log", "all good");
         let mut s = gh.molly();
         s.show_check_log("https://github.com/acme/rocket/actions/runs/42/job/9?pr=412");
-        assert_eq!(s.ci_log.as_ref().unwrap().result, Some(Ok("all good".into())), "a passing check has no failed steps, so all of it shows");
+        assert_eq!(
+            s.ci_log.as_ref().unwrap().result,
+            Some(Ok("all good".into())),
+            "a passing check has no failed steps, so all of it shows"
+        );
         assert!(gh.calls("run view").iter().all(|c| c.contains("--job 9")), "{:?}", gh.calls("run view"));
     }
 
@@ -1763,8 +1964,17 @@ esac
     #[test]
     fn an_open_pull_request_keeps_itself_current_while_you_look_at_it() {
         let gh = FakeGh::new("live");
-        let checks = |state: &str, merge: &str| FakeGh::view("OPEN", merge, "false").replacen('{', &format!(r#"{{"statusCheckRollup": [
-            {{"name": "test", "status": "{state}", "conclusion": "{}"}}], "#, if state == "COMPLETED" { "SUCCESS" } else { "" }), 1);
+        let checks = |state: &str, merge: &str| {
+            FakeGh::view("OPEN", merge, "false").replacen(
+                '{',
+                &format!(
+                    r#"{{"statusCheckRollup": [
+            {{"name": "test", "status": "{state}", "conclusion": "{}"}}], "#,
+                    if state == "COMPLETED" { "SUCCESS" } else { "" }
+                ),
+                1,
+            )
+        };
         gh.write("view.json", &checks("IN_PROGRESS", "BLOCKED"));
         let mut s = gh.molly();
         let due = s.pr_detail.again_at;
@@ -1783,14 +1993,21 @@ esac
         s.pr_detail.armed = Some(PrAction::Close);
         s.finish_jobs();
         let shown = |s: &Molly| s.pr_shown().unwrap().as_ref().unwrap().clone();
-        assert_eq!((shown(&s).mergeable, s.pr_detail.armed, gh.calls("pr diff").len()), (Mergeable::Clean, Some(PrAction::Close), 1));
+        assert_eq!(
+            (shown(&s).mergeable, s.pr_detail.armed, gh.calls("pr diff").len()),
+            (Mergeable::Clean, Some(PrAction::Close), 1)
+        );
         assert!(s.pr_detail.again_at > crate::clock::now() + SOON, "nothing is moving now");
         gh.write("view.json", &checks("COMPLETED", "CLEAN").replace("e4f5a6b7", "11112222"));
         s.pr_detail.again_at = 0;
         s.defer_jobs();
         assert!(s.watch_pr(1));
         s.finish_jobs();
-        assert_eq!((s.pr_detail.armed, gh.calls("pr diff").len()), (None, 2), "a press about other commits doesn't count for these");
+        assert_eq!(
+            (s.pr_detail.armed, gh.calls("pr diff").len()),
+            (None, 2),
+            "a press about other commits doesn't count for these"
+        );
 
         // A read that fails says nothing, and one overtaken by an action is dropped.
         gh.write("view.err", "HTTP 502\n");
@@ -1818,7 +2035,11 @@ esac
     #[test]
     fn a_finished_fix_shows_on_the_page_or_is_told() {
         let gh = FakeGh::new("settling");
-        let failed = FakeGh::view("OPEN", "BLOCKED", "false").replacen('{', r#"{"statusCheckRollup": [{"name": "test", "status": "COMPLETED", "conclusion": "FAILURE"}], "#, 1);
+        let failed = FakeGh::view("OPEN", "BLOCKED", "false").replacen(
+            '{',
+            r#"{"statusCheckRollup": [{"name": "test", "status": "COMPLETED", "conclusion": "FAILURE"}], "#,
+            1,
+        );
         for (commit, told) in [("11112222", false), ("e4f5a6b7", true)] {
             gh.write("view.json", &failed);
             let mut s = gh.molly();
@@ -1853,15 +2074,28 @@ esac
         let mut s = gh.molly();
         let d = s.pr_shown().unwrap().as_ref().unwrap();
         let threads = d.threads.as_ref().unwrap();
-        assert_eq!((threads.len(), threads[0].place().as_str(), threads[0].comments[0].author.as_str()), (2, "src/a.rs:4", "ghost"));
-        assert_eq!((threads[0].code.as_str(), threads[1].code.as_str()), ("-two\n+2\n+3", ""), "the lines it's about, up to the one it's on");
+        assert_eq!(
+            (threads.len(), threads[0].place().as_str(), threads[0].comments[0].author.as_str()),
+            (2, "src/a.rs:4", "ghost")
+        );
+        assert_eq!(
+            (threads[0].code.as_str(), threads[1].code.as_str()),
+            ("-two\n+2\n+3", ""),
+            "the lines it's about, up to the one it's on"
+        );
         assert_eq!(d.open_threads().count(), 1);
         let asked = gh.calls("api --hostname github.com graphql");
         assert!(["owner=acme", "name=rocket", "number=412"].iter().all(|w| asked[0].contains(w)), "{asked:?}");
         s.fix_pr(crate::pr_fix::PrFix::Checks);
         let log = &s.composer_context[1];
-        assert_eq!((s.composer_context.len(), log.kind, log.title.as_str(), log.source.as_str(), log.body.as_str()), (2, ContextKind::Log, "CI / test", "2 lines", "Run tests\nassertion failed"));
-        assert!(s.composer_context[0].body.contains("- deploy: Failure https://deploys.example/1"), "one without a log is still named");
+        assert_eq!(
+            (s.composer_context.len(), log.kind, log.title.as_str(), log.source.as_str(), log.body.as_str()),
+            (2, ContextKind::Log, "CI / test", "2 lines", "Run tests\nassertion failed")
+        );
+        assert!(
+            s.composer_context[0].body.contains("- deploy: Failure https://deploys.example/1"),
+            "one without a log is still named"
+        );
         // Without an answer the page says so rather than showing none.
         gh.remove("threads.json");
         s.open_pr(412);
@@ -1902,9 +2136,14 @@ esac
         let mut rt = rune::Runtime::new(s, crate::shell::view, (1100.0, 1200.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
         let said: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text.clone()).collect();
-        assert!(said.iter().any(|t| t == "lint failed") && said.iter().any(|t| t == "Not required to merge"), "{said:?}");
+        assert!(
+            said.iter().any(|t| t == "lint failed") && said.iter().any(|t| t == "Not required to merge"),
+            "{said:?}"
+        );
         assert!(said.iter().any(|t| t == "Merge anyway") && !said.iter().any(|t| t == "Merge when ready"));
-        rt.update(|s, _| s.pr_detail.cache.values_mut().next().unwrap().as_mut().unwrap().checks[0].state = Checks::Skipped);
+        rt.update(|s, _| {
+            s.pr_detail.cache.values_mut().next().unwrap().as_mut().unwrap().checks[0].state = Checks::Skipped
+        });
         rt.frame(0.0);
         crate::tests::snap_window(&mut rt, "pr-unstable");
         // Auto-merge is already on: nothing offers to turn it on again.
@@ -1915,7 +2154,10 @@ esac
         });
         rt.frame(0.0);
         let said: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text.clone()).collect();
-        assert!(said.iter().any(|t| t == "GitHub merges it when it’s ready") && rt.find("pr-merge").is_none(), "{said:?}");
+        assert!(
+            said.iter().any(|t| t == "GitHub merges it when it’s ready") && rt.find("pr-merge").is_none(),
+            "{said:?}"
+        );
         crate::tests::snap_window(&mut rt, "pr-auto");
     }
 
@@ -1972,7 +2214,12 @@ esac
         let mut s = crate::tests::hermetic();
         s.show_check_log("https://github.com/o/r/actions/runs/42/job/9");
         assert_eq!(s.overlay, Some(crate::state::Overlay::CiLog));
-        assert!(s.ci_log.as_ref().is_some_and(|l| l.url.contains("42") && matches!(&l.result, Some(Err(e)) if e.contains("GitHub CLI"))), "no gh in tests");
+        assert!(
+            s.ci_log
+                .as_ref()
+                .is_some_and(|l| l.url.contains("42") && matches!(&l.result, Some(Err(e)) if e.contains("GitHub CLI"))),
+            "no gh in tests"
+        );
         s.show_check_log("https://example.com/no-run");
         assert!(s.toast.as_ref().is_some_and(|t| t.message.contains("no workflow run")));
     }
@@ -1997,7 +2244,10 @@ diff --git a/gone.txt b/gone.txt
 -gone
 "#;
         let files = split_diff(diff);
-        assert_eq!(files.iter().map(|f| f.lines.path.as_str()).collect::<Vec<_>>(), ["café.txt", "with b/space.txt", "gone.txt"]);
+        assert_eq!(
+            files.iter().map(|f| f.lines.path.as_str()).collect::<Vec<_>>(),
+            ["café.txt", "with b/space.txt", "gone.txt"]
+        );
         assert_eq!(files.iter().map(|f| f.lines.stats()).collect::<Vec<_>>(), [(1, 0), (1, 1), (0, 1)]);
     }
 
@@ -2036,16 +2286,20 @@ copy to two.txt
     fn renamed_binary_and_empty_files_keep_their_names_and_say_why_they_show_no_lines() {
         // git ends a spaced name with a tab here.
         let files = split_diff(&LINELESS.replace("+++ b/tea room.txt", "+++ b/tea room.txt\t"));
-        let names: Vec<(&str, Option<&str>)> = files.iter().map(|f| (f.lines.path.as_str(), f.from.as_deref())).collect();
-        assert_eq!(names, [
-            ("src/new b/name.rs", Some("src/old b/name.rs")),
-            ("tea room.txt", Some("café.txt")),
-            ("a b/logo.png", None),
-            ("é.sh", None),
-            ("src/.keep", None),
-            ("big.lock", None),
-            ("two.txt", Some("one.txt")),
-        ]);
+        let names: Vec<(&str, Option<&str>)> =
+            files.iter().map(|f| (f.lines.path.as_str(), f.from.as_deref())).collect();
+        assert_eq!(
+            names,
+            [
+                ("src/new b/name.rs", Some("src/old b/name.rs")),
+                ("tea room.txt", Some("café.txt")),
+                ("a b/logo.png", None),
+                ("é.sh", None),
+                ("src/.keep", None),
+                ("big.lock", None),
+                ("two.txt", Some("one.txt")),
+            ]
+        );
         let why = |at: usize, change: &str, additions: u64| {
             let file = PrFile { path: files[at].lines.path.clone(), additions, deletions: 0, change: change.into() };
             no_lines(&file, Some(&files[at])).map_or("", |(_, why)| why)
@@ -2063,7 +2317,8 @@ copy to two.txt
 
     #[test]
     fn a_missing_diff_says_whether_it_was_too_large_or_failed() {
-        let refused = "could not find pull request diff: HTTP 406: Sorry, the diff exceeded the maximum number of files (300).";
+        let refused =
+            "could not find pull request diff: HTTP 406: Sorry, the diff exceeded the maximum number of files (300).";
         assert_eq!(NoDiff::read(Some(1), refused), NoDiff::TooLarge);
         let NoDiff::Failed(why) = NoDiff::read(Some(1), "error connecting to api.github.com") else { panic!() };
         assert!(why.contains("Can’t reach GitHub"), "{why}");
@@ -2120,7 +2375,9 @@ copy to two.txt
     #[test]
     fn a_long_diff_draws_only_the_part_on_screen() {
         let body: String = (0..6000).map(|n| format!("+line {n}\n")).collect();
-        let diff = format!("diff --git a/src/net/fetch.rs b/src/net/fetch.rs\n--- a/src/net/fetch.rs\n+++ b/src/net/fetch.rs\n@@ -0,0 +1,6000 @@\n{body}");
+        let diff = format!(
+            "diff --git a/src/net/fetch.rs b/src/net/fetch.rs\n--- a/src/net/fetch.rs\n+++ b/src/net/fetch.rs\n@@ -0,0 +1,6000 @@\n{body}"
+        );
         let mut s = crate::tests::hermetic();
         scene(&mut s);
         s.pr_detail.files = true;
@@ -2130,7 +2387,13 @@ copy to two.txt
         for _ in 0..3 {
             rt.frame(0.0);
         }
-        let drawn: usize = rt.elements().into_iter().filter_map(|e| e.text.clone()).filter(|t| t.starts_with("line ")).map(|t| t.lines().count()).sum();
+        let drawn: usize = rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.text.clone())
+            .filter(|t| t.starts_with("line "))
+            .map(|t| t.lines().count())
+            .sum();
         assert!((38..2000).contains(&drawn), "{drawn} of 6000 lines are built");
         let height = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("pr-diff-0")).unwrap().rect[3];
         assert!(height > 6000.0 * 19.0, "the page still scrolls through all of it: {height}");

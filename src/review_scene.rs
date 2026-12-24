@@ -91,7 +91,11 @@ fn patched(path: &str, before: &str, after: &str) -> FileDiff {
     for hunk in &FileDiff::from_texts_with_context(path, before, after, 4).hunks {
         patch += &format!("{}\n", hunk.header());
         for line in &hunk.lines {
-            let sign = match line.kind { LineKind::Added => '+', LineKind::Removed => '-', LineKind::Context => ' ' };
+            let sign = match line.kind {
+                LineKind::Added => '+',
+                LineKind::Removed => '-',
+                LineKind::Context => ' ',
+            };
             patch += &format!("{sign}{}\n", line.text);
         }
     }
@@ -101,15 +105,34 @@ fn patched(path: &str, before: &str, after: &str) -> FileDiff {
 /// A big change: 60 files, one of them a lock file with 4,000 lines.
 pub fn large(s: &mut Molly) {
     scene(s);
-    let lines = |n: usize, word: &str| (0..n).map(|i| format!("export const {word}{i} = read({i});\n")).collect::<String>();
+    let lines =
+        |n: usize, word: &str| (0..n).map(|i| format!("export const {word}{i} = read({i});\n")).collect::<String>();
     let areas = ["src/cart", "src/checkout", "src/orders", "src/shared/money", "tests/checkout", "docs"];
-    let names = ["index.ts", "view.tsx", "store.ts", "totals.ts", "format.ts", "discounts.ts", "types.ts", "rules.ts", "copy.ts", "README.md"];
-    let mut files: Vec<FileDiff> = areas.iter().enumerate().flat_map(|(a, area)| names.iter().enumerate().map(move |(n, name)| (a, n, format!("{area}/{name}"))))
-        .take(59).map(|(a, n, path)| {
+    let names = [
+        "index.ts",
+        "view.tsx",
+        "store.ts",
+        "totals.ts",
+        "format.ts",
+        "discounts.ts",
+        "types.ts",
+        "rules.ts",
+        "copy.ts",
+        "README.md",
+    ];
+    let mut files: Vec<FileDiff> = areas
+        .iter()
+        .enumerate()
+        .flat_map(|(a, area)| names.iter().enumerate().map(move |(n, name)| (a, n, format!("{area}/{name}"))))
+        .take(59)
+        .map(|(a, n, path)| {
             let (before, size) = (lines(40, "part"), 1 + (a * 7 + n * 5) % 23);
-            let after = before.lines().enumerate().fold(String::new(), |out, (i, line)| if i < size { format!("{out}{line} // {a}\n") } else { format!("{out}{line}\n") });
+            let after = before.lines().enumerate().fold(String::new(), |out, (i, line)| {
+                if i < size { format!("{out}{line} // {a}\n") } else { format!("{out}{line}\n") }
+            });
             patched(&path, &before, &after)
-        }).collect();
+        })
+        .collect();
     files.push(patched("package-lock.json", "{\n}\n", &format!("{{\n{}}}\n", lines(4_000, "pkg"))));
     files.sort_by(|a, b| a.path().cmp(b.path()));
     let (dir, n) = (s.workspace_root().unwrap_or_default(), files.len());
@@ -127,7 +150,9 @@ pub fn file(s: &mut Molly) {
 /// Every unchanged line of the cart opened, read from the file as a press would.
 pub(crate) fn around(s: &mut Molly) {
     scene(s);
-    for gap in 0..=s.rail_diffs.files()[1].hunks.len() { s.rail_diffs.expand(1, gap, rune_kit::diff::Expand::All); }
+    for gap in 0..=s.rail_diffs.files()[1].hunks.len() {
+        s.rail_diffs.expand(1, gap, rune_kit::diff::Expand::All);
+    }
     s.rail_diffs.set_text(1, Some(CART_AFTER));
 }
 
@@ -138,7 +163,9 @@ pub(crate) fn find(s: &mut Molly) {
     s.toggle_changes_find(tx);
     s.diff_find.edit = rune::TextEdit::new("code");
     s.find_in_changes();
-    for _ in 0..2 { s.step_changes_find(true, tx); }
+    for _ in 0..2 {
+        s.step_changes_find(true, tx);
+    }
 }
 
 fn shop() -> Vec<FileDiff> {
@@ -146,11 +173,19 @@ fn shop() -> Vec<FileDiff> {
         let added = status == FileStatus::Added;
         let mut f = if added { FileDiff::from_texts(path, "", body) } else { FileDiff::from_texts(path, body, "") };
         f.status = status;
-        if added { f.old_path = None } else { f.new_path = None }
+        if added {
+            f.old_path = None
+        } else {
+            f.new_path = None
+        }
         f
     };
     vec![
-        FileDiff::from_texts("README.md", "# Corner shop\n\nA small shop.\n\nRun `npm start`.\n", "# Corner shop\n\nA small shop with discount codes.\n\nRun `npm start`.\n"),
+        FileDiff::from_texts(
+            "README.md",
+            "# Corner shop\n\nA small shop.\n\nRun `npm start`.\n",
+            "# Corner shop\n\nA small shop with discount codes.\n\nRun `npm start`.\n",
+        ),
         patched("src/cart.ts", CART_BEFORE, CART_AFTER),
         whole("src/discounts.ts", DISCOUNTS, FileStatus::Added),
         whole("src/old-sale.ts", "export const SALE = false;\n", FileStatus::Deleted),

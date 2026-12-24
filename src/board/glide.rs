@@ -35,28 +35,39 @@ impl Glide {
     /// where it was seen last.
     pub fn moved(&mut self, was: &[Card], board: &Board) {
         let was: BTreeMap<CardId, &Card> = was.iter().map(|c| (c.id, c)).collect();
-        self.from = board.cards.iter().filter(|c| c.kind.takes_room()).filter_map(|c| {
-            let (old, off) = (was.get(&c.id)?, self.off(c.id));
-            Some((c.id, [old.x + off[0] - c.x, old.y + off[1] - c.y])).filter(|(_, by)| *by != [0.0; 2])
-        }).collect();
+        self.from = board
+            .cards
+            .iter()
+            .filter(|c| c.kind.takes_room())
+            .filter_map(|c| {
+                let (old, off) = (was.get(&c.id)?, self.off(c.id));
+                Some((c.id, [old.x + off[0] - c.x, old.y + off[1] - c.y])).filter(|(_, by)| *by != [0.0; 2])
+            })
+            .collect();
         (self.left, self.since) = (1.0, None);
     }
 
     /// Someone has `ids` in hand: they're where the pointer is.
-    pub fn leave(&mut self, ids: &BTreeSet<CardId>) { self.from.retain(|id, _| !ids.contains(id)); }
+    pub fn leave(&mut self, ids: &BTreeSet<CardId>) {
+        self.from.retain(|id, _| !ids.contains(id));
+    }
 
     /// What's new on `board` since `was` waits for its turn, in the order it was made.
     pub fn added(&mut self, was: &[Card], board: &Board) {
         let mut there: BTreeSet<CardId> = was.iter().map(|c| c.id).collect();
-        let (mut arrows, things): (Vec<&Card>, Vec<&Card>) = board.cards.iter().filter(|c| !there.contains(&c.id)).partition(|c| matches!(c.kind, Kind::Arrow { .. }));
+        let (mut arrows, things): (Vec<&Card>, Vec<&Card>) =
+            board.cards.iter().filter(|c| !there.contains(&c.id)).partition(|c| matches!(c.kind, Kind::Arrow { .. }));
         let mut order: Vec<CardId> = Vec::new();
         for thing in things.iter().map(|c| Some(c.id)).chain([None]) {
             there.extend(thing);
             order.extend(thing);
             arrows.retain(|c| {
                 let Kind::Arrow { from, to, .. } = c.kind else { return true };
-                let ready = thing.is_none() || [from, to].into_iter().filter_map(super::model::End::card).all(|end| there.contains(&end));
-                if ready { order.push(c.id); }
+                let ready = thing.is_none()
+                    || [from, to].into_iter().filter_map(super::model::End::card).all(|end| there.contains(&end));
+                if ready {
+                    order.push(c.id);
+                }
                 !ready
             });
         }
@@ -66,12 +77,18 @@ impl Glide {
     }
 
     /// How far from its place something is.
-    pub fn off(&self, id: CardId) -> [f32; 2] { self.from.get(&id).map_or([0.0; 2], |by| by.map(|by| by * self.left)) }
+    pub fn off(&self, id: CardId) -> [f32; 2] {
+        self.from.get(&id).map_or([0.0; 2], |by| by.map(|by| by * self.left))
+    }
 
-    pub fn moves(&self) -> bool { !self.from.is_empty() }
+    pub fn moves(&self) -> bool {
+        !self.from.is_empty()
+    }
 
     /// Whether something is still to come.
-    pub fn hides(&self, id: CardId) -> bool { self.waiting.contains(&id) }
+    pub fn hides(&self, id: CardId) -> bool {
+        self.waiting.contains(&id)
+    }
 }
 
 /// Called from `view::tick`. True when something moved or came.
@@ -80,7 +97,9 @@ pub(super) fn tick(s: &mut Molly, key: BoardKey, tx: &mut Tx) -> bool {
     let Some(ui) = s.boards.get_mut(&key) else { return false };
     let far = ui.arrive.far(now);
     let glide = &mut ui.glide;
-    if glide.from.is_empty() && glide.waiting.is_empty() { return false; }
+    if glide.from.is_empty() && glide.waiting.is_empty() {
+        return false;
+    }
     if still {
         *glide = Glide::default();
         return true;
@@ -89,7 +108,9 @@ pub(super) fn tick(s: &mut Molly, key: BoardKey, tx: &mut Tx) -> bool {
     if glide.moves() {
         let t = ((now - *glide.since.get_or_insert(now)) / TAKES).clamp(0.0, 1.0) as f32;
         glide.left = (1.0 - t).powi(3);
-        if t >= 1.0 { glide.from.clear(); }
+        if t >= 1.0 {
+            glide.from.clear();
+        }
         changed = true;
     }
     // They come where the page is going, not where it still is.
@@ -102,7 +123,9 @@ pub(super) fn tick(s: &mut Molly, key: BoardKey, tx: &mut Tx) -> bool {
         }
         glide.next = (!glide.waiting.is_empty()).then_some(next);
     }
-    if glide.moves() || !glide.waiting.is_empty() { tx.wake_after_key(WAKE, Duration::ZERO); }
+    if glide.moves() || !glide.waiting.is_empty() {
+        tx.wake_after_key(WAKE, Duration::ZERO);
+    }
     changed
 }
 

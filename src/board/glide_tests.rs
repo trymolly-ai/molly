@@ -1,15 +1,21 @@
 use rune::Runtime;
 
-use super::*;
 use super::super::input::tests::{settle, with};
 use super::super::model::{Author, End, Form, Heads};
+use super::*;
 
 fn board() -> Runtime<Molly> {
-    with(vec![(Kind::note("Order"), [0.0, 0.0, 240.0, 44.0]), (Kind::note("Bake"), [0.0, 200.0, 240.0, 44.0]), (Kind::Arrow { from: End::Card(1), to: End::Card(2), text: String::new(), heads: Heads::End }, [0.0; 4])])
+    with(vec![
+        (Kind::note("Order"), [0.0, 0.0, 240.0, 44.0]),
+        (Kind::note("Bake"), [0.0, 200.0, 240.0, 44.0]),
+        (Kind::Arrow { from: End::Card(1), to: End::Card(2), text: String::new(), heads: Heads::End }, [0.0; 4]),
+    ])
 }
 
 fn agent(rt: &mut Runtime<Molly>, change: impl Fn(&mut Board)) {
-    rt.update(|s, _| { s.edit_board(Some(1), Author::Agent, "Agent's changes", |b| change(b)); });
+    rt.update(|s, _| {
+        s.edit_board(Some(1), Author::Agent, "Agent's changes", |b| change(b));
+    });
     settle(rt);
 }
 
@@ -18,7 +24,12 @@ fn drawn(rt: &Runtime<Molly>, id: CardId) -> Option<[f32; 4]> {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&*key) && !e.exiting).map(|e| e.rect)
 }
 
-fn wait(rt: &mut Runtime<Molly>, seconds: f32) { for _ in 0..(seconds / 0.02).round() as usize { rt.frame(0.02); settle(rt); } }
+fn wait(rt: &mut Runtime<Molly>, seconds: f32) {
+    for _ in 0..(seconds / 0.02).round() as usize {
+        rt.frame(0.02);
+        settle(rt);
+    }
+}
 
 #[test]
 fn an_arrow_stays_joined_to_what_glides() {
@@ -54,11 +65,18 @@ fn what_an_agent_adds_comes_one_after_another_an_arrow_after_its_ends() {
         let shape = |text: &str| Kind::Shape { form: Form::Box, text: text.into() };
         let a = b.add(shape("Pack"), [300.0, 0.0, 160.0, 96.0], Author::Agent).unwrap();
         let c = b.add(shape("Send"), [300.0, 200.0, 160.0, 96.0], Author::Agent).unwrap();
-        for (from, to) in [(a, c), (2, a)] { b.add(Kind::Arrow { from: End::Card(from), to: End::Card(to), text: String::new(), heads: Heads::End }, [0.0; 4], Author::Agent); }
+        for (from, to) in [(a, c), (2, a)] {
+            b.add(
+                Kind::Arrow { from: End::Card(from), to: End::Card(to), text: String::new(), heads: Heads::End },
+                [0.0; 4],
+                Author::Agent,
+            );
+        }
     });
     let mut came: Vec<CardId> = Vec::new();
     for _ in 0..60 {
-        let new: Vec<CardId> = [4, 5, 6, 7].into_iter().filter(|&id| !came.contains(&id) && drawn(&rt, id).is_some()).collect();
+        let new: Vec<CardId> =
+            [4, 5, 6, 7].into_iter().filter(|&id| !came.contains(&id) && drawn(&rt, id).is_some()).collect();
         assert!(new.len() <= 1, "one at a time: {new:?}");
         came.extend(new);
         wait(&mut rt, 0.02);
@@ -68,7 +86,11 @@ fn what_an_agent_adds_comes_one_after_another_an_arrow_after_its_ends() {
     let mut rt = board();
     rt.set_system_reduced_motion(true);
     settle(&mut rt);
-    agent(&mut rt, |b| for n in 0..3 { b.add(Kind::note("New"), [300.0, n as f32 * 80.0, 240.0, 44.0], Author::Agent); });
+    agent(&mut rt, |b| {
+        for n in 0..3 {
+            b.add(Kind::note("New"), [300.0, n as f32 * 80.0, 240.0, 44.0], Author::Agent);
+        }
+    });
     settle(&mut rt);
     assert!([4, 5, 6].iter().all(|&id| drawn(&rt, id).is_some()));
 }
@@ -76,7 +98,15 @@ fn what_an_agent_adds_comes_one_after_another_an_arrow_after_its_ends() {
 #[test]
 fn many_things_take_no_longer_than_a_few() {
     let mut rt = board();
-    agent(&mut rt, |b| for n in 0..90 { b.add(Kind::note("New"), [300.0 + (n % 9) as f32 * 260.0, (n / 9) as f32 * 80.0, 240.0, 44.0], Author::Agent); });
+    agent(&mut rt, |b| {
+        for n in 0..90 {
+            b.add(
+                Kind::note("New"),
+                [300.0 + (n % 9) as f32 * 260.0, (n / 9) as f32 * 80.0, 240.0, 44.0],
+                Author::Agent,
+            );
+        }
+    });
     wait(&mut rt, 0.9);
     assert!(rt.state.boards[&Some(1)].glide.waiting.is_empty());
 }

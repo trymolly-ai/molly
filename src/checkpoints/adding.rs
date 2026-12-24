@@ -32,13 +32,16 @@ impl Allow {
     pub(super) fn add(&self, dir: &Path, args: &[&str], index: &Path, input: Option<&[u8]>) -> Result<(), String> {
         let objects = Objects::new(dir)?;
         let mut cmd = git_in(dir, args, Some(index));
-        cmd.env("GIT_OBJECT_DIRECTORY", &objects.own).env("GIT_ALTERNATE_OBJECT_DIRECTORIES", as_listed(&objects.real)?);
+        cmd.env("GIT_OBJECT_DIRECTORY", &objects.own)
+            .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", as_listed(&objects.real)?);
         let deadline = Instant::now() + self.limit;
         let out = over_again(index, || crate::git_process::run_until(&mut cmd, input, Some(&self.cancel), deadline));
         // The files it finished count, so trying again goes on from there.
         let kept = objects.keep();
         let (ok, _, err) = said(&out?);
-        if !ok { return Err(err); }
+        if !ok {
+            return Err(err);
+        }
         kept.map_err(|e| format!("Couldn’t save the files: {e}"))
     }
 }
@@ -58,7 +61,8 @@ impl Objects {
         let real = git_with(dir, &["rev-parse", "--git-path", "objects"], None, None)?;
         let real = std::path::absolute(dir.join(crate::agent::git_path_line(&real))).map_err(|e| e.to_string())?;
         for entry in std::fs::read_dir(&real).into_iter().flatten().flatten() {
-            let old = || entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > LEFT));
+            let old =
+                || entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > LEFT));
             if entry.file_name().to_string_lossy().starts_with(OWN) && old() {
                 let _ = std::fs::remove_dir_all(entry.path());
             }
@@ -73,17 +77,24 @@ impl Objects {
         for folder in std::fs::read_dir(&self.own)? {
             let folder = folder?;
             let name = folder.file_name();
-            if !folder.file_type()?.is_dir() || name == "info" { continue; }
+            if !folder.file_type()?.is_dir() || name == "info" {
+                continue;
+            }
             let to = self.real.join(&name);
             // Git gave the folder the rights this repository asks for.
-            if name != "pack" && !to.exists() && std::fs::rename(folder.path(), &to).is_ok() { continue; }
+            if name != "pack" && !to.exists() && std::fs::rename(folder.path(), &to).is_ok() {
+                continue;
+            }
             std::fs::create_dir_all(&to)?;
-            let mut files: Vec<PathBuf> = std::fs::read_dir(folder.path())?.map(|f| f.map(|f| f.path())).collect::<Result<_, _>>()?;
+            let mut files: Vec<PathBuf> =
+                std::fs::read_dir(folder.path())?.map(|f| f.map(|f| f.path())).collect::<Result<_, _>>()?;
             files.retain(|f| f.file_name().is_some_and(|n| !n.to_string_lossy().starts_with("tmp_")));
             files.sort_by_key(|f| f.extension().is_some_and(|e| e == "idx"));
             for file in files {
                 let there = to.join(file.file_name().unwrap());
-                if !there.exists() { std::fs::rename(&file, &there)?; }
+                if !there.exists() {
+                    std::fs::rename(&file, &there)?;
+                }
             }
         }
         Ok(())
@@ -141,13 +152,15 @@ impl TempIndex {
     }
 
     fn remember(&self, dir: &str) {
-        let known = || Some(Known {
-            ignored: ignored(dir, &self.path).ok()?,
-            at: self.path.metadata().and_then(|m| m.modified()).ok()?,
-            index: std::fs::read(&self.path).ok()?,
-            dir: dir.to_owned(),
-            real: self.real,
-        });
+        let known = || {
+            Some(Known {
+                ignored: ignored(dir, &self.path).ok()?,
+                at: self.path.metadata().and_then(|m| m.modified()).ok()?,
+                index: std::fs::read(&self.path).ok()?,
+                dir: dir.to_owned(),
+                real: self.real,
+            })
+        };
         let Some(new) = known() else { return };
         let mut all = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
         all.retain(|k| k.dir != dir);
@@ -164,10 +177,14 @@ pub(super) fn index_of(dir: &str, allow: &Allow) -> Result<TempIndex, String> {
     let add = |idx: &TempIndex| allow.add(Path::new(dir), &args, &idx.path, None);
     if let Some(before) = idx.recall(dir) {
         if add(&idx).is_ok() && ignored(dir, &idx.path).is_ok_and(|now| now == before) {
-            if began.elapsed() > SLOW { idx.remember(dir); }
+            if began.elapsed() > SLOW {
+                idx.remember(dir);
+            }
             return Ok(idx);
         }
-        if allow.cancel.cancelled() { return Err("Git was stopped.".to_owned()); }
+        if allow.cancel.cancelled() {
+            return Err("Git was stopped.".to_owned());
+        }
         KNOWN.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| k.dir != dir);
         return index_of(dir, allow);
     }
@@ -177,7 +194,9 @@ pub(super) fn index_of(dir: &str, allow: &Allow) -> Result<TempIndex, String> {
         }
         add(&idx)?;
     }
-    if began.elapsed() > SLOW { idx.remember(dir); }
+    if began.elapsed() > SLOW {
+        idx.remember(dir);
+    }
     Ok(idx)
 }
 
@@ -187,8 +206,14 @@ mod tests {
     use super::*;
 
     fn left(r: &Repo) -> usize {
-        let count = |dir: &str| std::fs::read_dir(r.0.join(dir)).into_iter().flatten().flatten()
-            .filter(|f| f.file_name().to_string_lossy().starts_with("tmp_")).count();
+        let count = |dir: &str| {
+            std::fs::read_dir(r.0.join(dir))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|f| f.file_name().to_string_lossy().starts_with("tmp_"))
+                .count()
+        };
         count(".git/objects") + count(".git/objects/pack")
     }
 
@@ -228,7 +253,10 @@ mod tests {
     #[test]
     fn what_one_checkpoint_knew_never_changes_what_the_next_one_saves() {
         let r = Repo::new("known");
-        let fresh = || { KNOWN.lock().unwrap().retain(|k| k.dir != r.d()); write_tree(r.d(), &[], &Allow::default()).unwrap() };
+        let fresh = || {
+            KNOWN.lock().unwrap().retain(|k| k.dir != r.d());
+            write_tree(r.d(), &[], &Allow::default()).unwrap()
+        };
         r.write("made/one.txt", "1\n");
         r.write("two.txt", "2\n");
         let steps: [&dyn Fn(); 7] = [
@@ -237,8 +265,12 @@ mod tests {
             &|| std::fs::remove_file(r.0.join("two.txt")).unwrap(),
             // An agent that ignores what it installed.
             &|| r.write(".gitignore", "made/\n"),
-            &|| { r.run(&["add", "-f", "made/one.txt"]); },
-            &|| { r.run(&["rm", "-q", "--cached", "made/one.txt"]); },
+            &|| {
+                r.run(&["add", "-f", "made/one.txt"]);
+            },
+            &|| {
+                r.run(&["rm", "-q", "--cached", "made/one.txt"]);
+            },
             &|| r.write(".gitignore", ""),
         ];
         for (n, step) in steps.iter().enumerate() {

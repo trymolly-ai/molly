@@ -32,7 +32,9 @@ impl Resume {
 impl Molly {
     /// Each poll: writes down where the page is, once it has moved.
     pub fn note_place(&mut self, tx: &mut Tx) {
-        if !self.resume.moved.take() { return; }
+        if !self.resume.moved.take() {
+            return;
+        }
         let Some(t) = self.current_thread() else { return };
         let id = t.id;
         if self.timeline_scrolled_up != Some(id) {
@@ -44,13 +46,23 @@ impl Molly {
         let rows = history.rows(&t.items, trail::tail(t, streams));
         // A long chat only lays out what's near the page, so its first row there is the one to hold.
         let keys: Vec<_> = if rows.is_long() {
-            self.rows_seen.as_ref().filter(|(chat, _)| *chat == id).and_then(|(_, seen)| rows.starts.get(seen.start))
-                .map(|&at| trail::item_key(t, at, streams)).into_iter().collect()
-        } else { (0..history.said.len()).map(|n| message_key(self, t, n)).collect() };
+            self.rows_seen
+                .as_ref()
+                .filter(|(chat, _)| *chat == id)
+                .and_then(|(_, seen)| rows.starts.get(seen.start))
+                .map(|&at| trail::item_key(t, at, streams))
+                .into_iter()
+                .collect()
+        } else {
+            (0..history.said.len()).map(|n| message_key(self, t, n)).collect()
+        };
         let tops = Rc::new(RefCell::new(Vec::new()));
         for key in keys {
             let tops = tops.clone();
-            tx.read_layout(key.clone(), move |_: &mut Molly, rect, tx| { tx.live_only(); tops.borrow_mut().extend(rect.map(|r| (key, r[1]))); });
+            tx.read_layout(key.clone(), move |_: &mut Molly, rect, tx| {
+                tx.live_only();
+                tops.borrow_mut().extend(rect.map(|r| (key, r[1])));
+            });
         }
         tx.read_layout(timeline_key(id), move |s: &mut Molly, page, tx| {
             tx.live_only();
@@ -71,16 +83,26 @@ pub(super) fn arrive(s: &mut Molly, id: usize, tx: &mut Tx) {
     let opened = s.resume.answered.take() == Some(id);
     let left = s.resume.left.get(&id).cloned();
     // A search says itself what to show.
-    if s.message_match().is_some() { return; }
+    if s.message_match().is_some() {
+        return;
+    }
     let Some(t) = s.threads.iter().find(|t| t.id == id) else { return };
     // Back from a page over the chat, such as Settings, nothing opened it.
     let answered = opened || t.unread;
-    let to = if !answered { left }
-        // What the agent needs is at the end of the chat.
-        else if t.status != ThreadStatus::Idle { None }
-        // A short answer shows whole there too: the page can't go past the chat's end.
-        else { t.history().said.len().checked_sub(1).map(|n| (message_key(s, t, n), LAND)) };
-    if let Some((key, at)) = to { tx.scroll_key_to(key, at); }
+    let to = if !answered {
+        left
+    }
+    // What the agent needs is at the end of the chat.
+    else if t.status != ThreadStatus::Idle {
+        None
+    }
+    // A short answer shows whole there too: the page can't go past the chat's end.
+    else {
+        t.history().said.len().checked_sub(1).map(|n| (message_key(s, t, n), LAND))
+    };
+    if let Some((key, at)) = to {
+        tx.scroll_key_to(key, at);
+    }
 }
 
 #[cfg(test)]
@@ -91,12 +113,19 @@ mod tests {
 
     fn chat(id: usize, turns: usize) -> Thread {
         let mut t = Thread::new(id, format!("Chat {id}"), None);
-        for n in 0..turns { turn(&mut t, n, 4); }
+        for n in 0..turns {
+            turn(&mut t, n, 4);
+        }
         t
     }
 
     fn turn(t: &mut Thread, n: usize, lines: usize) {
-        t.push(Item::User { text: format!("Question {n}"), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.push(Item::User {
+            text: format!("Question {n}"),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         t.push(Item::Assistant { text: "A line of the answer.\n\n".repeat(lines) });
     }
 
@@ -127,9 +156,14 @@ mod tests {
     /// The questions on the page, and where.
     fn page(rt: &Runtime<Molly>) -> Vec<(String, i32)> {
         let page = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(timeline_key(1).as_str())).unwrap().rect;
-        let mut on: Vec<_> = rt.elements().into_iter()
-            .filter_map(|e| Some((e.text.filter(|t| t.starts_with("Question "))?.to_string(), (e.rect[1] - page[1]).round() as i32)))
-            .filter(|(_, y)| (0..page[3] as i32).contains(y)).collect();
+        let mut on: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| {
+                Some((e.text.filter(|t| t.starts_with("Question "))?.to_string(), (e.rect[1] - page[1]).round() as i32))
+            })
+            .filter(|(_, y)| (0..page[3] as i32).contains(y))
+            .collect();
         on.sort_by_key(|(_, y)| *y);
         on.dedup();
         on
@@ -174,7 +208,10 @@ mod tests {
         for turns in [12, 80] {
             let mut rt = molly(turns);
             open(&mut rt, 2);
-            rt.update(|s, _| { turn(&mut s.threads[0], 900, 60); s.threads[0].unread = true; });
+            rt.update(|s, _| {
+                turn(&mut s.threads[0], 900, 60);
+                s.threads[0].unread = true;
+            });
             open(&mut rt, 1);
             let on = page(&rt);
             assert_eq!(on.first().map(|(q, _)| q.as_str()), Some("Question 900"), "of {turns}: {on:?}");
@@ -189,7 +226,11 @@ mod tests {
             let mut rt = molly(turns);
             for (lines, status) in [(1, ThreadStatus::Idle), (60, ThreadStatus::Working)] {
                 open(&mut rt, 2);
-                rt.update(move |s, _| { turn(&mut s.threads[0], 900, lines); s.threads[0].unread = true; s.threads[0].status = status; });
+                rt.update(move |s, _| {
+                    turn(&mut s.threads[0], 900, lines);
+                    s.threads[0].unread = true;
+                    s.threads[0].status = status;
+                });
                 open(&mut rt, 1);
                 assert_eq!(rt.state.timeline_scrolled_up, None, "of {turns}, {lines} lines");
             }

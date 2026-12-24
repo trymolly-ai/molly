@@ -2,16 +2,17 @@
 // A release build on Windows is a windowed app: no console window opens beside it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod accounts;
+mod activity;
 mod agent;
 mod agent_watch;
-mod asks;
 mod alerts;
+mod ask_words;
+mod asks;
 mod attachment_image;
 mod avatar;
 mod backdrop;
 mod board;
-mod accounts;
-mod activity;
 mod bring_in;
 mod browser;
 mod browser_agent;
@@ -22,44 +23,46 @@ mod browser_notes_scene;
 mod browser_notes_view;
 mod browser_pick;
 mod browser_view;
+mod chat_numbers;
+mod chat_org;
 mod checkpoints;
 mod checkpoints_view;
+mod clock;
+mod commit_words;
+mod context_card;
 mod copy_back;
 mod crash;
 mod delegation;
 mod design;
+#[cfg(test)]
+mod design_tests;
 mod desktop;
 mod dev_servers;
+mod diff_find;
+mod draft_markdown;
 mod drafts;
+#[cfg(test)]
+mod drafts_tests;
 mod effort_glyph;
 mod effort_shapes;
 mod effort_sheet;
-mod reasoning;
-mod reconnect;
-mod reply_links;
-mod review_scene;
-mod reviewed;
-mod diff_find;
-mod find_bar;
-mod ask_words;
 mod file_kinds;
 mod files;
 mod files_note;
 #[cfg(test)]
-mod drafts_tests;
-#[cfg(test)]
 mod files_tests;
-#[cfg(test)]
-mod design_tests;
 mod files_view;
+mod find_bar;
 mod fuzzy;
-mod commit_words;
 mod git_actions;
 mod git_process;
 mod github_clone;
+mod github_sign_in;
+mod glass;
+mod grip;
+mod half_written;
 mod handoff;
 mod host;
-mod half_written;
 mod hosts;
 mod icon_morph;
 mod icons;
@@ -68,81 +71,78 @@ mod jobs;
 mod just_now;
 mod keymap;
 mod keys;
-mod navigation;
-mod onboarding;
 mod licences;
 mod limits;
 mod links;
 mod local_link;
-mod media;
 mod mcp;
-mod overlays;
-mod patch_preview;
-mod pages;
-mod pictures;
-mod glass;
-mod grip;
-mod draft_markdown;
 mod md_prep;
+mod media;
 mod motion;
 #[cfg(test)]
 mod motion_tests;
+mod navigation;
+mod onboarding;
+mod overlays;
+mod pages;
 mod panes;
+mod patch_preview;
+mod pictures;
 mod pr_create;
-mod put_on_github;
-mod github_sign_in;
 mod pr_detail;
 mod pr_fix;
-mod pull_requests;
-mod rail;
-mod rail_jobs;
-mod row_actions;
-mod chat_numbers;
-mod chat_org;
-mod clock;
-mod context_card;
-mod second_press;
-mod segmented;
+mod profile_picture;
 mod project_folders;
 mod project_icon;
-mod profile_picture;
+mod pull_requests;
+mod put_on_github;
+mod rail;
+mod rail_jobs;
+mod reasoning;
+mod reconnect;
+mod reply_links;
+mod review_scene;
+mod reviewed;
+mod row_actions;
+mod second_press;
+mod segmented;
+mod shell;
+mod shortcuts;
 mod shown;
+mod sidebar;
+#[cfg(unix)]
+mod signals;
 mod skills;
 #[cfg(test)]
 mod speed_tests;
-mod terminal;
-mod terminal_control;
-mod shell;
-mod shortcuts;
-#[cfg(unix)]
-mod signals;
-mod sidebar;
 mod state;
 mod store;
 mod streamer;
 mod streamer_said;
 mod tabs;
+mod terminal;
+mod terminal_control;
 #[cfg(test)]
 mod tests;
 mod theme;
 mod theme_reveal;
+mod thread;
 mod tips;
 mod titles;
-mod thread;
-mod vsx_themes;
 mod trail;
-mod trouble;
 mod transcript;
-mod updates;
+mod trouble;
 mod update_install;
+mod updates;
+mod vsx_themes;
 mod whole_file;
-mod worktrees;
+mod window_buttons;
+mod wordmark;
 mod workflow;
 #[cfg(all(test, unix))]
 mod workflow_tests;
 mod workspace_agent;
-mod window_buttons;
-mod wordmark;
+mod worktrees;
 
 use rune::{App, AppSpec, Tx, Waker};
 
@@ -167,17 +167,24 @@ fn setup(s: &mut state::Molly, waker: Waker) {
         let look = s.launch_look();
         agent::warm_login_path(move || {
             let found = look();
-            jobs::deliver(&tx, &waker, Box::new(move |s: &mut state::Molly| {
-                s.agents_at_launch(found);
-                s.resume_unsent();
-            }));
+            jobs::deliver(
+                &tx,
+                &waker,
+                Box::new(move |s: &mut state::Molly| {
+                    s.agents_at_launch(found);
+                    s.resume_unsent();
+                }),
+            );
         });
         s.prune_worktrees();
         // Another Molly that has these chats open may be cloning.
-        let clones = (!s.store.as_ref().is_some_and(store::Store::write_protected)).then(|| github_clone::effective_clone_dir(&s.settings.clone_dir));
+        let clones = (!s.store.as_ref().is_some_and(store::Store::write_protected))
+            .then(|| github_clone::effective_clone_dir(&s.settings.clone_dir));
         s.spawn_job(move || {
             design::store::sweep();
-            if let Some(clones) = clones { github_clone::sweep(&clones); }
+            if let Some(clones) = clones {
+                github_clone::sweep(&clones);
+            }
             Box::new(|s: &mut state::Molly| s.designs.store.forget_pictures())
         });
     } else {
@@ -209,7 +216,16 @@ fn scene_models(s: &mut state::Molly) {
         return;
     }
     for (id, name) in [("gpt-6.2-sol", "GPT-6.2 Sol"), ("gpt-6.2-mini", "GPT-6.2 Mini")] {
-        s.models.insert(s.models.len() - agent::PROVIDERS.len(), agent::models::ModelOption { id: id.into(), name: name.into(), provider: "codex", context_max: Some(872_000), ..Default::default() });
+        s.models.insert(
+            s.models.len() - agent::PROVIDERS.len(),
+            agent::models::ModelOption {
+                id: id.into(),
+                name: name.into(),
+                provider: "codex",
+                context_max: Some(872_000),
+                ..Default::default()
+            },
+        );
     }
 }
 
@@ -224,16 +240,22 @@ fn scene_new_chat(s: &mut state::Molly, light: bool) {
     }
     s.threads[0].status = thread::ThreadStatus::Waiting;
     s.threads[0].push(thread::Item::Approval {
-        request_id: "review".into(), tool: "Edit".into(), summary: "src/redirect.rs".into(),
-        detail: "Keep the query string when building the return URL.".into(), state: thread::ApprovalState::Pending,
+        request_id: "review".into(),
+        tool: "Edit".into(),
+        summary: "src/redirect.rs".into(),
+        detail: "Keep the query string when building the return URL.".into(),
+        state: thread::ApprovalState::Pending,
         options: vec![
             thread::ApprovalOption::new("allow", "", thread::OptionKind::AllowOnce),
             thread::ApprovalOption::new("deny", "", thread::OptionKind::RejectOnce),
         ],
-        diffs: Vec::new(), choice: None,
+        diffs: Vec::new(),
+        choice: None,
     });
     s.restore_drafts(vec![drafts::Draft {
-        thread: Some(2), text: "Use the system colours for new windows".into(), ..Default::default()
+        thread: Some(2),
+        text: "Use the system colours for new windows".into(),
+        ..Default::default()
     }]);
     s.dock_chats(&[2], panes::Edge::Right);
     s.start_new_chat();
@@ -251,7 +273,9 @@ fn scene_first_chat(s: &mut state::Molly, light: bool) {
 /// A downloaded theme for each mode (`--theme light|dark` says which shows).
 fn scene_themes(s: &mut state::Molly) {
     s.vsx_themes.installed = vsx_themes::scene_themes();
-    for theme in &s.vsx_themes.installed { s.settings.themes[usize::from(theme.dark)] = Some(theme.id.clone()); }
+    for theme in &s.vsx_themes.installed {
+        s.settings.themes[usize::from(theme.dark)] = Some(theme.id.clone());
+    }
     s.settings.color_mode = state::ColorMode::System;
 }
 
@@ -291,7 +315,9 @@ fn scene_large_project(s: &mut state::Molly) {
     }
     s.threads[0].push(thread::Item::User {
         text: format!("Review `{name}/src/index/normalize.rs` and compare the results for か and カ."),
-        attachments: Vec::new(), context: Vec::new(), checkpoint: None,
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
     });
     s.threads[0].push(thread::Item::Assistant {
         text: "The index keeps hiragana and katakana distinct. Should I include both in search results?".into(),
@@ -302,12 +328,19 @@ fn scene_large_project(s: &mut state::Molly) {
 
 /// A representative timeline for headless snapshots (`--scene timeline`); never default state.
 fn scene_timeline(s: &mut state::Molly) {
-    use thread::{ApprovalOption, Attachment, ApprovalState, ContextKind, ContextRef, FileDiff, Item, OptionKind, PlanEntry, PlanStatus, Thread, ToolState, ToolStep};
+    use thread::{
+        ApprovalOption, ApprovalState, Attachment, ContextKind, ContextRef, FileDiff, Item, OptionKind, PlanEntry,
+        PlanStatus, Thread, ToolState, ToolStep,
+    };
     let mut t = Thread::new(1, "Add a retry to the fetch helper".into(), None);
     t.provider = "claude".into();
     t.push(Item::User {
         text: "Add a retry with backoff to `fetch_json` and run the tests.".into(),
-        attachments: vec![Attachment { path: "/tmp/trace.png".into(), name: "trace.png".into(), image: Some("image/png".into()) }],
+        attachments: vec![Attachment {
+            path: "/tmp/trace.png".into(),
+            name: "trace.png".into(),
+            image: Some("image/png".into()),
+        }],
         context: vec![ContextRef {
             note: "Make it retry quietly".into(),
             ..ContextRef::new(
@@ -349,11 +382,29 @@ fn scene_timeline(s: &mut state::Molly) {
         diffs: Vec::new(),
         steps: vec![
             ToolStep { id: "d1".into(), name: "Grep".into(), summary: "fetch_json".into(), state: ToolState::Done },
-            ToolStep { id: "d2".into(), name: "Read".into(), summary: "src/net/client.rs".into(), state: ToolState::Done },
-            ToolStep { id: "d3".into(), name: "Read".into(), summary: "src/sync/pull.rs".into(), state: ToolState::Running },
+            ToolStep {
+                id: "d2".into(),
+                name: "Read".into(),
+                summary: "src/net/client.rs".into(),
+                state: ToolState::Done,
+            },
+            ToolStep {
+                id: "d3".into(),
+                name: "Read".into(),
+                summary: "src/sync/pull.rs".into(),
+                state: ToolState::Running,
+            },
         ],
     });
-    t.push(Item::Tool { id: "c".into(), name: "Bash".into(), summary: "cargo test -p net".into(), state: ToolState::Failed, output: "error[E0425]: cannot find value `delay`".into(), diffs: Vec::new(), steps: Vec::new() });
+    t.push(Item::Tool {
+        id: "c".into(),
+        name: "Bash".into(),
+        summary: "cargo test -p net".into(),
+        state: ToolState::Failed,
+        output: "error[E0425]: cannot find value `delay`".into(),
+        diffs: Vec::new(),
+        steps: Vec::new(),
+    });
     t.push(Item::Approval {
         request_id: "r1".into(),
         tool: "Bash".into(),
@@ -391,16 +442,29 @@ fn scene_activity(s: &mut state::Molly, show_output: bool) {
     chat.provider = "claude".into();
     chat.push(Item::User {
         text: "Check the links in the release notes.".into(),
-        attachments: Vec::new(), context: Vec::new(), checkpoint: None,
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
     });
     for (id, name, summary, state, output) in [
         ("notes", "Read", "docs/release.md", ToolState::Done, "See [Installation](setup.md)."),
-        ("links", "Bash", "cargo run --bin check-links", ToolState::Failed, "docs/release.md:1: setup.md does not exist"),
+        (
+            "links",
+            "Bash",
+            "cargo run --bin check-links",
+            ToolState::Failed,
+            "docs/release.md:1: setup.md does not exist",
+        ),
         ("search", "Grep", "setup.md", ToolState::Stopped, ""),
     ] {
         chat.push(Item::Tool {
-            id: id.into(), name: name.into(), summary: summary.into(), state, output: output.into(),
-            diffs: Vec::new(), steps: Vec::new(),
+            id: id.into(),
+            name: name.into(),
+            summary: summary.into(),
+            state,
+            output: output.into(),
+            diffs: Vec::new(),
+            steps: Vec::new(),
         });
     }
     chat.push(Item::Assistant { text: "The installation link points to a missing file, `setup.md`.".into() });
@@ -424,7 +488,9 @@ fn scene_review(s: &mut state::Molly) {
 /// Molly's own question, the first time an agent uses its tools in a chat.
 fn scene_permission_molly(s: &mut state::Molly, light: bool) {
     scene_timeline(s);
-    if light { s.settings.color_mode = state::ColorMode::Light; }
+    if light {
+        s.settings.color_mode = state::ColorMode::Light;
+    }
     s.threads[0].items.pop();
     browser_agent::ask_once(&mut s.threads, 1);
 }
@@ -433,12 +499,15 @@ fn scene_permission_molly(s: &mut state::Molly, light: bool) {
 fn scene_permission_many(s: &mut state::Molly, light: bool) {
     use thread::{ApprovalOption, OptionKind};
     scene_timeline(s);
-    if light { s.settings.color_mode = state::ColorMode::Light; }
+    if light {
+        s.settings.color_mode = state::ColorMode::Light;
+    }
     let Some(thread::Item::Approval { options, .. }) = s.threads[0].items.last_mut() else { return };
     let mut always = ApprovalOption::new("acceptForSession", "", OptionKind::AllowAlways);
     always.rule = Some("this exact command, in this chat".into());
     *options = vec![
-        ApprovalOption::new("accept", "", OptionKind::AllowOnce), always,
+        ApprovalOption::new("accept", "", OptionKind::AllowOnce),
+        always,
         ApprovalOption::new("decline", "", OptionKind::RejectOnce),
         ApprovalOption::new("cancel", "Stop the agent", OptionKind::RejectOnce),
     ];
@@ -460,7 +529,9 @@ fn scene_mentions(s: &mut state::Molly, query: &str) {
     s.rail_tree_root = s.workspace_root();
     s.draft_thread = s.active_thread;
     s.files_index = ["fetch", "client", "routes", "response", "request", "backoff", "retry", "auth", "config", "error"]
-        .into_iter().map(|name| format!("src/net/{name}.rs")).collect();
+        .into_iter()
+        .map(|name| format!("src/net/{name}.rs"))
+        .collect();
     s.composer = rune::TextEdit::new(query);
     s.composer.focused = true;
 }
@@ -471,10 +542,23 @@ fn scene_palette(s: &mut state::Molly, query: &str) {
     s.projects.push(state::Project { id: 2, name: "Website".into(), path: "/Projects/website".into() });
     s.threads[4].project = Some(2);
     s.active_project = Some(1);
-    s.new_board.add(board::model::Kind::note("Ask Ana about the login page"), [0.0, 0.0, 240.0, 44.0], board::model::Author::You);
+    s.new_board.add(
+        board::model::Kind::note("Ask Ana about the login page"),
+        [0.0, 0.0, 240.0, 44.0],
+        board::model::Author::You,
+    );
     s.rail_tree_root = s.workspace_root();
-    s.files_index = ["src/auth/login.rs", "src/auth/session.rs", "src/pages/login_form.rs", "src/settings/notifications.rs", "docs/login.md", "README.md"]
-        .map(String::from).into_iter().collect();
+    s.files_index = [
+        "src/auth/login.rs",
+        "src/auth/session.rs",
+        "src/pages/login_form.rs",
+        "src/settings/notifications.rs",
+        "docs/login.md",
+        "README.md",
+    ]
+    .map(String::from)
+    .into_iter()
+    .collect();
     s.open_palette();
     s.palette_query = rune::TextEdit::new(query);
     s.search_messages();
@@ -512,15 +596,34 @@ fn scene_damaged_workspace(s: &mut state::Molly) {
 
 /// A chat whose file was cut short in the middle of a reply.
 fn scene_damaged_chat(s: &mut state::Molly) {
-    scene_recovery(s, &[
-        ("workspace.json", r#"{"threads":[{"id":7,"title":"Review the import","provider":"claude"}],"active_thread":7}"#),
-        ("threads/7.json", r#"[{"kind":"user","text":"Review the import."},{"kind":"assistant","text":"The import preserves every project."},{"kind":"user","text":"And the archived chats?"},{"kind":"assistant","text":"They are"#),
-    ]);
+    scene_recovery(
+        s,
+        &[
+            (
+                "workspace.json",
+                r#"{"threads":[{"id":7,"title":"Review the import","provider":"claude"}],"active_thread":7}"#,
+            ),
+            (
+                "threads/7.json",
+                r#"[{"kind":"user","text":"Review the import."},{"kind":"assistant","text":"The import preserves every project."},{"kind":"user","text":"And the archived chats?"},{"kind":"assistant","text":"They are"#,
+            ),
+        ],
+    );
 }
 
 /// Another Molly has these chats open.
 fn scene_workspace_in_use(s: &mut state::Molly) {
-    scene_recovery(s, &[&[("workspace.json", r#"{"threads":[{"id":7,"title":"Review the import","provider":"claude"}],"active_thread":7}"#)], RECOVERED].concat());
+    scene_recovery(
+        s,
+        &[
+            &[(
+                "workspace.json",
+                r#"{"threads":[{"id":7,"title":"Review the import","provider":"claude"}],"active_thread":7}"#,
+            )],
+            RECOVERED,
+        ]
+        .concat(),
+    );
     s.store.as_mut().expect("the scene's store").scene_in_use();
 }
 
@@ -532,8 +635,14 @@ fn scene_quit_unsaved(s: &mut state::Molly) {
 
 /// A chat (or a new chat) over a background, prepared for the scene's theme before the frame.
 fn scene_backdrop(s: &mut state::Molly, source: backdrop::Source, light: bool, chat: bool) {
-    if chat { scene_timeline(s) } else { scene_new_chat(s, light) }
-    if light { s.settings.color_mode = state::ColorMode::Light; }
+    if chat {
+        scene_timeline(s)
+    } else {
+        scene_new_chat(s, light)
+    }
+    if light {
+        s.settings.color_mode = state::ColorMode::Light;
+    }
     s.settings.backdrop.source = source;
     // These scenes show a picture behind a chat too, whatever new chats start with.
     s.settings.backdrop.scope = backdrop::Scope::All;
@@ -543,14 +652,43 @@ fn scene_backdrop(s: &mut state::Molly, source: backdrop::Source, light: bool, c
 /// A chat Molly closed on while its agent asked to make a file (`--scene closed-while-asking`).
 fn scene_closed_while_asking(s: &mut state::Molly, light: bool) {
     use thread::{ApprovalState, FileDiff, Item, NoticeAction, Thread, ToolState};
-    if light { s.settings.color_mode = state::ColorMode::Light; }
-    let diffs = || vec![FileDiff { path: "shopping.md".into(), patch: "+# Shopping\n+- Flour\n+- Butter\n+- Cinnamon".into() }];
+    if light {
+        s.settings.color_mode = state::ColorMode::Light;
+    }
+    let diffs =
+        || vec![FileDiff { path: "shopping.md".into(), patch: "+# Shopping\n+- Flour\n+- Butter\n+- Cinnamon".into() }];
     let mut t = Thread::new(1, "Write a shopping list".into(), None);
     t.provider = "opencode".into();
-    t.push(Item::User { text: "Write a shopping list for the bakery".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
-    t.push(Item::Tool { id: "a".into(), name: "Edit".into(), summary: "shopping.md".into(), state: ToolState::Stopped, output: String::new(), diffs: diffs(), steps: Vec::new() });
-    t.push(Item::Approval { request_id: "r".into(), tool: "Edit".into(), summary: "shopping.md".into(), detail: String::new(), state: ApprovalState::Expired, options: Vec::new(), diffs: diffs(), choice: None });
-    t.push(Item::Notice { text: "Molly closed before you answered.".into(), error: false, action: Some(NoticeAction::SendAgain) });
+    t.push(Item::User {
+        text: "Write a shopping list for the bakery".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
+    t.push(Item::Tool {
+        id: "a".into(),
+        name: "Edit".into(),
+        summary: "shopping.md".into(),
+        state: ToolState::Stopped,
+        output: String::new(),
+        diffs: diffs(),
+        steps: Vec::new(),
+    });
+    t.push(Item::Approval {
+        request_id: "r".into(),
+        tool: "Edit".into(),
+        summary: "shopping.md".into(),
+        detail: String::new(),
+        state: ApprovalState::Expired,
+        options: Vec::new(),
+        diffs: diffs(),
+        choice: None,
+    });
+    t.push(Item::Notice {
+        text: "Molly closed before you answered.".into(),
+        error: false,
+        action: Some(NoticeAction::SendAgain),
+    });
     s.active_thread = Some(1);
     s.next_thread_id = 2;
     s.threads.push(t);
@@ -564,9 +702,26 @@ fn scene_agent_silent(s: &mut state::Molly, light: bool) {
     }
     let mut t = Thread::new(1, "Run the integration tests".into(), None);
     t.provider = "claude".into();
-    t.push(Item::User { text: "Run the integration tests and fix what fails.".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
-    t.push(Item::Tool { id: "a".into(), name: "Bash".into(), summary: "cargo test --test integration".into(), state: ToolState::Stopped, output: String::new(), diffs: Vec::new(), steps: Vec::new() });
-    t.push(Item::Notice { text: "Claude Code stopped responding.".into(), error: true, action: Some(NoticeAction::SendAgain) });
+    t.push(Item::User {
+        text: "Run the integration tests and fix what fails.".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
+    t.push(Item::Tool {
+        id: "a".into(),
+        name: "Bash".into(),
+        summary: "cargo test --test integration".into(),
+        state: ToolState::Stopped,
+        output: String::new(),
+        diffs: Vec::new(),
+        steps: Vec::new(),
+    });
+    t.push(Item::Notice {
+        text: "Claude Code stopped responding.".into(),
+        error: true,
+        action: Some(NoticeAction::SendAgain),
+    });
     s.threads.push(t);
     s.next_thread_id = 2;
     s.active_thread = Some(1);
@@ -576,18 +731,45 @@ fn scene_agent_silent(s: &mut state::Molly, light: bool) {
 /// trouble-…`). The middle one shows its details.
 fn scene_trouble(s: &mut state::Molly, light: bool, at: usize) {
     use thread::{Item, NoticeAction, Thread, ToolState};
-    if light { s.settings.color_mode = state::ColorMode::Light; }
+    if light {
+        s.settings.color_mode = state::ColorMode::Light;
+    }
     let chats = [
-        ("Plan the autumn menu", "Plan an autumn menu for the bakery", None, r#"API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#),
-        ("Tidy the recipe cards", "Tidy the recipe cards so they all read the same", Some("I’ve gone through the cakes and the breads. The oven temperatures are in both units now, and every list starts with the flour."), "Claude Code stopped unexpectedly. Error: read EIO at TTY.onStreamRead (exit 1)"),
-        ("Write the opening hours", "Write the opening hours for the holidays", Some("Here’s a first version, with the two short days marked."), "API Error: Connection error."),
+        (
+            "Plan the autumn menu",
+            "Plan an autumn menu for the bakery",
+            None,
+            r#"API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#,
+        ),
+        (
+            "Tidy the recipe cards",
+            "Tidy the recipe cards so they all read the same",
+            Some(
+                "I’ve gone through the cakes and the breads. The oven temperatures are in both units now, and every list starts with the flour.",
+            ),
+            "Claude Code stopped unexpectedly. Error: read EIO at TTY.onStreamRead (exit 1)",
+        ),
+        (
+            "Write the opening hours",
+            "Write the opening hours for the holidays",
+            Some("Here’s a first version, with the two short days marked."),
+            "API Error: Connection error.",
+        ),
     ];
     for (n, (title, asked, said, why)) in chats.into_iter().enumerate() {
         let mut t = Thread::new(n + 1, title.into(), None);
         t.provider = "claude".into();
         t.push(Item::User { text: asked.into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
         if let Some(said) = said {
-            t.push(Item::Tool { id: "a".into(), name: "Edit".into(), summary: "cards.md".into(), state: ToolState::Done, output: String::new(), diffs: Vec::new(), steps: Vec::new() });
+            t.push(Item::Tool {
+                id: "a".into(),
+                name: "Edit".into(),
+                summary: "cards.md".into(),
+                state: ToolState::Done,
+                output: String::new(),
+                diffs: Vec::new(),
+                steps: Vec::new(),
+            });
             t.push(Item::Assistant { text: said.into() });
         }
         t.push(Item::Notice { text: why.into(), error: true, action: Some(NoticeAction::SendAgain) });
@@ -604,7 +786,12 @@ fn scene_agent_sign_in(s: &mut state::Molly, light: bool) {
     if light {
         s.settings.color_mode = state::ColorMode::Light;
     }
-    let method = |id: &str, name: &str, description: &str| AuthMethod { id: id.into(), name: name.into(), description: description.into(), terminal: None };
+    let method = |id: &str, name: &str, description: &str| AuthMethod {
+        id: id.into(),
+        name: name.into(),
+        description: description.into(),
+        terminal: None,
+    };
     let mut t = Thread::new(1, "hello".into(), None);
     t.provider = "antigravity".into();
     t.push(Item::User { text: "hello".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
@@ -631,9 +818,18 @@ fn scene_agent_retrying(s: &mut state::Molly, light: bool) {
     }
     let mut t = Thread::new(1, "Run the integration tests".into(), None);
     t.provider = "claude".into();
-    t.push(Item::User { text: "Run the integration tests and fix what fails.".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+    t.push(Item::User {
+        text: "Run the integration tests and fix what fails.".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
     t.status = ThreadStatus::Working;
-    trouble::status(&mut t, "Claude Code", Some("Claude Code is retrying (attempt 3 of 10): the API is overloaded".into()));
+    trouble::status(
+        &mut t,
+        "Claude Code",
+        Some("Claude Code is retrying (attempt 3 of 10): the API is overloaded".into()),
+    );
     s.threads.push(t);
     s.next_thread_id = 2;
     s.active_thread = Some(1);
@@ -655,11 +851,7 @@ fn scene_folder_missing(s: &mut state::Molly, light: bool) {
     let text = "Send people back to the page they came from after they sign in.";
     t.push(Item::User { text: text.into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
     t.held.push(Prompt::new(text, Vec::new()));
-    t.push(Item::Notice {
-        text: format!("{gone} is gone."),
-        error: true,
-        action: Some(NoticeAction::FolderMissing),
-    });
+    t.push(Item::Notice { text: format!("{gone} is gone."), error: true, action: Some(NoticeAction::FolderMissing) });
     s.threads.push(t);
     s.next_thread_id = 2;
     s.active_thread = Some(1);
@@ -674,7 +866,12 @@ fn scene_preparing(s: &mut state::Molly, light: bool) {
     }
     let mut t = Thread::new(1, "Fix the login redirect".into(), None);
     t.provider = "claude".into();
-    t.push(Item::User { text: "Fix the login redirect.".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+    t.push(Item::User {
+        text: "Fix the login redirect.".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
     t.preparing = Some("Saving your files as they are".into());
     t.status = ThreadStatus::Working;
     s.threads.push(t);
@@ -734,7 +931,11 @@ fn scene_form(s: &mut state::Molly) {
         answers: Vec::new(),
     });
     s.composer_files = vec![
-        Attachment { path: "/tmp/screenshot.png".into(), name: "screenshot.png".into(), image: Some("image/png".into()) },
+        Attachment {
+            path: "/tmp/screenshot.png".into(),
+            name: "screenshot.png".into(),
+            image: Some("image/png".into()),
+        },
         Attachment { path: "/tmp/notes.md".into(), name: "notes.md".into(), image: None },
     ];
     // They are this chat's draft, so the first draft swap keeps them.
@@ -748,9 +949,17 @@ fn scene_mcp(s: &mut state::Molly) {
         McpServer {
             name: "memory".into(),
             enabled: true,
-            transport: McpTransport::Stdio { command: "npx".into(), args: vec!["-y".into(), "@modelcontextprotocol/server-memory".into()], env: Vec::new() },
+            transport: McpTransport::Stdio {
+                command: "npx".into(),
+                args: vec!["-y".into(), "@modelcontextprotocol/server-memory".into()],
+                env: Vec::new(),
+            },
         },
-        McpServer { name: "docs".into(), enabled: false, transport: McpTransport::Http { url: "https://docs.example.com/mcp".into(), headers: Vec::new() } },
+        McpServer {
+            name: "docs".into(),
+            enabled: false,
+            transport: McpTransport::Http { url: "https://docs.example.com/mcp".into(), headers: Vec::new() },
+        },
     ];
     s.open_settings(state::SettingsSection::Mcp);
 }
@@ -777,7 +986,12 @@ fn poll(s: &mut state::Molly, t: f64, tx: &mut Tx) -> bool {
     }
     let picture = s.sync_picture(tx);
     s.poll_discarded_images();
-    let agents = s.drain_agent_events() | clock::watch_agents(s, tx) | clock::tick(s, tx) | pages::trail_scenes::tick(s, t, tx) | pages::trail::tick(s, t, tx) | pages::ask::tick(s, t, tx);
+    let agents = s.drain_agent_events()
+        | clock::watch_agents(s, tx)
+        | clock::tick(s, tx)
+        | pages::trail_scenes::tick(s, t, tx)
+        | pages::trail::tick(s, t, tx)
+        | pages::ask::tick(s, t, tx);
     pages::progress::tick(s, t, tx);
     let left = s.settle_begun(t);
     let terminal = s.sync_terminal();
@@ -819,7 +1033,9 @@ fn poll(s: &mut state::Molly, t: f64, tx: &mut Tx) -> bool {
     }
     if let Some(key) = s.next_focus.take() {
         tx.scroll_into_view(key.clone());
-        if tx.focus_visible() { tx.focus_when_shown(key, true); }
+        if tx.focus_visible() {
+            tx.focus_when_shown(key, true);
+        }
     }
     s.poll_auto_refresh(t, tx);
     s.note_place(tx);
@@ -847,7 +1063,30 @@ fn poll(s: &mut state::Molly, t: f64, tx: &mut Tx) -> bool {
     s.open_pending_links(tx);
     s.persist();
     let storage = s.check_storage();
-    rail || left || storage || folders || found || jobs || picture || math || agents || terminal || control || browser || files || draft || toast || icons || commands || update || theme || numbers || grips || context || buttons || answered || picker
+    rail || left
+        || storage
+        || folders
+        || found
+        || jobs
+        || picture
+        || math
+        || agents
+        || terminal
+        || control
+        || browser
+        || files
+        || draft
+        || toast
+        || icons
+        || commands
+        || update
+        || theme
+        || numbers
+        || grips
+        || context
+        || buttons
+        || answered
+        || picker
 }
 
 /// The Files tab on this checkout (fixture scenes only): the tree, or a file open beside it.
@@ -910,7 +1149,8 @@ fn scene_changes(s: &mut state::Molly) {
     s.rail_tab = state::RailTab::Changes;
     let old = "fn greet(name: &str) -> String {\n    format!(\"Hello {name}\")\n}\n\nfn main() {\n    println!(\"{}\", greet(\"world\"));\n}\n";
     let new = "/// Greets someone by name, falling back to a friendly default.\nfn greet(name: &str) -> String {\n    let name = if name.is_empty() { \"there\" } else { name };\n    format!(\"Hello, {name}!\")\n}\n\nfn main() {\n    println!(\"{}\", greet(\"world\"));\n}\n";
-    let mut added = FileDiff::from_texts("src/farewell.rs", "", "pub fn farewell() -> &'static str {\n    \"Goodbye\"\n}\n");
+    let mut added =
+        FileDiff::from_texts("src/farewell.rs", "", "pub fn farewell() -> &'static str {\n    \"Goodbye\"\n}\n");
     added.status = FileStatus::Added;
     added.old_path = None;
     let files = vec![FileDiff::from_texts("src/main.rs", old, new), added];
@@ -948,7 +1188,10 @@ const INHERITED_SESSION_VARS: &[&str] = &[
 
 /// The face code and terminals are set in, the same on every system. Rune brings Inter itself.
 const MONO: &str = "Geist Mono, ui-monospace";
-static MONO_FACES: [&[u8]; 2] = [include_bytes!("../packaging/fonts/GeistMono-Regular.ttf"), include_bytes!("../packaging/fonts/GeistMono-Medium.ttf")];
+static MONO_FACES: [&[u8]; 2] = [
+    include_bytes!("../packaging/fonts/GeistMono-Regular.ttf"),
+    include_bytes!("../packaging/fonts/GeistMono-Medium.ttf"),
+];
 
 /// How big the window opens, without what the system puts around it.
 const WINDOW: (f32, f32) = (1240.0, 780.0);
@@ -968,7 +1211,9 @@ fn keep_on_screen(window: &rune::WindowHandle) {
 }
 
 fn molly_app(spec: AppSpec<state::Molly>) -> App<state::Molly> {
-    for face in MONO_FACES { rune::text::add_font(face); }
+    for face in MONO_FACES {
+        rune::text::add_font(face);
+    }
     // The system's own names for these end in dots, which Molly's never do.
     rune::set_labels(|label| match label {
         rune::Label::SaveImageAs => Some("Save Image".into()),
@@ -985,7 +1230,9 @@ fn molly_app(spec: AppSpec<state::Molly>) -> App<state::Molly> {
     let mut opened = false;
     app.on_window(move |window| {
         // Made again later it has the size you gave it.
-        if !std::mem::replace(&mut opened, true) { keep_on_screen(window); }
+        if !std::mem::replace(&mut opened, true) {
+            keep_on_screen(window);
+        }
         #[cfg(target_os = "macos")]
         window_buttons::attach(window);
         alerts::attach(window);
@@ -1053,7 +1300,11 @@ fn main() {
     // `--script`) aren't Molly's, and one would leave this Molly half off screen. Nor does it time
     // what the person does because some other program's tracing is set up.
     if cfg!(not(debug_assertions)) {
-        let rune_flag = |arg: &&String| rune::tooling::flags().iter().any(|flag| arg.split('=').next() == Some(flag.name) || flag.short == Some(arg.as_str()));
+        let rune_flag = |arg: &&String| {
+            rune::tooling::flags()
+                .iter()
+                .any(|flag| arg.split('=').next() == Some(flag.name) || flag.short == Some(arg.as_str()))
+        };
         if let Some(arg) = args.iter().find(rune_flag) {
             desktop::attach_console();
             eprintln!("molly: {arg} isn't an option");
@@ -2229,7 +2480,9 @@ fn main() {
     #[cfg(unix)]
     if !rune::is_headless() {
         let handle = app.handle();
-        if let Err(e) = signals::on_stop(move || handle.quit()) { eprintln!("molly: {e}"); }
+        if let Err(e) = signals::on_stop(move || handle.quit()) {
+            eprintln!("molly: {e}");
+        }
     }
     app.run();
 }

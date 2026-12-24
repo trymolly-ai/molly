@@ -2,8 +2,8 @@
 //! under the row, from the Menu key or Shift+F10). The chat menu's rows are the chat header's
 //! menu too, so a chat offers the same actions wherever it's asked.
 
-use rune::{El, col, el};
 use crate::streamer::text;
+use rune::{El, col, el};
 use rune_kit::{Kit, Placement, popover, scrim};
 
 use super::context_menus::{card, copy_row, divider, menu_row};
@@ -26,58 +26,138 @@ pub fn chat_items(s: &Molly, id: usize, from_header: bool, k: &Kit, mc: &theme::
     }
     let pinned = t.pinned;
     // In the project's own folder, these are on the project's menu.
-    let of_project = |path: &String| t.project.is_some_and(|pid| s.projects.iter().any(|p| p.id == pid && p.path == *path));
+    let of_project =
+        |path: &String| t.project.is_some_and(|pid| s.projects.iter().any(|p| p.id == pid && p.path == *path));
     let folder = s.chat_folder_path(id).filter(|path| !of_project(path));
     let mut body = col().w_full().gap(0.0);
     // A working chat can be stopped from here, without opening it.
     if s.turn_running(id) {
         let shortcut = (s.active_thread == Some(id)).then(|| s.settings.keys.now("⌘.")).flatten();
-        body = body.child(menu_row("chat-menu-stop", &icons::STOP, "Stop agent", shortcut, false, false, k, mc, move |s| {
-            s.overlay = None;
-            s.stop_chat(id);
-        }));
+        body = body.child(menu_row(
+            "chat-menu-stop",
+            &icons::STOP,
+            "Stop agent",
+            shortcut,
+            false,
+            false,
+            k,
+            mc,
+            move |s| {
+                s.overlay = None;
+                s.stop_chat(id);
+            },
+        ));
     }
     body = body
-        .child(menu_row("chat-menu-rename", &icons::PENCIL, "Rename chat", None, false, false, k, mc, move |s| s.begin_rename(id)))
-        .child(menu_row("chat-menu-pin", &icons::PIN, if pinned { "Unpin chat" } else { "Pin chat" }, None, false, false, k, mc, move |s| {
-            s.pin_chats(&[id], !pinned)
-        }));
+        .child(menu_row("chat-menu-rename", &icons::PENCIL, "Rename chat", None, false, false, k, mc, move |s| {
+            s.begin_rename(id)
+        }))
+        .child(menu_row(
+            "chat-menu-pin",
+            &icons::PIN,
+            if pinned { "Unpin chat" } else { "Pin chat" },
+            None,
+            false,
+            false,
+            k,
+            mc,
+            move |s| s.pin_chats(&[id], !pinned),
+        ));
     if s.can_mark_unread(t) {
-        body = body.child(menu_row("chat-menu-unread", &icons::CIRCLE, "Mark as unread", None, false, false, k, mc, move |s| s.mark_unread(id)));
+        body = body.child(menu_row(
+            "chat-menu-unread",
+            &icons::CIRCLE,
+            "Mark as unread",
+            None,
+            false,
+            false,
+            k,
+            mc,
+            move |s| s.mark_unread(id),
+        ));
     }
     if s.can_compact(t) {
-        body = body.child(menu_row("chat-menu-compact", &icons::LAYERS, "Compact conversation", None, false, false, k, mc, move |s| {
-            s.overlay = None;
-            s.compact_thread(id);
-        }));
+        body = body.child(menu_row(
+            "chat-menu-compact",
+            &icons::LAYERS,
+            "Compact conversation",
+            None,
+            false,
+            false,
+            k,
+            mc,
+            move |s| {
+                s.overlay = None;
+                s.compact_thread(id);
+            },
+        ));
     }
     body = body
         .children(s.can_dock(&[id]).then(|| {
-            menu_row("chat-menu-split", &icons::WORKSPACE_RIGHT, "Open beside this chat", None, false, false, k, mc, move |s| {
-                s.overlay = None;
-                s.dock_chats(&[id], crate::panes::Edge::Right);
-            })
+            menu_row(
+                "chat-menu-split",
+                &icons::WORKSPACE_RIGHT,
+                "Open beside this chat",
+                None,
+                false,
+                false,
+                k,
+                mc,
+                move |s| {
+                    s.overlay = None;
+                    s.dock_chats(&[id], crate::panes::Edge::Right);
+                },
+            )
         }))
-        .child(menu_row("chat-menu-window", &icons::EXTERNAL, "Open in a new window", None, false, false, k, mc, |_| {}).on_press_tx(
-            move |s: &mut Molly, tx: &mut rune::Tx| {
-                s.overlay = None;
-                crate::pages::chat::open_chat_window(s, tx, id);
-            },
-        ));
+        .child(
+            menu_row("chat-menu-window", &icons::EXTERNAL, "Open in a new window", None, false, false, k, mc, |_| {})
+                .on_press_tx(move |s: &mut Molly, tx: &mut rune::Tx| {
+                    s.overlay = None;
+                    crate::pages::chat::open_chat_window(s, tx, id);
+                }),
+        );
     if let Some(path) = folder {
         let reveal = path.clone();
         body = body
-            .child(menu_row("chat-menu-terminal", &icons::TERMINAL, "Open terminal here", None, false, false, k, mc, move |s| {
-                s.open_terminal_for_chat(id)
-            }))
-            .child(menu_row("chat-menu-finder", &icons::FOLDER, crate::desktop::REVEAL, None, false, false, k, mc, move |s| {
-                s.reveal_in_finder(&reveal)
-            }))
-            .child(copy_row(s, "chat-menu-copy-path", &icons::FILES, "Copy folder path", k, mc, move |_| Some(path.clone())));
+            .child(menu_row(
+                "chat-menu-terminal",
+                &icons::TERMINAL,
+                "Open terminal here",
+                None,
+                false,
+                false,
+                k,
+                mc,
+                move |s| s.open_terminal_for_chat(id),
+            ))
+            .child(menu_row(
+                "chat-menu-finder",
+                &icons::FOLDER,
+                crate::desktop::REVEAL,
+                None,
+                false,
+                false,
+                k,
+                mc,
+                move |s| s.reveal_in_finder(&reveal),
+            ))
+            .child(copy_row(s, "chat-menu-copy-path", &icons::FILES, "Copy folder path", k, mc, move |_| {
+                Some(path.clone())
+            }));
     }
     if !t.items.is_empty() {
         if from_header && !s.board_showing() {
-            body = body.child(menu_row("chat-menu-find", &icons::SEARCH, "Find in this chat", Some("⌘F"), false, false, k, mc, |s| s.find_asked = true));
+            body = body.child(menu_row(
+                "chat-menu-find",
+                &icons::SEARCH,
+                "Find in this chat",
+                Some("⌘F"),
+                false,
+                false,
+                k,
+                mc,
+                |s| s.find_asked = true,
+            ));
         }
         body = body.child(copy_row(s, "chat-menu-copy", &icons::CODE_FILE, "Copy chat as Markdown", k, mc, move |s| {
             s.threads.iter().find(|t| t.id == id).map(chat_markdown)
@@ -85,19 +165,59 @@ pub fn chat_items(s: &Molly, id: usize, from_header: bool, k: &Kit, mc: &theme::
     }
     body = body.child(divider(mc));
     if t.snoozed_until.is_some() {
-        body = body.child(menu_row("chat-menu-wake", &icons::BELL, "Wake chat now", None, false, false, k, mc, move |s| s.wake_chats(&[id])));
+        body = body.child(menu_row(
+            "chat-menu-wake",
+            &icons::BELL,
+            "Wake chat now",
+            None,
+            false,
+            false,
+            k,
+            mc,
+            move |s| s.wake_chats(&[id]),
+        ));
     } else if t.settled {
-        body = body.child(menu_row("chat-menu-back", &icons::UNDO, "Bring back to Recent", None, false, false, k, mc, move |s| s.settle_chats(&[id], false)));
+        body = body.child(menu_row(
+            "chat-menu-back",
+            &icons::UNDO,
+            "Bring back to Recent",
+            None,
+            false,
+            false,
+            k,
+            mc,
+            move |s| s.settle_chats(&[id], false),
+        ));
     }
     Some(
-        body.child(opens(menu_row("chat-menu-snooze", &icons::CLOCK, "Snooze", None, false, false, k, mc, move |s| s.overlay = Some(snooze)), k, mc))
-            .child(menu_row("chat-menu-archive", &icons::ARCHIVE, "Archive chat", None, false, false, k, mc, move |s| s.request_archive(vec![id])))
-            .child(menu_row("chat-menu-delete", &icons::TRASH, "Delete chat", None, false, true, k, mc, move |s| s.request_delete_thread(id))),
+        body.child(opens(
+            menu_row("chat-menu-snooze", &icons::CLOCK, "Snooze", None, false, false, k, mc, move |s| {
+                s.overlay = Some(snooze)
+            }),
+            k,
+            mc,
+        ))
+        .child(menu_row("chat-menu-archive", &icons::ARCHIVE, "Archive chat", None, false, false, k, mc, move |s| {
+            s.request_archive(vec![id])
+        }))
+        .child(menu_row(
+            "chat-menu-delete",
+            &icons::TRASH,
+            "Delete chat",
+            None,
+            false,
+            true,
+            k,
+            mc,
+            move |s| s.request_delete_thread(id),
+        )),
     )
 }
 
 /// A menu row that opens to more rows.
-fn opens(line: El, k: &Kit, mc: &theme::MollyColors) -> El { line.expanded(false).child(crate::shell::disclosure(false, k, mc.text_muted)) }
+fn opens(line: El, k: &Kit, mc: &theme::MollyColors) -> El {
+    line.expanded(false).child(crate::shell::disclosure(false, k, mc.text_muted))
+}
 
 /// The menu for several chats chosen together: each action names how many it touches.
 fn bulk_items(s: &Molly, id: usize, targets: Vec<usize>, snooze: Overlay, k: &Kit, mc: &theme::MollyColors) -> El {
@@ -109,32 +229,112 @@ fn bulk_items(s: &Molly, id: usize, targets: Vec<usize>, snooze: Overlay, k: &Ki
     col()
         .w_full()
         .gap(0.0)
-        .child(menu_row("chats-menu-pin", &icons::PIN, format!("{} {n} chats", if all_pinned { "Unpin" } else { "Pin" }), None, false, false, k, mc, move |s| {
-            s.pin_chats(&t1, !all_pinned)
-        }))
+        .child(menu_row(
+            "chats-menu-pin",
+            &icons::PIN,
+            format!("{} {n} chats", if all_pinned { "Unpin" } else { "Pin" }),
+            None,
+            false,
+            false,
+            k,
+            mc,
+            move |s| s.pin_chats(&t1, !all_pinned),
+        ))
         .children(s.can_dock(&targets).then(|| {
             let ids = targets.clone();
-            menu_row("chats-menu-split", &icons::WORKSPACE_RIGHT, format!("Open {n} chats beside this one"), None, false, false, k, mc, move |s| {
-                s.overlay = None;
-                s.dock_chats(&ids, crate::panes::Edge::Right);
-            })
+            menu_row(
+                "chats-menu-split",
+                &icons::WORKSPACE_RIGHT,
+                format!("Open {n} chats beside this one"),
+                None,
+                false,
+                false,
+                k,
+                mc,
+                move |s| {
+                    s.overlay = None;
+                    s.dock_chats(&ids, crate::panes::Edge::Right);
+                },
+            )
         }))
-        .child(menu_row("chats-menu-unread", &icons::CIRCLE, format!("Mark {n} chats unread"), None, false, false, k, mc, move |s| s.mark_chats_unread(&t2)))
-        .child(menu_row("chats-menu-title", &icons::SPARKLE, format!("Regenerate {n} titles"), None, false, false, k, mc, move |s| {
-            for &id in &t4 {
-                s.regenerate_title(id);
-            }
-            s.selected_chats.clear();
-        }))
+        .child(menu_row(
+            "chats-menu-unread",
+            &icons::CIRCLE,
+            format!("Mark {n} chats unread"),
+            None,
+            false,
+            false,
+            k,
+            mc,
+            move |s| s.mark_chats_unread(&t2),
+        ))
+        .child(menu_row(
+            "chats-menu-title",
+            &icons::SPARKLE,
+            format!("Regenerate {n} titles"),
+            None,
+            false,
+            false,
+            k,
+            mc,
+            move |s| {
+                for &id in &t4 {
+                    s.regenerate_title(id);
+                }
+                s.selected_chats.clear();
+            },
+        ))
         .child(divider(mc))
         .children(all_settled.then(|| {
-            menu_row("chats-menu-back", &icons::UNDO, format!("Bring back {n} chats"), None, false, false, k, mc, move |s| s.settle_chats(&t3, false))
+            menu_row(
+                "chats-menu-back",
+                &icons::UNDO,
+                format!("Bring back {n} chats"),
+                None,
+                false,
+                false,
+                k,
+                mc,
+                move |s| s.settle_chats(&t3, false),
+            )
         }))
-        .child(opens(menu_row("chats-menu-snooze", &icons::CLOCK, format!("Snooze {n} chats"), None, false, false, k, mc, move |s| s.overlay = Some(snooze)), k, mc))
-        .child(menu_row("chats-menu-archive", &icons::ARCHIVE, format!("Archive {n} chats"), None, false, false, k, mc, move |s| s.request_archive(t5.clone())))
-        .child(menu_row("chats-menu-delete", &icons::TRASH, format!("Delete {n} chats"), None, false, true, k, mc, move |s| {
-            s.request_delete_chats(id)
-        }))
+        .child(opens(
+            menu_row(
+                "chats-menu-snooze",
+                &icons::CLOCK,
+                format!("Snooze {n} chats"),
+                None,
+                false,
+                false,
+                k,
+                mc,
+                move |s| s.overlay = Some(snooze),
+            ),
+            k,
+            mc,
+        ))
+        .child(menu_row(
+            "chats-menu-archive",
+            &icons::ARCHIVE,
+            format!("Archive {n} chats"),
+            None,
+            false,
+            false,
+            k,
+            mc,
+            move |s| s.request_archive(t5.clone()),
+        ))
+        .child(menu_row(
+            "chats-menu-delete",
+            &icons::TRASH,
+            format!("Delete {n} chats"),
+            None,
+            false,
+            true,
+            k,
+            mc,
+            move |s| s.request_delete_chats(id),
+        ))
 }
 
 /// How long to snooze a chat (or the chats chosen with it), where its menu was. Settled is snoozed
@@ -148,16 +348,22 @@ pub fn snooze_menu(s: &Molly, id: usize, from_header: bool, k: &Kit, dark: bool)
     let mut body = col().w_full().gap(0.0);
     for choice in crate::chat_org::SnoozeFor::ALL {
         let until = choice.until(now, &crate::clock::Local);
-        body = body.child(menu_row(choice.key(), None, choice.label(), None, false, false, k, &mc, move |s| {
-            let targets = s.chat_targets(id);
-            s.snooze_chats(&targets, until);
-        }).label(format!("Snooze {}", choice.label().to_lowercase())));
+        body = body.child(
+            menu_row(choice.key(), None, choice.label(), None, false, false, k, &mc, move |s| {
+                let targets = s.chat_targets(id);
+                s.snooze_chats(&targets, until);
+            })
+            .label(format!("Snooze {}", choice.label().to_lowercase())),
+        );
     }
     if !settled {
-        body = body.child(divider(&mc)).child(menu_row("snooze-settle", None, format!("Settle {what}"), None, false, false, k, &mc, move |s| {
-            let targets = s.chat_targets(id);
-            s.settle_chats(&targets, true);
-        }).help("Keep it under Settled in the sidebar"));
+        body = body.child(divider(&mc)).child(
+            menu_row("snooze-settle", None, format!("Settle {what}"), None, false, false, k, &mc, move |s| {
+                let targets = s.chat_targets(id);
+                s.settle_chats(&targets, true);
+            })
+            .help("Keep it under Settled in the sidebar"),
+        );
     }
     if from_header {
         let anchor = "thread-menu-trigger";
@@ -197,7 +403,8 @@ pub fn confirm_archive(s: &Molly, k: &Kit, dark: bool) -> El {
     let busy = ids.iter().filter(|&&id| s.chat_busy(id)).count();
     let title = match n {
         1 => {
-            let name = s.threads.iter().find(|t| t.id == ids[0]).map_or_else(|| "this chat".to_owned(), |t| t.title.clone());
+            let name =
+                s.threads.iter().find(|t| t.id == ids[0]).map_or_else(|| "this chat".to_owned(), |t| t.title.clone());
             format!("Archive “{name}”?")
         }
         n => format!("Archive {n} chats?"),
@@ -222,7 +429,14 @@ pub fn confirm_archive(s: &Molly, k: &Kit, dark: bool) -> El {
 }
 
 /// A menu card at `Molly::menu_at`, over a scrim.
-pub(super) fn point_menu(s: &Molly, key: &'static str, width: f32, body: El, k: &Kit, mc: &theme::MollyColors) -> Vec<El> {
+pub(super) fn point_menu(
+    s: &Molly,
+    key: &'static str,
+    width: f32,
+    body: El,
+    k: &Kit,
+    mc: &theme::MollyColors,
+) -> Vec<El> {
     let (x, y) = s.menu_at;
     vec![
         scrim("row-menu-scrim", |s: &mut Molly| s.overlay = None),
@@ -240,46 +454,84 @@ fn project_items(s: &Molly, pid: usize, k: &Kit, mc: &theme::MollyColors) -> Opt
     let mut body = col()
         .w_full()
         .gap(0.0)
-        .child(menu_row("project-menu-new-chat", &icons::NEW_CHAT, "New chat", None, false, false, k, mc, move |s| s.new_chat_in_project(pid)))
+        .child(menu_row("project-menu-new-chat", &icons::NEW_CHAT, "New chat", None, false, false, k, mc, move |s| {
+            s.new_chat_in_project(pid)
+        }))
         .child(menu_row("project-menu-rename", &icons::PENCIL, "Rename project", None, false, false, k, mc, move |s| {
             s.begin_project_rename(pid)
         }))
         .child(divider(mc));
     if exists {
         body = body
-            .child(menu_row("project-menu-terminal", &icons::TERMINAL, "Open terminal here", None, false, false, k, mc, move |s| {
-                s.open_terminal_for_project(pid)
-            }))
-            .child(menu_row("project-menu-finder", &icons::FOLDER, crate::desktop::REVEAL, None, false, false, k, mc, move |s| {
-                s.reveal_in_finder(&reveal)
-            }));
+            .child(menu_row(
+                "project-menu-terminal",
+                &icons::TERMINAL,
+                "Open terminal here",
+                None,
+                false,
+                false,
+                k,
+                mc,
+                move |s| s.open_terminal_for_project(pid),
+            ))
+            .child(menu_row(
+                "project-menu-finder",
+                &icons::FOLDER,
+                crate::desktop::REVEAL,
+                None,
+                false,
+                false,
+                k,
+                mc,
+                move |s| s.reveal_in_finder(&reveal),
+            ));
     }
     Some(
-        body.child(copy_row(s, "project-menu-copy-path", &icons::FILES, "Copy folder path", k, mc, move |_| Some(path.clone())))
+        body.child(copy_row(s, "project-menu-copy-path", &icons::FILES, "Copy folder path", k, mc, move |_| {
+            Some(path.clone())
+        }))
         .child(divider(mc))
-        .child(menu_row("project-menu-remove", &icons::TRASH, "Remove project", None, false, true, k, mc, move |s| {
-            s.request_remove_project(pid)
-        })),
+        .child(menu_row(
+            "project-menu-remove",
+            &icons::TRASH,
+            "Remove project",
+            None,
+            false,
+            true,
+            k,
+            mc,
+            move |s| s.request_remove_project(pid),
+        )),
     )
 }
 
 /// What can be done with an archived chat, which its row only shows once it's pointed at.
 fn archived_items(id: usize, k: &Kit, mc: &theme::MollyColors) -> El {
-    col().w_full()
+    col()
+        .w_full()
         .child(menu_row("archived-menu-restore", &icons::UNDO, "Restore chat", None, false, false, k, mc, move |s| {
             s.overlay = None;
             s.restore_thread(id);
         }))
-        .child(menu_row("archived-menu-delete", &icons::TRASH, "Delete chat", None, false, true, k, mc, move |s| s.request_delete_thread(id)))
+        .child(menu_row("archived-menu-delete", &icons::TRASH, "Delete chat", None, false, true, k, mc, move |s| {
+            s.request_delete_thread(id)
+        }))
 }
 
 /// What can be done with a chat's own copy.
 fn copy_items(s: &Molly, id: usize, k: &Kit, mc: &theme::MollyColors) -> El {
     let chat = s.threads.iter().any(|t| t.id == id);
-    col().w_full()
-        .children(chat.then(|| menu_row("copy-menu-open", &icons::EXTERNAL, "Open chat", None, false, false, k, mc, move |s| crate::worktrees::open_chat_of(s, id))))
+    col()
+        .w_full()
+        .children(chat.then(|| {
+            menu_row("copy-menu-open", &icons::EXTERNAL, "Open chat", None, false, false, k, mc, move |s| {
+                crate::worktrees::open_chat_of(s, id)
+            })
+        }))
         .children(crate::worktrees::folder_of(s, id).map(|folder| {
-            menu_row("copy-menu-reveal", &icons::FOLDER, crate::desktop::REVEAL, None, false, false, k, mc, move |s| s.reveal_in_finder(&folder))
+            menu_row("copy-menu-reveal", &icons::FOLDER, crate::desktop::REVEAL, None, false, false, k, mc, move |s| {
+                s.reveal_in_finder(&folder)
+            })
         }))
         .children(crate::worktrees::may_remove(s, id).then(|| {
             menu_row("copy-menu-remove", &icons::TRASH, "Remove copy", None, false, true, k, mc, move |s| {
@@ -314,6 +566,8 @@ pub fn confirm_remove_project(s: &Molly, pid: usize, k: &Kit, dark: bool) -> El 
     let footer = rune::row()
         .gap(8.0)
         .child(secondary_btn("confirm-remove-project-cancel", "Cancel", k, &mc, |s| s.overlay = None))
-        .child(primary_btn("confirm-remove-project-ok", "Remove project", true, k, &mc, move |s| s.remove_project(pid)));
+        .child(primary_btn("confirm-remove-project-ok", "Remove project", true, k, &mc, move |s| {
+            s.remove_project(pid)
+        }));
     question("dialog-remove-project", format!("Remove “{name}” from Molly?"), 400.0, k, &mc, body, footer)
 }

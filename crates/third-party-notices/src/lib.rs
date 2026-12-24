@@ -204,10 +204,7 @@ fn repo_name(source: &str) -> String {
 
 /// The top of the git checkout `dir` sits in.
 fn checkout_root(dir: &Path) -> Option<PathBuf> {
-    dir.ancestors()
-        .take(8)
-        .find(|d| d.join(".cargo-ok").exists() || d.join(".git").exists())
-        .map(Path::to_path_buf)
+    dir.ancestors().take(8).find(|d| d.join(".cargo-ok").exists() || d.join(".git").exists()).map(Path::to_path_buf)
 }
 
 fn read_text(path: &Path) -> Option<String> {
@@ -276,7 +273,10 @@ fn asset_licences(dir: &Path) -> Vec<(String, String)> {
             let n = e.file_name().to_string_lossy().to_ascii_lowercase();
             let named = n.contains("license") || n.contains("licence") || n.contains("notice") || n == "ofl.txt";
             if named && let Some(text) = read_text(&path) {
-                let rel = path.strip_prefix(base).unwrap_or(&path).components()
+                let rel = path
+                    .strip_prefix(base)
+                    .unwrap_or(&path)
+                    .components()
                     .map(|part| part.as_os_str().to_string_lossy())
                     .collect::<Vec<_>>()
                     .join("/");

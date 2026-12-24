@@ -43,26 +43,46 @@ impl Said {
         let mut known: Vec<&str> = Vec::new();
         let mut edits: Vec<Edit> = Vec::new();
         for m in marks {
-            let number = known.iter().position(|a| *a == m.address).unwrap_or_else(|| { known.push(&m.address); known.len() - 1 });
+            let number = known.iter().position(|a| *a == m.address).unwrap_or_else(|| {
+                known.push(&m.address);
+                known.len() - 1
+            });
             let Some(first) = m.written.first().filter(|_| hidden(&m.address)) else { continue };
             edits.push((first.clone(), words(&m.address, number), Some(number)));
             for pair in m.written.windows(2) {
                 let escaped = &src[pair[0].end..pair[1].start] == "\\";
-                edits.push(if escaped { (pair[0].end..pair[1].end, String::new(), None) } else { (pair[1].clone(), NOTHING.to_owned(), None) });
+                edits.push(if escaped {
+                    (pair[0].end..pair[1].end, String::new(), None)
+                } else {
+                    (pair[1].clone(), NOTHING.to_owned(), None)
+                });
             }
         }
-        if edits.is_empty() { return Self::default(); }
-        links(src, |url| {
-            let address = url.strip_prefix("mailto:").unwrap_or(url).split('?').next().unwrap_or_default();
-            marks.iter().any(|m| m.address.eq_ignore_ascii_case(address) && hidden(address)).then(|| id_of(place, address))
-        }, &mut edits);
+        if edits.is_empty() {
+            return Self::default();
+        }
+        links(
+            src,
+            |url| {
+                let address = url.strip_prefix("mailto:").unwrap_or(url).split('?').next().unwrap_or_default();
+                marks
+                    .iter()
+                    .any(|m| m.address.eq_ignore_ascii_case(address) && hidden(address))
+                    .then(|| id_of(place, address))
+            },
+            &mut edits,
+        );
         edits.sort_by_key(|(r, ..)| (r.start, r.end));
 
         let (mut source, mut from, mut spots) = (String::with_capacity(src.len()), 0, Vec::new());
         for (r, new, address) in edits {
-            if r.start < from { continue; }
+            if r.start < from {
+                continue;
+            }
             source.push_str(&src[from..r.start]);
-            if let Some(address) = address { spots.push((source.len(), address)); }
+            if let Some(address) = address {
+                spots.push((source.len(), address));
+            }
             source.push_str(&new);
             from = r.end;
         }
@@ -70,18 +90,31 @@ impl Said {
 
         let mut order: Vec<usize> = (0..known.len()).filter(|n| hidden(known[*n])).collect();
         order.sort_by_key(|n| std::cmp::Reverse(words(known[*n], *n).len()));
-        for spot in &mut spots { spot.1 = order.iter().position(|n| *n == spot.1).unwrap_or_default(); }
-        let words: Vec<(String, String)> = order.into_iter().map(|n| (words(known[n], n), known[n].to_owned())).collect();
-        let texts = Rendered::new(&source).texts().filter(|t| words.iter().any(|(w, _)| t.contains(w))).map(str::to_owned).collect();
+        for spot in &mut spots {
+            spot.1 = order.iter().position(|n| *n == spot.1).unwrap_or_default();
+        }
+        let words: Vec<(String, String)> =
+            order.into_iter().map(|n| (words(known[n], n), known[n].to_owned())).collect();
+        let texts = Rendered::new(&source)
+            .texts()
+            .filter(|t| words.iter().any(|(w, _)| t.contains(w)))
+            .map(str::to_owned)
+            .collect();
         Self { source, words, spots, texts }
     }
 
-    pub fn is_empty(&self) -> bool { self.words.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.words.is_empty()
+    }
 
-    pub fn source(&self) -> Option<&str> { (!self.is_empty()).then_some(self.source.as_str()) }
+    pub fn source(&self) -> Option<&str> {
+        (!self.is_empty()).then_some(self.source.as_str())
+    }
 
     /// Where the source hides an address, and the words it does so with.
-    pub fn spots(&self) -> impl Iterator<Item = (usize, &str)> { self.spots.iter().map(|(at, n)| (*at, self.words[*n].0.as_str())) }
+    pub fn spots(&self) -> impl Iterator<Item = (usize, &str)> {
+        self.spots.iter().map(|(at, n)| (*at, self.words[*n].0.as_str()))
+    }
 
     /// The hidden addresses in `drawn`, in order, by the words that stand for them.
     pub fn found(&self, drawn: &str) -> Vec<(Range<usize>, &str)> {
@@ -89,7 +122,9 @@ impl Said {
         for (words, address) in &self.words {
             for (at, _) in drawn.match_indices(words) {
                 let r = at..at + words.len();
-                if out.iter().all(|(o, _)| o.end <= r.start || r.end <= o.start) { out.push((r, address)); }
+                if out.iter().all(|(o, _)| o.end <= r.start || r.end <= o.start) {
+                    out.push((r, address));
+                }
             }
         }
         out.sort_unstable_by_key(|(r, _)| r.start);
@@ -99,7 +134,9 @@ impl Said {
     /// `drawn` with the real addresses back in it.
     pub fn real<'a>(&self, drawn: &'a str) -> Cow<'a, str> {
         let found = self.found(drawn);
-        if found.is_empty() { return drawn.into(); }
+        if found.is_empty() {
+            return drawn.into();
+        }
         let (mut out, mut from) = (String::with_capacity(drawn.len()), 0);
         for (r, address) in found {
             out.push_str(&drawn[from..r.start]);
@@ -111,7 +148,9 @@ impl Said {
     }
 
     pub fn copies(said: &Rc<Self>, e: El) -> El {
-        if said.is_empty() { return e; }
+        if said.is_empty() {
+            return e;
+        }
         let said = said.clone();
         // Rich text would be the words as drawn, so a copy with an address in it goes without.
         e.selection_copy(move |picked| said.copied(picked)).selection_copy_html(|_| None)
@@ -131,17 +170,27 @@ impl Said {
         let cut = |end: &Option<(Range<usize>, usize, &str)>, at: fn(&Range<usize>) -> usize| {
             let (r, len, part) = end.as_ref()?;
             let whole = self.texts.iter().find(|t| t.len() == *len && t.get(r.clone()) == Some(part))?;
-            self.found(whole).into_iter().find(|(words, _)| words.start < at(r) && at(r) < words.end)
+            self.found(whole)
+                .into_iter()
+                .find(|(words, _)| words.start < at(r) && at(r) < words.end)
                 .map(|(words, address)| (words.start.max(r.start)..words.end.min(r.end), address.to_owned()))
         };
         let (head, tail) = (cut(&first, |r| r.start), cut(&last, |r| r.end));
         let (mut from, mut to) = (0, text.len());
-        if let Some((part, _)) = &head { from = part.len(); }
-        if let Some((part, _)) = &tail { to = to.saturating_sub(part.len()); }
+        if let Some((part, _)) = &head {
+            from = part.len();
+        }
+        if let Some((part, _)) = &tail {
+            to = to.saturating_sub(part.len());
+        }
         // Both ends in one address: that address, once.
-        if to < from { return head.map(|(_, address)| address); }
+        if to < from {
+            return head.map(|(_, address)| address);
+        }
         let middle = self.real(text.get(from..to)?);
-        if head.is_none() && tail.is_none() && middle == text { return None; }
+        if head.is_none() && tail.is_none() && middle == text {
+            return None;
+        }
         let [head, tail] = [head, tail].map(|end| end.map(|(_, address)| address).unwrap_or_default());
         Some(format!("{head}{middle}{tail}"))
     }
@@ -167,7 +216,12 @@ fn links(src: &str, hides: impl Fn(&str) -> Option<String>, edits: &mut Vec<Edit
     for (event, r) in parsed(src) {
         match event {
             Event::Start(Tag::Link { link_type, dest_url, .. }) => {
-                open = Some((r.clone(), matches!(link_type, LinkType::Autolink | LinkType::Email), dest_url.into_string(), r.start + 1));
+                open = Some((
+                    r.clone(),
+                    matches!(link_type, LinkType::Autolink | LinkType::Email),
+                    dest_url.into_string(),
+                    r.start + 1,
+                ));
                 apart.push(r);
             }
             Event::End(TagEnd::Link) => {
@@ -182,27 +236,47 @@ fn links(src: &str, hides: impl Fn(&str) -> Option<String>, edits: &mut Vec<Edit
             }
             Event::Start(Tag::Image { .. } | Tag::CodeBlock(_)) => apart.push(r),
             _ => {
-                if matches!(event, Event::Code(_) | Event::Html(_) | Event::InlineHtml(_)) { apart.push(r.clone()); }
-                if let Some((link, .., end)) = &mut open && r.end < link.end { *end = (*end).max(r.end); }
+                if matches!(event, Event::Code(_) | Event::Html(_) | Event::InlineHtml(_)) {
+                    apart.push(r.clone());
+                }
+                if let Some((link, .., end)) = &mut open
+                    && r.end < link.end
+                {
+                    *end = (*end).max(r.end);
+                }
             }
         }
     }
     // A bare `https://…?email=ada@example.com` is a link as well.
     let mut done = 0;
     for c in &changed {
-        if c.start < done || apart.iter().any(|a| a.start <= c.start && c.end <= a.end) { continue; }
+        if c.start < done || apart.iter().any(|a| a.start <= c.start && c.end <= a.end) {
+            continue;
+        }
         let ends = |ch: char| ch.is_whitespace() || matches!(ch, '<' | '>' | '"');
         let from = src[..c.start].rfind(ends).map_or(0, |i| i + src[i..].chars().next().map_or(1, char::len_utf8));
-        let Some(start) = ["https://", "http://", "www."].iter().filter_map(|p| src[from..c.start].find(p)).min().map(|i| from + i) else { continue };
+        let Some(start) =
+            ["https://", "http://", "www."].iter().filter_map(|p| src[from..c.start].find(p)).min().map(|i| from + i)
+        else {
+            continue;
+        };
         let mut url = &src[start..c.end + src[c.end..].find(ends).unwrap_or(src.len() - c.end)];
         loop {
             let short = url.trim_end_matches(['?', '!', '.', ',', ':', ';', '*', '_', '~', '\'']);
-            let short = if short.ends_with(')') && short.matches(')').count() > short.matches('(').count() { &short[..short.len() - 1] } else { short };
-            if short == url { break; }
+            let short = if short.ends_with(')') && short.matches(')').count() > short.matches('(').count() {
+                &short[..short.len() - 1]
+            } else {
+                short
+            };
+            if short == url {
+                break;
+            }
             url = short;
         }
         done = start + url.len();
-        if done < c.end { continue; }
+        if done < c.end {
+            continue;
+        }
         edits.push((start..start, "[".to_owned(), None));
         edits.push((done..done, format!("](<{}{url}>)", if url.starts_with("www.") { "http://" } else { "" }), None));
     }
@@ -214,9 +288,13 @@ mod tests {
     use crate::pages::model_scenes::SHAPES;
     use crate::streamer::{find, marks};
 
-    fn said(src: &str) -> Said { Said::new(src, "chat", &marks(src, false)) }
+    fn said(src: &str) -> Said {
+        Said::new(src, "chat", &marks(src, false))
+    }
 
-    fn texts(src: &str) -> Vec<String> { Rendered::new(src).texts().map(str::to_owned).collect() }
+    fn texts(src: &str) -> Vec<String> {
+        Rendered::new(src).texts().map(str::to_owned).collect()
+    }
 
     #[test]
     fn a_reply_says_none_of_its_addresses_and_still_gives_them() {
@@ -241,7 +319,10 @@ mod tests {
         let said = said("ada@example.com wrote to robin@example.org, and ada@example.com wrote again.");
         let told = texts(said.source().unwrap()).remove(0);
         let of: Vec<(&str, &str)> = said.found(&told).into_iter().map(|(r, address)| (&told[r], address)).collect();
-        assert_eq!(of.iter().map(|(_, address)| *address).collect::<Vec<_>>(), ["ada@example.com", "robin@example.org", "ada@example.com"]);
+        assert_eq!(
+            of.iter().map(|(_, address)| *address).collect::<Vec<_>>(),
+            ["ada@example.com", "robin@example.org", "ada@example.com"]
+        );
         assert_eq!(of[0].0, of[2].0, "one address, one name");
         assert_ne!(of[0].0, of[1].0);
         for (words, address) in of {
@@ -253,14 +334,22 @@ mod tests {
     #[test]
     fn links_keep_leading_where_they_did_but_dont_say_a_hidden_address() {
         let leads = |src: &str| -> Vec<String> {
-            parsed(src).filter_map(|(event, _)| match event { Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.into_string()), _ => None }).collect()
+            parsed(src)
+                .filter_map(|(event, _)| match event {
+                    Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.into_string()),
+                    _ => None,
+                })
+                .collect()
         };
         let own = |src: &str| leads(said(src).source().unwrap());
         assert_eq!(own("Write to <ada@example.com>."), [id_of("chat", "ada@example.com")]);
         assert_eq!(own("Write to [ada@example.com](mailto:ada@example.com)."), [id_of("chat", "ada@example.com")]);
         let long = "https://example.org/in?email=ada@example.com&tab=1";
         assert_eq!(own(&format!("Open {long}.")), [long]);
-        assert_eq!(own("Open (www.example.org/in?email=ada@example.com)."), ["http://www.example.org/in?email=ada@example.com"]);
+        assert_eq!(
+            own("Open (www.example.org/in?email=ada@example.com)."),
+            ["http://www.example.org/in?email=ada@example.com"]
+        );
     }
 
     #[test]
@@ -269,8 +358,15 @@ mod tests {
         let told = texts(said.source().unwrap());
         let (first, second) = (told[0].as_str(), told[1].as_str());
         let [one, two] = [first, second].map(|t| said.found(t).remove(0).0);
-        let whole = |a: Range<usize>, b: Range<usize>, text: &str| said.whole(text, [Some((a.clone(), first.len(), &first[a])), Some((b.clone(), second.len(), &second[b]))]);
-        let alone = |r: Range<usize>| said.whole(&first[r.clone()], [Some((r.clone(), first.len(), &first[r.clone()])), Some((r.clone(), first.len(), &first[r]))]);
+        let whole = |a: Range<usize>, b: Range<usize>, text: &str| {
+            said.whole(text, [Some((a.clone(), first.len(), &first[a])), Some((b.clone(), second.len(), &second[b]))])
+        };
+        let alone = |r: Range<usize>| {
+            said.whole(
+                &first[r.clone()],
+                [Some((r.clone(), first.len(), &first[r.clone()])), Some((r.clone(), first.len(), &first[r]))],
+            )
+        };
         assert_eq!(alone(0..first.len()).as_deref(), Some("Write to ada@example.com now."));
         assert_eq!(alone(one.start + 3..first.len()).as_deref(), Some("ada@example.com now."));
         assert_eq!(alone(0..one.start + 3).as_deref(), Some("Write to ada@example.com"));

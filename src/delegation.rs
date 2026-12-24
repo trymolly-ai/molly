@@ -41,16 +41,24 @@ fn with_work(mut reply: Value, t: &Thread, answer: usize) -> Value {
 fn own_copy(t: &Thread) -> Option<String> {
     let branch = t.worktree_branch.as_deref()?;
     match t.cwd.as_deref().filter(|_| !t.worktree_parked) {
-        Some(folder) => Some(format!("Any it made are in its own copy only: {folder}, on branch {branch}. What it didn’t commit is on no branch.")),
+        Some(folder) => Some(format!(
+            "Any it made are in its own copy only: {folder}, on branch {branch}. What it didn’t commit is on no branch."
+        )),
         None => Some(format!("Any it made are on branch {branch} only.")),
     }
 }
 
 /// What a chat said last, when its last turn ended with that.
 fn last_answer(items: &[Item]) -> Option<(usize, &str)> {
-    let (at, text) = items.iter().enumerate().rev()
+    let (at, text) = items
+        .iter()
+        .enumerate()
+        .rev()
         .take_while(|(_, i)| !matches!(i, Item::User { .. } | Item::Notice { .. }))
-        .find_map(|(at, i)| match i { Item::Assistant { text } if !text.trim().is_empty() => Some((at, text.as_str())), _ => None })?;
+        .find_map(|(at, i)| match i {
+            Item::Assistant { text } if !text.trim().is_empty() => Some((at, text.as_str())),
+            _ => None,
+        })?;
     Some((at, text))
 }
 
@@ -81,7 +89,8 @@ impl Molly {
                 lines.push(format!("  levels {shared}"));
             }
             for (m, own) in models.iter().zip(&levels).take(MODELS_SHOWN) {
-                let levels = if shared.is_some() || own.is_empty() { String::new() } else { format!(" · levels {own}") };
+                let levels =
+                    if shared.is_some() || own.is_empty() { String::new() } else { format!(" · levels {own}") };
                 let default = m.default_effort.as_deref().map(|d| format!(" (default {d})")).unwrap_or_default();
                 lines.push(format!("  {} · {}{levels}{default}", m.id, m.name));
             }
@@ -105,7 +114,9 @@ impl Molly {
     fn unknown_model(&self, want: &str, provider: &str) -> String {
         let all: Vec<_> = self.models.iter().filter(|m| m.provider == provider && !m.auto).collect();
         if all.is_empty() {
-            return format!("No model called '{want}'. {provider} hasn't listed its models yet, so leave model out for its default.");
+            return format!(
+                "No model called '{want}'. {provider} hasn't listed its models yet, so leave model out for its default."
+            );
         }
         let lower = want.to_ascii_lowercase();
         let words: Vec<&str> = lower.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| w.len() >= 3).collect();
@@ -123,13 +134,22 @@ impl Molly {
         } else {
             ("Closest", near.iter().take(3).map(|(_, id)| *id).collect())
         };
-        let more = if all.len() > ids.len() { format!(" {} models in all; list_agents shows the first {MODELS_SHOWN}.", all.len()) } else { String::new() };
+        let more = if all.len() > ids.len() {
+            format!(" {} models in all; list_agents shows the first {MODELS_SHOWN}.", all.len())
+        } else {
+            String::new()
+        };
         format!("No model called '{want}' for {provider}. {label}: {}.{more} Pick one that exists.", ids.join(", "))
     }
 
     /// A reasoning level the model takes, or an error naming the ones it does. Never swapped
     /// for the nearest level: a wrong guess should come back to the one who made it.
-    fn checked_effort(&self, asked: Option<&Value>, provider: &str, model: Option<&crate::agent::models::ModelOption>) -> Result<Option<String>, String> {
+    fn checked_effort(
+        &self,
+        asked: Option<&Value>,
+        provider: &str,
+        model: Option<&crate::agent::models::ModelOption>,
+    ) -> Result<Option<String>, String> {
         let want = match asked {
             None | Some(Value::Null) => return Ok(None),
             Some(v) => v.as_str().unwrap_or_default().trim().to_ascii_lowercase(),
@@ -142,7 +162,10 @@ impl Molly {
         if levels.is_empty() {
             return Err(format!("'{want}' isn't a reasoning level advertised for {name}. Leave effort out."));
         }
-        Err(format!("'{want}' isn't a reasoning level for {name}. It takes: {}. Pass one of those, or leave effort out.", levels.join(", ")))
+        Err(format!(
+            "'{want}' isn't a reasoning level for {name}. It takes: {}. Pass one of those, or leave effort out.",
+            levels.join(", ")
+        ))
     }
 
     /// The files a call names, as attachments: each must be a file Molly can read. Relative paths
@@ -156,7 +179,8 @@ impl Molly {
         list.iter()
             .map(|p| {
                 let raw = p.as_str().unwrap_or_default();
-                Attachment::from_path(&crate::shown::resolve(raw, cwd)).ok_or_else(|| format!("{raw} isn't a file Molly can send."))
+                Attachment::from_path(&crate::shown::resolve(raw, cwd))
+                    .ok_or_else(|| format!("{raw} isn't a file Molly can send."))
             })
             .collect()
     }
@@ -169,7 +193,9 @@ impl Molly {
             return call.answer(Err("That chat is gone.".into()));
         };
         if sender.delegated_from.is_some() {
-            return call.answer(Err("This chat was started by another chat: answer it, and show the files it should have.".into()));
+            return call.answer(Err(
+                "This chat was started by another chat: answer it, and show the files it should have.".into(),
+            ));
         }
         let cwd = self.chat_folder_path(from);
         let to = call.args.get("chat").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
@@ -194,9 +220,7 @@ impl Molly {
             return call.answer(Err("Give some text or files to send.".into()));
         }
         let (to, title) = (target.id, target.title.clone());
-        if target.delegated_from == Some(from)
-            || self.never_asks(from)
-        {
+        if target.delegated_from == Some(from) || self.never_asks(from) {
             let result = self.deliver_chat_message(from, to, text, files);
             return call.answer(result.map(|t| json!({ "text": t })));
         }
@@ -221,20 +245,37 @@ impl Molly {
                 choice: None,
             });
         }
-        self.browser_agent.sends.push(crate::workspace_agent::PendingSend::new(request_id, call, crate::workspace_agent::SendKind::Chat { to, text, files }));
+        self.browser_agent.sends.push(crate::workspace_agent::PendingSend::new(
+            request_id,
+            call,
+            crate::workspace_agent::SendKind::Chat { to, text, files },
+        ));
     }
 
     /// Puts a message from one chat into another, as that chat's next message: it starts a turn
     /// there, or waits its turn when the chat is busy. The message says whose it is.
-    pub(crate) fn deliver_chat_message(&mut self, from: usize, to: usize, text: String, files: Vec<Attachment>) -> Result<String, String> {
+    pub(crate) fn deliver_chat_message(
+        &mut self,
+        from: usize,
+        to: usize,
+        text: String,
+        files: Vec<Attachment>,
+    ) -> Result<String, String> {
         let from_title = self.threads.iter().find(|t| t.id == from).map(|t| t.title.clone()).unwrap_or_default();
         let Some(target) = self.threads.iter().find(|t| t.id == to && !t.archived) else {
             return Err("That chat is gone.".into());
         };
         let to_title = target.title.clone();
-        let body = if text.is_empty() { format!("From the chat “{from_title}”: files for you.") } else { format!("From the chat “{from_title}”:\n{text}") };
+        let body = if text.is_empty() {
+            format!("From the chat “{from_title}”: files for you.")
+        } else {
+            format!("From the chat “{from_title}”:\n{text}")
+        };
         if self.turn_running(to) {
-            self.enqueue_draft(to, crate::drafts::Draft { thread: Some(to), text: body, attachments: files, ..Default::default() });
+            self.enqueue_draft(
+                to,
+                crate::drafts::Draft { thread: Some(to), text: body, attachments: files, ..Default::default() },
+            );
             Ok(format!("Queued for “{to_title}”: it's busy, so it reads this when it's done."))
         } else {
             self.send_to_chat(to, body, files, Vec::new());
@@ -257,11 +298,18 @@ impl Molly {
             None | Some(Value::Null) => None,
             Some(v) => {
                 let want = v.as_str().unwrap_or_default().trim();
-                let hit = self.models.iter().find(|m| !m.auto && m.provider == provider && (m.id.eq_ignore_ascii_case(want) || m.name.eq_ignore_ascii_case(want)));
+                let hit = self.models.iter().find(|m| {
+                    !m.auto
+                        && m.provider == provider
+                        && (m.id.eq_ignore_ascii_case(want) || m.name.eq_ignore_ascii_case(want))
+                });
                 match hit {
                     Some(m) => Some(m),
                     None => {
-                        let why = format!("{} To use another agent, start a child chat with delegate_task.", self.unknown_model(want, &provider));
+                        let why = format!(
+                            "{} To use another agent, start a child chat with delegate_task.",
+                            self.unknown_model(want, &provider)
+                        );
                         return call.answer(Err(why));
                     }
                 }
@@ -271,16 +319,24 @@ impl Molly {
             Ok(level) => level,
             Err(why) => return call.answer(Err(why)),
         };
-        let name = |m: Option<&crate::agent::models::ModelOption>| m.map_or_else(|| "the agent's default model".to_owned(), |m| m.id.clone());
+        let name = |m: Option<&crate::agent::models::ModelOption>| {
+            m.map_or_else(|| "the agent's default model".to_owned(), |m| m.id.clone())
+        };
         if model.is_none() && effort.is_none() {
             // A running ACP session's own controls say what it runs with right now.
             let live = |kind| t.controls.iter().find(|c| c.kind == kind).map(|c| c.current.clone());
-            let level = live(crate::thread::ControlKind::Effort).or_else(|| t.effort.clone()).unwrap_or_else(|| self.turn_effort());
+            let level = live(crate::thread::ControlKind::Effort)
+                .or_else(|| t.effort.clone())
+                .unwrap_or_else(|| self.turn_effort());
             let on = live(crate::thread::ControlKind::Model).unwrap_or_else(|| name(current));
             return call.answer(Ok(json!({ "text": format!("{provider} on {on}, reasoning {level}.") })));
         }
         let chosen = model.map(|m| m.id.clone());
-        let said = format!("{} · reasoning {}", name(model.or(current)), effort.clone().or_else(|| t.effort.clone()).unwrap_or_else(|| self.turn_effort()));
+        let said = format!(
+            "{} · reasoning {}",
+            name(model.or(current)),
+            effort.clone().or_else(|| t.effort.clone()).unwrap_or_else(|| self.turn_effort())
+        );
         let thread = call.thread;
         let pending_model = chosen.as_deref().is_some_and(|id| self.queue_live_model(thread, id));
         // An ACP agent keeps its model and reasoning in the running session's own controls.
@@ -337,11 +393,19 @@ impl Molly {
             return call.answer(Err("The calling chat is no longer available.".into()));
         };
         if parent.delegated_from.is_some() {
-            return call.answer(Err("This chat was started by another chat, so it can't start chats of its own. Do the work here.".into()));
+            return call.answer(Err(
+                "This chat was started by another chat, so it can't start chats of its own. Do the work here.".into(),
+            ));
         }
-        let live = self.threads.iter().filter(|c| c.delegated_from == Some(parent.id) && self.delegated.contains_key(&c.id)).count();
+        let live = self
+            .threads
+            .iter()
+            .filter(|c| c.delegated_from == Some(parent.id) && self.delegated.contains_key(&c.id))
+            .count();
         if live >= MAX_CHILDREN {
-            return call.answer(Err(format!("{live} child chats are still running. task_wait for one, or task_cancel one, before starting another.")));
+            return call.answer(Err(format!(
+                "{live} child chats are still running. task_wait for one, or task_cancel one, before starting another."
+            )));
         }
         let background = match call.args.get("mode").map(|v| v.as_str().unwrap_or_default()) {
             None | Some("wait") => false,
@@ -365,12 +429,16 @@ impl Molly {
             return call.answer(Err("This task needs a local project.".into()));
         }
         let providers = crate::agent::PROVIDERS;
-        let enabled = || providers.iter().filter(|p| self.provider_bin(p.id).is_some()).map(|p| p.id).collect::<Vec<_>>().join(", ");
+        let enabled = || {
+            providers.iter().filter(|p| self.provider_bin(p.id).is_some()).map(|p| p.id).collect::<Vec<_>>().join(", ")
+        };
         let requested = match call.args.get("agent") {
             None | Some(Value::Null) => None,
             Some(value) => {
                 let name = value.as_str().unwrap_or_default().trim();
-                let Some(p) = providers.iter().find(|p| p.id == name.to_ascii_lowercase() || p.name.eq_ignore_ascii_case(name)) else {
+                let Some(p) =
+                    providers.iter().find(|p| p.id == name.to_ascii_lowercase() || p.name.eq_ignore_ascii_case(name))
+                else {
                     let why = format!("Unknown agent '{name}'. Enabled: {}. See list_agents.", enabled());
                     return call.answer(Err(why));
                 };
@@ -384,7 +452,11 @@ impl Molly {
                 let hits: Vec<_> = self
                     .models
                     .iter()
-                    .filter(|m| !m.auto && requested.is_none_or(|p| p == m.provider) && (m.id.eq_ignore_ascii_case(want) || m.name.eq_ignore_ascii_case(want)))
+                    .filter(|m| {
+                        !m.auto
+                            && requested.is_none_or(|p| p == m.provider)
+                            && (m.id.eq_ignore_ascii_case(want) || m.name.eq_ignore_ascii_case(want))
+                    })
                     .collect();
                 let Some(m) = hits.first().copied() else {
                     let owner = requested
@@ -401,7 +473,8 @@ impl Molly {
                 Some(m)
             }
         };
-        let provider = requested.or_else(|| model.map(|m| m.provider))
+        let provider = requested
+            .or_else(|| model.map(|m| m.provider))
             .or_else(|| providers.iter().find(|p| p.id == parent.provider).map(|p| p.id))
             .or_else(|| self.default_provider());
         let Some(provider) = provider.filter(|p| self.provider_bin(p).is_some()) else {
@@ -441,10 +514,11 @@ impl Molly {
         };
         let replaces = self.replaced_subtask(call.thread, &prompt);
         if let Some(w) = self.threads.iter_mut().find(|t| t.id == call.thread).and_then(|t| t.workflow.as_mut())
-            && w.phase == crate::workflow::Phase::Running {
-                w.children.push(id);
-                w.replaced.extend(replaces.map(|failed| (failed, id)));
-            }
+            && w.phase == crate::workflow::Phase::Running
+        {
+            w.children.push(id);
+            w.replaced.extend(replaces.map(|failed| (failed, id)));
+        }
         self.threads.insert(0, t);
         let waiters = self.delegated.entry(id).or_default();
         if background {
@@ -473,13 +547,17 @@ impl Molly {
         };
         let id = t.id;
         // Asked to go on, it works without anyone waiting for it.
-        if self.turn_running(id) { self.delegated.entry(id).or_default(); }
+        if self.turn_running(id) {
+            self.delegated.entry(id).or_default();
+        }
         let Some(t) = self.threads.iter().find(|t| t.id == id) else { return };
         let Some(waiters) = self.delegated.get_mut(&id) else {
             let waits = call.tool == "task_wait";
             let answer = |index: usize| match t.items.get(index) {
                 Some(Item::Assistant { text }) if waits => Some(with_work(json!({"taskId":id,"text":text}), t, index)),
-                Some(Item::Assistant { text }) => Some(with_work(json!({"taskId":id,"status":"completed","answer":text}), t, index)),
+                Some(Item::Assistant { text }) => {
+                    Some(with_work(json!({"taskId":id,"status":"completed","answer":text}), t, index))
+                }
                 _ => None,
             };
             let last = last_answer(&t.items);
@@ -509,7 +587,11 @@ impl Molly {
             _ => {
                 let status = if t.has_pending_approval() || t.status == crate::state::ThreadStatus::Waiting {
                     "waiting"
-                } else if t.preparing.is_some() { "preparing" } else { "running" };
+                } else if t.preparing.is_some() {
+                    "preparing"
+                } else {
+                    "running"
+                };
                 call.answer(Ok(json!({"taskId":id,"status":status,"agent":t.provider,"branch":t.worktree_branch})));
             }
         }
@@ -519,26 +601,38 @@ impl Molly {
     /// was waiting for them never heard their ids, and would do it all again.
     pub(crate) fn left_tasks(&self, t: &Thread) -> Option<String> {
         let turn = crate::handoff::broken_turn(t)?;
-        let started = turn.iter().filter(|i| matches!(i, Item::Tool { name, .. } if name.contains("delegate_task"))).count();
+        let started =
+            turn.iter().filter(|i| matches!(i, Item::Tool { name, .. } if name.contains("delegate_task"))).count();
         let mut tasks: Vec<&Thread> = self.threads.iter().filter(|c| c.delegated_from == Some(t.id)).collect();
         tasks.sort_by_key(|c| std::cmp::Reverse(c.id));
         tasks.truncate(started);
-        if tasks.is_empty() { return None; }
+        if tasks.is_empty() {
+            return None;
+        }
         let mut out = "[Your last turn broke off after you had started these tasks. They keep what they did, so don’t start them again unless it says so:".to_owned();
         for c in tasks.iter().rev() {
-            let state = if self.turn_running(c.id) { "running" }
-                else if c.cwd.is_none() { "never started, so start it again" }
-                else if last_answer(&c.items).is_some() || matches!(c.delegate_result, Some(Ok(_))) { "completed" }
-                else { "cut short" };
+            let state = if self.turn_running(c.id) {
+                "running"
+            } else if c.cwd.is_none() {
+                "never started, so start it again"
+            } else if last_answer(&c.items).is_some() || matches!(c.delegate_result, Some(Ok(_))) {
+                "completed"
+            } else {
+                "cut short"
+            };
             out.push_str(&format!("\n- taskId {}, “{}”: {state}.", c.id, c.title));
-            if let Some(place) = own_copy(c) { out.push_str(&format!(" Its changes: {place}")); }
+            if let Some(place) = own_copy(c) {
+                out.push_str(&format!(" Its changes: {place}"));
+            }
         }
         out.push_str("\ntask_wait gives the answer of one that is completed or running. chat_send with its id as chat asks one that was cut short to go on.]");
         Some(out)
     }
 
     pub fn finish_delegate(&mut self, child: usize) {
-        if !self.delegated.contains_key(&child) { return; }
+        if !self.delegated.contains_key(&child) {
+            return;
+        }
         let Some(t) = self.threads.iter_mut().find(|t| t.id == child) else {
             return self.cancel_delegate(child, "The subagent chat was deleted.");
         };
@@ -551,19 +645,26 @@ impl Molly {
         };
         let parent = t.delegated_from;
         // What it was asked first keeps its answer. One to a later message only goes to who waits.
-        if !matches!(t.delegate_result, Some(Ok(_))) { t.delegate_result = Some(Ok(index)); }
+        if !matches!(t.delegate_result, Some(Ok(_))) {
+            t.delegate_result = Some(Ok(index));
+        }
         t.touch();
         let reply = with_work(json!({"taskId":child, "text":text}), t, index);
         for call in self.delegated.remove(&child).unwrap_or_default() {
             call.answer(Ok(reply.clone()));
         }
-        if let Some(id) = parent { self.settle_workflow_children(id); }
+        if let Some(id) = parent {
+            self.settle_workflow_children(id);
+        }
     }
 
     /// Why a task failed, as its parent's agent is told. A workflow's agent also hears how to
     /// replace it, in the way `replaced_subtask` recognizes.
     fn failure(&self, child: usize, why: &str) -> String {
-        let step = self.threads.iter().filter_map(|t| t.workflow.as_ref())
+        let step = self
+            .threads
+            .iter()
+            .filter_map(|t| t.workflow.as_ref())
             .any(|w| w.phase == crate::workflow::Phase::Running && w.children.contains(&child));
         let mut told = why.to_owned();
         if let Some(place) = self.threads.iter().find(|t| t.id == child).and_then(own_copy) {
@@ -577,7 +678,10 @@ impl Molly {
 
     /// Whether the chat that started agent chat `child` is in its turn.
     pub(crate) fn parent_at_work(&self, child: usize) -> bool {
-        self.threads.iter().find(|t| t.id == child).and_then(|t| t.delegated_from)
+        self.threads
+            .iter()
+            .find(|t| t.id == child)
+            .and_then(|t| t.delegated_from)
             .is_some_and(|parent| self.threads.iter().any(|t| t.id == parent && t.status != ThreadStatus::Idle))
     }
 
@@ -585,9 +689,13 @@ impl Molly {
         if let Some(waiters) = self.delegated.remove(&child) {
             let told = self.failure(child, why);
             if let Some(t) = self.threads.iter_mut().find(|t| t.id == child) {
-                if !matches!(t.delegate_result, Some(Ok(_))) { t.delegate_result = Some(Err(why.to_owned())); }
+                if !matches!(t.delegate_result, Some(Ok(_))) {
+                    t.delegate_result = Some(Err(why.to_owned()));
+                }
                 t.touch();
-                if let Some(id) = t.delegated_from { self.settle_workflow_children(id); }
+                if let Some(id) = t.delegated_from {
+                    self.settle_workflow_children(id);
+                }
             }
             for call in waiters {
                 call.answer(Err(told.clone()));

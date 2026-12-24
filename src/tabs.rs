@@ -1,8 +1,8 @@
 //! The tab strip the rail's Browser and Terminal share: one look and one behaviour. Tabs scroll
 //! sideways when they outgrow the strip; the new-tab button stays in the pane header.
 
-use rune::{El, Tx, icon, row};
 use crate::streamer::{self, one_line, text};
+use rune::{El, Tx, icon, row};
 use rune_kit::Kit;
 
 use crate::state::Molly;
@@ -64,7 +64,8 @@ fn pill(t: Tab, k: &Kit, mc: &theme::MollyColors) -> El {
         .gap(4.0)
         .center_y()
         .radius(theme::RADIUS_ROW)
-        .fill(if active { mc.selected } else { mc.transparent }).border(1.0, if active { mc.chosen_edge } else { mc.transparent })
+        .fill(if active { mc.selected } else { mc.transparent })
+        .border(1.0, if active { mc.chosen_edge } else { mc.transparent })
         .hover(mc.hover)
         .press(mc.press)
         .on_press_tx(move |s: &mut Molly, tx| select(s, tx))
@@ -98,18 +99,13 @@ pub fn placeholder(key: &str, label: &str, k: &Kit, mc: &theme::MollyColors) -> 
         .px(8.0)
         .center_y()
         .radius(theme::RADIUS_ROW)
-        .fill(mc.selected).border(1.0, mc.chosen_edge)
+        .fill(mc.selected)
+        .border(1.0, mc.chosen_edge)
         .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_base))
 }
 
 /// Tab creation lives in the pane header. The full strip is available to scroll.
-pub fn strip(
-    key: &'static str,
-    tabs: Vec<Tab>,
-    extra: Option<El>,
-    k: &Kit,
-    mc: &theme::MollyColors,
-) -> El {
+pub fn strip(key: &'static str, tabs: Vec<Tab>, extra: Option<El>, k: &Kit, mc: &theme::MollyColors) -> El {
     let mut list = row().h(STRIP_H).px(theme::RING).gap(2.0).center_y();
     for t in tabs {
         list = list.child(pill(t, k, mc));
@@ -149,7 +145,8 @@ impl Molly {
         let want = if self.terminal_shown() {
             self.visible_shell().map(|sh| ("terminal-tabs", format!("terminal-tab-{}", sh.id)))
         } else if self.browser_shown() {
-            let tab = self.browser.active.map_or_else(|| "browser-tab-new".to_owned(), |id| format!("browser-tab-{id}"));
+            let tab =
+                self.browser.active.map_or_else(|| "browser-tab-new".to_owned(), |id| format!("browser-tab-{id}"));
             Some(("browser-tabs", tab))
         } else {
             None

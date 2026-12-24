@@ -151,7 +151,9 @@ struct Server {
 
 /// Whether a call lasts as long as a child chat works. Those run beside each other and beside
 /// everything else; the rest go one after another, in the order the agent sent them.
-fn lasts(tool: &str) -> bool { matches!(tool, "delegate_task" | "task_wait") }
+fn lasts(tool: &str) -> bool {
+    matches!(tool, "delegate_task" | "task_wait")
+}
 
 fn serve_on(input: impl BufRead, out: impl Write + Send + 'static, server: Server) {
     let out = std::sync::Arc::new(std::sync::Mutex::new(out));
@@ -172,7 +174,9 @@ fn serve_on(input: impl BufRead, out: impl Write + Send + 'static, server: Serve
             }
             continue;
         }
-        if answer(&msg).is_some_and(|reply| !say(&out, &reply)) { break; }
+        if answer(&msg).is_some_and(|reply| !say(&out, &reply)) {
+            break;
+        }
     }
     drop(queue);
     let _ = in_turn.join();
@@ -190,7 +194,9 @@ impl Server {
         let mut name = params["name"].as_str().unwrap_or("").to_owned();
         let mut args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
         let token = &params["_meta"]["progressToken"];
-        let done = |result: Value| { say(out, &json!({ "jsonrpc": "2.0", "id": id, "result": result })); };
+        let done = |result: Value| {
+            say(out, &json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+        };
         // Told the child's id first, it can come back for the answer.
         if token.is_null() && name == "delegate_task" && args["mode"] != "async" {
             args["mode"] = json!("async");
@@ -205,23 +211,31 @@ impl Server {
         let since = std::time::Instant::now();
         let mut beats = 0;
         let result = loop {
-            let wait = if token.is_null() && lasts(&name) { self.patience.saturating_sub(since.elapsed()) } else { self.beat };
+            let wait =
+                if token.is_null() && lasts(&name) { self.patience.saturating_sub(since.elapsed()) } else { self.beat };
             match answers.recv_timeout(wait) {
                 Ok(result) => break result,
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break Err("Molly couldn't do that.".into()),
                 Err(_) if !token.is_null() => {
                     beats += 1;
                     let still = json!({ "progressToken": token, "progress": beats, "message": "Still working" });
-                    if !say(out, &json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": still })) { return; }
+                    if !say(out, &json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": still })) {
+                        return;
+                    }
                 }
-                Err(_) if lasts(&name) => break Ok(json!({ "taskId": args["taskId"], "status": "running", "next": "Call task_wait with this taskId to go on waiting. Don't start the task again." })),
+                Err(_) if lasts(&name) => {
+                    break Ok(
+                        json!({ "taskId": args["taskId"], "status": "running", "next": "Call task_wait with this taskId to go on waiting. Don't start the task again." }),
+                    );
+                }
                 Err(_) => {}
             }
         };
         done(match result {
             Ok(result) => {
                 let text = said(&result);
-                let content: Vec<Value> = std::iter::once(json!({ "type": "text", "text": text })).chain(picture(&result["image"])).collect();
+                let content: Vec<Value> =
+                    std::iter::once(json!({ "type": "text", "text": text })).chain(picture(&result["image"])).collect();
                 json!({ "content": content, "isError": false })
             }
             Err(why) => tool_error(&why),
@@ -246,7 +260,11 @@ fn answer(msg: &Value) -> Option<Value> {
         }),
         "tools/list" => json!({ "tools": tools() }),
         "ping" => json!({}),
-        _ => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not found" } })),
+        _ => {
+            return Some(
+                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not found" } }),
+            );
+        }
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
@@ -254,7 +272,10 @@ fn answer(msg: &Value) -> Option<Value> {
 /// An answer of the app's as the agent reads it: its text, then anything else it holds.
 fn said(result: &Value) -> String {
     let Some(text) = result.get("text").and_then(Value::as_str) else { return result.to_string() };
-    let more: serde_json::Map<String, Value> = result.as_object().into_iter().flatten()
+    let more: serde_json::Map<String, Value> = result
+        .as_object()
+        .into_iter()
+        .flatten()
         .filter(|(key, _)| !matches!(key.as_str(), "text" | "image"))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
@@ -270,15 +291,20 @@ fn picture(image: &Value) -> Option<Value> {
 
 /// `png` made small enough for an agent, and its size in pixels.
 pub(crate) fn fitted(png: Vec<u8>) -> Option<(Vec<u8>, [u32; 2])> {
-    let (w, h) = image::ImageReader::new(std::io::Cursor::new(&png)).with_guessed_format().ok()?.into_dimensions().ok()?;
-    if w.max(h) <= PICTURE_SIDE && png.len() <= PICTURE_BYTES { return Some((png, [w, h])); }
+    let (w, h) =
+        image::ImageReader::new(std::io::Cursor::new(&png)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    if w.max(h) <= PICTURE_SIDE && png.len() <= PICTURE_BYTES {
+        return Some((png, [w, h]));
+    }
     let whole = image::load_from_memory(&png).ok()?;
     let mut side = w.max(h).min(PICTURE_SIDE);
     loop {
         let small = whole.resize(side, side, image::imageops::FilterType::Lanczos3);
         let mut out = std::io::Cursor::new(Vec::new());
         small.write_to(&mut out, image::ImageFormat::Png).ok()?;
-        if out.get_ref().len() <= PICTURE_BYTES { return Some((out.into_inner(), [small.width(), small.height()])); }
+        if out.get_ref().len() <= PICTURE_BYTES {
+            return Some((out.into_inner(), [small.width(), small.height()]));
+        }
         side = side * 4 / 5;
     }
 }
@@ -320,16 +346,24 @@ impl Call {
     }
 
     /// Sends the answer back to the agent.
-    pub fn answer(self, result: Result<Value, String>) { self.heard(result); }
+    pub fn answer(self, result: Result<Value, String>) {
+        self.heard(result);
+    }
 
     /// Sends the answer back to the agent. `false`: it had stopped waiting for one.
-    pub fn heard(self, result: Result<Value, String>) -> bool { self.reply.send(result).is_ok() }
+    pub fn heard(self, result: Result<Value, String>) -> bool {
+        self.reply.send(result).is_ok()
+    }
 
     /// The call now waits for the person.
-    pub fn asks(&self) { self.asked.store(true, std::sync::atomic::Ordering::Relaxed); }
+    pub fn asks(&self) {
+        self.asked.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 
     #[cfg(test)]
-    pub fn is_asked(&self) -> bool { self.asked.load(std::sync::atomic::Ordering::Relaxed) }
+    pub fn is_asked(&self) -> bool {
+        self.asked.load(std::sync::atomic::Ordering::Relaxed)
+    }
 
     /// What an agent hears that has waited long enough.
     fn unanswered(asked: &std::sync::atomic::AtomicBool) -> &'static str {
@@ -365,7 +399,8 @@ impl Bridge {
                 std::thread::spawn(move || {
                     let Ok(line) = conn.read_line() else { return };
                     let Ok(request) = serde_json::from_str::<Value>(&line) else {
-                        let _ = conn.reply(&json!({ "ok": false, "error": "Molly couldn't read that request." }).to_string());
+                        let _ = conn
+                            .reply(&json!({ "ok": false, "error": "Molly couldn't read that request." }).to_string());
                         return;
                     };
                     let thread = request["thread"].as_u64().unwrap_or(0) as usize;
@@ -446,11 +481,21 @@ struct Running {
 }
 
 enum Phase {
-    Opening { doc: Document, expression: String, doing: Doing },
+    Opening {
+        doc: Document,
+        expression: String,
+        doing: Doing,
+    },
     /// Waiting on one DevTools request.
-    Request { req: u64, doing: Doing },
+    Request {
+        req: u64,
+        doing: Doing,
+    },
     /// The page is loading; wait until it stops (or ten seconds pass).
-    Loading { url: String, since: std::time::Instant },
+    Loading {
+        url: String,
+        since: std::time::Instant,
+    },
 }
 
 impl Phase {
@@ -653,7 +698,13 @@ impl Devtools for browser_pane::BrowserHost {
 impl AgentBrowser {
     /// Takes the next calls in, decides consent, and moves the running one along. `page` is the
     /// active tab and whether it's loading. Returns whether anything changed.
-    pub fn poll(&mut self, page: Option<Page>, devtools: &mut impl Devtools, threads: &mut [crate::thread::Thread], free: &[usize]) -> (bool, Vec<Call>) {
+    pub fn poll(
+        &mut self,
+        page: Option<Page>,
+        devtools: &mut impl Devtools,
+        threads: &mut [crate::thread::Thread],
+        free: &[usize],
+    ) -> (bool, Vec<Call>) {
         #[allow(unused_mut)]
         let mut calls: Vec<Call> = self.bridge.as_ref().map(|b| b.calls().collect()).unwrap_or_default();
         #[cfg(test)]
@@ -662,7 +713,9 @@ impl AgentBrowser {
         let mut delegated = Vec::new();
         for id in self.lent.extract_if(|id| !free.contains(id)).collect::<Vec<_>>() {
             self.allowed.remove(&id);
-            if self.waiting.iter().chain(&self.pending).any(|call| call.thread == id) { ask_once(threads, id); }
+            if self.waiting.iter().chain(&self.pending).any(|call| call.thread == id) {
+                ask_once(threads, id);
+            }
             changed = true;
         }
         for call in calls {
@@ -672,7 +725,12 @@ impl AgentBrowser {
                 self.lent.insert(call.thread);
             }
             // Starting other chats is Molly's to allow, like everything else here.
-            if crate::workspace_agent::is_workspace(&call.tool) || matches!(call.tool.as_str(), "list_agents" | "delegate_task" | "task_status" | "task_wait" | "task_cancel") {
+            if crate::workspace_agent::is_workspace(&call.tool)
+                || matches!(
+                    call.tool.as_str(),
+                    "list_agents" | "delegate_task" | "task_status" | "task_wait" | "task_cancel"
+                )
+            {
                 self.take_workspace(call, threads);
             } else {
                 self.take_call(call, threads);
@@ -740,12 +798,16 @@ impl AgentBrowser {
 
     fn stop_calls(&mut self, thread: usize, reason: &str, devtools: &mut impl Devtools) {
         self.waiting.retain(|call| {
-            if call.thread != thread { return true; }
+            if call.thread != thread {
+                return true;
+            }
             call.clone().answer(Err(reason.into()));
             false
         });
         self.pending.retain(|call| {
-            if call.thread != thread { return true; }
+            if call.thread != thread {
+                return true;
+            }
             call.clone().answer(Err(reason.into()));
             false
         });
@@ -769,7 +831,9 @@ impl AgentBrowser {
             }
         }
         while self.running.is_none() {
-            let Some(index) = self.pending.iter().position(|c| self.allowed.get(&c.thread) == Some(&true)) else { break };
+            let Some(index) = self.pending.iter().position(|c| self.allowed.get(&c.thread) == Some(&true)) else {
+                break;
+            };
             let call = self.pending.remove(index).unwrap();
             changed = true;
             match page.as_ref().map(|p| p.tab) {
@@ -780,7 +844,9 @@ impl AgentBrowser {
                         Err(e) => call.answer(Err(e)),
                     }
                 }
-                None => call.answer(Err("No page is open in Molly's browser. Open one in the Browser tab first.".into())),
+                None => {
+                    call.answer(Err("No page is open in Molly's browser. Open one in the Browser tab first.".into()))
+                }
             }
         }
         changed
@@ -800,7 +866,10 @@ impl AgentBrowser {
             }
             "elements" => (format!("({ELEMENTS_JS})()"), Doing::Elements),
             "eval" => {
-                let code = call.args["expression"].as_str().filter(|c| !c.trim().is_empty()).ok_or("Give the expression to evaluate.")?;
+                let code = call.args["expression"]
+                    .as_str()
+                    .filter(|c| !c.trim().is_empty())
+                    .ok_or("Give the expression to evaluate.")?;
                 (code.to_owned(), Doing::Eval)
             }
             "network" => (format!("({})()", network_js(call.args["all"].as_bool() == Some(true))), Doing::Network),
@@ -867,19 +936,32 @@ impl AgentBrowser {
                             }
                             let shown = v["text"].as_str().unwrap_or_default().chars().count();
                             let total = v["total"].as_u64().unwrap_or(0) as usize;
-                            let more = if total > shown { format!("\n…{} more characters; pass max or a selector", total - shown) } else { String::new() };
-                            Ok(json!({ "text": format!("{}\n{}\n\n{}{more}", v["url"].as_str().unwrap_or_default(), v["title"].as_str().unwrap_or_default(), v["text"].as_str().unwrap_or_default()) }))
+                            let more = if total > shown {
+                                format!("\n…{} more characters; pass max or a selector", total - shown)
+                            } else {
+                                String::new()
+                            };
+                            Ok(
+                                json!({ "text": format!("{}\n{}\n\n{}{more}", v["url"].as_str().unwrap_or_default(), v["title"].as_str().unwrap_or_default(), v["text"].as_str().unwrap_or_default()) }),
+                            )
                         });
                         Some(())
                     }
                     Doing::Elements => {
                         answer_eval(run.call.clone(), reply, |v| {
-                            let lines: Vec<&str> = v["lines"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                            let lines: Vec<&str> = v["lines"]
+                                .as_array()
+                                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                                .unwrap_or_default();
                             let total = v["total"].as_u64().unwrap_or(0) as usize;
                             if lines.is_empty() {
                                 return Ok(json!({ "text": "No clickable elements are showing." }));
                             }
-                            let more = if total > lines.len() { format!("\n…{} more", total - lines.len()) } else { String::new() };
+                            let more = if total > lines.len() {
+                                format!("\n…{} more", total - lines.len())
+                            } else {
+                                String::new()
+                            };
                             Ok(json!({ "text": format!("{}{more}", lines.join("\n")) }))
                         });
                         Some(())
@@ -887,23 +969,36 @@ impl AgentBrowser {
                     Doing::Eval => {
                         answer_eval(run.call.clone(), reply, |v| {
                             let text = serde_json::to_string(v).unwrap_or_default();
-                            let text = if text.chars().count() > EVAL_MAX { text.chars().take(EVAL_MAX).collect::<String>() + "…cut" } else { text };
+                            let text = if text.chars().count() > EVAL_MAX {
+                                text.chars().take(EVAL_MAX).collect::<String>() + "…cut"
+                            } else {
+                                text
+                            };
                             Ok(json!({ "text": if v.is_null() { "null".to_owned() } else { text } }))
                         });
                         Some(())
                     }
                     Doing::Network => {
                         answer_eval(run.call.clone(), reply, |v| {
-                            let lines: Vec<&str> = v.as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-                            Ok(json!({ "text": if lines.is_empty() { "(no new requests)".to_owned() } else { lines.join("\n") } }))
+                            let lines: Vec<&str> =
+                                v.as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                            Ok(
+                                json!({ "text": if lines.is_empty() { "(no new requests)".to_owned() } else { lines.join("\n") } }),
+                            )
                         });
                         Some(())
                     }
                     Doing::Click(selector) => {
                         answer_eval(run.call.clone(), reply, move |v| {
                             if v["clicked"].as_bool() == Some(true) {
-                                let what = v["text"].as_str().filter(|t| !t.is_empty()).map(|t| format!(" \"{t}\"")).unwrap_or_default();
-                                Ok(json!({ "text": format!("Clicked {}{what}", v["tag"].as_str().unwrap_or("element")) }))
+                                let what = v["text"]
+                                    .as_str()
+                                    .filter(|t| !t.is_empty())
+                                    .map(|t| format!(" \"{t}\""))
+                                    .unwrap_or_default();
+                                Ok(
+                                    json!({ "text": format!("Clicked {}{what}", v["tag"].as_str().unwrap_or("element")) }),
+                                )
                             } else {
                                 Err(format!("Nothing on the page matches {selector}."))
                             }
@@ -922,8 +1017,11 @@ impl AgentBrowser {
                     }
                     Doing::Logs => {
                         answer_eval(run.call.clone(), reply, |v| {
-                            let logs: Vec<&str> = v.as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-                            Ok(json!({ "text": if logs.is_empty() { "(no new messages)".to_owned() } else { logs.join("\n") } }))
+                            let logs: Vec<&str> =
+                                v.as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                            Ok(
+                                json!({ "text": if logs.is_empty() { "(no new messages)".to_owned() } else { logs.join("\n") } }),
+                            )
                         });
                         Some(())
                     }
@@ -983,10 +1081,9 @@ pub(crate) fn shot_path(name: &str) -> Option<PathBuf> {
 pub(crate) fn ask_once(threads: &mut [crate::thread::Thread], thread: usize) {
     let Some(t) = threads.iter_mut().find(|t| t.id == thread) else { return };
     let request_id = format!("browser-{thread}");
-    if t.items
-        .iter()
-        .any(|i| matches!(i, Item::Approval { request_id: rid, state: ApprovalState::Pending, .. } if *rid == request_id))
-    {
+    if t.items.iter().any(
+        |i| matches!(i, Item::Approval { request_id: rid, state: ApprovalState::Pending, .. } if *rid == request_id),
+    ) {
         return;
     }
     t.push(Item::Approval {
@@ -1008,11 +1105,14 @@ pub(crate) fn ask_once(threads: &mut [crate::thread::Thread], thread: usize) {
 impl Molly {
     /// The agent browser bridge, its calls and the running DevTools request, once per frame.
     pub fn poll_browser_agent(&mut self) -> bool {
-        if self.browser_agent.bridge.is_none() && !cfg!(test) && !rune::is_headless()
-            && let Some(path) = socket_path() {
-                let (_, waker) = self.jobs.sender();
-                self.browser_agent.bridge = Bridge::start(&path, waker).ok();
-            }
+        if self.browser_agent.bridge.is_none()
+            && !cfg!(test)
+            && !rune::is_headless()
+            && let Some(path) = socket_path()
+        {
+            let (_, waker) = self.jobs.sender();
+            self.browser_agent.bridge = Bridge::start(&path, waker).ok();
+        }
         let page = self.browser.active.map(|tab| Page {
             tab,
             loading: self.browser.active_tab().is_some_and(|t| t.loading),
@@ -1166,7 +1266,8 @@ mod tests {
         let path = dir.join("agent.sock");
         let bridge = Bridge::start(&path, None).expect("listening");
         let sock = path.clone();
-        let agent = std::thread::spawn(move || relay(&sock, 7, "browser_navigate", &json!({ "url": "https://example.com" })));
+        let agent =
+            std::thread::spawn(move || relay(&sock, 7, "browser_navigate", &json!({ "url": "https://example.com" })));
         let call = loop {
             if let Some(call) = bridge.calls().next() {
                 break call;
@@ -1223,21 +1324,38 @@ mod tests {
         let bridge = Bridge::start(&path, None).expect("listening");
         let ask = |answer: Value| {
             let sock = path.clone();
-            let agent = std::thread::spawn(move || told(Some(sock), &[json!({ "id": 1, "method": "tools/call", "params": { "name": "browser_screenshot" } })])[0]["result"].clone());
+            let agent = std::thread::spawn(move || {
+                told(
+                    Some(sock),
+                    &[json!({ "id": 1, "method": "tools/call", "params": { "name": "browser_screenshot" } })],
+                )[0]["result"]
+                    .clone()
+            });
             let call = loop {
-                if let Some(call) = bridge.calls().next() { break call; }
+                if let Some(call) = bridge.calls().next() {
+                    break call;
+                }
                 std::thread::sleep(std::time::Duration::from_millis(10));
             };
             call.answer(Ok(answer));
             agent.join().unwrap()
         };
         let got = ask(json!({ "text": "Saved it", "image": { "path": shot, "mime": "image/png" } }));
-        assert_eq!((&got["isError"], &got["content"][0]), (&json!(false), &json!({ "type": "text", "text": "Saved it" })));
+        assert_eq!(
+            (&got["isError"], &got["content"][0]),
+            (&json!(false), &json!({ "type": "text", "text": "Saved it" }))
+        );
         let sent = &got["content"][1];
         assert_eq!((&sent["type"], &sent["mimeType"]), (&json!("image"), &json!("image/png")));
-        let png = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, sent["data"].as_str().unwrap()).unwrap();
+        let png =
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, sent["data"].as_str().unwrap()).unwrap();
         let picture = image::load_from_memory(&png).unwrap();
-        assert!(png.len() <= PICTURE_BYTES && picture.width() <= PICTURE_SIDE, "{} bytes, {} wide", png.len(), picture.width());
+        assert!(
+            png.len() <= PICTURE_BYTES && picture.width() <= PICTURE_SIDE,
+            "{} bytes, {} wide",
+            png.len(),
+            picture.width()
+        );
         assert_eq!(picture.width().div_ceil(picture.height()), 4, "its shape stays");
         // One that's gone leaves the words, which say where it was.
         let got = ask(json!({ "text": "Saved it", "image": { "path": dir.join("gone.png"), "mime": "image/png" } }));
@@ -1254,25 +1372,60 @@ mod tests {
         assert_eq!(init["result"]["serverInfo"]["name"], "molly");
         let words = init["result"]["instructions"].as_str().unwrap();
         // The first of them asks the user, so no agent is told to begin with one.
-        assert!(words.contains("molly_context") && words.contains("only when the task needs it") && !words.contains("Call molly_context first"));
+        assert!(
+            words.contains("molly_context")
+                && words.contains("only when the task needs it")
+                && !words.contains("Call molly_context first")
+        );
         assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
         let list = answer(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).unwrap();
-        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        let names: Vec<&str> =
+            list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
             [
-                "molly_context", "chats", "chat_set", "show", "chat_send", "changes", "terminal_list", "terminal_read", "terminal_send",
-                "board_read", "board_edit", "board_look", "browser_navigate", "browser_snapshot", "browser_elements", "browser_click", "browser_type", "browser_eval",
-                "browser_screenshot", "browser_logs", "browser_network", "list_agents", "delegate_task", "task_status",
-                "task_wait", "task_cancel"
+                "molly_context",
+                "chats",
+                "chat_set",
+                "show",
+                "chat_send",
+                "changes",
+                "terminal_list",
+                "terminal_read",
+                "terminal_send",
+                "board_read",
+                "board_edit",
+                "board_look",
+                "browser_navigate",
+                "browser_snapshot",
+                "browser_elements",
+                "browser_click",
+                "browser_type",
+                "browser_eval",
+                "browser_screenshot",
+                "browser_logs",
+                "browser_network",
+                "list_agents",
+                "delegate_task",
+                "task_status",
+                "task_wait",
+                "task_cancel"
             ]
         );
         // Every agent reads these on every turn: keep them short.
         let size: usize = list["result"]["tools"].to_string().len();
         assert!(size < 9_200, "the tool list is {size} bytes");
-        assert!(answer(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none(), "notifications get no reply");
+        assert!(
+            answer(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none(),
+            "notifications get no reply"
+        );
         // A call with no app to reach says so as a tool error.
-        let call = &told(None, &[json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "browser_snapshot", "arguments": {} } })])[0];
+        let call = &told(
+            None,
+            &[
+                json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "browser_snapshot", "arguments": {} } }),
+            ],
+        )[0];
         assert_eq!(call["result"]["isError"], true);
     }
 
@@ -1281,13 +1434,29 @@ mod tests {
         #[derive(Clone, Default)]
         struct Out(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
         impl Write for Out {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> { self.0.lock().unwrap().write(bytes) }
-            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().write(bytes)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
         }
         let ms = std::time::Duration::from_millis;
         let (out, lines) = (Out::default(), asked.iter().map(|m| format!("{m}\n")).collect::<String>());
-        serve_on(std::io::Cursor::new(lines), out.clone(), Server { socket, thread: 1, beat: ms(20), patience: ms(60) });
-        let said = || out.0.lock().unwrap().split(|b| *b == b'\n').filter(|l| !l.is_empty()).map(|l| serde_json::from_slice(l).unwrap()).collect::<Vec<Value>>();
+        serve_on(
+            std::io::Cursor::new(lines),
+            out.clone(),
+            Server { socket, thread: 1, beat: ms(20), patience: ms(60) },
+        );
+        let said = || {
+            out.0
+                .lock()
+                .unwrap()
+                .split(|b| *b == b'\n')
+                .filter(|l| !l.is_empty())
+                .map(|l| serde_json::from_slice(l).unwrap())
+                .collect::<Vec<Value>>()
+        };
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while said().iter().filter(|m| m.get("id").is_some()).count() < asked.len() {
             assert!(std::time::Instant::now() < end, "unanswered: {:?}", said());
@@ -1308,24 +1477,46 @@ mod tests {
                 for call in bridge.calls() {
                     tools.push((call.tool.clone(), call.args.clone()));
                     match call.tool.as_str() {
-                        "delegate_task" if call.args["mode"] == "async" => call.answer(Ok(json!({ "taskId": 7, "status": "accepted" }))),
+                        "delegate_task" if call.args["mode"] == "async" => {
+                            call.answer(Ok(json!({ "taskId": 7, "status": "accepted" })))
+                        }
                         "chats" => call.answer(Ok(json!({ "text": "none" }))),
                         _ => waiting.push(call),
                     }
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            for call in waiting { call.answer(Ok(json!({ "taskId": 7, "text": "All paid", "changes": "On a branch" }))); }
+            for call in waiting {
+                call.answer(Ok(json!({ "taskId": 7, "text": "All paid", "changes": "On a branch" })));
+            }
             tools
         });
-        let call = |id: u32, name: &str, token: Value| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
-            "params": { "name": name, "arguments": { "prompt": "Check" }, "_meta": { "progressToken": token } } });
-        let said = told(Some(path), &[call(1, "delegate_task", json!("t")), call(2, "delegate_task", Value::Null), call(3, "chats", json!(3)), json!({ "id": 4, "method": "ping" })]);
+        let call = |id: u32, name: &str, token: Value| {
+            json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": { "name": name, "arguments": { "prompt": "Check" }, "_meta": { "progressToken": token } } })
+        };
+        let said = told(
+            Some(path),
+            &[
+                call(1, "delegate_task", json!("t")),
+                call(2, "delegate_task", Value::Null),
+                call(3, "chats", json!(3)),
+                json!({ "id": 4, "method": "ping" }),
+            ],
+        );
         let at = |id: u32| said.iter().position(|m| m["id"] == id).unwrap();
         let text = |id: u32| said[at(id)]["result"]["content"][0]["text"].as_str().unwrap().to_owned();
-        assert_eq!(text(1), "All paid\n\n{\"taskId\":7,\"changes\":\"On a branch\"}", "the answer first, then all that came with it");
+        assert_eq!(
+            text(1),
+            "All paid\n\n{\"taskId\":7,\"changes\":\"On a branch\"}",
+            "the answer first, then all that came with it"
+        );
         assert!(at(3) < at(2) && at(4) < at(2) && at(2) < at(1), "{said:?}");
-        let beats: Vec<_> = said[..at(1)].iter().filter(|m| m["method"] == "notifications/progress" && m["params"]["progressToken"] == "t").map(|m| m["params"]["progress"].as_u64().unwrap()).collect();
+        let beats: Vec<_> = said[..at(1)]
+            .iter()
+            .filter(|m| m["method"] == "notifications/progress" && m["params"]["progressToken"] == "t")
+            .map(|m| m["params"]["progress"].as_u64().unwrap())
+            .collect();
         assert!(beats.len() > 3 && beats.is_sorted_by(|a, b| a < b), "{beats:?}");
         // This one doesn't listen for that, so it hears in time what to ask again with.
         assert!(text(2).contains("\"taskId\":7") && text(2).contains("Call task_wait"), "{}", text(2));
@@ -1401,7 +1592,9 @@ mod tests {
         let (call, answers) = Call::new(1, "browser_snapshot", json!({}));
         s.browser_agent.take_call(call, &mut s.threads);
         s.browser_agent.step(None, &mut Fake::default());
-        assert!(answers.recv_timeout(std::time::Duration::from_secs(1)).unwrap().unwrap_err().contains("No page is open"));
+        assert!(
+            answers.recv_timeout(std::time::Duration::from_secs(1)).unwrap().unwrap_err().contains("No page is open")
+        );
         // Taking it back stops the next call at once.
         s.browser_agent.controlling = Some(Controlling { thread: 1, since: std::time::Instant::now() });
         s.take_back_browser();
@@ -1419,7 +1612,11 @@ mod tests {
         let mut dev = Fake::default();
         let (_, ready) = s.browser_agent.poll(None, &mut dev, &mut s.threads, &[]);
         assert!(ready.is_empty(), "nothing runs before the chat answers");
-        let cards = s.threads[0].items.iter().filter(|i| matches!(i, Item::Approval { state: ApprovalState::Pending, .. })).count();
+        let cards = s.threads[0]
+            .items
+            .iter()
+            .filter(|i| matches!(i, Item::Approval { state: ApprovalState::Pending, .. }))
+            .count();
         assert_eq!(cards, 1);
         // A second call doesn't stack a second card.
         let (chats, chats_answers) = Call::new(1, "chats", json!({}));
@@ -1448,7 +1645,9 @@ mod tests {
     #[test]
     fn asking_for_a_design_allows_that_chats_own_board_and_nothing_else() {
         let mut s = crate::tests::hermetic();
-        for id in [1, 2] { s.threads.push(crate::thread::Thread::new(id, "Chat".into(), None)); }
+        for id in [1, 2] {
+            s.threads.push(crate::thread::Thread::new(id, "Chat".into(), None));
+        }
         s.send_to_chat(1, "/design a checkout".into(), Vec::new(), Vec::new());
         assert!(s.settings.design, "asking for one adds it");
         let take = |s: &mut Molly, thread: usize, tool: &str, args: Value| {
@@ -1456,7 +1655,10 @@ mod tests {
             s.browser_agent.take_workspace(call, &mut s.threads);
             let (_, ready) = s.browser_agent.poll(None, &mut Fake::default(), &mut s.threads, &[]);
             s.browser_agent.waiting.clear();
-            (ready.len(), std::mem::take(&mut s.threads[thread - 1].items).iter().any(|i| matches!(i, Item::Approval { .. })))
+            (
+                ready.len(),
+                std::mem::take(&mut s.threads[thread - 1].items).iter().any(|i| matches!(i, Item::Approval { .. })),
+            )
         };
         let page = json!({ "edits": [{ "do": "design", "html": "<p>Hi" }] });
         assert_eq!(take(&mut s, 1, "board_edit", page.clone()), (1, false));

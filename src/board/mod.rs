@@ -19,6 +19,10 @@ pub(crate) mod model;
 pub(crate) mod next;
 pub(crate) mod paper;
 pub(crate) mod scenes;
+#[cfg(test)]
+mod sturdy_tests;
+#[cfg(test)]
+mod tests;
 mod tidy;
 pub(crate) mod told;
 pub(crate) mod unfinished;
@@ -26,16 +30,12 @@ pub(crate) mod view;
 pub(crate) mod widget;
 pub(crate) mod widget_view;
 pub(crate) mod wire;
-#[cfg(test)]
-mod sturdy_tests;
-#[cfg(test)]
-mod tests;
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use std::rc::Rc;
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use rune::{Live, LiveRev, Mods, TextEdit, Tx};
 use rune_kit::zoom_pan::{ZoomPan, ZoomPanView};
@@ -239,7 +239,9 @@ impl Default for BoardUi {
 
 impl BoardUi {
     /// The part of the board the page shows clear of the chat box.
-    pub fn seen(&self) -> [f32; 4] { self.seen_from(self.view()) }
+    pub fn seen(&self) -> [f32; 4] {
+        self.seen_from(self.view())
+    }
 
     fn seen_from(&self, View { scale, x, y }: View) -> [f32; 4] {
         let [w, h] = self.size.get();
@@ -283,7 +285,9 @@ impl BoardUi {
 
     /// Shows these lines and no others.
     pub fn guide(&self, lines: Vec<[[f32; 2]; 2]>) {
-        if *self.guides.borrow() == lines { return; }
+        if *self.guides.borrow() == lines {
+            return;
+        }
         self.guides.replace(lines);
         self.guided.bump();
     }
@@ -292,9 +296,15 @@ impl BoardUi {
     fn keep(&mut self, ids: &BTreeSet<CardId>) {
         self.selected.retain(|id| ids.contains(id));
         self.news.retain(|id, _| ids.contains(id));
-        if self.editing.as_ref().is_some_and(|(id, _)| !ids.contains(id)) { self.editing = None; }
-        if self.paper.is_some_and(|id| !ids.contains(&id)) { self.paper = None; }
-        if self.fresh.is_some_and(|id| !ids.contains(&id)) { self.fresh = None; }
+        if self.editing.as_ref().is_some_and(|(id, _)| !ids.contains(id)) {
+            self.editing = None;
+        }
+        if self.paper.is_some_and(|id| !ids.contains(&id)) {
+            self.paper = None;
+        }
+        if self.fresh.is_some_and(|id| !ids.contains(&id)) {
+            self.fresh = None;
+        }
     }
 }
 
@@ -348,22 +358,41 @@ impl Molly {
 
     /// Changes a board as one step of Undo. Every change to its cards goes through here: it
     /// keeps the cards sound (`Board::tidy`) and remembers what they were. `None`: no such board.
-    pub(crate) fn edit_board<R>(&mut self, key: BoardKey, by: Author, what: &'static str, change: impl FnOnce(&mut Board) -> R) -> Option<R> {
-        let writing = self.boards.get(&key).and_then(|ui| ui.editing.as_ref()).map(|(id, _)| *id).filter(|_| by == Author::Agent);
+    pub(crate) fn edit_board<R>(
+        &mut self,
+        key: BoardKey,
+        by: Author,
+        what: &'static str,
+        change: impl FnOnce(&mut Board) -> R,
+    ) -> Option<R> {
+        let writing =
+            self.boards.get(&key).and_then(|ui| ui.editing.as_ref()).map(|(id, _)| *id).filter(|_| by == Author::Agent);
         let mut glide = self.glide_of(key);
-        let grip = self.board(key).zip(self.boards.get(&key)).filter(|_| by == Author::Agent).and_then(|(board, ui)| input::grip(board, ui));
+        let grip = self
+            .board(key)
+            .zip(self.boards.get(&key))
+            .filter(|_| by == Author::Agent)
+            .and_then(|(board, ui)| input::grip(board, ui));
         let hand = self.boards.get(&key).map(|ui| ui.gesture.holds()).unwrap_or_default();
         let board = self.board_mut(key)?;
         let before = board.cards.clone();
         let out = change(board);
         // An agent can't take away what the person is writing in.
         let taken = before.iter().position(|c| writing == Some(c.id)).filter(|&at| board.get(before[at].id).is_none());
-        if let Some(at) = taken { board.cards.insert(at.min(board.cards.len()), before[at].clone()); }
+        if let Some(at) = taken {
+            board.cards.insert(at.min(board.cards.len()), before[at].clone());
+        }
         board.tidy();
-        if board.make_room(&before) { board.tidy(); }
-        if by == Author::You { board.claim(&before); }
+        if board.make_room(&before) {
+            board.tidy();
+        }
+        if by == Author::You {
+            board.claim(&before);
+        }
         let known: BTreeSet<CardId> = before.iter().map(|c| c.id).collect();
-        if by == Author::Agent { glide.added(&before, board); }
+        if by == Author::Agent {
+            glide.added(&before, board);
+        }
         if by == Author::Agent || what == input::TIDY {
             glide.moved(&before, board);
             glide.leave(&board.with_held(&hand));
@@ -374,8 +403,12 @@ impl Molly {
         ui.glide = glide;
         let fresh = if by == Author::You && step.is_some() { ui.fresh.take() } else { None };
         ui.keep(&places.keys().copied().collect());
-        if by == Author::You { ui.arrive.stay(); }
-        if by == Author::Agent && let Some(step) = &step {
+        if by == Author::You {
+            ui.arrive.stay();
+        }
+        if by == Author::Agent
+            && let Some(step) = &step
+        {
             ui.arrived = true;
             ui.arrive.add(step.touched());
             let seen = ui.placed.get().then(|| ui.seen());
@@ -385,11 +418,23 @@ impl Molly {
             }
         }
         // A picture only a forgotten step still knew goes with it.
-        let gone: Vec<String> = step.map(|step| ui.history.push(step)).unwrap_or_default().iter()
-            .flat_map(|step| crate::drafts::card_image_paths(step.remembered())).collect();
-        for path in gone { self.discard_unused_image(&path); }
-        if let Some(id) = fresh { self.join_steps(key, self.adding(key, id)); }
-        if let Some(was) = grip && let Some((board, ui)) = self.board_and_ui(key) { input::keep_grip(board, ui, was); }
+        let gone: Vec<String> = step
+            .map(|step| ui.history.push(step))
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|step| crate::drafts::card_image_paths(step.remembered()))
+            .collect();
+        for path in gone {
+            self.discard_unused_image(&path);
+        }
+        if let Some(id) = fresh {
+            self.join_steps(key, self.adding(key, id));
+        }
+        if let Some(was) = grip
+            && let Some((board, ui)) = self.board_and_ui(key)
+        {
+            input::keep_grip(board, ui, was);
+        }
         Some(out)
     }
 
@@ -409,7 +454,9 @@ impl Molly {
         let Some(ui) = self.boards.get_mut(&key) else { return };
         let last = [ui.history.take(false), ui.history.take(false)];
         let [Some(mut b), Some(mut a)] = last else {
-            for step in last.into_iter().flatten() { ui.history.taken(step, true); }
+            for step in last.into_iter().flatten() {
+                ui.history.taken(step, true);
+            }
             return;
         };
         if (a.by, b.by) != (Author::You, Author::You) {
@@ -420,7 +467,9 @@ impl Molly {
         let now = was.cards.clone();
         b.apply(&mut was, false);
         a.apply(&mut was, false);
-        if let Some(step) = model::Step::between(was.cards, &now, Author::You, what) { ui.history.push(step); }
+        if let Some(step) = model::Step::between(was.cards, &now, Author::You, what) {
+            ui.history.push(step);
+        }
     }
 
     /// Takes back (or, with `redo`, puts back) the last change to a board; what it was called.
@@ -431,7 +480,9 @@ impl Molly {
         let had = done(self);
         let made = self.boards.get(&key).and_then(|ui| ui.fresh).map(|id| self.adding(key, id));
         cards::finish_editing(self, key);
-        if !redo && done(self) < had { return Some(made.unwrap_or("Add note")); }
+        if !redo && done(self) < had {
+            return Some(made.unwrap_or("Add note"));
+        }
         let mut step = self.boards.get_mut(&key)?.history.take(redo)?;
         let what = step.what;
         let mut glide = self.glide_of(key);
@@ -450,19 +501,28 @@ impl Molly {
 
     /// Whether this page has a Board tab: one chat, with room to itself.
     pub(crate) fn has_board_tab(&self) -> bool {
-        self.route == Route::Chat && self.backdrop_preview.is_none() && !self.onboarding.is_open()
-            && self.live_tree().is_none() && self.board(self.board_key()).is_some()
+        self.route == Route::Chat
+            && self.backdrop_preview.is_none()
+            && !self.onboarding.is_open()
+            && self.live_tree().is_none()
+            && self.board(self.board_key()).is_some()
     }
 
     /// Turns the page to the chat's board, or back to the chat.
     pub(crate) fn show_board(&mut self, open: bool) {
         let key = self.board_key();
-        if !self.has_board_tab() || self.board_showing() == open { return; }
+        if !self.has_board_tab() || self.board_showing() == open {
+            return;
+        }
         if !open {
             cards::finish_editing(self, key);
-            if let Some(ui) = self.boards.get_mut(&key) { ui.let_go(); }
+            if let Some(ui) = self.boards.get_mut(&key) {
+                ui.let_go();
+            }
         }
-        if let Some(board) = self.board_mut(key) { board.open = open; }
+        if let Some(board) = self.board_mut(key) {
+            board.open = open;
+        }
         let read = self.current_thread().map(|t| t.items.len());
         if open {
             let chats: BTreeSet<usize> = self.threads.iter().map(|t| t.id).collect();
@@ -473,15 +533,21 @@ impl Molly {
 
     /// What was in the chat box went to the agent, so over a board the box is one line again.
     pub(crate) fn box_went(&mut self) {
-        if !self.board_showing() || !self.box_is_empty() { return; }
+        if !self.board_showing() || !self.box_is_empty() {
+            return;
+        }
         self.boards.entry(self.board_key()).or_default().went = true;
     }
 
     /// Whether the box is one line with the keyboard in it.
-    pub(crate) fn box_folded(&self) -> bool { self.boards.get(&self.board_key()).is_some_and(|ui| ui.went) }
+    pub(crate) fn box_folded(&self) -> bool {
+        self.boards.get(&self.board_key()).is_some_and(|ui| ui.went)
+    }
 
     pub(crate) fn box_unfolds(&mut self) {
-        if let Some(ui) = self.boards.get_mut(&self.board_key()) { ui.went = false; }
+        if let Some(ui) = self.boards.get_mut(&self.board_key()) {
+            ui.went = false;
+        }
     }
 
     /// An answer given beside what it's about.
@@ -493,23 +559,37 @@ impl Molly {
     /// The board's point in the middle of what the person sees (or last saw).
     pub(crate) fn board_middle(&self, key: BoardKey) -> [f32; 2] {
         let shown = self.boards.get(&key).filter(|ui| ui.placed.get());
-        shown.map(|ui| {
-            let [x, y, w, h] = ui.seen();
-            [x + w / 2.0, y + h / 2.0]
-        }).or_else(|| self.board(key)?.view.map(|v| [v.x, v.y])).unwrap_or([0.0, 0.0])
+        shown
+            .map(|ui| {
+                let [x, y, w, h] = ui.seen();
+                [x + w / 2.0, y + h / 2.0]
+            })
+            .or_else(|| self.board(key)?.view.map(|v| [v.x, v.y]))
+            .unwrap_or([0.0, 0.0])
     }
 
     /// Whether a board has the picture at `path`, or Undo could bring it back to one.
     pub(crate) fn board_has(&self, path: &str) -> bool {
-        self.threads.iter().map(|t| &t.board).chain([&self.new_board]).flat_map(crate::drafts::board_image_paths)
-            .chain(self.boards.values().flat_map(|ui| ui.history.steps()).flat_map(|step| crate::drafts::card_image_paths(step.remembered())))
+        self.threads
+            .iter()
+            .map(|t| &t.board)
+            .chain([&self.new_board])
+            .flat_map(crate::drafts::board_image_paths)
+            .chain(
+                self.boards
+                    .values()
+                    .flat_map(|ui| ui.history.steps())
+                    .flat_map(|step| crate::drafts::card_image_paths(step.remembered())),
+            )
             .any(|p| p == path)
     }
 
     /// Lets go of every board's Undo as Molly quits, and of the pictures only it still had.
     pub(crate) fn forget_board_steps(&mut self) {
         let steps: Vec<History> = self.boards.values_mut().map(|ui| std::mem::take(&mut ui.history)).collect();
-        for path in steps.iter().flat_map(History::steps).flat_map(|step| crate::drafts::card_image_paths(step.remembered())) {
+        for path in
+            steps.iter().flat_map(History::steps).flat_map(|step| crate::drafts::card_image_paths(step.remembered()))
+        {
             self.discard_unused_image(&path);
         }
     }
@@ -521,9 +601,15 @@ impl Molly {
             self.new_board = board;
             return;
         };
-        if board == Board::default() { return; }
+        if board == Board::default() {
+            return;
+        }
         t.board = board;
-        if let Some((_, _, from @ None)) = &mut self.board_clip { *from = Some(id); }
-        if let Some(ui) = self.boards.remove(&None) { self.boards.insert(Some(id), ui); }
+        if let Some((_, _, from @ None)) = &mut self.board_clip {
+            *from = Some(id);
+        }
+        if let Some(ui) = self.boards.remove(&None) {
+            self.boards.insert(Some(id), ui);
+        }
     }
 }

@@ -32,8 +32,7 @@ impl Thread {
             ThreadStatus::Working if self.has_pending_approval() => Some(Attention::Input),
             ThreadStatus::Working => Some(Attention::Running),
             ThreadStatus::Idle
-                if self.signing_in.is_some()
-                    || matches!(self.items.last(), Some(Item::SignIn { done: false, .. })) =>
+                if self.signing_in.is_some() || matches!(self.items.last(), Some(Item::SignIn { done: false, .. })) =>
             {
                 Some(Attention::Input)
             }
@@ -50,13 +49,19 @@ impl Thread {
     /// What the newest unanswered request in the chat asks for, in a few words.
     pub fn open_question(&self) -> Option<String> {
         self.items.iter().rev().find_map(|item| match item {
-            Item::Approval { tool, summary, diffs, state: ApprovalState::Pending, .. } => Some(wants(tool, summary, diffs)),
-            Item::Form { state: FormState::Pending, .. } if item.questions().is_some() => item.first_question().map(|q| preview(&plain_line(q))),
+            Item::Approval { tool, summary, diffs, state: ApprovalState::Pending, .. } => {
+                Some(wants(tool, summary, diffs))
+            }
+            Item::Form { state: FormState::Pending, .. } if item.questions().is_some() => {
+                item.first_question().map(|q| preview(&plain_line(q)))
+            }
             Item::Form { source, url, state: FormState::Pending, .. } => {
                 let what = if url.is_some() { "Open the page for" } else { "Provide details for" };
                 Some(format!("{what} {}", preview(source)))
             }
-            Item::SignIn { done: false, provider, .. } => Some(format!("Sign in to {}", crate::agent::provider_name(provider))),
+            Item::SignIn { done: false, provider, .. } => {
+                Some(format!("Sign in to {}", crate::agent::provider_name(provider)))
+            }
             _ => None,
         })
     }
@@ -71,18 +76,26 @@ impl Thread {
             {
                 return w.status(use_24h);
             }
-            if crate::project_folders::keeps_message(self) { return "The message waits for its project’s folder".into(); }
+            if crate::project_folders::keeps_message(self) {
+                return "The message waits for its project’s folder".into();
+            }
             if !self.held.is_empty() && self.waiting_for_folder() {
                 return self.folder_trouble().into();
             }
         }
         if self.attention() == Some(Attention::Input) {
-            if let Some(question) = self.open_question() { return question; }
+            if let Some(question) = self.open_question() {
+                return question;
+            }
             return "Waiting for your answer".into();
         }
         if self.status == ThreadStatus::Working {
-            if self.stopping { return crate::pages::trail::STOPPING.into(); }
-            if self.reconnecting() { return crate::trouble::WAITING.into(); }
+            if self.stopping {
+                return crate::pages::trail::STOPPING.into();
+            }
+            if self.reconnecting() {
+                return crate::trouble::WAITING.into();
+            }
             if let Some(status) = self.agent_status.as_deref().or_else(|| self.starting()) {
                 return preview(&plain(status));
             }
@@ -98,7 +111,9 @@ impl Thread {
             .rev()
             .find_map(|item| match item {
                 Item::Assistant { text } if !text.is_empty() => Some(preview(&plain(text))),
-                Item::Notice { text, error, action } if !text.is_empty() => Some(preview(&plain(crate::trouble::plainly(text, *error, *action)))),
+                Item::Notice { text, error, action } if !text.is_empty() => {
+                    Some(preview(&plain(crate::trouble::plainly(text, *error, *action))))
+                }
                 Item::User { .. } => Some(String::new()),
                 _ => None,
             })
@@ -111,20 +126,28 @@ impl Thread {
     /// says nothing alone, so the sentence after it comes along.
     pub fn result(&self) -> Option<String> {
         const SHORT: usize = 16;
-        let said = self.items.iter().rev().take_while(|i| !matches!(i, Item::User { .. })).find_map(|item| match item {
-            Item::Assistant { text } if !text.trim().is_empty() => Some(plain(text)),
-            Item::Notice { text, error, action } if !text.is_empty() => Some(plain(crate::trouble::plainly(text, *error, *action))),
-            _ => None,
-        })?;
+        let said =
+            self.items.iter().rev().take_while(|i| !matches!(i, Item::User { .. })).find_map(|item| match item {
+                Item::Assistant { text } if !text.trim().is_empty() => Some(plain(text)),
+                Item::Notice { text, error, action } if !text.is_empty() => {
+                    Some(plain(crate::trouble::plainly(text, *error, *action)))
+                }
+                _ => None,
+            })?;
         let said = said.trim();
-        let ends = said.char_indices().filter(|&(i, c)| matches!(c, '.' | '!' | '?' | ':') && said[i + c.len_utf8()..].starts_with(' ')).map(|(i, _)| i);
+        let ends = said
+            .char_indices()
+            .filter(|&(i, c)| matches!(c, '.' | '!' | '?' | ':') && said[i + c.len_utf8()..].starts_with(' '))
+            .map(|(i, _)| i);
         let end = ends.into_iter().find(|&i| i > SHORT).unwrap_or(said.len());
         let first = said[..end].trim_end_matches(['.', ':']);
         (!first.is_empty()).then(|| preview(first))
     }
 
     /// The last turn ended on an error, rather than an answer or a stop.
-    pub fn ended_in_error(&self) -> bool { matches!(self.items.last(), Some(Item::Notice { error: true, .. })) }
+    pub fn ended_in_error(&self) -> bool {
+        matches!(self.items.last(), Some(Item::Notice { error: true, .. }))
+    }
 }
 
 /// Markdown an agent wrote, read as one line of words: emphasis, code ticks, links, headings
@@ -156,7 +179,12 @@ pub(crate) fn push_plain_event(out: &mut String, event: pulldown_cmark::Event<'_
         Event::Text(t) | Event::Code(t) => out.push_str(&t),
         Event::SoftBreak | Event::HardBreak => out.push(' '),
         // A block's end parts words; an inline span's end (`**bold**:`) must not.
-        Event::End(tag) if !matches!(tag, TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Link | TagEnd::Image) => {
+        Event::End(tag)
+            if !matches!(
+                tag,
+                TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Link | TagEnd::Image
+            ) =>
+        {
             out.push(' ')
         }
         _ => {}
@@ -173,9 +201,16 @@ pub(crate) fn plain_line(src: &str) -> String {
 /// What a permission asks, in its card's own words, for a line that may be narrow: a file goes by
 /// its name alone.
 pub(crate) fn wants(tool: &str, summary: &str, diffs: &[FileDiff]) -> String {
-    if tool == "Folder" { return preview(&format!("Work in {}?", Path::new(summary).file_name().map_or(summary.into(), |name| name.to_string_lossy()))); }
+    if tool == "Folder" {
+        return preview(&format!(
+            "Work in {}?",
+            Path::new(summary).file_name().map_or(summary.into(), |name| name.to_string_lossy())
+        ));
+    }
     let short = match tool {
-        "Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | crate::agent::acp::OUTSIDE_COMMAND => Path::new(summary).file_name().map_or(summary.into(), |name| name.to_string_lossy()),
+        "Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | crate::agent::acp::OUTSIDE_COMMAND => {
+            Path::new(summary).file_name().map_or(summary.into(), |name| name.to_string_lossy())
+        }
         // The agent's own words, which may hold Markdown.
         "AskUserQuestion" => plain_line(summary).into(),
         _ => summary.into(),
@@ -185,11 +220,7 @@ pub(crate) fn wants(tool: &str, summary: &str, diffs: &[FileDiff]) -> String {
 
 pub(crate) fn preview(text: &str) -> String {
     let mut chars = text.chars();
-    let mut out: String = chars
-        .by_ref()
-        .take(128)
-        .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .collect();
+    let mut out: String = chars.by_ref().take(128).map(|c| if c.is_whitespace() { ' ' } else { c }).collect();
     if chars.next().is_some() {
         out.push('…');
     }
@@ -220,8 +251,14 @@ mod tests {
             "Done: greet falls back to there, see the docs."
         );
         assert_eq!(plain("**Note**: keep the _query_ string ~~always~~"), "Note: keep the query string always");
-        assert_eq!(plain("## Plan\n\n- Read the file\n- Add *retry*\n\n> Quoted"), "Plan Read the file Add retry Quoted");
-        assert_eq!(plain("snake_case_name and src/*.rs stay as written"), "snake_case_name and src/*.rs stay as written");
+        assert_eq!(
+            plain("## Plan\n\n- Read the file\n- Add *retry*\n\n> Quoted"),
+            "Plan Read the file Add retry Quoted"
+        );
+        assert_eq!(
+            plain("snake_case_name and src/*.rs stay as written"),
+            "snake_case_name and src/*.rs stay as written"
+        );
         assert_eq!(plain_line("**Planning the fix**\n\nI will read the module."), "Planning the fix");
         assert_eq!(plain_line("**Reading the auth"), "Reading the auth", "a span still streaming in");
     }
@@ -240,12 +277,28 @@ mod tests {
     #[test]
     fn a_waiting_chat_says_the_question_its_box_asks() {
         let field = |title: &str| crate::thread::FormField {
-            key: title.into(), title: title.into(), description: String::new(), required: true, default: None, secret: false, open: false,
-            kind: FieldKind::Choice { options: vec![FieldOption { value: "yes".into(), label: "Yes".into(), ..Default::default() }] },
+            key: title.into(),
+            title: title.into(),
+            description: String::new(),
+            required: true,
+            default: None,
+            secret: false,
+            open: false,
+            kind: FieldKind::Choice {
+                options: vec![FieldOption { value: "yes".into(), label: "Yes".into(), ..Default::default() }],
+            },
         };
         let asks = |message: &str, fields: Vec<crate::thread::FormField>| {
             let mut t = Thread::new(1, "Plan".into(), None);
-            t.push(Item::Form { request_id: "1".into(), source: "OpenCode".into(), message: message.into(), fields, url: None, state: FormState::Pending, answers: Vec::new() });
+            t.push(Item::Form {
+                request_id: "1".into(),
+                source: "OpenCode".into(),
+                message: message.into(),
+                fields,
+                url: None,
+                state: FormState::Pending,
+                answers: Vec::new(),
+            });
             t.open_question()
         };
         // OpenCode calls the one field of its own questions "Choice".
@@ -267,13 +320,21 @@ mod tests {
     fn a_result_is_the_first_sentence_that_says_something() {
         let after = |items: &[Item]| {
             let mut t = Thread::new(1, "Fix".into(), None);
-            for item in items { t.push(item.clone()); }
+            for item in items {
+                t.push(item.clone());
+            }
             t.result()
         };
         let says = |text: &str| Item::Assistant { text: text.into() };
         let asked = Item::User { text: "Go".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None };
-        assert_eq!(after(&[says("Fixed. All **48 tests** pass. The cause was `a.b`.")]).as_deref(), Some("Fixed. All 48 tests pass"));
-        assert_eq!(after(&[says("The redirect works in 2.5 seconds")]).as_deref(), Some("The redirect works in 2.5 seconds"));
+        assert_eq!(
+            after(&[says("Fixed. All **48 tests** pass. The cause was `a.b`.")]).as_deref(),
+            Some("Fixed. All 48 tests pass")
+        );
+        assert_eq!(
+            after(&[says("The redirect works in 2.5 seconds")]).as_deref(),
+            Some("The redirect works in 2.5 seconds")
+        );
         assert_eq!(after(&[says("Here is what changed:\n\n- One")]).as_deref(), Some("Here is what changed"));
         assert_eq!(after(&[says("Old news."), asked]), None, "only the last turn's");
     }
@@ -303,8 +364,14 @@ mod tests {
         t.status = ThreadStatus::Working;
         assert_eq!(t.attention(), Some(Attention::Running));
         let request = |state| Item::Approval {
-            request_id: "send-1".into(), tool: "Board".into(), summary: "Delete 2 of your notes".into(), detail: String::new(), state,
-            options: Vec::new(), diffs: Vec::new(), choice: None,
+            request_id: "send-1".into(),
+            tool: "Board".into(),
+            summary: "Delete 2 of your notes".into(),
+            detail: String::new(),
+            state,
+            options: Vec::new(),
+            diffs: Vec::new(),
+            choice: None,
         };
         t.items.push(request(ApprovalState::Pending));
         assert_eq!(t.attention(), Some(Attention::Input));
@@ -312,7 +379,15 @@ mod tests {
         t.items[0] = request(ApprovalState::Allowed);
         assert_eq!(t.attention(), Some(Attention::Running));
         assert_eq!(t.activity_detail(false), "Working");
-        t.items.push(Item::Tool { id: "1".into(), name: "Read".into(), summary: "docs/changelog.md".into(), state: ToolState::Running, output: String::new(), diffs: Vec::new(), steps: Vec::new() });
+        t.items.push(Item::Tool {
+            id: "1".into(),
+            name: "Read".into(),
+            summary: "docs/changelog.md".into(),
+            state: ToolState::Running,
+            output: String::new(),
+            diffs: Vec::new(),
+            steps: Vec::new(),
+        });
         assert_eq!(t.activity_detail(false), "Reading changelog.md");
     }
 }

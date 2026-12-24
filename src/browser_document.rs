@@ -21,7 +21,10 @@ impl Document {
         let Some(reply) = host.take(self.req) else { return Ok(None) };
         let reply = reply.map_err(page_error)?;
         if self.resolving {
-            let id = reply.pointer("/object/objectId").and_then(Value::as_str).ok_or("The document is no longer available.")?;
+            let id = reply
+                .pointer("/object/objectId")
+                .and_then(Value::as_str)
+                .ok_or("The document is no longer available.")?;
             return Ok(Some(id.to_owned()));
         }
         let node = reply.pointer("/root/backendNodeId").and_then(Value::as_i64).ok_or("The page has no document.")?;

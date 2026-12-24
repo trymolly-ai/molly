@@ -48,14 +48,19 @@ pub enum Download {
     Installing,
     /// Why it stopped, and the disk image when one was downloaded (an install that couldn't
     /// replace this copy still has it to open by hand).
-    Failed { why: &'static str, image: Option<PathBuf> },
+    Failed {
+        why: &'static str,
+        image: Option<PathBuf>,
+    },
 }
 
 impl Download {
     /// How far the download is, from 0 to 1.
     pub fn fraction(&self, total: u64) -> Option<f32> {
         match self {
-            Download::Fetching(done) if total > 0 => Some((done.load(Ordering::Relaxed) as f64 / total as f64).min(1.0) as f32),
+            Download::Fetching(done) if total > 0 => {
+                Some((done.load(Ordering::Relaxed) as f64 / total as f64).min(1.0) as f32)
+            }
             _ => None,
         }
     }
@@ -84,17 +89,25 @@ pub(crate) fn native_installer(v: &serde_json::Value, tag: &str, version: &str) 
     #[cfg(windows)]
     return windows::installer(v, tag, version);
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-    { let _ = (v, tag, version); None }
+    {
+        let _ = (v, tag, version);
+        None
+    }
 }
 
 fn release_asset(v: &serde_json::Value, tag: &str, version: &str, suffix: &str) -> Option<Installer> {
-    if !version.bytes().all(|c| c == b'.' || c.is_ascii_digit()) { return None; }
+    if !version.bytes().all(|c| c == b'.' || c.is_ascii_digit()) {
+        return None;
+    }
     let name = format!("Molly-{version}-{suffix}");
     let url = format!("{RELEASES}/download/{tag}/{name}");
     let asset = v["assets"].as_array()?.iter().find(|a| a["name"] == name && a["browser_download_url"] == url)?;
     let sha256 = asset["digest"].as_str()?.strip_prefix("sha256:")?.to_ascii_lowercase();
     let bytes = asset["size"].as_u64()?;
-    if !(1..=1024 * 1024 * 1024).contains(&bytes) || sha256.len() != 64 || !sha256.bytes().all(|c| c.is_ascii_hexdigit()) {
+    if !(1..=1024 * 1024 * 1024).contains(&bytes)
+        || sha256.len() != 64
+        || !sha256.bytes().all(|c| c.is_ascii_hexdigit())
+    {
         return None;
     }
     Some(Installer { name, url, bytes, sha256 })
@@ -111,7 +124,9 @@ impl Installer {
         let mut left = self.bytes;
         loop {
             let n = input.read(&mut buf).map_err(|_| ())?;
-            if n == 0 { break; }
+            if n == 0 {
+                break;
+            }
             left = left.checked_sub(n as u64).ok_or(())?;
             digest.update(&buf[..n]);
             output.write_all(&buf[..n]).map_err(|_| ())?;
@@ -126,12 +141,17 @@ impl Installer {
         fs::create_dir_all(&dir).map_err(|_| ())?;
         let path = dir.join(&self.name);
         if let Ok(file) = File::open(&path)
-            && self.verify(file, std::io::sink(), progress).is_ok() {
+            && self.verify(file, std::io::sink(), progress).is_ok()
+        {
             return Ok(path);
         }
         progress.store(0, Ordering::Relaxed);
-        let agent = safe_download::client(&self.url).https_only(true)
-            .timeout_global(Some(Duration::from_secs(600))).user_agent("Molly").build().new_agent();
+        let agent = safe_download::client(&self.url)
+            .https_only(true)
+            .timeout_global(Some(Duration::from_secs(600)))
+            .user_agent("Molly")
+            .build()
+            .new_agent();
         let response = agent.get(&self.url).call().map_err(|_| ())?;
         let partial = dir.join(format!("{}.part", uuid::Uuid::now_v7()));
         let mut file = File::create_new(&partial).map_err(|_| ())?;
@@ -143,7 +163,9 @@ impl Installer {
             fs::rename(&partial, &path).map_err(|_| ())?;
             Ok(path)
         })();
-        if result.is_err() { let _ = fs::remove_file(partial); }
+        if result.is_err() {
+            let _ = fs::remove_file(partial);
+        }
         result
     }
 }
@@ -155,7 +177,10 @@ fn quarantine(path: &Path) -> Result<(), ()> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| ())?;
     let value = format!("0083;{:x};Molly;{}", now.as_secs(), uuid::Uuid::now_v7());
     let status = crate::desktop::command("/usr/bin/xattr")
-        .args(["-w", "com.apple.quarantine", &value]).arg(path).status().map_err(|_| ())?;
+        .args(["-w", "com.apple.quarantine", &value])
+        .arg(path)
+        .status()
+        .map_err(|_| ())?;
     status.success().then_some(()).ok_or(())
 }
 
@@ -169,8 +194,12 @@ fn running_bundle() -> Option<PathBuf> {
 /// What a bundle's `Info.plist` says for `key`.
 #[cfg(target_os = "macos")]
 fn bundle_value(bundle: &Path, key: &str) -> Option<String> {
-    let out = crate::desktop::command("plutil").args(["-extract", key, "raw", "-o", "-"])
-        .arg(bundle.join("Contents/Info.plist")).stderr(Stdio::null()).output().ok()?;
+    let out = crate::desktop::command("plutil")
+        .args(["-extract", key, "raw", "-o", "-"])
+        .arg(bundle.join("Contents/Info.plist"))
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
@@ -180,13 +209,23 @@ fn bundle_value(bundle: &Path, key: &str) -> Option<String> {
 fn install(image: &Path, current: &Path, version: &str) -> Result<(), &'static str> {
     let mount = std::env::temp_dir().join(format!("molly-update-{}", std::process::id()));
     let _ = fs::create_dir_all(&mount);
-    let attached = crate::desktop::command("hdiutil").args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-quiet", "-mountpoint"])
-        .arg(&mount).arg(image).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let attached = crate::desktop::command("hdiutil")
+        .args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-quiet", "-mountpoint"])
+        .arg(&mount)
+        .arg(image)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
     if !attached.is_ok_and(|s| s.success()) {
         return Err("Couldn’t open the downloaded disk image.");
     }
     let result = copy_from(&mount, current, version);
-    let _ = crate::desktop::command("hdiutil").args(["detach", "-quiet"]).arg(&mount).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let _ = crate::desktop::command("hdiutil")
+        .args(["detach", "-quiet"])
+        .arg(&mount)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
     let _ = fs::remove_dir(&mount);
     let staged = result?;
     let parent = current.parent().ok_or("Couldn’t find where Molly is installed.")?;
@@ -199,15 +238,22 @@ fn install(image: &Path, current: &Path, version: &str) -> Result<(), &'static s
         return Err("Molly can’t replace itself in this folder. Check its permissions.");
     }
     // The running process keeps its files open; removing the old copy doesn't disturb it.
-    std::thread::spawn(move || { let _ = fs::remove_dir_all(old); });
+    std::thread::spawn(move || {
+        let _ = fs::remove_dir_all(old);
+    });
     Ok(())
 }
 
 #[cfg(target_os = "macos")]
 fn copy_from(mount: &Path, current: &Path, version: &str) -> Result<PathBuf, &'static str> {
-    let found = fs::read_dir(mount).map_err(|_| "Couldn’t read the downloaded disk image.")?
-        .flatten().map(|e| e.path())
-        .find(|p| p.extension().is_some_and(|e| e == "app") && bundle_value(p, "CFBundleIdentifier").as_deref() == Some(crate::store::APP_ID))
+    let found = fs::read_dir(mount)
+        .map_err(|_| "Couldn’t read the downloaded disk image.")?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.extension().is_some_and(|e| e == "app")
+                && bundle_value(p, "CFBundleIdentifier").as_deref() == Some(crate::store::APP_ID)
+        })
         .ok_or("The disk image doesn’t contain Molly.")?;
     if bundle_value(&found, "CFBundleShortVersionString").as_deref() != Some(version) {
         return Err("The disk image holds a different version of Molly.");
@@ -215,7 +261,8 @@ fn copy_from(mount: &Path, current: &Path, version: &str) -> Result<PathBuf, &'s
     let parent = current.parent().ok_or("Couldn’t find where Molly is installed.")?;
     let staged = parent.join(format!(".Molly.update-{}.app", std::process::id()));
     let _ = fs::remove_dir_all(&staged);
-    let copied = crate::desktop::command("ditto").arg(&found).arg(&staged).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let copied =
+        crate::desktop::command("ditto").arg(&found).arg(&staged).stdout(Stdio::null()).stderr(Stdio::null()).status();
     if !copied.is_ok_and(|s| s.success()) {
         let _ = fs::remove_dir_all(&staged);
         return Err("Molly can’t write to the folder it’s installed in. Check its permissions.");
@@ -230,7 +277,9 @@ impl Molly {
             self.update_download = Download::Idle;
             self.update_confirm = false;
         }
-        if self.settings.download_updates { self.download_update(); }
+        if self.settings.download_updates {
+            self.download_update();
+        }
     }
 
     pub fn open_update(&mut self) {
@@ -240,7 +289,10 @@ impl Molly {
 
     pub fn download_update(&mut self) {
         let Some(asset) = self.update.as_ref().and_then(|u| u.installer.clone()) else { return };
-        if cfg!(test) || rune::is_headless() || !matches!(self.update_download, Download::Idle | Download::Failed { image: None, .. }) {
+        if cfg!(test)
+            || rune::is_headless()
+            || !matches!(self.update_download, Download::Idle | Download::Failed { image: None, .. })
+        {
             return;
         }
         let progress = Arc::new(AtomicU64::new(0));
@@ -248,7 +300,9 @@ impl Molly {
         self.spawn_job(move || {
             let result = asset.stage(&progress);
             Box::new(move |s: &mut Molly| {
-                if s.update.as_ref().and_then(|u| u.installer.as_ref()) != Some(&asset) { return; }
+                if s.update.as_ref().and_then(|u| u.installer.as_ref()) != Some(&asset) {
+                    return;
+                }
                 s.update_download = match result {
                     Ok(path) => {
                         let version = s.update.as_ref().map(|u| u.version.clone()).unwrap_or_default();
@@ -256,12 +310,17 @@ impl Molly {
                         if s.overlay != Some(Overlay::Update) {
                             s.toast = Some(Toast {
                                 message: format!("Molly {version} is ready to install"),
-                                undo: false, open_chat: None, offer: Some(ToastOffer::InstallUpdate),
+                                undo: false,
+                                open_chat: None,
+                                offer: Some(ToastOffer::InstallUpdate),
                             });
                         }
                         Download::Ready(path)
                     }
-                    Err(()) => Download::Failed { why: "Couldn’t download or verify the update. Check your connection.", image: None },
+                    Err(()) => Download::Failed {
+                        why: "Couldn’t download or verify the update. Check your connection.",
+                        image: None,
+                    },
                 };
             })
         });
@@ -278,7 +337,8 @@ impl Molly {
         let Download::Ready(image) = &self.update_download else { return };
         let image = image.clone();
         if !image.is_file() {
-            self.update_download = Download::Failed { why: "The downloaded update is gone. Download it again.", image: None };
+            self.update_download =
+                Download::Failed { why: "The downloaded update is gone. Download it again.", image: None };
             return;
         }
         if self.chats_working() > 0 && !anyway {
@@ -287,10 +347,8 @@ impl Molly {
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
-            self.update_download = Download::Failed {
-                why: "Molly can’t replace itself on this system.",
-                image: Some(image),
-            };
+            self.update_download =
+                Download::Failed { why: "Molly can’t replace itself on this system.", image: Some(image) };
         }
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         self.install_native_update(image);
@@ -299,15 +357,17 @@ impl Molly {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     fn install_native_update(&mut self, image: PathBuf) {
         #[cfg(target_os = "linux")]
-        let (Some(current), Some(asset)) = (linux::running_install(), self.update.as_ref().and_then(|u| u.installer.clone())) else {
-            self.update_download = Download::Failed {
-                why: "Molly can update only a copy installed with install.sh.",
-                image: Some(image),
-            };
+        let (Some(current), Some(asset)) =
+            (linux::running_install(), self.update.as_ref().and_then(|u| u.installer.clone()))
+        else {
+            self.update_download =
+                Download::Failed { why: "Molly can update only a copy installed with install.sh.", image: Some(image) };
             return;
         };
         #[cfg(windows)]
-        let (Some(_), Some(asset)) = (windows::running_install(), self.update.as_ref().and_then(|u| u.installer.clone())) else {
+        let (Some(_), Some(asset)) =
+            (windows::running_install(), self.update.as_ref().and_then(|u| u.installer.clone()))
+        else {
             self.update_download = Download::Failed {
                 why: "This copy of Molly wasn’t installed, so it can’t replace itself. Open the downloaded file to install Molly.",
                 image: Some(image),
@@ -400,7 +460,11 @@ pub(crate) mod tests {
         progress.store(0, Ordering::Relaxed);
         let mut out = Vec::new();
         asset.verify(&b"abc"[..], &mut out, &progress).unwrap();
-        assert_eq!((out.as_slice(), progress.load(Ordering::Relaxed)), (&b"abc"[..], 3), "progress counts what arrived");
+        assert_eq!(
+            (out.as_slice(), progress.load(Ordering::Relaxed)),
+            (&b"abc"[..], 3),
+            "progress counts what arrived"
+        );
         release["assets"][0]["browser_download_url"] = serde_json::json!("https://example.org/not-molly.dmg");
         assert!(installer(&release, "v1.2.3", "1.2.3", "aarch64").is_none());
     }
@@ -418,9 +482,7 @@ pub(crate) mod tests {
     #[test]
     fn completing_an_install_requests_restart_in_the_same_poll() {
         use rune::{Env, Runtime};
-        let mut rt = Runtime::new(
-            crate::tests::hermetic(), crate::shell::view, (560.0, 480.0), Env::new(false, 1.0),
-        );
+        let mut rt = Runtime::new(crate::tests::hermetic(), crate::shell::view, (560.0, 480.0), Env::new(false, 1.0));
         rt.update(|s, tx| {
             let (sender, _) = s.jobs.sender();
             sender.send(Box::new(|s| s.update_relaunch = true)).unwrap();
@@ -451,9 +513,13 @@ pub(crate) mod tests {
 
     #[test]
     fn the_update_window_walks_from_download_to_restart() {
-        use rune::{Env, Runtime};
         use crate::updates::Update;
-        let update = Update { version: "0.3.0".into(), url: format!("{RELEASES}/tag/v0.3.0"), installer: Some(fixture(48_000_000)) };
+        use rune::{Env, Runtime};
+        let update = Update {
+            version: "0.3.0".into(),
+            url: format!("{RELEASES}/tag/v0.3.0"),
+            installer: Some(fixture(48_000_000)),
+        };
         let image = std::env::temp_dir().join(format!("molly-window-{}.dmg", std::process::id()));
         std::fs::write(&image, b"dmg").unwrap();
         for dark in [false, true] {
@@ -475,7 +541,9 @@ pub(crate) mod tests {
             };
             click(&mut rt, "sidebar-update");
             assert!(rt.find("update-download").is_some());
-            let dialog = |rt: &Runtime<Molly>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("update-dialog")).unwrap().rect;
+            let dialog = |rt: &Runtime<Molly>| {
+                rt.elements().into_iter().find(|e| e.key.as_deref() == Some("update-dialog")).unwrap().rect
+            };
             let initial = dialog(&rt);
             crate::tests::snap_window(&mut rt, &format!("update-window-available-{theme}"));
             // Downloading: progress in the window and on the key, which loses its dot.
@@ -484,7 +552,8 @@ pub(crate) mod tests {
             rt.frame(0.0);
             assert_eq!(dialog(&rt), initial, "starting the download keeps the dialog in place");
             assert!(rt.find("update-bar-fill").is_some() && rt.find("sidebar-update-dot").is_none());
-            let [_, _, w, _] = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("update-bar-fill")).unwrap().rect;
+            let [_, _, w, _] =
+                rt.elements().into_iter().find(|e| e.key.as_deref() == Some("update-bar-fill")).unwrap().rect;
             assert!((w - 368.0 * 20.0 / 48.0).abs() < 1.0, "the bar shows how far: {w}");
             crate::tests::snap_window(&mut rt, &format!("update-window-downloading-{theme}"));
             // Ready: installing waits for a press, and a working chat is named first.
@@ -500,7 +569,11 @@ pub(crate) mod tests {
             assert_eq!(rt.state.overlay, None, "Wait leaves everything as it was");
             assert!(matches!(rt.state.update_download, Download::Ready(_)) && !rt.state.update_relaunch);
             // A ready update says so on the sidebar's key.
-            let label = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sidebar-update")).and_then(|e| e.label.clone());
+            let label = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some("sidebar-update"))
+                .and_then(|e| e.label.clone());
             assert_eq!(label.as_deref(), Some("Molly 0.3.0 is ready to install"));
             crate::tests::snap_window(&mut rt, &format!("update-sidebar-ready-{theme}"));
         }

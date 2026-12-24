@@ -5,10 +5,40 @@ const AT: At = (Some(1), 7);
 fn run(html: &str) -> Run {
     let now = Instant::now();
     Run {
-        tab: 1, at: Some(AT), page: PageId::of(html), html: html.into(), key: "k".into(), sizes: vec![([390.0, 844.0], 2.0)],
-        manner: Manner { inside: Some(Inside::Edit), ink: "red".into(), px: 1.0 }, quick: false, served: Vec::new(), met: true, misses: 0,
-        hear: None, hear_at: now, beat: None, beat_at: now, beaten: now, toil: Duration::ZERO, drawn: None, ready: true, settled: true, plain: true, quiet: now, posing: false,
-        shot: None, screens: Vec::new(), stands: None, scroll: Vec::new(), picked: None, pick: Value::Null, typing: None, renamed: false, stale: false, hidden: None, frozen: false,
+        tab: 1,
+        at: Some(AT),
+        page: PageId::of(html),
+        html: html.into(),
+        key: "k".into(),
+        sizes: vec![([390.0, 844.0], 2.0)],
+        manner: Manner { inside: Some(Inside::Edit), ink: "red".into(), px: 1.0 },
+        quick: false,
+        served: Vec::new(),
+        met: true,
+        misses: 0,
+        hear: None,
+        hear_at: now,
+        beat: None,
+        beat_at: now,
+        beaten: now,
+        toil: Duration::ZERO,
+        drawn: None,
+        ready: true,
+        settled: true,
+        plain: true,
+        quiet: now,
+        posing: false,
+        shot: None,
+        screens: Vec::new(),
+        stands: None,
+        scroll: Vec::new(),
+        picked: None,
+        pick: Value::Null,
+        typing: None,
+        renamed: false,
+        stale: false,
+        hidden: None,
+        frozen: false,
     }
 }
 
@@ -18,7 +48,9 @@ fn says(run: &mut Run, event: Value) -> Out {
     out
 }
 
-fn shown(id: u32, size: [f32; 2], zoom: f32) -> Shown { Shown { at: (None, id), page: PageId::of("x"), size, zoom, inside: None } }
+fn shown(id: u32, size: [f32; 2], zoom: f32) -> Shown {
+    Shown { at: (None, id), page: PageId::of("x"), size, zoom, inside: None }
+}
 
 impl Live {
     /// A page that runs with `picked` picked in it, for tests of what's done with that.
@@ -27,7 +59,9 @@ impl Live {
         self.runs.push(Run { at: Some(at), page, picked: Some(picked), ..run("") });
     }
 
-    pub(crate) fn next_pick(&self, at: At) -> Option<&Value> { self.picks.get(&at) }
+    pub(crate) fn next_pick(&self, at: At) -> Option<&Value> {
+        self.picks.get(&at)
+    }
 }
 
 #[test]
@@ -51,7 +85,10 @@ fn nothing_in_the_page_or_its_settings_ends_the_bridges_script_early() {
 #[test]
 fn what_a_page_says_is_bounded() {
     let mut run = run("<p>Hi");
-    let out = says(&mut run, json!({ "t": "picked", "el": { "n": -4, "tag": "x".repeat(900), "text": "y".repeat(900), "rect": [1e300, "no", null], "path": 7, "look": { "font": -3, "weight": 9e9 } } }));
+    let out = says(
+        &mut run,
+        json!({ "t": "picked", "el": { "n": -4, "tag": "x".repeat(900), "text": "y".repeat(900), "rect": [1e300, "no", null], "path": 7, "look": { "font": -3, "weight": 9e9 } } }),
+    );
     let [Event::Picked { picked: Some(p), .. }] = &out.events[..] else { panic!("{:?}", out.events) };
     assert_eq!((p.n, p.tag.len(), p.text.len(), p.rect), (None, 40, 200, [1e6, 0.0, 0.0, 0.0]));
     assert_eq!((p.look.font, p.look.weight, p.selector.as_str()), (0.0, 1000, ""));
@@ -66,7 +103,10 @@ fn a_look_says_what_there_is_to_change() {
     assert_eq!((none.corner, none.between, none.inside), (None, None, [4.0, 0.0, 0.0, 0.0]));
     assert_eq!(look(json!({})).corner, None, "nothing said is nothing known");
     let some = look(json!({ "corner": 0, "between": 12, "align": "center", "art": true, "run": true }));
-    assert_eq!((some.corner, some.between, some.align.as_str(), some.art, some.run), (Some(0.0), Some(12.0), "center", true, true));
+    assert_eq!(
+        (some.corner, some.between, some.align.as_str(), some.art, some.run),
+        (Some(0.0), Some(12.0), "center", true, true)
+    );
 }
 
 #[test]
@@ -81,7 +121,9 @@ fn a_page_that_loads_again_is_told_what_was_picked() {
 #[test]
 fn delete_and_duplicate_are_for_what_is_picked_and_not_while_writing() {
     let (mut live, mut host) = (Live::default(), BrowserHost::new());
-    let press = |live: &mut Live, host: &mut BrowserHost, key| live.key(host, AT, &KeyEvent { key, mods: Mods::default() }, true);
+    let press = |live: &mut Live, host: &mut BrowserHost, key| {
+        live.key(host, AT, &KeyEvent { key, mods: Mods::default() }, true)
+    };
     live.stand(AT, PageId::of("x"), Picked { n: Some(1), ..Default::default() });
     assert_eq!(press(&mut live, &mut host, Key::Backspace), Taken::Part(Part::Remove));
     assert_eq!(press(&mut live, &mut host, Key::Command('d')), Taken::Part(Part::Copy));
@@ -106,7 +148,13 @@ fn trouble_is_told_once_and_again_when_its_over() {
     let mut settle = |lines: Value| {
         let mut out = Out::default();
         heard(&mut run, &json!({ "t": "settled", "lines": lines }), Instant::now(), &mut troubled, &mut out);
-        out.events.into_iter().map(|e| match e { Event::Trouble { lines, .. } => lines, e => panic!("{e:?}") }).collect::<Vec<_>>()
+        out.events
+            .into_iter()
+            .map(|e| match e {
+                Event::Trouble { lines, .. } => lines,
+                e => panic!("{e:?}"),
+            })
+            .collect::<Vec<_>>()
     };
     assert!(settle(json!([])).is_empty());
     assert_eq!(settle(json!(["a", "b"])), [["a", "b"]]);
@@ -167,10 +215,20 @@ fn the_arrows_go_through_the_page_and_tab_goes_on_to_the_keys_beside_it() {
     let (mut live, mut host) = (Live::default(), BrowserHost::new());
     let press = |live: &mut Live, host: &mut BrowserHost, key, mods| live.key(host, AT, &KeyEvent { key, mods }, true);
     live.stand(AT, PageId::of("x"), Picked { n: Some(1), ..Default::default() });
-    for key in [Key::Down, Key::Up, Key::Left, Key::Right] { assert_eq!(press(&mut live, &mut host, key, Mods::default()), Taken::Yes); }
+    for key in [Key::Down, Key::Up, Key::Left, Key::Right] {
+        assert_eq!(press(&mut live, &mut host, key, Mods::default()), Taken::Yes);
+    }
     assert_eq!(press(&mut live, &mut host, Key::Tab, Mods::default()), Taken::Beside);
-    assert_eq!(press(&mut live, &mut host, Key::Tab, Mods { shift: true, ..Mods::default() }), Taken::No, "nobody is kept inside");
-    assert_eq!(press(&mut live, &mut host, Key::Right, Mods { cmd: true, ..Mods::default() }), Taken::No, "the board's");
+    assert_eq!(
+        press(&mut live, &mut host, Key::Tab, Mods { shift: true, ..Mods::default() }),
+        Taken::No,
+        "nobody is kept inside"
+    );
+    assert_eq!(
+        press(&mut live, &mut host, Key::Right, Mods { cmd: true, ..Mods::default() }),
+        Taken::No,
+        "the board's"
+    );
 }
 
 #[test]

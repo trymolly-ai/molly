@@ -22,12 +22,16 @@ pub(super) fn running_install() -> Option<PathBuf> {
 /// Only a copy in the folder the installer uses can be replaced by it.
 fn installed_at(local: &Path, exe: &Path) -> Option<PathBuf> {
     let folder = local.join("Programs").join("Molly");
-    (exe.parent()?.canonicalize().ok()? == folder.canonicalize().ok()?
-        && folder.join("uninstall.exe").is_file()).then_some(folder)
+    (exe.parent()?.canonicalize().ok()? == folder.canonicalize().ok()? && folder.join("uninstall.exe").is_file())
+        .then_some(folder)
 }
 
 /// Starts the checked installer, which waits for this Molly to quit before it changes anything.
-pub(super) fn install(asset: &Installer, setup: &Path, launch: impl FnOnce(&Path) -> io::Result<()>) -> Result<(), &'static str> {
+pub(super) fn install(
+    asset: &Installer,
+    setup: &Path,
+    launch: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<(), &'static str> {
     const INVALID: &str = "The download was damaged, so nothing was installed. Download the update again.";
     // Open while it's checked and started, so nothing can change it in between.
     let file = open_unchangeable(setup).map_err(|_| INVALID)?;
@@ -53,8 +57,14 @@ pub(super) fn launch(setup: &Path) -> io::Result<()> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     // Not in a job Molly runs in, which could end it with Molly; a job may refuse that.
-    let start = |flags| crate::desktop::command(setup).args(["/S", "/UPDATE"]).current_dir(std::env::temp_dir())
-        .creation_flags(flags).spawn().map(drop);
+    let start = |flags| {
+        crate::desktop::command(setup)
+            .args(["/S", "/UPDATE"])
+            .current_dir(std::env::temp_dir())
+            .creation_flags(flags)
+            .spawn()
+            .map(drop)
+    };
     start(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| start(CREATE_NO_WINDOW))
 }
 
@@ -81,7 +91,11 @@ mod tests {
         fs::write(&setup, b"setup").unwrap();
         assert!(install(&asset, &setup, |_| Err(io::Error::other("fixture: refused"))).is_err());
         let mut started = None;
-        install(&asset, &setup, |path| { started = Some(path.to_owned()); Ok(()) }).unwrap();
+        install(&asset, &setup, |path| {
+            started = Some(path.to_owned());
+            Ok(())
+        })
+        .unwrap();
         assert_eq!(started, Some(setup));
         fs::remove_dir_all(dir).unwrap();
     }

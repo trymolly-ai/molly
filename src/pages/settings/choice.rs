@@ -53,9 +53,13 @@ const CODEX_SEARCH: Codex<5> = [
 /// A Codex option's values. A value Molly doesn't know, from an older or a newer one, reads as the first.
 fn codex<const N: usize>(values: &Codex<N>, current: &str, set: fn(&mut Molly, String)) -> Vec<Value> {
     let picked = values.iter().position(|(value, _, _)| *value == current).unwrap_or(0);
-    values.iter().enumerate().map(|(i, &(value, name, key))| -> Value {
-        (key, name, i == picked, Box::new(move |s: &mut Molly| set(s, value.to_owned())))
-    }).collect()
+    values
+        .iter()
+        .enumerate()
+        .map(|(i, &(value, name, key))| -> Value {
+            (key, name, i == picked, Box::new(move |s: &mut Molly| set(s, value.to_owned())))
+        })
+        .collect()
 }
 
 impl Choice {
@@ -94,40 +98,73 @@ impl Choice {
         let st = &s.settings;
         match self {
             Choice::InterfaceSize => [
-                ("scale-system", "Auto", None), ("scale-100", "100%", Some(100)), ("scale-125", "125%", Some(125)),
-                ("scale-150", "150%", Some(150)), ("scale-200", "200%", Some(200)),
-            ].map(|(key, name, to)| -> Value {
+                ("scale-system", "Auto", None),
+                ("scale-100", "100%", Some(100)),
+                ("scale-125", "125%", Some(125)),
+                ("scale-150", "150%", Some(150)),
+                ("scale-200", "200%", Some(200)),
+            ]
+            .map(|(key, name, to)| -> Value {
                 (key, name, st.interface_scale == to, Box::new(move |s| s.settings.interface_scale = to))
-            }).into(),
-            Choice::Contrast => Contrast::OPTIONS.into_iter().map(|to| -> Value {
-                (to.label(), to.label(), st.contrast == to, Box::new(move |s| s.settings.contrast = to))
-            }).collect(),
-            Choice::GlassOpacity => GlassOpacity::OPTIONS.into_iter().map(|to| -> Value {
-                (to.label(), to.label(), st.glass_opacity == to, Box::new(move |s| s.settings.glass_opacity = to))
-            }).collect(),
+            })
+            .into(),
+            Choice::Contrast => Contrast::OPTIONS
+                .into_iter()
+                .map(|to| -> Value {
+                    (to.label(), to.label(), st.contrast == to, Box::new(move |s| s.settings.contrast = to))
+                })
+                .collect(),
+            Choice::GlassOpacity => GlassOpacity::OPTIONS
+                .into_iter()
+                .map(|to| -> Value {
+                    (to.label(), to.label(), st.glass_opacity == to, Box::new(move |s| s.settings.glass_opacity = to))
+                })
+                .collect(),
             Choice::ChangedLines => [
                 ("changed-green-red", "Green and red", ChangedLines::GreenRed),
                 ("changed-blue-orange", "Blue and orange", ChangedLines::BlueOrange),
-            ].map(|(key, name, to)| -> Value {
+            ]
+            .map(|(key, name, to)| -> Value {
                 (key, name, st.changed_lines == to, Box::new(move |s| s.settings.changed_lines = to))
-            }).into(),
-            Choice::NewChats => [("gen-env-local", EnvMode::Local), ("gen-env-worktree", EnvMode::Worktree)].map(|(key, to)| -> Value {
-                (key, to.label(), st.default_env == to, Box::new(move |s| {
-                    s.settings.default_env = to;
-                    s.env_mode = to;
-                }))
-            }).into(),
+            })
+            .into(),
+            Choice::NewChats => [("gen-env-local", EnvMode::Local), ("gen-env-worktree", EnvMode::Worktree)]
+                .map(|(key, to)| -> Value {
+                    (
+                        key,
+                        to.label(),
+                        st.default_env == to,
+                        Box::new(move |s| {
+                            s.settings.default_env = to;
+                            s.env_mode = to;
+                        }),
+                    )
+                })
+                .into(),
             Choice::SendWith => [
                 ("send-shortcut-enter", "Enter", SendShortcut::EnterSends),
                 ("send-shortcut-command", keys::command_enter_label(), SendShortcut::CmdEnterSends),
-            ].map(|(key, name, to)| -> Value {
+            ]
+            .map(|(key, name, to)| -> Value {
                 (key, name, st.send_shortcut == to, Box::new(move |s| s.settings.send_shortcut = to))
-            }).into(),
-            Choice::WhileWorking => [("followup-queue", FollowupBehavior::Queue), ("followup-steer", FollowupBehavior::Steer)].map(|(key, to)| -> Value {
-                (key, to.label(), st.followup_behavior == to, Box::new(move |s| s.settings.followup_behavior = to))
-            }).into(),
+            })
+            .into(),
+            Choice::WhileWorking => {
+                [("followup-queue", FollowupBehavior::Queue), ("followup-steer", FollowupBehavior::Steer)]
+                    .map(|(key, to)| -> Value {
+                        (
+                            key,
+                            to.label(),
+                            st.followup_behavior == to,
+                            Box::new(move |s| s.settings.followup_behavior = to),
+                        )
+                    })
+                    .into()
+            }
             Choice::CodexSummary => codex(&CODEX_SUMMARY, &st.codex_summary, |s, to| s.settings.codex_summary = to),
-            Choice::CodexVerbosity => codex(&CODEX_VERBOSITY, &st.codex_verbosity, |s, to| s.settings.codex_verbosity = to),
+            Choice::CodexVerbosity => {
+                codex(&CODEX_VERBOSITY, &st.codex_verbosity, |s, to| s.settings.codex_verbosity = to)
+            }
             Choice::CodexSearch => codex(&CODEX_SEARCH, &st.codex_web_search, |s, to| s.settings.codex_web_search = to),
         }
     }
@@ -135,7 +172,9 @@ impl Choice {
     /// What its row says is in use.
     fn in_use(self, s: &Molly) -> &'static str {
         // Standard draws as High while the computer asks for more, and the row says so.
-        if self == Choice::Contrast && s.contrast() != s.settings.contrast { return "High (system)"; }
+        if self == Choice::Contrast && s.contrast() != s.settings.contrast {
+            return "High (system)";
+        }
         self.values(s).into_iter().find(|(_, _, chosen, _)| *chosen).map_or("", |(_, name, _, _)| name)
     }
 }
@@ -150,9 +189,21 @@ pub(super) fn choice_row(s: &Molly, choice: Choice, about: impl Into<String>, k:
         let options = [&values[0], &values[1]].map(|&(key, label, _, _)| SegOption { key, label });
         let chosen = usize::from(values[1].2);
         let width = segmented::least_width(&options, k).ceil();
-        let both = segmented::build(choice.key(), title, &options, chosen, 28.0, Some(width), k, dark, move |s: &mut Molly, i| {
-            if let Some((_, _, _, choose)) = choice.values(s).into_iter().nth(i) { choose(s); }
-        });
+        let both = segmented::build(
+            choice.key(),
+            title,
+            &options,
+            chosen,
+            28.0,
+            Some(width),
+            k,
+            dark,
+            move |s: &mut Molly, i| {
+                if let Some((_, _, _, choose)) = choice.values(s).into_iter().nth(i) {
+                    choose(s);
+                }
+            },
+        );
         return setting_row(title, about, both.shrink_by(0.0), k);
     }
     let value = choice.in_use(s);
@@ -167,11 +218,18 @@ pub fn menu(s: &Molly, choice: Choice, k: &Kit, dark: bool) -> Vec<El> {
         menu_row(key, None, name, None, chosen, false, k, &mc, move |s| {
             s.overlay = None;
             choose(s);
-        }).role("menuitemradio").checked(chosen)
+        })
+        .role("menuitemradio")
+        .checked(chosen)
     }));
     vec![
         scrim("setting-scrim", |s: &mut Molly| s.overlay = None),
-        popover::anchored(k, card("setting-menu", 192.0, theme::RADIUS_PANEL, &mc, body).focus_return(choice.key()),
-            &menu_anchor(choice.key()), Placement::BottomEnd, 4.0),
+        popover::anchored(
+            k,
+            card("setting-menu", 192.0, theme::RADIUS_PANEL, &mc, body).focus_return(choice.key()),
+            &menu_anchor(choice.key()),
+            Placement::BottomEnd,
+            4.0,
+        ),
     ]
 }

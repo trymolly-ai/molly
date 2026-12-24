@@ -14,7 +14,12 @@ const URL: &str = "http://localhost:5173/";
 /// The stand-in page open in the rail beside its chat, with comment mode on.
 fn page(s: &mut Molly) -> &mut Set {
     let mut t = Thread::new(1, "Fernhill home page".into(), None);
-    t.push(Item::User { text: "Build the home page from the sketch".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+    t.push(Item::User {
+        text: "Build the home page from the sketch".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
     t.push(Item::Assistant { text: "The page is running at http://localhost:5173. The three newest pieces come from the shop, so they change on their own.".into() });
     s.threads.push(t);
     s.next_thread_id = 2;
@@ -54,8 +59,18 @@ fn mark(kind: &str, tag: &str, name: &str, strokes: usize) -> Value {
 
 /// Three comments as they'd be after a minute with the page.
 fn comments(set: &mut Set) {
-    set.keep(1, URL, &mark("element", "button", "See the new glazes", 0), "Make this the only filled button on the page");
-    set.keep(2, URL, &mark("region", "section", "", 1), "These three cards should line up with the heading above them, and the photos need the same height");
+    set.keep(
+        1,
+        URL,
+        &mark("element", "button", "See the new glazes", 0),
+        "Make this the only filled button on the page",
+    );
+    set.keep(
+        2,
+        URL,
+        &mark("region", "section", "", 1),
+        "These three cards should line up with the heading above them, and the photos need the same height",
+    );
     set.keep(3, URL, &mark("element", "button", "Basket", 0), "Show how many pieces are in it");
 }
 

@@ -20,10 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::state::{
-    ChatSort, EnvMode, InteractionMode, Molly, Permission, Project, RailTab,
-    SettingsState,
-};
+use crate::state::{ChatSort, EnvMode, InteractionMode, Molly, Permission, Project, RailTab, SettingsState};
 use crate::thread::{Item, Thread, ThreadStatus};
 
 pub const APP_ID: &str = "com.chloevpin.molly";
@@ -82,7 +79,8 @@ pub struct UiPrefs {
     #[serde(default, rename = "neutral_agent_commands")]
     pub agent_commands: std::collections::HashMap<String, Vec<crate::thread::SlashCommand>>,
     #[serde(default)]
-    pub project_commands: std::collections::HashMap<String, std::collections::HashMap<String, Vec<crate::thread::SlashCommand>>>,
+    pub project_commands:
+        std::collections::HashMap<String, std::collections::HashMap<String, Vec<crate::thread::SlashCommand>>>,
 }
 
 impl Default for UiPrefs {
@@ -231,7 +229,8 @@ fn conflict<'a>(kind: &str, entries: impl Iterator<Item = (usize, &'a str)>) -> 
     let mut names = HashMap::new();
     for (id, name) in entries {
         if let Some(first) = names.insert(id, name) {
-            let title = |s: &str| crate::overlays::toast::short_title(&s.split_whitespace().collect::<Vec<_>>().join(" "));
+            let title =
+                |s: &str| crate::overlays::toast::short_title(&s.split_whitespace().collect::<Vec<_>>().join(" "));
             let (a, b) = (title(first), title(name));
             let subject = if a.is_empty() || b.is_empty() || a == b {
                 format!("Two {kind} records")
@@ -251,7 +250,9 @@ impl Workspace {
         serde_json::from_slice(bytes).map_err(|_| {
             // A new enum variant can stop decoding before serde reaches the version.
             #[derive(Deserialize)]
-            struct Header { version: u64 }
+            struct Header {
+                version: u64,
+            }
             if serde_json::from_slice::<Header>(bytes).is_ok_and(|h| h.version > u64::from(VERSION)) {
                 ReadOnly::Newer
             } else {
@@ -262,9 +263,12 @@ impl Workspace {
 
     // A successful serde decode can still discard fields from a newer Molly on save.
     fn read_only(&self) -> Option<ReadOnly> {
-        if self.version > VERSION { return Some(ReadOnly::Newer); }
-        conflict("chat", self.threads.iter().map(|t| (t.id, t.title.as_str())))
-            .or_else(|| conflict("project", self.projects.iter().chain(&self.removed_projects).map(|p| (p.id, p.name.as_str()))))
+        if self.version > VERSION {
+            return Some(ReadOnly::Newer);
+        }
+        conflict("chat", self.threads.iter().map(|t| (t.id, t.title.as_str()))).or_else(|| {
+            conflict("project", self.projects.iter().chain(&self.removed_projects).map(|p| (p.id, p.name.as_str())))
+        })
     }
 
     // A single timeline cannot safely back two interactive rows. Keep the first
@@ -321,14 +325,13 @@ pub fn ui_prefs(s: &Molly) -> UiPrefs {
             .filter(|p| (p.installed || p.off_when_found) && !p.enabled)
             .map(|p| p.id.to_owned())
             .collect(),
-        agent_models: s
-            .models
-            .iter()
-            .filter(|m| !m.auto && s.models_reported.contains(m.provider))
-            .cloned()
-            .collect(),
+        agent_models: s.models.iter().filter(|m| !m.auto && s.models_reported.contains(m.provider)).cloned().collect(),
         agent_commands: s.agent_commands.iter().map(|(id, list)| ((*id).to_owned(), list.clone())).collect(),
-        project_commands: s.project_commands.iter().map(|(id, projects)| ((*id).to_owned(), projects.clone())).collect(),
+        project_commands: s
+            .project_commands
+            .iter()
+            .map(|(id, projects)| ((*id).to_owned(), projects.clone()))
+            .collect(),
     }
 }
 
@@ -339,12 +342,15 @@ fn workspace_json(s: &Molly) -> String {
     for t in &s.threads {
         if t.remote.is_some() || !s.form_drafts.is_empty() {
             let edits = crate::agent::forms::snapshot(t, &s.form_drafts);
-            if !edits.is_empty() { form_edits.insert(t.id, edits); }
+            if !edits.is_empty() {
+                form_edits.insert(t.id, edits);
+            }
         }
         if !s.window_text.is_empty()
-            && let Some(edit) = s.window_text.get(&format!("chat-{}", t.id)).filter(|e| !e.text.is_empty()) {
-                window_drafts.insert(t.id, edit.text.as_str());
-            }
+            && let Some(edit) = s.window_text.get(&format!("chat-{}", t.id)).filter(|e| !e.text.is_empty())
+        {
+            window_drafts.insert(t.id, edit.text.as_str());
+        }
         // The timeline is saved separately. A later final block invalidates this prefix.
         if t.host.is_none() && t.status != crate::thread::ThreadStatus::Idle && s.agents.is_running(t.id) {
             interrupted.insert(t.id, (t.items.len(), t.streaming.as_str()));
@@ -424,10 +430,14 @@ pub struct Loaded {
 
 impl Loaded {
     /// This is Molly's first launch: no workspace, no backup and nothing imported.
-    pub(crate) fn is_fresh(&self) -> bool { self.recovery.fresh }
+    pub(crate) fn is_fresh(&self) -> bool {
+        self.recovery.fresh
+    }
 
     /// Chats whose damaged history was read as far as it goes.
-    pub(crate) fn mended(&self) -> &HashSet<usize> { &self.recovery.mended }
+    pub(crate) fn mended(&self) -> &HashSet<usize> {
+        &self.recovery.mended
+    }
 
     /// Chats whose saved history can't be read, so nothing more is written to it.
     pub(crate) fn unreadable_timelines(&self) -> &HashSet<usize> {
@@ -464,7 +474,8 @@ impl Store {
         let root = dirs.data().to_path_buf();
         let in_use = claim(&root, CLAIM_WAIT);
         let mut loaded = load_shared(&root, matches!(in_use, Claim::Taken));
-        if loaded.recovery.read_only.is_none() && loaded.workspace.legacy_import.is_none()
+        if loaded.recovery.read_only.is_none()
+            && loaded.workspace.legacy_import.is_none()
             && let Some(source) = legacy::Source::discover(&dirs)
         {
             match legacy::import(&root, &source, &loaded) {
@@ -480,7 +491,9 @@ impl Store {
             }
         }
         let (mut store, loaded) = Store::start(root, loaded);
-        if let Claim::Held(file) = in_use { store.claim = Some(file); }
+        if let Claim::Held(file) = in_use {
+            store.claim = Some(file);
+        }
         Some((store, loaded))
     }
 
@@ -501,14 +514,10 @@ impl Store {
                 .spawn(move || writer(&folder, rx, report, &wake))
                 .expect("spawn store writer");
         }
-        let saved_revs = loaded
-            .workspace
-            .threads
-            .iter()
-            .map(|t| (t.id, 0))
-            .collect();
+        let saved_revs = loaded.workspace.threads.iter().map(|t| (t.id, 0)).collect();
         let mut loaded = loaded;
-        let (unreadable_timelines, mended, fresh) = (loaded.recovery.unreadable_timelines.clone(), loaded.recovery.mended.clone(), loaded.recovery.fresh);
+        let (unreadable_timelines, mended, fresh) =
+            (loaded.recovery.unreadable_timelines.clone(), loaded.recovery.mended.clone(), loaded.recovery.fresh);
         let store = Store {
             root,
             jobs,
@@ -537,7 +546,9 @@ impl Store {
     }
 
     /// As a second Molly on the same files sees it (fixture scenes only).
-    pub(crate) fn scene_in_use(&mut self) { self.recovery.read_only = Some(ReadOnly::InUse); }
+    pub(crate) fn scene_in_use(&mut self) {
+        self.recovery.read_only = Some(ReadOnly::InUse);
+    }
 
     /// Whether some chats' histories can't be seen, so what looks unused may be theirs.
     pub(crate) fn has_hidden_history(&self) -> bool {
@@ -558,10 +569,14 @@ impl Store {
     }
 
     /// Nothing is being saved: Molly mustn't here, or the last try failed.
-    pub(crate) fn not_saving(&self) -> bool { self.write_protected() || self.failed }
+    pub(crate) fn not_saving(&self) -> bool {
+        self.write_protected() || self.failed
+    }
 
     /// Closes what `alert` says of the last start. A save that fails is still said.
-    pub(crate) fn close_alert(&mut self) { self.alert_closed = true; }
+    pub(crate) fn close_alert(&mut self) {
+        self.alert_closed = true;
+    }
 
     /// What went wrong with the workspace, naming the file or chat it happened to.
     pub fn alert(&self) -> Option<Cow<'_, str>> {
@@ -582,9 +597,13 @@ impl Store {
             });
         }
         if self.failed {
-            return Some("Your latest changes aren’t saved. Check that the disk isn’t full. Molly keeps trying.".into());
+            return Some(
+                "Your latest changes aren’t saved. Check that the disk isn’t full. Molly keeps trying.".into(),
+            );
         }
-        if self.alert_closed { return None; }
+        if self.alert_closed {
+            return None;
+        }
         if self.recovery.legacy_failed {
             return Some("Earlier chats couldn’t be imported. Quit the older Molly and restart to retry. The original files are unchanged.".into());
         }
@@ -594,11 +613,14 @@ impl Store {
                 1 => "1 chat is back, but check your settings.".to_owned(),
                 n => format!("{n} chats are back, but check your settings."),
             };
-            return Some(if self.recovery.gone {
-                format!("Your chat list was missing. {found}")
-            } else {
-                format!("Your chat list was damaged. {found}")
-            }.into());
+            return Some(
+                if self.recovery.gone {
+                    format!("Your chat list was missing. {found}")
+                } else {
+                    format!("Your chat list was damaged. {found}")
+                }
+                .into(),
+            );
         }
         let titles = &self.recovery.unreadable_titles;
         let chats = match titles.as_slice() {
@@ -608,7 +630,12 @@ impl Store {
         };
         match (self.recovery.restored_backup, titles.is_empty()) {
             (true, true) => Some("Molly opened a backup of your chats. The damaged file is kept.".into()),
-            (true, false) => Some(format!("Molly opened a backup of your chats, but couldn’t read some: {chats}. It won’t save over them.").into()),
+            (true, false) => Some(
+                format!(
+                    "Molly opened a backup of your chats, but couldn’t read some: {chats}. It won’t save over them."
+                )
+                .into(),
+            ),
             (false, false) => Some(format!("Molly couldn’t read some chats: {chats}. It won’t save over them.").into()),
             (false, true) => None,
         }
@@ -622,7 +649,9 @@ impl Store {
     /// second, and serializing it each frame would cost more than the frame. A skipped
     /// check wakes the app once the window passes, so the last change still lands.
     pub fn sync_soon(&mut self, s: &Molly) {
-        if self.write_protected() { return; }
+        if self.write_protected() {
+            return;
+        }
         if let Some(since) = self.last_sync.map(|at| at.elapsed()).filter(|&d| d < SYNC_EVERY) {
             self.wake_after(SYNC_EVERY - since);
             return;
@@ -651,14 +680,18 @@ impl Store {
 
     /// Queues writes for whatever changed since the last call. Cheap when nothing did.
     pub fn sync(&mut self, s: &Molly) {
-        if self.write_protected() { return; }
+        if self.write_protected() {
+            return;
+        }
         self.last_sync = Some(Instant::now());
         let mut batch = Batch::default();
         for t in &s.threads {
             if self.saved_revs.get(&t.id) != Some(&t.rev) {
                 if !self.recovery.unreadable_timelines.contains(&t.id) {
                     let items = copied(&t.items, self.handed.remove(&t.id).unwrap_or_default());
-                    if t.status != ThreadStatus::Idle { self.handed.insert(t.id, items.clone()); }
+                    if t.status != ThreadStatus::Idle {
+                        self.handed.insert(t.id, items.clone());
+                    }
                     batch.changes.insert(t.id, Some(items));
                 }
                 self.saved_revs.insert(t.id, t.rev);
@@ -669,7 +702,9 @@ impl Store {
         if self.saved_revs.len() != s.threads.len() {
             let ids: std::collections::HashSet<_> = s.threads.iter().map(|t| t.id).collect();
             self.saved_revs.retain(|id, _| {
-                if ids.contains(id) { return true; }
+                if ids.contains(id) {
+                    return true;
+                }
                 self.handed.remove(id);
                 if !self.recovery.unreadable_timelines.contains(id) {
                     batch.changes.insert(*id, None);
@@ -688,7 +723,9 @@ impl Store {
 
     pub fn check_health(&mut self) -> bool {
         let before = self.failed;
-        for ok in self.health.try_iter() { self.failed = !ok; }
+        for ok in self.health.try_iter() {
+            self.failed = !ok;
+        }
         before != self.failed
     }
 
@@ -699,7 +736,9 @@ impl Store {
             self.saved_revs.insert(t.id, t.rev);
         }
         // A recovered partial reply still needs its first timeline write.
-        for t in s.threads.iter().filter(|t| t.rev > 1) { self.saved_revs.remove(&t.id); }
+        for t in s.threads.iter().filter(|t| t.rev > 1) {
+            self.saved_revs.remove(&t.id);
+        }
         self.last_workspace = if backfilled { String::new() } else { workspace_json(s) };
     }
 
@@ -744,7 +783,10 @@ impl Drop for Store {
 /// `last` copy is shared with that: copying a very long chat for each step took longer than a frame.
 fn copied(items: &[Item], last: Vec<Arc<Item>>) -> Vec<Arc<Item>> {
     let mut last = last.into_iter();
-    items.iter().map(|item| last.next().filter(|was| **was == *item).unwrap_or_else(|| Arc::new(item.clone()))).collect()
+    items
+        .iter()
+        .map(|item| last.next().filter(|was| **was == *item).unwrap_or_else(|| Arc::new(item.clone())))
+        .collect()
 }
 
 fn timeline_path(root: &Path, id: usize) -> PathBuf {
@@ -757,7 +799,11 @@ pub(crate) fn available_ids(next: usize, used: impl Iterator<Item = usize> + Clo
     (start..usize::MAX).chain((1..start).filter(move |id| !used.clone().any(|n| n == *id)))
 }
 
-pub(crate) fn project_ids<'a>(projects: &'a [Project], removed: &'a [Project], threads: &'a [Thread]) -> impl Iterator<Item = usize> + Clone + 'a {
+pub(crate) fn project_ids<'a>(
+    projects: &'a [Project],
+    removed: &'a [Project],
+    threads: &'a [Thread],
+) -> impl Iterator<Item = usize> + Clone + 'a {
     projects.iter().chain(removed).map(|p| p.id).chain(threads.iter().filter_map(|t| t.project))
 }
 
@@ -822,7 +868,9 @@ fn preserve(path: &Path, bytes: &[u8]) -> io::Result<()> {
             Ok(mut file) => {
                 let written = file.write_all(bytes);
                 drop(file);
-                if written.is_err() { let _ = std::fs::remove_file(bad); }
+                if written.is_err() {
+                    let _ = std::fs::remove_file(bad);
+                }
                 return written;
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
@@ -838,12 +886,18 @@ fn preserve(path: &Path, bytes: &[u8]) -> io::Result<()> {
     unreachable!()
 }
 
-enum Claim { Held(std::fs::File), Taken, /** The disk can't say, as some network ones can't. */ Unknown }
+enum Claim {
+    Held(std::fs::File),
+    Taken,
+    /** The disk can't say, as some network ones can't. */
+    Unknown,
+}
 
 /// Keeps a second Molly (another copy of the app, or one started from a terminal) from saving over
 /// this one's work. The system lets go of the file when Molly ends, however it ends.
 fn claim(root: &Path, wait: Duration) -> Claim {
-    let file = std::fs::create_dir_all(root).and_then(|()| private_write_options().create(true).open(root.join("in-use")));
+    let file =
+        std::fs::create_dir_all(root).and_then(|()| private_write_options().create(true).open(root.join("in-use")));
     let Ok(file) = file else { return Claim::Unknown };
     let until = Instant::now() + wait;
     loop {
@@ -856,7 +910,9 @@ fn claim(root: &Path, wait: Duration) -> Claim {
     }
 }
 
-fn load(root: &Path) -> Loaded { load_shared(root, false) }
+fn load(root: &Path) -> Loaded {
+    load_shared(root, false)
+}
 
 /// Everything saved in `root`. While another Molly has it `in_use`, nothing there is touched.
 fn load_shared(root: &Path, in_use: bool) -> Loaded {
@@ -880,7 +936,8 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
             Err(reason) => {
                 primary_damaged = true;
                 recovery.file = Some(WORKSPACE_FILE);
-                if matches!(reason, ReadOnly::Newer) || !preserve(&path, bytes)
+                if matches!(reason, ReadOnly::Newer)
+                    || !preserve(&path, bytes)
                     || !matches!(std::fs::symlink_metadata(&marker), Err(e) if e.kind() == ErrorKind::NotFound)
                 {
                     recovery.read_only = Some(reason);
@@ -896,7 +953,9 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
             None
         }
     };
-    if in_use { recovery.read_only = Some(ReadOnly::InUse); }
+    if in_use {
+        recovery.read_only = Some(ReadOnly::InUse);
+    }
     let primary_readable = recovery.read_only.is_none();
     // Promotion refreshes the backup too. A rollback can leave a newer generation there.
     let backup = match read_optional(&root.join(WORKSPACE_BACKUP)) {
@@ -923,19 +982,23 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
             None
         }
     };
-    if primary_readable && recovery.read_only.is_some() { recovery.file = Some(WORKSPACE_BACKUP); }
+    if primary_readable && recovery.read_only.is_some() {
+        recovery.file = Some(WORKSPACE_BACKUP);
+    }
     if !primary_damaged && recovery.read_only.is_none() {
         match read_optional(&marker) {
-            Ok(Some(bytes)) => if let Ok((staged, published)) = commit::Published::recover(root, &bytes) {
-                // A blocked promotion still leaves a verified published overlay to read.
-                overlay = published.promote(root).is_err();
-                if !overlay {
-                    needs_save = commit::backup(root, &bytes).is_err();
+            Ok(Some(bytes)) => {
+                if let Ok((staged, published)) = commit::Published::recover(root, &bytes) {
+                    // A blocked promotion still leaves a verified published overlay to read.
+                    overlay = published.promote(root).is_err();
+                    if !overlay {
+                        needs_save = commit::backup(root, &bytes).is_err();
+                    }
+                    primary = Some(staged);
+                } else {
+                    recovery.read_only = Some(ReadOnly::PendingSave);
                 }
-                primary = Some(staged);
-            } else {
-                recovery.read_only = Some(ReadOnly::PendingSave);
-            },
+            }
             Ok(None) => {}
             Err(_) => recovery.read_only = Some(ReadOnly::PendingSave),
         }
@@ -953,7 +1016,8 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
                     Err(e) => e.kind() != ErrorKind::NotFound,
                 };
                 if (timelines_exist || primary_damaged || damaged_backup.is_some()) && recovery.read_only.is_none() {
-                    let files: Vec<&[u8]> = original.iter().flatten().chain(&damaged_backup).map(Vec::as_slice).collect();
+                    let files: Vec<&[u8]> =
+                        original.iter().flatten().chain(&damaged_backup).map(Vec::as_slice).collect();
                     let found = salvage::workspace(root, &files);
                     recovery.salvaged = Some(found.threads.len());
                     recovery.gone = !primary_damaged && damaged_backup.is_none();
@@ -966,14 +1030,20 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
     }
     recovery.fresh = primary.is_none() && recovery.read_only.is_none();
     let mut workspace = primary.unwrap_or_default();
-    if recovery.read_only.is_some() { workspace.unique_bindings(); }
+    if recovery.read_only.is_some() {
+        workspace.unique_bindings();
+    }
     // A restored index can predate newer chat files. Their numbers still belong to them.
     match timeline_ids(root) {
         Ok(mut ids) => {
-            for chat in &workspace.threads { ids.remove(&chat.id); }
+            for chat in &workspace.threads {
+                ids.remove(&chat.id);
+            }
             recovery.unindexed = ids;
         }
-        Err(_) => { recovery.read_only.get_or_insert(ReadOnly::Unreadable); }
+        Err(_) => {
+            recovery.read_only.get_or_insert(ReadOnly::Unreadable);
+        }
     }
     for t in &mut workspace.threads {
         if let Some(mut pending) = workspace.pending_delivery.remove(&t.id) {
@@ -1001,7 +1071,12 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
                             } else {
                                 read_optional(&timeline_path(root, id))
                             };
-                            (id, bytes.map(|bytes| bytes.map(|bytes| serde_json::from_slice::<Vec<Item>>(&bytes).map_err(|_| bytes))))
+                            (
+                                id,
+                                bytes.map(|bytes| {
+                                    bytes.map(|bytes| serde_json::from_slice::<Vec<Item>>(&bytes).map_err(|_| bytes))
+                                }),
+                            )
                         })
                         .collect::<Vec<_>>()
                 })
@@ -1012,10 +1087,14 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
     let mut timelines = HashMap::new();
     for (id, result) in read_timelines {
         match result {
-            Ok(Some(Ok(items))) => { timelines.insert(id, items); }
+            Ok(Some(Ok(items))) => {
+                timelines.insert(id, items);
+            }
             Ok(None) => {}
             // A damaged file is set aside, and the chat goes on from what can be read of it.
-            Ok(Some(Err(damaged))) if !overlay && recovery.read_only.is_none() && preserve(&timeline_path(root, id), &damaged) => {
+            Ok(Some(Err(damaged)))
+                if !overlay && recovery.read_only.is_none() && preserve(&timeline_path(root, id), &damaged) =>
+            {
                 timelines.insert(id, salvage::timeline(&damaged));
                 recovery.mended.insert(id);
             }
@@ -1027,7 +1106,10 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
         }
     }
     // A migrated chat is written back so the next launch doesn't move it again.
-    let backfilled = migrate_gemini(&mut workspace, &mut timelines) || !workspace.interrupted.is_empty() || needs_save || damaged_backup.is_some();
+    let backfilled = migrate_gemini(&mut workspace, &mut timelines)
+        || !workspace.interrupted.is_empty()
+        || needs_save
+        || damaged_backup.is_some();
     Loaded {
         workspace,
         timelines,
@@ -1062,22 +1144,32 @@ fn writer(root: &Path, rx: Receiver<Job>, report: Sender<bool>, wake: &std::sync
                     break;
                 }
                 #[cfg(all(test, unix))]
-                Job::Pause(release) => { let _ = release.recv(); }
+                Job::Pause(release) => {
+                    let _ = release.recv();
+                }
             }
             let now = Instant::now();
-            if now >= deadline { break; }
+            if now >= deadline {
+                break;
+            }
             job = rx.recv_timeout(deadline - now).ok();
         }
         let saved = batch.save(root).is_ok();
         retry = !saved;
-        if saved { batch = Batch::default(); }
+        if saved {
+            batch = Batch::default();
+        }
         let notify = saved != healthy || barrier.is_some();
         if notify {
             healthy = saved;
             let _ = report.send(saved);
         }
-        if let Some(done) = barrier { let _ = done.send(saved); }
-        if notify && let Some(wake) = wake.get() { wake(); }
+        if let Some(done) = barrier {
+            let _ = done.send(saved);
+        }
+        if notify && let Some(wake) = wake.get() {
+            wake();
+        }
     }
 }
 
@@ -1091,7 +1183,9 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         file.sync_all()
     });
     // Half a file only takes room on a disk that has none.
-    if written.is_err() { let _ = std::fs::remove_file(&tmp); }
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
     written?;
     std::fs::rename(&tmp, path)
 }

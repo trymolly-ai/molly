@@ -72,16 +72,29 @@ fn boards_are_saved_with_their_chats_and_the_new_chats_with_the_workspace() {
         { "do": "group", "title": "Launch", "as": "g" }, { "do": "note", "text": "Name it\n- [ ] ask Ana", "into": "g" }, { "do": "chat", "chat": 2 },
         { "do": "widget", "widget": { "parts": [{ "part": "slider", "id": "p", "label": "Price", "max": 9 }] } },
     ])).unwrap();
-    mine(&mut s, Kind::Note { text: "é 雪".into(), files: vec![Attachment { path: "/x/a.png".into(), name: "a.png".into(), image: Some("image/png".into()) }], context: Vec::new() }, [-900.0, 0.0, 240.0, 40.0]);
+    mine(
+        &mut s,
+        Kind::Note {
+            text: "é 雪".into(),
+            files: vec![Attachment { path: "/x/a.png".into(), name: "a.png".into(), image: Some("image/png".into()) }],
+            context: Vec::new(),
+        },
+        [-900.0, 0.0, 240.0, 40.0],
+    );
     mine(&mut s, Kind::File { path: "/x/plan.md".into() }, [-900.0, 600.0, 240.0, 40.0]);
     s.threads[0].board.open = true;
     s.threads[0].board.view = Some(View { scale: 0.5, x: 40.0, y: -8.0 });
     s.edit_board(None, Author::You, "Add note", |b| b.add(Kind::note("Before there's a chat"), AT, Author::You));
-    let empty = mine(&mut s, Kind::Design { page: None, title: String::new(), was: Vec::new() }, [-900.0, 900.0, 390.0, 844.0]);
+    let empty =
+        mine(&mut s, Kind::Design { page: None, title: String::new(), was: Vec::new() }, [-900.0, 900.0, 390.0, 844.0]);
     let wish = crate::board::cards::design::wish_key(Some(1), empty);
     s.window_text.insert(wish.clone(), TextEdit::new("a tide clock"));
     let again = reopened(&root, &s);
-    assert_eq!(again.window_text.get(&wish).map(|edit| edit.text.as_str()), Some("a tide clock"), "what a design should be waits too");
+    assert_eq!(
+        again.window_text.get(&wish).map(|edit| edit.text.as_str()),
+        Some("a tide clock"),
+        "what a design should be waits too"
+    );
     let board = |s: &Molly, id: usize| s.threads.iter().find(|t| t.id == id).unwrap().board.clone();
     assert_eq!(board(&again, 1), board(&s, 1));
     assert!(board(&again, 2).is_blank());
@@ -103,7 +116,12 @@ fn a_chat_without_a_board_saves_none_and_an_older_file_opens_without_one() {
     reopened(&root, &s);
     let file = root.join("workspace.json");
     let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    let bare = saved["threads"].as_array().unwrap().iter().chain([&saved]).all(|v| v.get("board").is_none() && v.get("new_board").is_none());
+    let bare = saved["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain([&saved])
+        .all(|v| v.get("board").is_none() && v.get("new_board").is_none());
     assert!(bare, "nothing to say about empty boards");
     let s = opened(&root);
     assert!(s.threads.iter().all(|t| t.board.is_blank()) && s.new_board.is_blank());
@@ -114,7 +132,11 @@ fn a_chat_without_a_board_saves_none_and_an_older_file_opens_without_one() {
 fn a_damaged_board_costs_its_damaged_cards_and_nothing_else() {
     let root = folder("board-damaged");
     let mut s = chats();
-    let ids: Vec<CardId> = ["one", "two", "three"].iter().enumerate().map(|(n, t)| mine(&mut s, Kind::note(*t), [0.0, n as f32 * 80.0, 240.0, 40.0])).collect();
+    let ids: Vec<CardId> = ["one", "two", "three"]
+        .iter()
+        .enumerate()
+        .map(|(n, t)| mine(&mut s, Kind::note(*t), [0.0, n as f32 * 80.0, 240.0, 40.0]))
+        .collect();
     reopened(&root, &s);
     let file = root.join("workspace.json");
     let whole: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
@@ -134,7 +156,9 @@ fn a_damaged_board_costs_its_damaged_cards_and_nothing_else() {
         assert_eq!(again.threads.len(), 2, "{damage}");
         assert_eq!(cards_of(&again).len(), left, "{damage}");
         assert_eq!(again.new_board.cards.len(), left);
-        if left == 1 { assert_eq!((cards_of(&again)[0].id, words(&again, ids[1])), (ids[1], "two")); }
+        if left == 1 {
+            assert_eq!((cards_of(&again)[0].id, words(&again, ids[1])), (ids[1], "two"));
+        }
     }
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -142,7 +166,8 @@ fn a_damaged_board_costs_its_damaged_cards_and_nothing_else() {
 #[test]
 fn the_first_message_takes_the_new_chats_board_along() {
     let mut s = chats();
-    let id = s.edit_board(None, Author::You, "Add note", |b| b.add(Kind::note("First"), AT, Author::You)).flatten().unwrap();
+    let id =
+        s.edit_board(None, Author::You, "Add note", |b| b.add(Kind::note("First"), AT, Author::You)).flatten().unwrap();
     s.boards.get_mut(&None).unwrap().selected.insert(id);
     s.hand_over_new_board(1);
     assert_eq!(words(&s, id), "First");
@@ -175,7 +200,8 @@ fn a_change_that_changes_nothing_is_no_step_and_an_unknown_board_has_none() {
 fn undo_goes_back_through_the_agents_changes_and_the_persons_alike() {
     let mut s = chats();
     let a = mine(&mut s, Kind::note("a"), AT);
-    edit(&mut s, json!([{ "do": "move", "id": a, "x": 400, "y": 0 }, { "do": "note", "text": "b", "as": "b" }])).unwrap();
+    edit(&mut s, json!([{ "do": "move", "id": a, "x": 400, "y": 0 }, { "do": "note", "text": "b", "as": "b" }]))
+        .unwrap();
     s.edit_board(Some(1), Author::You, "Delete", |b| b.remove(&BTreeSet::from([2])));
     assert_eq!(s.step_board(Some(1), false), Some("Delete"));
     assert_eq!(s.step_board(Some(1), false), Some("Agent's changes"));
@@ -193,11 +219,15 @@ fn the_agent_works_on_while_the_person_writes_and_both_are_kept() {
     let note = mine(&mut s, Kind::note("Draft"), AT);
     write_in(&mut s, note, "Draft, longer");
     edit(&mut s, json!([{ "do": "note", "text": "Beside" }])).unwrap();
-    assert!(edit(&mut s, json!([{ "do": "set", "id": note, "text": "Agent's" }])).unwrap_err().contains("is writing in"));
+    assert!(
+        edit(&mut s, json!([{ "do": "set", "id": note, "text": "Agent's" }])).unwrap_err().contains("is writing in")
+    );
     cards::finish_editing(&mut s, Some(1));
     assert_eq!((words(&s, note), words(&s, 2)), ("Draft, longer", "Beside"));
     // Undo takes back the words, then the agent's note, then the first words.
-    for left in [2, 1, 0] { assert!(s.step_board(Some(1), false).is_some() && cards_of(&s).len() == left); }
+    for left in [2, 1, 0] {
+        assert!(s.step_board(Some(1), false).is_some() && cards_of(&s).len() == left);
+    }
 }
 
 #[test]
@@ -207,7 +237,11 @@ fn what_the_person_writes_into_the_agents_note_is_theirs() {
     let by = |s: &Molly, id: CardId| s.board(Some(1)).unwrap().get(id).unwrap().by;
     let say = |s: &mut Molly, said: &str| {
         let said = said.to_owned();
-        s.edit_board(Some(1), Author::You, "Edit note", |b| if let Some(Kind::Note { text, .. }) = b.get_mut(1).map(|c| &mut c.kind) { *text = said; });
+        s.edit_board(Some(1), Author::You, "Edit note", |b| {
+            if let Some(Kind::Note { text, .. }) = b.get_mut(1).map(|c| &mut c.kind) {
+                *text = said;
+            }
+        });
     };
     say(&mut s, "- [x] Name it");
     s.edit_board(Some(1), Author::You, "Move", |b| b.shift(&BTreeSet::from([1, 2]), 80.0, 0.0));
@@ -260,7 +294,11 @@ fn a_boards_pictures_go_with_the_last_thing_that_has_them() {
         let id = mine(&mut s, Kind::Note { text: String::new(), files: vec![file], context: Vec::new() }, AT);
         s.edit_board(Some(1), Author::You, "Delete", |b| b.remove(&BTreeSet::from([id])));
         assert!(path.exists());
-        if quit { s.forget_board_steps(); } else { s.delete_thread(1); }
+        if quit {
+            s.forget_board_steps();
+        } else {
+            s.delete_thread(1);
+        }
         assert!(!path.exists(), "quit: {quit}");
     }
 
@@ -314,7 +352,14 @@ fn a_picture_the_agent_showed_stays_for_the_board_that_has_it() {
     std::fs::write(&path, b"fixture").unwrap();
     let target = path.to_string_lossy().into_owned();
     let mut s = chats();
-    s.threads[0].push(Item::Shown { what: ShownKind::Image, target: target.clone(), name: "a.png".into(), caption: String::new(), detail: String::new(), size: None });
+    s.threads[0].push(Item::Shown {
+        what: ShownKind::Image,
+        target: target.clone(),
+        name: "a.png".into(),
+        caption: String::new(),
+        detail: String::new(),
+        size: None,
+    });
     s.edit_board(Some(2), Author::You, "Paste", |b| b.add(Kind::File { path: target }, AT, Author::You));
     s.delete_thread(1);
     assert!(path.exists(), "chat 2's board has it");

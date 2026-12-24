@@ -43,7 +43,11 @@ pub(crate) struct Designs {
 }
 
 /// A picture of a whole page on its way to a file. It's taken while the person says where to.
-pub(crate) struct Saving { pub page: PageId, pub screens: Option<Vec<live::Screen>>, pub to: Option<std::path::PathBuf> }
+pub(crate) struct Saving {
+    pub page: PageId,
+    pub screens: Option<Vec<live::Screen>>,
+    pub to: Option<std::path::PathBuf>,
+}
 
 /// What went wrong in a page, in a few short lines.
 #[derive(Debug, Default, PartialEq)]
@@ -55,5 +59,7 @@ pub(crate) struct Trouble {
 }
 
 impl Trouble {
-    pub fn lines(&self) -> Vec<&str> { self.loading.iter().chain(&self.later).map(String::as_str).collect() }
+    pub fn lines(&self) -> Vec<&str> {
+        self.loading.iter().chain(&self.later).map(String::as_str).collect()
+    }
 }

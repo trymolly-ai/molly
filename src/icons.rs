@@ -15,7 +15,9 @@ macro_rules! outline {
 pub static NEW_CHAT: Icon = Icon {
     name: "molly-new-chat",
     view: 16.0,
-    body: outline!(r#"<path d="M2 13.9l.8-3.35 8.42-8.42a1.52 1.52 0 0 1 2.16 0l.49.49a1.52 1.52 0 0 1 0 2.16L5.45 13.2 2 13.9Zm7.8-10.35 2.65 2.65"/>"#),
+    body: outline!(
+        r#"<path d="M2 13.9l.8-3.35 8.42-8.42a1.52 1.52 0 0 1 2.16 0l.49.49a1.52 1.52 0 0 1 0 2.16L5.45 13.2 2 13.9Zm7.8-10.35 2.65 2.65"/>"#
+    ),
 };
 
 pub static SEARCH: Icon = Icon {
@@ -27,7 +29,9 @@ pub static SEARCH: Icon = Icon {
 pub static PULL_REQUEST: Icon = Icon {
     name: "molly-pr",
     view: 16.0,
-    body: outline!(r#"<circle cx="3.6" cy="3.45" r="1.65"/><circle cx="3.6" cy="12.55" r="1.65"/><circle cx="12.4" cy="12.55" r="1.65"/><path d="M3.6 5.1v5.8m8.8 0V6.5a3 3 0 0 0-3-3H7.8m1.9-2-2 2 2 2"/>"#),
+    body: outline!(
+        r#"<circle cx="3.6" cy="3.45" r="1.65"/><circle cx="3.6" cy="12.55" r="1.65"/><circle cx="12.4" cy="12.55" r="1.65"/><path d="M3.6 5.1v5.8m8.8 0V6.5a3 3 0 0 0-3-3H7.8m1.9-2-2 2 2 2"/>"#
+    ),
 };
 
 pub static CLOCK: Icon = Icon {
@@ -39,13 +43,17 @@ pub static CLOCK: Icon = Icon {
 pub static FOLDER: Icon = Icon {
     name: "molly-folder",
     view: 16.0,
-    body: outline!(r#"<path d="M1.35 4.4a1.65 1.65 0 0 1 1.65-1.65h2.6c1.3 0 1.35 1.8 2.9 1.8H13A1.65 1.65 0 0 1 14.65 6.2v5.4A1.65 1.65 0 0 1 13 13.25H3a1.65 1.65 0 0 1-1.65-1.65Z"/>"#),
+    body: outline!(
+        r#"<path d="M1.35 4.4a1.65 1.65 0 0 1 1.65-1.65h2.6c1.3 0 1.35 1.8 2.9 1.8H13A1.65 1.65 0 0 1 14.65 6.2v5.4A1.65 1.65 0 0 1 13 13.25H3a1.65 1.65 0 0 1-1.65-1.65Z"/>"#
+    ),
 };
 
 pub static FOLDER_OPEN: Icon = Icon {
     name: "molly-folder-open",
     view: 16.0,
-    body: outline!(r#"<path d="M1.4 12V4.4c0-.9.7-1.65 1.65-1.65h2.6c1.3 0 1.35 1.8 2.9 1.8h3.6c.95 0 1.65.7 1.65 1.65v1.1M1.4 12l1.3-3.7c.2-.6.65-1 1.35-1h9.6q1.45 0 1 1.4l-1.15 3.55q-.3 1-1.45 1H2.6q-1.2 0-1.2-1.25Z"/>"#),
+    body: outline!(
+        r#"<path d="M1.4 12V4.4c0-.9.7-1.65 1.65-1.65h2.6c1.3 0 1.35 1.8 2.9 1.8h3.6c.95 0 1.65.7 1.65 1.65v1.1M1.4 12l1.3-3.7c.2-.6.65-1 1.35-1h9.6q1.45 0 1 1.4l-1.15 3.55q-.3 1-1.45 1H2.6q-1.2 0-1.2-1.25Z"/>"#
+    ),
 };
 
 pub static VIDEO: Icon = Icon {
@@ -60,17 +68,10 @@ pub static UPDATE: Icon = Icon {
     body: outline!(r#"<circle cx="8" cy="8" r="6.25"/><path d="M8 4.6v6.6m-2.65-2.65L8 11.2l2.65-2.65"/>"#),
 };
 
-pub static PLUS: Icon = Icon {
-    name: "molly-plus",
-    view: 16.0,
-    body: outline!(r#"<path d="M8 2v12M2 8h12"/>"#),
-};
+pub static PLUS: Icon = Icon { name: "molly-plus", view: 16.0, body: outline!(r#"<path d="M8 2v12M2 8h12"/>"#) };
 
-pub static SEND_ARROW: Icon = Icon {
-    name: "molly-send",
-    view: 16.0,
-    body: outline!(r#"<path d="M8 13.5v-11m-4.7 4.7L8 2.5l4.7 4.7"/>"#),
-};
+pub static SEND_ARROW: Icon =
+    Icon { name: "molly-send", view: 16.0, body: outline!(r#"<path d="M8 13.5v-11m-4.7 4.7L8 2.5l4.7 4.7"/>"#) };
 
 /// A turn to the right: the message changes the run under way.
 pub static STEER: Icon = Icon {
@@ -79,47 +80,25 @@ pub static STEER: Icon = Icon {
     body: outline!(r#"<path d="M3 13.5V9.25A3.75 3.75 0 0 1 6.75 5.5h6.75m-3.4-3.4 3.4 3.4-3.4 3.4"/>"#),
 };
 
-pub static MINUS: Icon = Icon {
-    name: "molly-minus",
-    view: 16.0,
-    body: outline!(r#"<path d="M2 8h12"/>"#),
-};
+pub static MINUS: Icon = Icon { name: "molly-minus", view: 16.0, body: outline!(r#"<path d="M2 8h12"/>"#) };
 
-pub static ALIGN_LEFT: Icon = Icon {
-    name: "molly-align-left",
-    view: 16.0,
-    body: outline!(r#"<path d="M2.25 4h11.5M2.25 8h6.5M2.25 12h9"/>"#),
-};
+pub static ALIGN_LEFT: Icon =
+    Icon { name: "molly-align-left", view: 16.0, body: outline!(r#"<path d="M2.25 4h11.5M2.25 8h6.5M2.25 12h9"/>"#) };
 
-pub static ALIGN_CENTER: Icon = Icon {
-    name: "molly-align-center",
-    view: 16.0,
-    body: outline!(r#"<path d="M2.25 4h11.5M4.75 8h6.5M3.5 12h9"/>"#),
-};
+pub static ALIGN_CENTER: Icon =
+    Icon { name: "molly-align-center", view: 16.0, body: outline!(r#"<path d="M2.25 4h11.5M4.75 8h6.5M3.5 12h9"/>"#) };
 
-pub static ALIGN_RIGHT: Icon = Icon {
-    name: "molly-align-right",
-    view: 16.0,
-    body: outline!(r#"<path d="M2.25 4h11.5M7.25 8h6.5M4.75 12h9"/>"#),
-};
+pub static ALIGN_RIGHT: Icon =
+    Icon { name: "molly-align-right", view: 16.0, body: outline!(r#"<path d="M2.25 4h11.5M7.25 8h6.5M4.75 12h9"/>"#) };
 
-pub static ARROW_UP: Icon = Icon {
-    name: "molly-arrow-up",
-    view: 16.0,
-    body: outline!(r#"<path d="M8 13.5v-11M3.3 7.2 8 2.5l4.7 4.7"/>"#),
-};
+pub static ARROW_UP: Icon =
+    Icon { name: "molly-arrow-up", view: 16.0, body: outline!(r#"<path d="M8 13.5v-11M3.3 7.2 8 2.5l4.7 4.7"/>"#) };
 
-pub static ARROW_LEFT: Icon = Icon {
-    name: "molly-arrow-left",
-    view: 16.0,
-    body: outline!(r#"<path d="M13.5 8h-11m4.7-4.7L2.5 8l4.7 4.7"/>"#),
-};
+pub static ARROW_LEFT: Icon =
+    Icon { name: "molly-arrow-left", view: 16.0, body: outline!(r#"<path d="M13.5 8h-11m4.7-4.7L2.5 8l4.7 4.7"/>"#) };
 
-pub static CHEVRON_DOWN: Icon = Icon {
-    name: "molly-chevron-down",
-    view: 16.0,
-    body: outline!(r#"<path d="M3.5 5.75 8 10.25l4.5-4.5"/>"#),
-};
+pub static CHEVRON_DOWN: Icon =
+    Icon { name: "molly-chevron-down", view: 16.0, body: outline!(r#"<path d="M3.5 5.75 8 10.25l4.5-4.5"/>"#) };
 
 pub static SIDEBAR: Icon = Icon {
     name: "molly-sidebar",
@@ -136,25 +115,33 @@ pub static WORKSPACE_RIGHT: Icon = Icon {
 pub static WRAP_TEXT: Icon = Icon {
     name: "molly-wrap-text",
     view: 16.0,
-    body: outline!(r#"<path d="M1.75 3.5h12.5M1.75 8h9.75a2.35 2.35 0 1 1 0 4.7H8m1.9-1.95L8 12.7l1.9 1.9m-8.15-1.9H5"/>"#),
+    body: outline!(
+        r#"<path d="M1.75 3.5h12.5M1.75 8h9.75a2.35 2.35 0 1 1 0 4.7H8m1.9-1.95L8 12.7l1.9 1.9m-8.15-1.9H5"/>"#
+    ),
 };
 
 pub static HELP_CIRCLE: Icon = Icon {
     name: "molly-help",
     view: 16.0,
-    body: outline!(r#"<circle cx="8" cy="8" r="6.25"/><path d="M5.95 6a2.1 1.9 0 1 1 3.25 1.6Q8 8.35 8 9.1"/><circle cx="8" cy="11.55" r="0.85" fill="currentColor" stroke="none"/>"#),
+    body: outline!(
+        r#"<circle cx="8" cy="8" r="6.25"/><path d="M5.95 6a2.1 1.9 0 1 1 3.25 1.6Q8 8.35 8 9.1"/><circle cx="8" cy="11.55" r="0.85" fill="currentColor" stroke="none"/>"#
+    ),
 };
 
 pub static SETTINGS: Icon = Icon {
     name: "molly-settings",
     view: 16.0,
-    body: outline!(r#"<path d="M6.45 2.75 7 1.5h2l.55 1.25 1.35.55 1.3-.45 1.45 1.45-.45 1.3.55 1.3L15 7.45v1.1l-1.25.55-.55 1.3.45 1.3-1.45 1.45-1.3-.45-1.35.55L9 14.5H7l-.55-1.25-1.35-.55-1.3.45-1.45-1.45.45-1.3-.55-1.3L1 8.55v-1.1l1.25-.55.55-1.3-.45-1.3L3.8 2.85l1.3.45Z"/><circle cx="8" cy="8" r="2.35"/>"#),
+    body: outline!(
+        r#"<path d="M6.45 2.75 7 1.5h2l.55 1.25 1.35.55 1.3-.45 1.45 1.45-.45 1.3.55 1.3L15 7.45v1.1l-1.25.55-.55 1.3.45 1.3-1.45 1.45-1.3-.45-1.35.55L9 14.5H7l-.55-1.25-1.35-.55-1.3.45-1.45-1.45.45-1.3-.55-1.3L1 8.55v-1.1l1.25-.55.55-1.3-.45-1.3L3.8 2.85l1.3.45Z"/><circle cx="8" cy="8" r="2.35"/>"#
+    ),
 };
 
 pub static PALETTE: Icon = Icon {
     name: "molly-palette",
     view: 16.0,
-    body: outline!(r#"<path d="M8 1.65a6.35 6.35 0 0 0 0 12.7c1.55 0 2.1-1.05 1.35-2.2-.95-1.5.05-2.45 1.45-2.45h.95c1.85 0 2.75-1.1 2.55-2.85C13.95 3.95 11.35 1.65 8 1.65Z"/><circle cx="4.65" cy="8.7" r="0.85" fill="currentColor" stroke="none"/><circle cx="5.55" cy="5.5" r="0.85" fill="currentColor" stroke="none"/><circle cx="8.45" cy="4.55" r="0.85" fill="currentColor" stroke="none"/><circle cx="11.3" cy="6.15" r="0.85" fill="currentColor" stroke="none"/>"#),
+    body: outline!(
+        r#"<path d="M8 1.65a6.35 6.35 0 0 0 0 12.7c1.55 0 2.1-1.05 1.35-2.2-.95-1.5.05-2.45 1.45-2.45h.95c1.85 0 2.75-1.1 2.55-2.85C13.95 3.95 11.35 1.65 8 1.65Z"/><circle cx="4.65" cy="8.7" r="0.85" fill="currentColor" stroke="none"/><circle cx="5.55" cy="5.5" r="0.85" fill="currentColor" stroke="none"/><circle cx="8.45" cy="4.55" r="0.85" fill="currentColor" stroke="none"/><circle cx="11.3" cy="6.15" r="0.85" fill="currentColor" stroke="none"/>"#
+    ),
 };
 
 /// The sizes a design is made for.
@@ -179,19 +166,25 @@ pub static DESKTOP: Icon = Icon {
 pub static BELL: Icon = Icon {
     name: "molly-bell",
     view: 16.0,
-    body: outline!(r#"<path d="M2.15 11.75c1.35-1.65 1.5-2.65 1.5-5.15a4.35 4.35 0 0 1 8.7 0c0 2.5.15 3.5 1.5 5.15Zm4.4 1.9q1.45 1.7 2.9 0M8 1.25v1"/>"#),
+    body: outline!(
+        r#"<path d="M2.15 11.75c1.35-1.65 1.5-2.65 1.5-5.15a4.35 4.35 0 0 1 8.7 0c0 2.5.15 3.5 1.5 5.15Zm4.4 1.9q1.45 1.7 2.9 0M8 1.25v1"/>"#
+    ),
 };
 
 pub static SLIDERS: Icon = Icon {
     name: "molly-sliders",
     view: 16.0,
-    body: outline!(r#"<path d="M1.6 5h2.6m3.6 0h6.6M1.6 11h6.6m3.6 0h2.6"/><circle cx="6" cy="5" r="1.8"/><circle cx="10" cy="11" r="1.8"/>"#),
+    body: outline!(
+        r#"<path d="M1.6 5h2.6m3.6 0h6.6M1.6 11h6.6m3.6 0h2.6"/><circle cx="6" cy="5" r="1.8"/><circle cx="10" cy="11" r="1.8"/>"#
+    ),
 };
 
 pub static KEYBOARD: Icon = Icon {
     name: "molly-keyboard",
     view: 16.0,
-    body: outline!(r#"<rect x="1.25" y="3" width="13.5" height="10" rx="2"/><path d="M4.1 10.2h7.8"/><circle cx="4.1" cy="6.2" r="0.75" fill="currentColor" stroke="none"/><circle cx="6.7" cy="6.2" r="0.75" fill="currentColor" stroke="none"/><circle cx="9.3" cy="6.2" r="0.75" fill="currentColor" stroke="none"/><circle cx="11.9" cy="6.2" r="0.75" fill="currentColor" stroke="none"/>"#),
+    body: outline!(
+        r#"<rect x="1.25" y="3" width="13.5" height="10" rx="2"/><path d="M4.1 10.2h7.8"/><circle cx="4.1" cy="6.2" r="0.75" fill="currentColor" stroke="none"/><circle cx="6.7" cy="6.2" r="0.75" fill="currentColor" stroke="none"/><circle cx="9.3" cy="6.2" r="0.75" fill="currentColor" stroke="none"/><circle cx="11.9" cy="6.2" r="0.75" fill="currentColor" stroke="none"/>"#
+    ),
 };
 
 pub static PLUG: Icon = Icon {
@@ -203,26 +196,34 @@ pub static PLUG: Icon = Icon {
 pub static LAYERS: Icon = Icon {
     name: "molly-layers",
     view: 16.0,
-    body: outline!(r#"<path d="M8 1.9 14.5 5.5 8 9.1 1.5 5.5ZM1.55 8.2 8 11.75l6.45-3.55M1.55 10.85 8 14.4l6.45-3.55"/>"#),
+    body: outline!(
+        r#"<path d="M8 1.9 14.5 5.5 8 9.1 1.5 5.5ZM1.55 8.2 8 11.75l6.45-3.55M1.55 10.85 8 14.4l6.45-3.55"/>"#
+    ),
 };
 
 pub static SPARKLE: Icon = Icon {
     name: "molly-sparkle",
     view: 16.0,
-    body: outline!(r#"<path d="M8 1.4C9.1 6.25 9.75 6.9 14.6 8 9.75 9.1 9.1 9.75 8 14.6 6.9 9.75 6.25 9.1 1.4 8 6.25 6.9 6.9 6.25 8 1.4Z"/>"#),
+    body: outline!(
+        r#"<path d="M8 1.4C9.1 6.25 9.75 6.9 14.6 8 9.75 9.1 9.1 9.75 8 14.6 6.9 9.75 6.25 9.1 1.4 8 6.25 6.9 6.9 6.25 8 1.4Z"/>"#
+    ),
 };
 
 pub static WORKTREE: Icon = Icon {
     name: "molly-worktree",
     view: 16.0,
-    body: outline!(r#"<circle cx="4" cy="3.5" r="1.65"/><circle cx="4" cy="12.5" r="1.65"/><path d="M4 5.15v5.7"/><circle cx="12" cy="8" r="1.65"/><path d="M4 8h6.35"/>"#),
+    body: outline!(
+        r#"<circle cx="4" cy="3.5" r="1.65"/><circle cx="4" cy="12.5" r="1.65"/><path d="M4 5.15v5.7"/><circle cx="12" cy="8" r="1.65"/><path d="M4 8h6.35"/>"#
+    ),
 };
 
 /// Fork a chat from a message: its history branches into a new chat.
 pub static FORK: Icon = Icon {
     name: "molly-fork",
     view: 16.0,
-    body: outline!(r#"<circle cx="4" cy="3.5" r="1.65"/><circle cx="4" cy="12.5" r="1.65"/><path d="M4 5.15v5.7"/><path d="M4 10.5c0-5.3 6.25-.7 8-7.5M8.7 4.45 12 3l1.55 3.2"/>"#),
+    body: outline!(
+        r#"<circle cx="4" cy="3.5" r="1.65"/><circle cx="4" cy="12.5" r="1.65"/><path d="M4 5.15v5.7"/><path d="M4 10.5c0-5.3 6.25-.7 8-7.5M8.7 4.45 12 3l1.55 3.2"/>"#
+    ),
 };
 
 /// Play a video or sound.
@@ -236,13 +237,17 @@ pub static PLAY: Icon = Icon {
 pub static SOUND: Icon = Icon {
     name: "molly-sound",
     view: 16.0,
-    body: outline!(r#"<path d="M1.55 5.9h2.9l3.8-3.2v10.6l-3.8-3.2h-2.9ZM10.8 5.85a3.15 3.15 0 0 1 0 4.3m1.95-6.25a5.95 5.95 0 0 1 0 8.2"/>"#),
+    body: outline!(
+        r#"<path d="M1.55 5.9h2.9l3.8-3.2v10.6l-3.8-3.2h-2.9ZM10.8 5.85a3.15 3.15 0 0 1 0 4.3m1.95-6.25a5.95 5.95 0 0 1 0 8.2"/>"#
+    ),
 };
 
 pub static ARCHIVE: Icon = Icon {
     name: "molly-archive",
     view: 16.0,
-    body: outline!(r#"<rect x="1.5" y="2.25" width="13" height="3.5" rx="1"/><path d="M2.65 5.75v6.35c0 .9.7 1.65 1.65 1.65h7.4c.95 0 1.65-.75 1.65-1.65V5.75M6.4 8.7h3.2"/>"#),
+    body: outline!(
+        r#"<rect x="1.5" y="2.25" width="13" height="3.5" rx="1"/><path d="M2.65 5.75v6.35c0 .9.7 1.65 1.65 1.65h7.4c.95 0 1.65-.75 1.65-1.65V5.75M6.4 8.7h3.2"/>"#
+    ),
 };
 
 pub static USER: Icon = Icon {
@@ -254,27 +259,30 @@ pub static USER: Icon = Icon {
 pub static TERMINAL: Icon = Icon {
     name: "molly-terminal",
     view: 16.0,
-    body: outline!(r#"<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.25 5.95 6.55 8l-2.3 2.05m4.3.1h3"/>"#),
+    body: outline!(
+        r#"<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.25 5.95 6.55 8l-2.3 2.05m4.3.1h3"/>"#
+    ),
 };
 
 pub static DIFF: Icon = Icon {
     name: "molly-diff",
     view: 16.0,
-    body: outline!(r#"<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M8 2.75v10.5M3.3 8h2.9M4.75 6.55v2.9M9.8 8h2.9"/>"#),
+    body: outline!(
+        r#"<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M8 2.75v10.5M3.3 8h2.9M4.75 6.55v2.9M9.8 8h2.9"/>"#
+    ),
 };
 
 pub static FILES: Icon = Icon {
     name: "molly-files",
     view: 16.0,
-    body: outline!(r#"<path d="M3 3.1c0-.85.65-1.5 1.5-1.5h4.25L13 5.85v7.05c0 .85-.65 1.5-1.5 1.5h-7c-.85 0-1.5-.65-1.5-1.5ZM8.5 1.85v3.2c0 .6.4 1 1 1h3.25"/>"#),
+    body: outline!(
+        r#"<path d="M3 3.1c0-.85.65-1.5 1.5-1.5h4.25L13 5.85v7.05c0 .85-.65 1.5-1.5 1.5h-7c-.85 0-1.5-.65-1.5-1.5ZM8.5 1.85v3.2c0 .6.4 1 1 1h3.25"/>"#
+    ),
 };
 
 /// Lines of words, on a document's mark.
-pub static LINES: Icon = Icon {
-    name: "molly-lines",
-    view: 16.0,
-    body: outline!(r#"<path d="M3.25 5h9.5M3.25 8h9.5M3.25 11h5.5"/>"#),
-};
+pub static LINES: Icon =
+    Icon { name: "molly-lines", view: 16.0, body: outline!(r#"<path d="M3.25 5h9.5M3.25 8h9.5M3.25 11h5.5"/>"#) };
 
 /// The page an attachment's mark is drawn on, solid, its folded corner a lighter shade.
 pub static DOC_MARK: Icon = Icon {
@@ -292,25 +300,28 @@ pub static CHECKLIST: Icon = Icon {
 pub static MORE_HORIZONTAL: Icon = Icon {
     name: "molly-more",
     view: 16.0,
-    body: outline!(r#"<circle cx="3" cy="8" r="1.12" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.12" fill="currentColor" stroke="none"/><circle cx="13" cy="8" r="1.12" fill="currentColor" stroke="none"/>"#),
+    body: outline!(
+        r#"<circle cx="3" cy="8" r="1.12" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.12" fill="currentColor" stroke="none"/><circle cx="13" cy="8" r="1.12" fill="currentColor" stroke="none"/>"#
+    ),
 };
 
-pub static CHECK: Icon = Icon {
-    name: "molly-check",
-    view: 16.0,
-    body: outline!(r#"<path d="M2.4 8.2 6.2 12l7.4-8"/>"#),
-};
+pub static CHECK: Icon =
+    Icon { name: "molly-check", view: 16.0, body: outline!(r#"<path d="M2.4 8.2 6.2 12l7.4-8"/>"#) };
 
 pub static PIN: Icon = Icon {
     name: "molly-pin",
     view: 16.0,
-    body: outline!(r#"<path d="M10.1 1.7l4.2 4.2-1.8 1.8-1.45-.25-2.85 2.85.15 1.85-1.1 1.1-4.5-4.5 1.1-1.1 1.85.15 2.85-2.85L8.3 3.5ZM5 11l-3.25 3.25"/>"#),
+    body: outline!(
+        r#"<path d="M10.1 1.7l4.2 4.2-1.8 1.8-1.45-.25-2.85 2.85.15 1.85-1.1 1.1-4.5-4.5 1.1-1.1 1.85.15 2.85-2.85L8.3 3.5ZM5 11l-3.25 3.25"/>"#
+    ),
 };
 
 pub static TRASH: Icon = Icon {
     name: "molly-trash",
     view: 16.0,
-    body: outline!(r#"<path d="M1.85 4h12.3M5.65 4V2.8q0-1.15 1.15-1.15h2.4q1.15 0 1.15 1.15V4M3.2 4.15l.55 8.55q.1 1.6 1.7 1.6h5.1q1.6 0 1.7-1.6l.55-8.55M6.55 6.8v4.7m2.9-4.7v4.7"/>"#),
+    body: outline!(
+        r#"<path d="M1.85 4h12.3M5.65 4V2.8q0-1.15 1.15-1.15h2.4q1.15 0 1.15 1.15V4M3.2 4.15l.55 8.55q.1 1.6 1.7 1.6h5.1q1.6 0 1.7-1.6l.55-8.55M6.55 6.8v4.7m2.9-4.7v4.7"/>"#
+    ),
 };
 
 pub static SORT_FILTER: Icon = Icon {
@@ -322,7 +333,9 @@ pub static SORT_FILTER: Icon = Icon {
 pub static FOLDER_PLUS: Icon = Icon {
     name: "molly-folder-plus",
     view: 16.0,
-    body: outline!(r#"<path d="M1.35 4.4a1.65 1.65 0 0 1 1.65-1.65h2.6c1.3 0 1.35 1.8 2.9 1.8H13A1.65 1.65 0 0 1 14.65 6.2v5.4A1.65 1.65 0 0 1 13 13.25H3a1.65 1.65 0 0 1-1.65-1.65Z"/><path d="M8 6.95v4M6 8.95h4"/>"#),
+    body: outline!(
+        r#"<path d="M1.35 4.4a1.65 1.65 0 0 1 1.65-1.65h2.6c1.3 0 1.35 1.8 2.9 1.8H13A1.65 1.65 0 0 1 14.65 6.2v5.4A1.65 1.65 0 0 1 13 13.25H3a1.65 1.65 0 0 1-1.65-1.65Z"/><path d="M8 6.95v4M6 8.95h4"/>"#
+    ),
 };
 
 pub static REFRESH: Icon = Icon {
@@ -338,41 +351,38 @@ pub static RESTORE: Icon = Icon {
     body: outline!(r#"<path d="M2.3 8.9a5.75 5.75 0 1 0 1.55-4.85l-1.6 1.65m0-3.85V5.7H6.1M8 5.25v3l2.1 1.2"/>"#),
 };
 
-pub static CLOSE: Icon = Icon {
-    name: "molly-close",
-    view: 16.0,
-    body: outline!(r#"<path d="M3.5 3.5l9 9m0-9-9 9"/>"#),
-};
+pub static CLOSE: Icon =
+    Icon { name: "molly-close", view: 16.0, body: outline!(r#"<path d="M3.5 3.5l9 9m0-9-9 9"/>"#) };
 
 pub static GLOBE: Icon = Icon {
     name: "molly-globe",
     view: 16.0,
-    body: outline!(r#"<circle cx="8" cy="8" r="6.25"/><ellipse cx="8" cy="8" rx="2.7" ry="6.25"/><path d="M1.75 8h12.5"/>"#),
+    body: outline!(
+        r#"<circle cx="8" cy="8" r="6.25"/><ellipse cx="8" cy="8" rx="2.7" ry="6.25"/><path d="M1.75 8h12.5"/>"#
+    ),
 };
 
-pub static CHEVRON_RIGHT: Icon = Icon {
-    name: "molly-chevron-right",
-    view: 16.0,
-    body: outline!(r#"<path d="M5.75 3.5 10.25 8l-4.5 4.5"/>"#),
-};
+pub static CHEVRON_RIGHT: Icon =
+    Icon { name: "molly-chevron-right", view: 16.0, body: outline!(r#"<path d="M5.75 3.5 10.25 8l-4.5 4.5"/>"#) };
 
-pub static CHEVRON_LEFT: Icon = Icon {
-    name: "molly-chevron-left",
-    view: 16.0,
-    body: outline!(r#"<path d="M10.25 3.5 5.75 8l4.5 4.5"/>"#),
-};
+pub static CHEVRON_LEFT: Icon =
+    Icon { name: "molly-chevron-left", view: 16.0, body: outline!(r#"<path d="M10.25 3.5 5.75 8l4.5 4.5"/>"#) };
 
 /// A chat's board: a page with things put on it.
 pub static NOTE: Icon = Icon {
     name: "molly-note",
     view: 16.0,
-    body: outline!(r#"<path d="M9.3 13.9H3.8a1.7 1.7 0 0 1-1.7-1.7V3.8a1.7 1.7 0 0 1 1.7-1.7h8.4a1.7 1.7 0 0 1 1.7 1.7v5.5Zm0 0v-2.9a1.7 1.7 0 0 1 1.7-1.7h2.9"/>"#),
+    body: outline!(
+        r#"<path d="M9.3 13.9H3.8a1.7 1.7 0 0 1-1.7-1.7V3.8a1.7 1.7 0 0 1 1.7-1.7h8.4a1.7 1.7 0 0 1 1.7 1.7v5.5Zm0 0v-2.9a1.7 1.7 0 0 1 1.7-1.7h2.9"/>"#
+    ),
 };
 
 pub static GROUP: Icon = Icon {
     name: "molly-group",
     view: 16.0,
-    body: outline!(r#"<path d="M1.9 4.9V3.5a1.6 1.6 0 0 1 1.6-1.6h1.4m6.2 0h1.4a1.6 1.6 0 0 1 1.6 1.6v1.4m0 6.2v1.4a1.6 1.6 0 0 1-1.6 1.6h-1.4m-6.2 0H3.5a1.6 1.6 0 0 1-1.6-1.6v-1.4"/><path d="M5.4 5.4h5.2v5.2H5.4Z"/>"#),
+    body: outline!(
+        r#"<path d="M1.9 4.9V3.5a1.6 1.6 0 0 1 1.6-1.6h1.4m6.2 0h1.4a1.6 1.6 0 0 1 1.6 1.6v1.4m0 6.2v1.4a1.6 1.6 0 0 1-1.6 1.6h-1.4m-6.2 0H3.5a1.6 1.6 0 0 1-1.6-1.6v-1.4"/><path d="M5.4 5.4h5.2v5.2H5.4Z"/>"#
+    ),
 };
 
 pub static EXPAND: Icon = Icon {
@@ -396,14 +406,13 @@ pub static REDO: Icon = Icon {
 pub static BOARD: Icon = Icon {
     name: "molly-board",
     view: 16.0,
-    body: outline!(r#"<rect x="1.75" y="2.25" width="12.5" height="11.5" rx="2"/><rect x="4.7" y="5.1" width="3.5" height="2.9" rx=".5" fill="currentColor" stroke="none"/><rect x="8.7" y="8.7" width="2.6" height="2.2" rx=".5" fill="currentColor" stroke="none"/>"#),
+    body: outline!(
+        r#"<rect x="1.75" y="2.25" width="12.5" height="11.5" rx="2"/><rect x="4.7" y="5.1" width="3.5" height="2.9" rx=".5" fill="currentColor" stroke="none"/><rect x="8.7" y="8.7" width="2.6" height="2.2" rx=".5" fill="currentColor" stroke="none"/>"#
+    ),
 };
 
-pub static ARROW_RIGHT: Icon = Icon {
-    name: "molly-arrow-right",
-    view: 16.0,
-    body: outline!(r#"<path d="M2.5 8h11M8.8 3.3 13.5 8l-4.7 4.7"/>"#),
-};
+pub static ARROW_RIGHT: Icon =
+    Icon { name: "molly-arrow-right", view: 16.0, body: outline!(r#"<path d="M2.5 8h11M8.8 3.3 13.5 8l-4.7 4.7"/>"#) };
 
 pub static CODE_FILE: Icon = Icon {
     name: "molly-code-file",
@@ -414,19 +423,25 @@ pub static CODE_FILE: Icon = Icon {
 pub static SERVER: Icon = Icon {
     name: "molly-server",
     view: 16.0,
-    body: outline!(r#"<rect x="1.55" y="1.9" width="12.9" height="4.9" rx="1.55"/><rect x="1.55" y="9.2" width="12.9" height="4.9" rx="1.55"/><circle cx="4.3" cy="4.35" r="0.85" fill="currentColor" stroke="none"/><circle cx="4.3" cy="11.65" r="0.85" fill="currentColor" stroke="none"/>"#),
+    body: outline!(
+        r#"<rect x="1.55" y="1.9" width="12.9" height="4.9" rx="1.55"/><rect x="1.55" y="9.2" width="12.9" height="4.9" rx="1.55"/><circle cx="4.3" cy="4.35" r="0.85" fill="currentColor" stroke="none"/><circle cx="4.3" cy="11.65" r="0.85" fill="currentColor" stroke="none"/>"#
+    ),
 };
 
 pub static PAPERCLIP: Icon = Icon {
     name: "molly-paperclip",
     view: 16.0,
-    body: outline!(r#"<path d="M13.9 7.85 8.5 13.25a4.05 4.05 0 0 1-5.73-5.73l5.45-5.45a2.7 2.7 0 0 1 3.82 3.82l-5.4 5.4a1.35 1.35 0 0 1-1.91-1.91l4.9-4.9"/>"#),
+    body: outline!(
+        r#"<path d="M13.9 7.85 8.5 13.25a4.05 4.05 0 0 1-5.73-5.73l5.45-5.45a2.7 2.7 0 0 1 3.82 3.82l-5.4 5.4a1.35 1.35 0 0 1-1.91-1.91l4.9-4.9"/>"#
+    ),
 };
 
 pub static IMAGE: Icon = Icon {
     name: "molly-image",
     view: 16.0,
-    body: outline!(r#"<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><circle cx="10.95" cy="5.95" r="1.05"/><path d="m1.7 11 4-4 4 4 2-1.9 2.6 2.45"/>"#),
+    body: outline!(
+        r#"<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><circle cx="10.95" cy="5.95" r="1.05"/><path d="m1.7 11 4-4 4 4 2-1.9 2.6 2.45"/>"#
+    ),
 };
 
 pub static STOP: Icon = Icon {
@@ -440,19 +455,20 @@ pub use NEW_CHAT as PENCIL;
 pub static ALERT: Icon = Icon {
     name: "molly-alert",
     view: 16.0,
-    body: outline!(r#"<circle cx="8" cy="8" r="6.25"/><path d="M8 4.5v4"/><circle cx="8" cy="11.25" r="0.85" fill="currentColor" stroke="none"/>"#),
+    body: outline!(
+        r#"<circle cx="8" cy="8" r="6.25"/><path d="M8 4.5v4"/><circle cx="8" cy="11.25" r="0.85" fill="currentColor" stroke="none"/>"#
+    ),
 };
 
-pub static CIRCLE: Icon = Icon {
-    name: "molly-circle",
-    view: 16.0,
-    body: outline!(r#"<circle cx="8" cy="8" r="6.25"/>"#),
-};
+pub static CIRCLE: Icon =
+    Icon { name: "molly-circle", view: 16.0, body: outline!(r#"<circle cx="8" cy="8" r="6.25"/>"#) };
 
 pub static CIRCLE_HALF: Icon = Icon {
     name: "molly-circle-half",
     view: 16.0,
-    body: outline!(r#"<circle cx="8" cy="8" r="6.25"/><path fill="currentColor" stroke="none" d="M8 1.75a6.25 6.25 0 0 0 0 12.5Z"/>"#),
+    body: outline!(
+        r#"<circle cx="8" cy="8" r="6.25"/><path fill="currentColor" stroke="none" d="M8 1.75a6.25 6.25 0 0 0 0 12.5Z"/>"#
+    ),
 };
 
 pub static CIRCLE_X: Icon = Icon {
@@ -470,7 +486,9 @@ pub static EYE: Icon = Icon {
 pub static EYE_OFF: Icon = Icon {
     name: "molly-eye-off",
     view: 16.0,
-    body: outline!(r#"<path d="M2 2l12 12M5.8 3.55Q11 1.75 14.75 8q-.65 1.25-2 2.55M3.5 5.3Q2 6.6 1.25 8q4.1 6.5 9.5 4.1M5.9 7.05a2.3 2.3 0 0 0 3.05 3.05"/>"#),
+    body: outline!(
+        r#"<path d="M2 2l12 12M5.8 3.55Q11 1.75 14.75 8q-.65 1.25-2 2.55M3.5 5.3Q2 6.6 1.25 8q4.1 6.5 9.5 4.1M5.9 7.05a2.3 2.3 0 0 0 3.05 3.05"/>"#
+    ),
 };
 
 pub static CIRCLE_CHECK: Icon = Icon {
@@ -488,51 +506,57 @@ pub static ZAP: Icon = Icon {
 pub static KEY: Icon = Icon {
     name: "molly-key",
     view: 16.0,
-    body: outline!(r#"<circle cx="5.05" cy="10.95" r="3.25"/><path d="M7.4 8.6 14 2m-4 4 1.85 1.85M12.4 3.6l1.5 1.5"/>"#),
+    body: outline!(
+        r#"<circle cx="5.05" cy="10.95" r="3.25"/><path d="M7.4 8.6 14 2m-4 4 1.85 1.85M12.4 3.6l1.5 1.5"/>"#
+    ),
 };
 
 pub static EXTERNAL: Icon = Icon {
     name: "molly-external",
     view: 16.0,
-    body: outline!(r#"<path d="M9.1 2h4.9v4.9M13.7 2.3 7.3 8.7M6.35 3H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V9.65"/>"#),
+    body: outline!(
+        r#"<path d="M9.1 2h4.9v4.9M13.7 2.3 7.3 8.7M6.35 3H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V9.65"/>"#
+    ),
 };
 
 pub static COPY: Icon = Icon {
     name: "molly-copy",
     view: 16.0,
-    body: outline!(r#"<rect x="5.5" y="5.5" width="8.7" height="8.7" rx="1.85"/><path d="M10.5 3.55c0-.95-.8-1.75-1.75-1.75H3.6c-1 0-1.8.8-1.8 1.8v5.15c0 .95.8 1.75 1.75 1.75"/>"#),
+    body: outline!(
+        r#"<rect x="5.5" y="5.5" width="8.7" height="8.7" rx="1.85"/><path d="M10.5 3.55c0-.95-.8-1.75-1.75-1.75H3.6c-1 0-1.8.8-1.8 1.8v5.15c0 .95.8 1.75 1.75 1.75"/>"#
+    ),
 };
 
 /// `COPY` with a plus on the one in front.
 pub static DUPLICATE: Icon = Icon {
     name: "molly-duplicate",
     view: 16.0,
-    body: outline!(r#"<rect x="5.5" y="5.5" width="8.7" height="8.7" rx="1.85"/><path d="M10.5 3.55c0-.95-.8-1.75-1.75-1.75H3.6c-1 0-1.8.8-1.8 1.8v5.15c0 .95.8 1.75 1.75 1.75M9.85 7.9v3.9M7.9 9.85h3.9"/>"#),
+    body: outline!(
+        r#"<rect x="5.5" y="5.5" width="8.7" height="8.7" rx="1.85"/><path d="M10.5 3.55c0-.95-.8-1.75-1.75-1.75H3.6c-1 0-1.8.8-1.8 1.8v5.15c0 .95.8 1.75 1.75 1.75M9.85 7.9v3.9M7.9 9.85h3.9"/>"#
+    ),
 };
 
 pub static CLIPBOARD: Icon = Icon {
     name: "molly-clipboard",
     view: 16.0,
-    body: outline!(r#"<path d="M5.6 3.1H4.4c-.95 0-1.75.8-1.75 1.75v7.6c0 .95.8 1.75 1.75 1.75h7.2c.95 0 1.75-.8 1.75-1.75v-7.6c0-.95-.8-1.75-1.75-1.75h-1.2"/><rect x="5.6" y="1.8" width="4.8" height="2.6" rx="1.1"/>"#),
+    body: outline!(
+        r#"<path d="M5.6 3.1H4.4c-.95 0-1.75.8-1.75 1.75v7.6c0 .95.8 1.75 1.75 1.75h7.2c.95 0 1.75-.8 1.75-1.75v-7.6c0-.95-.8-1.75-1.75-1.75h-1.2"/><rect x="5.6" y="1.8" width="4.8" height="2.6" rx="1.1"/>"#
+    ),
 };
 
 pub static DOWNLOAD: Icon = Icon {
     name: "molly-download",
     view: 16.0,
-    body: outline!(r#"<path d="M8 2.25v7.5M4.9 6.9 8 10l3.1-3.1M2.5 11.25V12c0 .97.78 1.75 1.75 1.75h7.5c.97 0 1.75-.78 1.75-1.75v-.75"/>"#),
+    body: outline!(
+        r#"<path d="M8 2.25v7.5M4.9 6.9 8 10l3.1-3.1M2.5 11.25V12c0 .97.78 1.75 1.75 1.75h7.5c.97 0 1.75-.78 1.75-1.75v-.75"/>"#
+    ),
 };
 
-pub static ARROW_DOWN: Icon = Icon {
-    name: "molly-arrow-down",
-    view: 16.0,
-    body: outline!(r#"<path d="M8 2.5v11M3.3 8.8 8 13.5l4.7-4.7"/>"#),
-};
+pub static ARROW_DOWN: Icon =
+    Icon { name: "molly-arrow-down", view: 16.0, body: outline!(r#"<path d="M8 2.5v11M3.3 8.8 8 13.5l4.7-4.7"/>"#) };
 
-pub static CHEVRON_UP: Icon = Icon {
-    name: "molly-chevron-up",
-    view: 16.0,
-    body: outline!(r#"<path d="M3.5 10.25 8 5.75l4.5 4.5"/>"#),
-};
+pub static CHEVRON_UP: Icon =
+    Icon { name: "molly-chevron-up", view: 16.0, body: outline!(r#"<path d="M3.5 10.25 8 5.75l4.5 4.5"/>"#) };
 
 pub static POINTER: Icon = Icon {
     name: "molly-pointer",
@@ -550,7 +574,9 @@ pub static TEXT: Icon = Icon {
 pub static BOX: Icon = Icon {
     name: "molly-box",
     view: 16.0,
-    body: outline!(r#"<path d="M4 3.2h8a1.8 1.8 0 0 1 1.8 1.8v6a1.8 1.8 0 0 1-1.8 1.8H4A1.8 1.8 0 0 1 2.2 11V5A1.8 1.8 0 0 1 4 3.2Z"/>"#),
+    body: outline!(
+        r#"<path d="M4 3.2h8a1.8 1.8 0 0 1 1.8 1.8v6a1.8 1.8 0 0 1-1.8 1.8H4A1.8 1.8 0 0 1 2.2 11V5A1.8 1.8 0 0 1 4 3.2Z"/>"#
+    ),
 };
 
 pub static OVAL: Icon = Icon {
@@ -559,18 +585,12 @@ pub static OVAL: Icon = Icon {
     body: outline!(r#"<path d="M8 3.1c3.4 0 6 2.1 6 4.9s-2.600 4.900-6 4.900S2 10.800 2 8s2.600-4.900 6-4.900Z"/>"#),
 };
 
-pub static DIAMOND: Icon = Icon {
-    name: "molly-diamond",
-    view: 16.0,
-    body: outline!(r#"<path d="M8 1.900 14.100 8 8 14.100 1.900 8Z"/>"#),
-};
+pub static DIAMOND: Icon =
+    Icon { name: "molly-diamond", view: 16.0, body: outline!(r#"<path d="M8 1.900 14.100 8 8 14.100 1.900 8Z"/>"#) };
 
 /// An arrow from one thing on a board to another.
-pub static CONNECT: Icon = Icon {
-    name: "molly-connect",
-    view: 16.0,
-    body: outline!(r#"<path d="M3 13 12.700 3.300M6.600 3h6.400v6.400"/>"#),
-};
+pub static CONNECT: Icon =
+    Icon { name: "molly-connect", view: 16.0, body: outline!(r#"<path d="M3 13 12.700 3.300M6.600 3h6.400v6.400"/>"#) };
 
 pub static CONNECT_BOTH: Icon = Icon {
     name: "molly-connect-both",
@@ -578,24 +598,25 @@ pub static CONNECT_BOTH: Icon = Icon {
     body: outline!(r#"<path d="M3.300 12.700 12.700 3.300M8 3h5v5M3 8v5h5"/>"#),
 };
 
-pub static CONNECT_PLAIN: Icon = Icon {
-    name: "molly-connect-plain",
-    view: 16.0,
-    body: outline!(r#"<path d="M3 13 13 3"/>"#),
-};
+pub static CONNECT_PLAIN: Icon =
+    Icon { name: "molly-connect-plain", view: 16.0, body: outline!(r#"<path d="M3 13 13 3"/>"#) };
 
 /// A line drawn by hand.
 pub static PEN: Icon = Icon {
     name: "molly-pen",
     view: 16.0,
-    body: outline!(r#"<path d="M1.900 10.900C3.400 6.300 5.500 3.300 6.900 4.200c1.900 1.200-2.900 6.900-1.200 7.900 1.600.9 3.200-4.300 4.800-3.500 1.300.6-.6 3 3.600 2.700"/>"#),
+    body: outline!(
+        r#"<path d="M1.900 10.900C3.400 6.300 5.500 3.300 6.900 4.200c1.900 1.200-2.900 6.900-1.200 7.900 1.600.9 3.200-4.300 4.800-3.500 1.300.6-.6 3 3.600 2.700"/>"#
+    ),
 };
 
 /// Things set straight.
 pub static TIDY: Icon = Icon {
     name: "molly-tidy",
     view: 16.0,
-    body: outline!(r#"<path d="M2.300 2.300h4.400v4.400H2.300ZM9.300 2.300h4.400v4.400H9.300ZM2.300 9.300h4.400v4.400H2.300ZM9.300 9.300h4.400v4.400H9.300Z"/>"#),
+    body: outline!(
+        r#"<path d="M2.300 2.300h4.400v4.400H2.300ZM9.300 2.300h4.400v4.400H9.300ZM2.300 9.300h4.400v4.400H2.300ZM9.300 9.300h4.400v4.400H9.300Z"/>"#
+    ),
 };
 
 /// A comment on a page: a speech bubble with its tail at the lower left, like a pin.
@@ -632,7 +653,9 @@ pub fn context_icon(kind: crate::thread::ContextKind) -> &'static Icon {
 pub static BOLD: Icon = Icon {
     name: "molly-bold",
     view: 16.0,
-    body: outline!(r#"<path d="M4.3 2.6h4.2a2.6 2.6 0 0 1 0 5.2H4.3Zm0 5.2h5a2.8 2.8 0 0 1 0 5.6h-5Z" stroke-width="1.8"/>"#),
+    body: outline!(
+        r#"<path d="M4.3 2.6h4.2a2.6 2.6 0 0 1 0 5.2H4.3Zm0 5.2h5a2.8 2.8 0 0 1 0 5.6h-5Z" stroke-width="1.8"/>"#
+    ),
 };
 
 pub static ITALIC: Icon = Icon {
@@ -644,13 +667,17 @@ pub static ITALIC: Icon = Icon {
 pub static STRIKE: Icon = Icon {
     name: "molly-strike",
     view: 16.0,
-    body: outline!(r#"<path d="M1.9 8h12.2M11.5 4.7a3.1 2.4 0 0 0-3.2-2.1C6.1 2.6 4.7 3.7 4.7 5.2c0 .9.4 1.5 1.1 1.9M4.3 11.1a3.3 2.5 0 0 0 3.6 2.3c2.2 0 3.7-1.1 3.7-2.7 0-.2 0-.4-.1-.6"/>"#),
+    body: outline!(
+        r#"<path d="M1.9 8h12.2M11.5 4.7a3.1 2.4 0 0 0-3.2-2.1C6.1 2.6 4.7 3.7 4.7 5.2c0 .9.4 1.5 1.1 1.9M4.3 11.1a3.3 2.5 0 0 0 3.6 2.3c2.2 0 3.7-1.1 3.7-2.7 0-.2 0-.4-.1-.6"/>"#
+    ),
 };
 
 pub static LINK: Icon = Icon {
     name: "molly-link",
     view: 16.0,
-    body: outline!(r#"<path d="M6.7 9.3a2.75 2.75 0 0 0 3.9 0l2.7-2.7a2.75 2.75 0 0 0-3.9-3.9l-1 1M9.3 6.7a2.75 2.75 0 0 0-3.9 0L2.7 9.4a2.75 2.75 0 0 0 3.9 3.9l1-1"/>"#),
+    body: outline!(
+        r#"<path d="M6.7 9.3a2.75 2.75 0 0 0 3.9 0l2.7-2.7a2.75 2.75 0 0 0-3.9-3.9l-1 1M9.3 6.7a2.75 2.75 0 0 0-3.9 0L2.7 9.4a2.75 2.75 0 0 0 3.9 3.9l1-1"/>"#
+    ),
 };
 
 pub static HEADING: Icon = Icon {
@@ -659,22 +686,23 @@ pub static HEADING: Icon = Icon {
     body: outline!(r#"<path d="M3.7 2.7v10.6M12.3 2.7v10.6M3.7 8h8.6" stroke-width="1.6"/>"#),
 };
 
-pub static SUBHEADING: Icon = Icon {
-    name: "molly-subheading",
-    view: 16.0,
-    body: outline!(r#"<path d="M5 4.6v7.2M11 4.6v7.2M5 8.2h6"/>"#),
-};
+pub static SUBHEADING: Icon =
+    Icon { name: "molly-subheading", view: 16.0, body: outline!(r#"<path d="M5 4.6v7.2M11 4.6v7.2M5 8.2h6"/>"#) };
 
 pub static BULLETS: Icon = Icon {
     name: "molly-bullets",
     view: 16.0,
-    body: outline!(r#"<path d="M6 4h8M6 8h8M6 12h8"/><g fill="currentColor" stroke="none"><circle cx="2.7" cy="4" r="1.05"/><circle cx="2.7" cy="8" r="1.05"/><circle cx="2.7" cy="12" r="1.05"/></g>"#),
+    body: outline!(
+        r#"<path d="M6 4h8M6 8h8M6 12h8"/><g fill="currentColor" stroke="none"><circle cx="2.7" cy="4" r="1.05"/><circle cx="2.7" cy="8" r="1.05"/><circle cx="2.7" cy="12" r="1.05"/></g>"#
+    ),
 };
 
 pub static NUMBERS: Icon = Icon {
     name: "molly-numbers",
     view: 16.0,
-    body: outline!(r#"<path d="M7 4.2h7M7 11.8h7M2.2 3.1l1.2-.8v4M1.9 10.3c.2-.6.7-.9 1.2-.9.7 0 1.2.4 1.2 1 0 .9-2.4 1.7-2.4 3.1h2.5"/>"#),
+    body: outline!(
+        r#"<path d="M7 4.2h7M7 11.8h7M2.2 3.1l1.2-.8v4M1.9 10.3c.2-.6.7-.9 1.2-.9.7 0 1.2.4 1.2 1 0 .9-2.4 1.7-2.4 3.1h2.5"/>"#
+    ),
 };
 
 pub static TODO: Icon = Icon {
@@ -683,11 +711,8 @@ pub static TODO: Icon = Icon {
     body: outline!(r#"<rect x="2.3" y="2.3" width="11.4" height="11.4" rx="2.6"/><path d="m5.3 8.2 1.9 1.9 3.6-4"/>"#),
 };
 
-pub static QUOTE: Icon = Icon {
-    name: "molly-quote",
-    view: 16.0,
-    body: outline!(r#"<path d="M2.7 3v10M6 4.5h8M6 8h8M6 11.5h5"/>"#),
-};
+pub static QUOTE: Icon =
+    Icon { name: "molly-quote", view: 16.0, body: outline!(r#"<path d="M2.7 3v10M6 4.5h8M6 8h8M6 11.5h5"/>"#) };
 
 pub static RULE: Icon = Icon {
     name: "molly-rule",
@@ -786,33 +811,43 @@ pub static SHIELD: Icon = Icon {
 pub static SHIELD_CHECK: Icon = Icon {
     name: "molly-shield-check",
     view: 16.0,
-    body: outline!(r#"<path d="M8 1.35 13.6 3.5v4c0 3.15-2.1 5.5-5.6 7.15C4.5 13 2.4 10.65 2.4 7.5v-4ZM5.6 7.9l1.75 1.75 3.2-3.4"/>"#),
+    body: outline!(
+        r#"<path d="M8 1.35 13.6 3.5v4c0 3.15-2.1 5.5-5.6 7.15C4.5 13 2.4 10.65 2.4 7.5v-4ZM5.6 7.9l1.75 1.75 3.2-3.4"/>"#
+    ),
 };
 
 /// A pencil with a tick: Auto-accept edits.
 pub static EDIT_CHECK: Icon = Icon {
     name: "molly-edit-check",
     view: 16.0,
-    body: outline!(r#"<path d="M2 12.45l.65-3.1 7.25-7.2a1.3 1.3 0 0 1 1.85 0l.55.55a1.3 1.3 0 0 1 0 1.85l-7.2 7.25ZM8.35 3.7l2.4 2.4M8 12.2l2.1 2.1 4.5-4.8"/>"#),
+    body: outline!(
+        r#"<path d="M2 12.45l.65-3.1 7.25-7.2a1.3 1.3 0 0 1 1.85 0l.55.55a1.3 1.3 0 0 1 0 1.85l-7.2 7.25ZM8.35 3.7l2.4 2.4M8 12.2l2.1 2.1 4.5-4.8"/>"#
+    ),
 };
 
 /// An open padlock: Full access, nothing asks first.
 pub static UNLOCK: Icon = Icon {
     name: "molly-unlock",
     view: 16.0,
-    body: outline!(r#"<rect x="2.8" y="7" width="10.4" height="7.25" rx="1.85"/><path d="M4.9 7V4.85a3.1 3.1 0 0 1 6.1-.8"/>"#),
+    body: outline!(
+        r#"<rect x="2.8" y="7" width="10.4" height="7.25" rx="1.85"/><path d="M4.9 7V4.85a3.1 3.1 0 0 1 6.1-.8"/>"#
+    ),
 };
 
 /// A closed padlock: private GitHub repository.
 pub static LOCK: Icon = Icon {
     name: "molly-lock",
     view: 16.0,
-    body: outline!(r#"<rect x="2.8" y="7" width="10.4" height="7.25" rx="1.85"/><path d="M4.9 7V4.85a3.1 3.1 0 1 1 6.2 0V7"/>"#),
+    body: outline!(
+        r#"<rect x="2.8" y="7" width="10.4" height="7.25" rx="1.85"/><path d="M4.9 7V4.85a3.1 3.1 0 1 1 6.2 0V7"/>"#
+    ),
 };
 
 /// GitHub mark in outline style for cloning repositories from GitHub.
 pub static GITHUB: Icon = Icon {
     name: "molly-github",
     view: 16.0,
-    body: outline!(r#"<g transform="translate(8 8) scale(1.1) translate(-8 -8)"><path d="M6.2 12.6C3.9 13.3 3.9 11.4 3 11.1M10 13.5V11.3C10 10.6 9.8 10.2 9.4 9.9C11.3 9.7 13 9 13 6.2C13 5.4 12.7 4.7 12.2 4.1C12.3 3.8 12.5 3 12.1 2C12.1 2 11.4 1.8 10 2.7C9.3 2.5 8.7 2.4 8 2.4C7.3 2.4 6.7 2.5 6 2.7C4.6 1.8 3.9 2 3.9 2C3.5 3 3.7 3.8 3.8 4.1C3.3 4.7 3 5.4 3 6.2C3 9 4.7 9.7 6.6 9.9C6.2 10.2 6 10.6 6 11.3V13.5" stroke-width="1.23"/></g>"#),
+    body: outline!(
+        r#"<g transform="translate(8 8) scale(1.1) translate(-8 -8)"><path d="M6.2 12.6C3.9 13.3 3.9 11.4 3 11.1M10 13.5V11.3C10 10.6 9.8 10.2 9.4 9.9C11.3 9.7 13 9 13 6.2C13 5.4 12.7 4.7 12.2 4.1C12.3 3.8 12.5 3 12.1 2C12.1 2 11.4 1.8 10 2.7C9.3 2.5 8.7 2.4 8 2.4C7.3 2.4 6.7 2.5 6 2.7C4.6 1.8 3.9 2 3.9 2C3.5 3 3.7 3.8 3.8 4.1C3.3 4.7 3 5.4 3 6.2C3 9 4.7 9.7 6.6 9.9C6.2 10.2 6 10.6 6 11.3V13.5" stroke-width="1.23"/></g>"#
+    ),
 };

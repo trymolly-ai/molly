@@ -16,7 +16,9 @@ fn window(s: Molly, size: (f32, f32)) -> Runtime<Molly> {
 
 fn settle(rt: &mut Runtime<Molly>) {
     rt.invalidate();
-    for _ in 0..4 { rt.frame(0.016); }
+    for _ in 0..4 {
+        rt.frame(0.016);
+    }
     rt.settle_all();
     rt.frame(0.016);
 }
@@ -44,20 +46,30 @@ fn rect(rt: &Runtime<Molly>, key: &str) -> Option<[f32; 4]> {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).map(|e| e.rect)
 }
 
-fn reads(rt: &Runtime<Molly>, words: &str) -> bool { rt.elements().iter().any(|e| !e.exiting && e.text.as_deref().is_some_and(|text| text.contains(words))) }
+fn reads(rt: &Runtime<Molly>, words: &str) -> bool {
+    rt.elements().iter().any(|e| !e.exiting && e.text.as_deref().is_some_and(|text| text.contains(words)))
+}
 
 /// Everything with a press of its own that is on screen.
 fn keys(rt: &Runtime<Molly>) -> Vec<String> {
-    rt.elements().into_iter().filter(|e| !e.exiting && matches!(e.role, "button" | "link" | "radio" | "checkbox")).filter_map(|e| e.label).collect()
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && matches!(e.role, "button" | "link" | "radio" | "checkbox"))
+        .filter_map(|e| e.label)
+        .collect()
 }
 
-fn stage(rt: &Runtime<Molly>) -> Vec<(&'static str, Stage)> { rt.state.onboarding.installs.iter().map(|i| (i.agent, i.stage)).collect() }
+fn stage(rt: &Runtime<Molly>) -> Vec<(&'static str, Stage)> {
+    rt.state.onboarding.installs.iter().map(|i| (i.agent, i.stage)).collect()
+}
 
 /// The installer ended, and left the agent or didn't.
 fn ends(rt: &mut Runtime<Molly>, found: bool) {
     rt.update(|s, _| {
         let terminal = s.onboarding.installs[0].terminal.unwrap();
-        if found { turn_on(s.providers.iter_mut().find(|p| p.id == "opencode").unwrap()); }
+        if found {
+            turn_on(s.providers.iter_mut().find(|p| p.id == "opencode").unwrap());
+        }
         s.finish_step_login(terminal, true);
         s.agent_auth.insert("opencode", AgentAuth { signed_in: None, checking: found });
     });
@@ -70,7 +82,9 @@ fn someone_new_has_one_agent_to_install_and_one_way_to_the_others() {
     assert_eq!(keys(&rt), ["Install OpenCode", "Use Claude, ChatGPT or another"]);
     assert!(reads(&rt, "OpenCode is free to start and needs no account."));
     press(&mut rt, "onboarding-others");
-    for id in ["opencode", "claude", "codex"] { assert!(rt.find(&format!("onboarding-install-{id}")).is_some(), "{id}"); }
+    for id in ["opencode", "claude", "codex"] {
+        assert!(rt.find(&format!("onboarding-install-{id}")).is_some(), "{id}");
+    }
     assert_eq!(rt.find("onboarding-others"), None);
     // Going on without one is there, and no Return right after does it by accident.
     enter(&mut rt);
@@ -95,8 +109,12 @@ fn large_text_shows_more_than_one_agent_and_what_each_needs() {
     let mut rt = setup((280.0, 500.0));
     press(&mut rt, "onboarding-others");
     let at = |words: &str| rt.elements().into_iter().find(|e| e.text.as_deref() == Some(words)).unwrap().rect;
-    let (name, needs, install) = (at("OpenCode"), at("Free to start, no account"), rect(&rt, "onboarding-install-opencode").unwrap());
-    assert!(needs[1] >= name[1] + name[3] - 1.0 && needs[0] + needs[2] <= install[0] && needs[3] > 1.5 * name[3], "{name:?} {needs:?} {install:?}");
+    let (name, needs, install) =
+        (at("OpenCode"), at("Free to start, no account"), rect(&rt, "onboarding-install-opencode").unwrap());
+    assert!(
+        needs[1] >= name[1] + name[3] - 1.0 && needs[0] + needs[2] <= install[0] && needs[3] > 1.5 * name[3],
+        "{name:?} {needs:?} {install:?}"
+    );
 }
 
 #[test]
@@ -104,7 +122,11 @@ fn installing_it_goes_on_to_the_chat_by_itself() {
     for by_key in [false, true] {
         let mut rt = setup((1240.0, 780.0));
         let place = rect(&rt, "onboarding-next");
-        if by_key { enter(&mut rt) } else { press(&mut rt, "onboarding-next") }
+        if by_key {
+            enter(&mut rt)
+        } else {
+            press(&mut rt, "onboarding-next")
+        }
         assert_eq!(stage(&rt), [("opencode", Stage::Running)]);
         assert_eq!(rect(&rt, "onboarding-next"), place, "it's the key that was pressed");
         assert!(reads(&rt, "Installing OpenCode") && keys(&rt).iter().all(|key| !key.starts_with("Install ")));
@@ -112,8 +134,13 @@ fn installing_it_goes_on_to_the_chat_by_itself() {
         enter(&mut rt);
         assert_eq!(stage(&rt), [("opencode", Stage::Running)]);
         ends(&mut rt, true);
-        assert!(rt.state.onboarding.is_open() && reads(&rt, "Installing OpenCode"), "it has still to say that it's ready");
-        rt.update(|s, _| { s.agent_auth.insert("opencode", AgentAuth { signed_in: Some(true), checking: false }); });
+        assert!(
+            rt.state.onboarding.is_open() && reads(&rt, "Installing OpenCode"),
+            "it has still to say that it's ready"
+        );
+        rt.update(|s, _| {
+            s.agent_auth.insert("opencode", AgentAuth { signed_in: Some(true), checking: false });
+        });
         settle(&mut rt);
         assert!(!rt.state.onboarding.is_open() && rt.state.arriving(), "with a key: {by_key}");
         assert_eq!(rt.state.chosen_agent(), Some("opencode"));

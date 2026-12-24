@@ -21,19 +21,38 @@ fn message(s: &Molly, t: &Thread, n: usize, k: &Kit, mc: &MollyColors) -> El {
     let busy = s.turn_running(id);
     // Stopped, undone or opened again: nothing sends it until you do.
     let held = !busy || t.queue_access.is_none();
-    let when = if held { "Not sent yet" } else if n == 0 { "Sends when this answer is done" } else { "Sends after the message above" };
-    let says = crate::drafts::first_words(&draft.text, &draft.attachments, &draft.context).unwrap_or_else(|| "Your message".into());
+    let when = if held {
+        "Not sent yet"
+    } else if n == 0 {
+        "Sends when this answer is done"
+    } else {
+        "Sends after the message above"
+    };
+    let says = crate::drafts::first_words(&draft.text, &draft.attachments, &draft.context)
+        .unwrap_or_else(|| "Your message".into());
 
     let named = |key: &str, what: &str| {
-        row().key(format!("waiting-{id}-{n}-{key}")).role("button").label(streamer::plain(&format!("{what}: {says}"))).focusable(true)
-            .h(KEY).min_w(KEY).radius(theme::RADIUS_ROW).center().hover(mc.hover).press(mc.press)
+        row()
+            .key(format!("waiting-{id}-{n}-{key}"))
+            .role("button")
+            .label(streamer::plain(&format!("{what}: {says}")))
+            .focusable(true)
+            .h(KEY)
+            .min_w(KEY)
+            .radius(theme::RADIUS_ROW)
+            .center()
+            .hover(mc.hover)
+            .press(mc.press)
     };
-    let small = |key: &str, what: &'static str, glyph| named(key, what).help(what).child(icon(glyph, theme::ICON_ROW).color(mc.text_muted));
+    let small = |key: &str, what: &'static str, glyph| {
+        named(key, what).help(what).child(icon(glyph, theme::ICON_ROW).color(mc.text_muted))
+    };
     let sends = t.remote.is_none() && (busy || n == 0);
     let mut tools = row().key(format!("waiting-{id}-{n}-tools")).gap(2.0).center_y().shrink_by(0.0);
     // Its words go back to the chat box, which a chat beside the open one doesn't have.
     if s.active_thread == Some(id) {
-        tools = tools.child(small("edit", "Edit", &icons::PENCIL).on_press(move |s: &mut Molly| s.edit_followup(id, n)));
+        tools =
+            tools.child(small("edit", "Edit", &icons::PENCIL).on_press(move |s: &mut Molly| s.edit_followup(id, n)));
     }
     if n > 0 {
         tools = tools.child(small("up", "Move up", &icons::ARROW_UP).on_press(move |s: &mut Molly| {
@@ -44,22 +63,45 @@ fn message(s: &Molly, t: &Thread, n: usize, k: &Kit, mc: &MollyColors) -> El {
         }));
     }
     if sends && !held {
-        tools = tools.child(small("send", "Send now", &icons::STEER).on_press(move |s: &mut Molly| s.send_followup(id, n)));
+        tools =
+            tools.child(small("send", "Send now", &icons::STEER).on_press(move |s: &mut Molly| s.send_followup(id, n)));
     }
-    let tools = tools.child(small("remove", "Remove", &icons::CLOSE).on_press(move |s: &mut Molly| s.remove_followup(id, n)))
+    let tools = tools
+        .child(small("remove", "Remove", &icons::CLOSE).on_press(move |s: &mut Molly| s.remove_followup(id, n)))
         .group_opacity(0.0, 1.0);
     // The first one held says what to do about it, without a pointer over it.
-    let send = (sends && held && n == 0).then(|| named("send", "Send").px(theme::GUTTER)
-        .child(rune::text("Send").font(k.ty.ui_medium).color(mc.text))
-        .on_press(move |s: &mut Molly| s.send_followup(id, n)));
+    let send = (sends && held && n == 0).then(|| {
+        named("send", "Send")
+            .px(theme::GUTTER)
+            .child(rune::text("Send").font(k.ty.ui_medium).color(mc.text))
+            .on_press(move |s: &mut Molly| s.send_followup(id, n))
+    });
 
-    let words = (!draft.text.is_empty()).then(|| super::timeline::said_words(s, format!("waiting-{id}-{n}-words"), &format!("{id}/waiting/{n}"), &draft.text, k, mc)
-        .help(when).border(1.0, mc.box_edge));
+    let words = (!draft.text.is_empty()).then(|| {
+        super::timeline::said_words(
+            s,
+            format!("waiting-{id}-{n}-words"),
+            &format!("{id}/waiting/{n}"),
+            &draft.text,
+            k,
+            mc,
+        )
+        .help(when)
+        .border(1.0, mc.box_edge)
+    });
     let tiles = super::attachments::waiting(s, &format!("waiting-{id}-{n}"), &draft.attachments, &draft.context, k, mc);
     let line = row().w_full().center_y().gap(4.0).justify_end().child(tools).children(send);
-    let message = col().key(format!("waiting-{id}-{n}")).role("group").label(format!("Your message. {when}")).w_full().gap(theme::GUTTER).hover_group();
+    let message = col()
+        .key(format!("waiting-{id}-{n}"))
+        .role("group")
+        .label(format!("Your message. {when}"))
+        .w_full()
+        .gap(theme::GUTTER)
+        .hover_group();
     match (tiles, words) {
         (Some(tiles), None) => message.child(line.child(tiles)),
-        (tiles, words) => message.children(tiles.map(|tiles| row().w_full().justify_end().child(tiles))).child(line.children(words)),
+        (tiles, words) => {
+            message.children(tiles.map(|tiles| row().w_full().justify_end().child(tiles))).child(line.children(words))
+        }
     }
 }

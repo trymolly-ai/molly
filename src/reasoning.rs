@@ -24,11 +24,14 @@ pub struct Reasoning {
 
 /// A model's levels as a menu names them. Codex's say what they do beyond thinking longer.
 fn named(levels: Vec<String>, notes: bool) -> Vec<Level> {
-    levels.into_iter().map(|l| Level {
-        name: effort_label(&l),
-        description: if notes { effort_note(&l).to_owned() } else { String::new() },
-        value: l,
-    }).collect()
+    levels
+        .into_iter()
+        .map(|l| Level {
+            name: effort_label(&l),
+            description: if notes { effort_note(&l).to_owned() } else { String::new() },
+            value: l,
+        })
+        .collect()
 }
 
 impl Reasoning {
@@ -57,7 +60,9 @@ impl Molly {
     /// What `m`'s card offers: the composer's own choice for its model, and for any other the
     /// levels a message would have to pick from after switching to it.
     pub fn reasoning_for(&self, m: &ModelOption) -> Option<Reasoning> {
-        if self.is_composer_model(m) { return self.reasoning(); }
+        if self.is_composer_model(m) {
+            return self.reasoning();
+        }
         let levels = self.model_efforts(m);
         (levels.len() >= 2).then(|| Reasoning {
             current: self.effort_among(&levels),
@@ -84,7 +89,11 @@ impl Molly {
                 levels: c
                     .choices
                     .iter()
-                    .map(|ch| Level { value: ch.value.clone(), name: ch.name.clone(), description: ch.description.clone() })
+                    .map(|ch| Level {
+                        value: ch.value.clone(),
+                        name: ch.name.clone(),
+                        description: ch.description.clone(),
+                    })
                     .collect(),
                 current: self.next_control(id, &c.id).unwrap_or(&c.current).to_owned(),
                 agent: Some((id, c.id.clone())),

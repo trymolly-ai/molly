@@ -7,19 +7,21 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
-use rune::{Curve, Easing, El, GrowthSpec, Spring, Transition, Tx, WakeKey, col, icon, memo, row};
 use crate::streamer::{self, one_line, text};
+use rune::{Curve, Easing, El, GrowthSpec, Spring, Transition, Tx, WakeKey, col, icon, memo, row};
 use rune_kit::{Kit, Spinner};
 
 use rune_kit::syntax::lang_for_path;
 
 use super::timeline::{diff_block, disclosure, output_block, quiet_prose, stats_label};
+use crate::icons;
 use crate::state::{Molly, Route};
 use crate::theme::{self, MollyColors};
-use crate::thread::{ApprovalState, Item, NoticeAction, PlanEntry, PlanStatus, Row, Rows, Tail, Thread, ThreadStatus, ToolState};
+use crate::thread::{
+    ApprovalState, Item, NoticeAction, PlanEntry, PlanStatus, Row, Rows, Tail, Thread, ThreadStatus, ToolState,
+};
 use crate::tips;
 use crate::trail::{self, Call, Kind, Step};
-use crate::icons;
 
 /// A line and a step's title are this tall, so a press always has room.
 pub(super) const LINE_H: f32 = 28.0;
@@ -87,7 +89,9 @@ impl Shown {
     }
 
     /// Whether what `t`'s agent was saying stopped arriving while it works on.
-    fn quiet(&self, t: &Thread) -> bool { t.status == ThreadStatus::Working && self.said.get(&t.id).is_some_and(|said| said.paused) }
+    fn quiet(&self, t: &Thread) -> bool {
+        t.status == ThreadStatus::Working && self.said.get(&t.id).is_some_and(|said| said.paused)
+    }
 
     /// What the agent is at work on in `chat`, as its trail says it.
     pub(crate) fn doing(&self, chat: usize) -> Option<&str> {
@@ -99,18 +103,43 @@ impl Shown {
 /// new one on the board as a design.
 fn page_keys(look: Look<'_>, c: &trail::Call<'_>, from: &str, changed: bool) -> Option<El> {
     let Look { t, cwd, k, mc, .. } = look;
-    if c.state != ToolState::Done || t.host.is_some() { return None; }
+    if c.state != ToolState::Done || t.host.is_some() {
+        return None;
+    }
     let made = crate::agent::page_made(c.name, c.summary, c.diffs);
     let mut edits = c.diffs.iter().rev().map(|d| d.path.as_str()).filter(|_| changed);
     let page = made.or_else(|| edits.find(|p| crate::board::design::is_page_file(p.as_ref())))?;
     let (id, path) = (t.id, crate::shown::resolve(page, cwd).to_string_lossy().into_owned());
-    let key = |what: &str, label: &'static str| row().key(format!("{what}-page-{from}-{id}-{}-{}", c.at, c.id)).role("button").label(label).focusable(true)
-        .h(24.0).px(6.0).mx(-6.0).shrink_by(0.0).center_y().radius(theme::RADIUS_ROW).hover(mc.hover).press(mc.press)
-        .child(text(label).font(k.ty.small_medium).color(mc.text));
+    let key = |what: &str, label: &'static str| {
+        row()
+            .key(format!("{what}-page-{from}-{id}-{}-{}", c.at, c.id))
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .h(24.0)
+            .px(6.0)
+            .mx(-6.0)
+            .shrink_by(0.0)
+            .center_y()
+            .radius(theme::RADIUS_ROW)
+            .hover(mc.hover)
+            .press(mc.press)
+            .child(text(label).font(k.ty.small_medium).color(mc.text))
+    };
     let open = path.clone();
-    Some(row().gap(14.0).shrink_by(0.0)
-        .child(key("open", "Open").on_press_tx(move |s: &mut Molly, tx| s.open_file(&open, tx)))
-        .children(made.map(|_| key("board", "Add to board").on_press_tx(move |s: &mut Molly, tx| if let Err(why) = s.add_design_file(id, &path, tx) { s.notify(why); }))))
+    Some(
+        row()
+            .gap(14.0)
+            .shrink_by(0.0)
+            .child(key("open", "Open").on_press_tx(move |s: &mut Molly, tx| s.open_file(&open, tx)))
+            .children(made.map(|_| {
+                key("board", "Add to board").on_press_tx(move |s: &mut Molly, tx| {
+                    if let Err(why) = s.add_design_file(id, &path, tx) {
+                        s.notify(why);
+                    }
+                })
+            })),
+    )
 }
 
 /// Where a chat's latest turn is. `streams`: replies show as they arrive.
@@ -157,12 +186,12 @@ fn live_run(t: &Thread, rows: &Rows, tail: Tail) -> Option<(usize, usize, usize)
             _ => Some((row, n, n)),
         },
         // A request waits right under the work that led to it.
-        Tail::Held => (t.status == ThreadStatus::Waiting && to < n && t.items[to..].iter().all(waits)).then(|| {
-            match parts(&t.items, from, to).last() {
+        Tail::Held => (t.status == ThreadStatus::Waiting && to < n && t.items[to..].iter().all(waits))
+            .then(|| match parts(&t.items, from, to).last() {
                 Some(&Part::Run(a, b)) => Some((row, a, b)),
                 _ => None,
-            }
-        }).flatten(),
+            })
+            .flatten(),
     }
 }
 
@@ -180,19 +209,41 @@ pub(crate) const STOPPING: &str = "Stopping";
 /// What the agent is doing now, or nothing while it only waits for the agents it started
 /// (`waits`): the line on the box says what they do.
 fn now(t: &Thread, steps: &[Step<'_>], cwd: Option<&str>, waits: bool) -> String {
-    if t.stopping { return STOPPING.into(); }
-    if t.status == ThreadStatus::Waiting { return "Waiting for you".into(); }
-    if t.reconnecting() { return crate::trouble::WAITING.into(); }
-    if let Some(line) = &t.agent_status { return line.clone(); }
-    if let Some(starting) = t.starting() { return starting.into(); }
+    if t.stopping {
+        return STOPPING.into();
+    }
+    if t.status == ThreadStatus::Waiting {
+        return "Waiting for you".into();
+    }
+    if t.reconnecting() {
+        return crate::trouble::WAITING.into();
+    }
+    if let Some(line) = &t.agent_status {
+        return line.clone();
+    }
+    if let Some(starting) = t.starting() {
+        return starting.into();
+    }
     if !t.thinking.trim().is_empty() {
         // A thought with a heading says what it is about.
-        return trail::thoughts(&t.thinking).pop().filter(|now| now.headed).map_or_else(|| THINKING.into(), |now| now.title);
+        return trail::thoughts(&t.thinking)
+            .pop()
+            .filter(|now| now.headed)
+            .map_or_else(|| THINKING.into(), |now| now.title);
     }
-    if !t.streaming.trim().is_empty() { return "Writing".into(); }
+    if !t.streaming.trim().is_empty() {
+        return "Writing".into();
+    }
     trail::now(steps, cwd).unwrap_or_else(|| {
-        if waits { return String::new(); }
-        let busy = t.items.iter().rev().take_while(|i| !matches!(i, Item::User { .. })).any(|i| matches!(i, Item::Tool { state: ToolState::Running, .. }));
+        if waits {
+            return String::new();
+        }
+        let busy = t
+            .items
+            .iter()
+            .rev()
+            .take_while(|i| !matches!(i, Item::User { .. }))
+            .any(|i| matches!(i, Item::Tool { state: ToolState::Running, .. }));
         if busy { WORKING } else { THINKING }.into()
     })
 }
@@ -207,8 +258,14 @@ fn asked<'a>(s: &'a Molly, t: &Thread, step: &Step<'_>) -> Vec<&'a Thread> {
     let Step::Calls { calls, .. } = step else { return Vec::new() };
     let mut chats: Vec<&Thread> = Vec::new();
     for c in calls {
-        let Some(chat) = c.asked_chat().and_then(|id| s.threads.iter().find(|c| c.id == id && c.delegated_from == Some(t.id))) else { return Vec::new() };
-        if !chats.iter().any(|c| c.id == chat.id) { chats.push(chat); }
+        let Some(chat) =
+            c.asked_chat().and_then(|id| s.threads.iter().find(|c| c.id == id && c.delegated_from == Some(t.id)))
+        else {
+            return Vec::new();
+        };
+        if !chats.iter().any(|c| c.id == chat.id) {
+            chats.push(chat);
+        }
     }
     chats
 }
@@ -223,7 +280,9 @@ fn agents_once(s: &Molly, t: &Thread, steps: &mut Vec<Step<'_>>) {
     });
 }
 
-fn agent_key(chat: usize, agent: usize) -> String { format!("{chat}:agent:{agent}") }
+fn agent_key(chat: usize, agent: usize) -> String {
+    format!("{chat}:agent:{agent}")
+}
 
 /// Whether the line on the box has every step of items `from..to`.
 fn left_to_box(s: &Molly, t: &Thread, from: usize, to: usize) -> bool {
@@ -236,15 +295,27 @@ pub(super) fn turn_open(s: &Molly, t: &Thread, i: usize) -> bool {
     (crate::thread::turn_start(&t.items, i)..t.items.len()).any(|at| s.expanded_tools.contains(&run_key(t.id, at)))
 }
 
-fn run_key(chat: usize, first: usize) -> String { format!("{chat}:run:{first}") }
-fn all_key(chat: usize, first: usize) -> String { format!("{chat}:run:{first}:all") }
-fn step_key(chat: usize, at: usize) -> String { format!("{chat}:step:{at}") }
+fn run_key(chat: usize, first: usize) -> String {
+    format!("{chat}:run:{first}")
+}
+fn all_key(chat: usize, first: usize) -> String {
+    format!("{chat}:run:{first}:all")
+}
+fn step_key(chat: usize, at: usize) -> String {
+    format!("{chat}:step:{at}")
+}
 /// A plan shows its steps until it's all behind: `past`, it folds to how many there were.
-fn plan_key(chat: usize, at: usize, past: bool) -> String { format!("{chat}:plan:{at}:{}", if past { "open" } else { "shut" }) }
+fn plan_key(chat: usize, at: usize, past: bool) -> String {
+    format!("{chat}:plan:{at}:{}", if past { "open" } else { "shut" })
+}
 /// The same agent can reuse a call ID in a later turn of the same chat.
-fn tool_key(chat: usize, at: usize, id: &str) -> String { format!("{chat}:{at}:{id}") }
+fn tool_key(chat: usize, at: usize, id: &str) -> String {
+    format!("{chat}:{at}:{id}")
+}
 /// The thought still arriving; it takes its own key when it is done.
-fn thinking_key(chat: usize) -> String { format!("thinking-live-{chat}") }
+fn thinking_key(chat: usize) -> String {
+    format!("thinking-live-{chat}")
+}
 
 /// A thought's expansion key: by content, not position, since items before it can come and go
 /// (a removed plan).
@@ -272,13 +343,22 @@ pub(crate) fn tick(s: &mut Molly, t: f64, tx: &mut Tx) -> bool {
     let (split, still) = (s.split_chats(), s.reduced_motion_seen.get());
     let streams = s.settings.assistant_streaming;
     let (mut changed, mut animated, mut on_screen, mut wake) = (false, false, false, None::<f64>);
-    let waits: HashSet<usize> = s.threads.iter().filter(|t| t.status == ThreadStatus::Working && super::progress::waits(s, t)).map(|t| t.id).collect();
+    let waits: HashSet<usize> = s
+        .threads
+        .iter()
+        .filter(|t| t.status == ThreadStatus::Working && super::progress::waits(s, t))
+        .map(|t| t.id)
+        .collect();
     let Molly { threads, trail: shown, expanded_tools: open, active_thread, progress, .. } = s;
     for chat in threads.iter_mut() {
         let id = chat.id;
         let before = shown.live.get(&id).cloned();
-        if chat.status != ThreadStatus::Working || chat.streaming.trim().is_empty() { shown.said.remove(&id); }
-        if chat.status == ThreadStatus::Idle && before.is_none() { continue; }
+        if chat.status != ThreadStatus::Working || chat.streaming.trim().is_empty() {
+            shown.said.remove(&id);
+        }
+        if chat.status == ThreadStatus::Idle && before.is_none() {
+            continue;
+        }
         // The answer starts where the work stops.
         let speaking = !chat.streaming.trim().is_empty() || matches!(chat.items.last(), Some(Item::Assistant { .. }));
         if chat.status == ThreadStatus::Idle || !speaking {
@@ -323,8 +403,12 @@ pub(crate) fn tick(s: &mut Molly, t: f64, tx: &mut Tx) -> bool {
                 folds && (seen || open.contains(&run_key(id, from)))
             });
             match held {
-                Some(row) => { shown.held.insert(id, rows.turns[row]); }
-                None => { shown.held.remove(&id); }
+                Some(row) => {
+                    shown.held.insert(id, rows.turns[row]);
+                }
+                None => {
+                    shown.held.remove(&id);
+                }
             }
         }
         // A thought opened while it arrived stays open once it is done.
@@ -352,10 +436,15 @@ pub(crate) fn tick(s: &mut Molly, t: f64, tx: &mut Tx) -> bool {
             },
             None => Live { run: None, label: String::new(), since: t, steps: 0 },
         };
-        if let Some(b) = &before && b.run == next.run {
+        if let Some(b) = &before
+            && b.run == next.run
+        {
             if b.label == next.label {
                 next.since = b.since;
-            } else if let held = if matches!(next.label.as_str(), "" | WORKING | THINKING) { PAUSE_SECS } else { LABEL_SECS } && t - b.since < held {
+            } else if let held =
+                if matches!(next.label.as_str(), "" | WORKING | THINKING) { PAUSE_SECS } else { LABEL_SECS }
+                && t - b.since < held
+            {
                 let left = held - (t - b.since);
                 wake = Some(wake.map_or(left, |w| w.min(left)));
                 (next.label, next.since) = (b.label.clone(), b.since);
@@ -369,7 +458,9 @@ pub(crate) fn tick(s: &mut Molly, t: f64, tx: &mut Tx) -> bool {
             shown.live.insert(id, next);
         }
     }
-    if animated && !still { tx.animated(); }
+    if animated && !still {
+        tx.animated();
+    }
     match wake {
         Some(left) => tx.wake_after_key(LABEL_WAKE, Duration::from_secs_f64(left.max(0.001))),
         None => tx.cancel_wake(LABEL_WAKE),
@@ -402,12 +493,28 @@ struct Look<'a> {
 }
 
 impl Look<'_> {
-    fn open(&self, key: &str) -> bool { self.s.expanded_tools.contains(key) }
-    fn still(&self) -> bool { self.k.motion.control == Spring::NONE }
+    fn open(&self, key: &str) -> bool {
+        self.s.expanded_tools.contains(key)
+    }
+    fn still(&self) -> bool {
+        self.k.motion.control == Spring::NONE
+    }
 }
 
 /// One row of work. `words` draws what the agent said, as the rest of the chat does.
-pub(super) fn build(s: &Molly, t: &Thread, rows: &Rows, row: usize, tail: Tail, stamp: u64, cwd: Option<&str>, narrow: bool, k: &Kit, mc: &MollyColors, words: &dyn Fn(usize) -> El) -> El {
+pub(super) fn build(
+    s: &Molly,
+    t: &Thread,
+    rows: &Rows,
+    row: usize,
+    tail: Tail,
+    stamp: u64,
+    cwd: Option<&str>,
+    narrow: bool,
+    k: &Kit,
+    mc: &MollyColors,
+    words: &dyn Fn(usize) -> El,
+) -> El {
     let look = Look { s, t, cwd, k, mc, narrow };
     let (from, to) = (rows.starts[row], rows.end(row, t.items.len()));
     let Row::Trail { answered, last } = rows.kinds[row] else { return col() };
@@ -426,22 +533,63 @@ pub(super) fn build(s: &Molly, t: &Thread, rows: &Rows, row: usize, tail: Tail, 
     // One line for all of it, which keeps its place. Words that stopped arriving leave the agent to its work.
     // Trouble after an answer too long to see past is said at its end, where the reading stopped.
     let cut = match all[..] {
-        [.., Part::Words(i), Part::Run(at, _)] if tail == Tail::Settled && !folded && !stopped && first != Some(at) && crate::trouble::is(&t.items[to - 1])
-            && !matches!(&t.items[i], Item::Assistant { text } if brief(text)) => Some(at),
+        [.., Part::Words(i), Part::Run(at, _)]
+            if tail == Tail::Settled
+                && !folded
+                && !stopped
+                && first != Some(at)
+                && crate::trouble::is(&t.items[to - 1])
+                && !matches!(&t.items[i], Item::Assistant { text } if brief(text)) =>
+        {
+            Some(at)
+        }
         _ => None,
     };
     // Only words come before it: with no time to tell, there is nothing to say over them.
     let bare = cut.is_some() && took.is_none() && all.iter().filter(|p| matches!(p, Part::Run(..))).count() == 1;
-    let line = first.filter(|_| !bare).filter(|_| live.is_some() || took.is_some() || stopped || !left_to_box(s, t, from, to)).map(|first| Run {
-        from, to: cut.unwrap_or(to), first, open, live: tail != Tail::Settled && (live.is_some() || latest && s.trail.quiet(t)), took, stopped, found, stamp, latest, answered, asked,
-    }.draw(look, words));
+    let line = first
+        .filter(|_| !bare)
+        .filter(|_| live.is_some() || took.is_some() || stopped || !left_to_box(s, t, from, to))
+        .map(|first| {
+            Run {
+                from,
+                to: cut.unwrap_or(to),
+                first,
+                open,
+                live: tail != Tail::Settled && (live.is_some() || latest && s.trail.quiet(t)),
+                took,
+                stopped,
+                found,
+                stamp,
+                latest,
+                answered,
+                asked,
+            }
+            .draw(look, words)
+        });
     // Under it is what the agent said last. The next thing it says takes that place, and only what
     // takes a while to read stays.
     let speaks = answered || tail == Tail::Held && !t.streaming.trim().is_empty();
-    let newest = all.iter().rev().find_map(|p| match p { Part::Words(i) => Some(*i), Part::Run(..) => None }).filter(|_| !speaks);
+    let newest = all
+        .iter()
+        .rev()
+        .find_map(|p| match p {
+            Part::Words(i) => Some(*i),
+            Part::Run(..) => None,
+        })
+        .filter(|_| !speaks);
     // Half an answer, cut off where what comes next takes it up: it is as much of the answer as that is.
-    let half = |i: usize| t.items.get(i + 1).is_some_and(|next| matches!(next, Item::Notice { error: true, .. }) && crate::trouble::is(next));
-    let stays = |i: usize| !(open && first.is_some()) && (half(i) || !folded && newest == Some(i) || !folded && !matches!(&t.items[i], Item::Assistant { text } if brief(text)));
+    let half = |i: usize| {
+        t.items
+            .get(i + 1)
+            .is_some_and(|next| matches!(next, Item::Notice { error: true, .. }) && crate::trouble::is(next))
+    };
+    let stays = |i: usize| {
+        !(open && first.is_some())
+            && (half(i)
+                || !folded && newest == Some(i)
+                || !folded && !matches!(&t.items[i], Item::Assistant { text } if brief(text)))
+    };
     let said = |i: usize| said(i, words(i));
     let mut body = col().w_full().gap(BETWEEN);
     // What it says while it works is there whole, not uncovered line by line, and stays so as the
@@ -453,9 +601,25 @@ pub(super) fn build(s: &Molly, t: &Thread, rows: &Rows, row: usize, tail: Tail, 
     for part in &all {
         match *part {
             Part::Words(i) if stays(i) => body = body.child(said(i)),
-            Part::Run(at, to) if cut == Some(at) => body = body.child(Run {
-                from: at, to, first: at, open: found || look.open(&run_key(t.id, at)), live: false, took: None, stopped: false, found, stamp, latest, answered, asked,
-            }.draw(look, words)),
+            Part::Run(at, to) if cut == Some(at) => {
+                body = body.child(
+                    Run {
+                        from: at,
+                        to,
+                        first: at,
+                        open: found || look.open(&run_key(t.id, at)),
+                        live: false,
+                        took: None,
+                        stopped: false,
+                        found,
+                        stamp,
+                        latest,
+                        answered,
+                        asked,
+                    }
+                    .draw(look, words),
+                )
+            }
             Part::Words(_) | Part::Run(..) => {}
         }
     }
@@ -473,32 +637,80 @@ fn brief(said: &str) -> bool {
     !said.contains('\n') && said.chars().count() <= BRIEF
 }
 
-fn said(at: usize, words: El) -> El { col().key(format!("said-{at}")).w_full().child(words).transition(Transition::none()) }
+fn said(at: usize, words: El) -> El {
+    col().key(format!("said-{at}")).w_full().child(words).transition(Transition::none())
+}
 
 /// The line over an answer the agent gave without any steps, which begins at `at`: it was there
 /// before the first word, so it stays, and nothing moves under someone who reads. None when the
 /// turn has steps, whose line it is, or when nobody knows how long it took.
-pub(super) fn over_answer(s: &Molly, t: &Thread, rows: &Rows, at: usize, tail: Tail, k: &Kit, mc: &MollyColors) -> Option<impl Fn(El) -> El + use<>> {
-    if !matches!(t.items.get(at), None | Some(Item::Assistant { .. })) || !at.checked_sub(1).is_none_or(|before| matches!(t.items[before], Item::User { .. })) { return None; }
+pub(super) fn over_answer(
+    s: &Molly,
+    t: &Thread,
+    rows: &Rows,
+    at: usize,
+    tail: Tail,
+    k: &Kit,
+    mc: &MollyColors,
+) -> Option<impl Fn(El) -> El + use<>> {
+    if !matches!(t.items.get(at), None | Some(Item::Assistant { .. }))
+        || !at.checked_sub(1).is_none_or(|before| matches!(t.items[before], Item::User { .. }))
+    {
+        return None;
+    }
     let row = rows.starts.partition_point(|&start| start < at);
     let turn = rows.turns.get(row).or(rows.turns.last()).copied().unwrap_or(0);
-    let (same, latest) = (rows.turns.iter().skip(row).take_while(|&&of| of == turn).count(), rows.turns.last().is_none_or(|&last| last == turn));
-    if rows.kinds.iter().skip(row).take(same).any(|k| matches!(k, Row::Trail { .. })) { return None; }
+    let (same, latest) = (
+        rows.turns.iter().skip(row).take_while(|&&of| of == turn).count(),
+        rows.turns.last().is_none_or(|&last| last == turn),
+    );
+    if rows.kinds.iter().skip(row).take(same).any(|k| matches!(k, Row::Trail { .. })) {
+        return None;
+    }
     let took = t.worked.get(&turn).copied().filter(|_| !(latest && tail != Tail::Settled));
     let stopped = tail_of(&t.items, at).any(Item::says_stopped);
-    if took.is_none() && !stopped && !(latest && t.status != ThreadStatus::Idle) { return None; }
+    if took.is_none() && !stopped && !(latest && t.status != ThreadStatus::Idle) {
+        return None;
+    }
     let look = Look { s, t, cwd: None, k, mc, narrow: false };
     let live = latest && (t.stopping || s.trail.quiet(t));
-    let line = Run { from: at, to: at, first: at, open: false, live, took, stopped, found: false, stamp: 0, latest, answered: true, asked: latest && t.status == ThreadStatus::Waiting }.draw(look, &|_| col());
+    let line = Run {
+        from: at,
+        to: at,
+        first: at,
+        open: false,
+        live,
+        took,
+        stopped,
+        found: false,
+        stamp: 0,
+        latest,
+        answered: true,
+        asked: latest && t.status == ThreadStatus::Waiting,
+    }
+    .draw(look, &|_| col());
     let key = format!("trail-{}-{at}", t.id);
-    Some(move |words: El| col().key(key.clone()).w_full().child(col().w_full().gap(BETWEEN).child(line.clone()).child(said(at, words))))
+    Some(move |words: El| {
+        col().key(key.clone()).w_full().child(col().w_full().gap(BETWEEN).child(line.clone()).child(said(at, words)))
+    })
 }
 
 /// What the line says once words stopped arriving.
-fn quiet(t: &Thread) -> String { t.stopping.then(|| STOPPING.into()).or_else(|| t.agent_status.clone()).or_else(|| t.starting().map(Into::into)).unwrap_or_else(|| THINKING.into()) }
+fn quiet(t: &Thread) -> String {
+    t.stopping
+        .then(|| STOPPING.into())
+        .or_else(|| t.agent_status.clone())
+        .or_else(|| t.starting().map(Into::into))
+        .unwrap_or_else(|| THINKING.into())
+}
 
 pub(super) fn working_mark(k: &Kit, mc: &MollyColors) -> El {
-    row().size(GUTTER_W, GUTTER_W).center().shrink_by(0.0).a11y_hidden().child(Spinner::new().size(12.0).color(mc.text_muted).build(k))
+    row()
+        .size(GUTTER_W, GUTTER_W)
+        .center()
+        .shrink_by(0.0)
+        .a11y_hidden()
+        .child(Spinner::new().size(12.0).color(mc.text_muted).build(k))
 }
 
 /// The key that brings item `at` into view, wherever its row is.
@@ -554,26 +766,51 @@ impl Run {
         let id = t.id;
         // One key whichever way it is built, so a trail keeps its place as it ends.
         let key = format!("trail-run-{id}-{}", self.first);
-        if self.live || self.speaking(t) { return self.lines(look, words).key(key); }
+        if self.live || self.speaking(t) {
+            return self.lines(look, words).key(key);
+        }
         let open = self.open;
         // The agent's words keep their own memo, and can hold pictures still loading.
         if open && t.items[self.from..self.to].iter().any(|i| matches!(i, Item::Assistant { .. })) {
             return self.lines(look, words).key(key);
         }
         let mut h = DefaultHasher::new();
-        (self.stamp, self.from, self.to, self.took, (self.answered, open, self.stopped, self.asked), t.status == ThreadStatus::Idle, s.progress.rests(id), k.dark, look.narrow, look.still(), cwd, theme::stamp()).hash(&mut h);
-        if let Some(at) = (self.from..self.to).rev().find(|&i| crate::trouble::is(&t.items[i])) { (super::trouble::version(s, t, at, self.latest), super::changed::version(s, t, at), self.reviews(s, t, at)).hash(&mut h); }
+        (
+            self.stamp,
+            self.from,
+            self.to,
+            self.took,
+            (self.answered, open, self.stopped, self.asked),
+            t.status == ThreadStatus::Idle,
+            s.progress.rests(id),
+            k.dark,
+            look.narrow,
+            look.still(),
+            cwd,
+            theme::stamp(),
+        )
+            .hash(&mut h);
+        if let Some(at) = (self.from..self.to).rev().find(|&i| crate::trouble::is(&t.items[i])) {
+            (super::trouble::version(s, t, at, self.latest), super::changed::version(s, t, at), self.reviews(s, t, at))
+                .hash(&mut h);
+        }
         if open {
             (s.can_send_again(t, NoticeAction::SendAgain) && self.latest).hash(&mut h);
             for step in trail::steps(&t.items, self.from, self.to) {
                 match &step {
                     Step::Thought { thought, .. } => look.open(&thought_key(id, thought)).hash(&mut h),
                     Step::Calls { calls, .. } => {
-                        for a in asked(s, t, &step) { (a.id, &a.title, &a.delegate_result, look.open(&agent_key(id, a.id))).hash(&mut h); }
+                        for a in asked(s, t, &step) {
+                            (a.id, &a.title, &a.delegate_result, look.open(&agent_key(id, a.id))).hash(&mut h);
+                        }
                         look.open(&step_key(id, calls[0].at)).hash(&mut h);
-                        for c in calls { look.open(&tool_key(id, c.at, c.id)).hash(&mut h); }
+                        for c in calls {
+                            look.open(&tool_key(id, c.at, c.id)).hash(&mut h);
+                        }
                     }
-                    Step::Plan { at, entries } => look.open(&plan_key(id, *at, self.past(look.t, entries))).hash(&mut h),
+                    Step::Plan { at, entries } => {
+                        look.open(&plan_key(id, *at, self.past(look.t, entries))).hash(&mut h)
+                    }
                     _ => {}
                 }
             }
@@ -585,52 +822,94 @@ impl Run {
         let Look { t, cwd, .. } = look;
         let mut steps = trail::steps(&t.items, self.from, self.to);
         if self.asked {
-            for step in &mut steps { if let Step::Calls { calls, .. } = step { calls.retain(|c| c.state != ToolState::Running); } }
+            for step in &mut steps {
+                if let Step::Calls { calls, .. } = step {
+                    calls.retain(|c| c.state != ToolState::Running);
+                }
+            }
             steps.retain(|s| !matches!(s, Step::Calls { calls, .. } if calls.is_empty()) && !allowed(t, s));
         }
         // Folded, what the agent said is either in the answer's trail or on the page already.
-        if !self.open { steps.retain(|s| !matches!(s, Step::Words { .. })); }
+        if !self.open {
+            steps.retain(|s| !matches!(s, Step::Words { .. }));
+        }
         // A step a search is showing is shown where it is.
-        if !self.found { leave_to_box(&look.s.progress, t, &mut steps); }
+        if !self.found {
+            leave_to_box(&look.s.progress, t, &mut steps);
+        }
         agents_once(look.s, t, &mut steps);
         let thinking = if self.live { trail::thoughts(&t.thinking) } else { Vec::new() };
         // Nothing to fold: an answered request is a line of its own.
         let trouble = self.trouble(&steps);
-        if !self.live && self.took.is_none() && !self.stopped && !self.speaking(t) && !(steps.is_empty() && self.latest && t.status != ThreadStatus::Idle) && steps.iter().all(|s| matches!(s, Step::Note { .. })) {
+        if !self.live
+            && self.took.is_none()
+            && !self.stopped
+            && !self.speaking(t)
+            && !(steps.is_empty() && self.latest && t.status != ThreadStatus::Idle)
+            && steps.iter().all(|s| matches!(s, Step::Note { .. }))
+        {
             return col().w_full().children(steps.iter().map(|s| self.step(look, s, words)));
         }
         // It only waits for agents and did nothing itself yet. The line keeps its place.
-        if self.live && steps.is_empty() && self.now(look, &steps).is_empty() { return col().w_full().h(LINE_H); }
+        if self.live && steps.is_empty() && self.now(look, &steps).is_empty() {
+            return col().w_full().h(LINE_H);
+        }
         let open = self.open;
         let sum = trail::outcome(&steps, cwd);
         // How the turn ended is on the line. Only what the line leaves out is a step.
-        if trouble.is_some_and(|at| !super::trouble::opens(look.s, t, at, self.latest)) { steps.pop(); }
-        let has_steps = self.live && crate::trouble::retry(t).is_some() || !thinking.is_empty() || steps.iter().any(|s| self.shows(look.t, s));
+        if trouble.is_some_and(|at| !super::trouble::opens(look.s, t, at, self.latest)) {
+            steps.pop();
+        }
+        let has_steps = self.live && crate::trouble::retry(t).is_some()
+            || !thinking.is_empty()
+            || steps.iter().any(|s| self.shows(look.t, s));
         // The steps say what changed and what failed while they are in view.
-        let told = open && !self.behind(look, &steps, thinking.len()).iter().any(|s| matches!(s, Step::Calls { calls, .. } if calls.iter().any(|c| c.failed() || c.refused)));
-        let mut fold = col().w_full().fold_glide(self::fold(look.k)).child(self.line(look, &steps, &sum, trouble, open && has_steps, has_steps, told));
+        let told = open
+            && !self
+                .behind(look, &steps, thinking.len())
+                .iter()
+                .any(|s| matches!(s, Step::Calls { calls, .. } if calls.iter().any(|c| c.failed() || c.refused)));
+        let mut fold = col().w_full().fold_glide(self::fold(look.k)).child(self.line(
+            look,
+            &steps,
+            &sum,
+            trouble,
+            open && has_steps,
+            has_steps,
+            told,
+        ));
         if open && has_steps {
             fold = fold.child(self.list(look, &steps, &thinking, words));
         }
         // It ended with no answer to list what it changed under.
         let Some(at) = trouble.filter(|&at| super::changed::under_notice(t, at)) else { return fold };
-        fold.children(super::changed::list(look.s, t, at, cwd, look.k, look.mc))
-            .children(self.reviews(look.s, t, at).then(|| row().ml(-theme::GUTTER).mt(theme::GUTTER).child(super::timeline::review_button(at, look.k, look.mc))))
+        fold.children(super::changed::list(look.s, t, at, cwd, look.k, look.mc)).children(
+            self.reviews(look.s, t, at).then(|| {
+                row().ml(-theme::GUTTER).mt(theme::GUTTER).child(super::timeline::review_button(at, look.k, look.mc))
+            }),
+        )
     }
 
     /// Whether the work that ended at `at` has changes to look at.
-    fn reviews(&self, s: &Molly, t: &Thread, at: usize) -> bool { at + 1 == t.items.len() && super::changed::to_review(s, t, at) }
+    fn reviews(&self, s: &Molly, t: &Thread, at: usize) -> bool {
+        at + 1 == t.items.len() && super::changed::to_review(s, t, at)
+    }
 
     /// The trouble the turn ended in, unless it is going on or went on to its answer.
     fn trouble(&self, steps: &[Step<'_>]) -> Option<usize> {
-        match steps.last() { Some(Step::Trouble { at }) if !self.live && !self.answered => Some(*at), _ => None }
+        match steps.last() {
+            Some(Step::Trouble { at }) if !self.live && !self.answered => Some(*at),
+            _ => None,
+        }
     }
 
     /// The line above a live trail already says what a quick call is doing; it joins the steps
     /// once it is done. A command or a subagent can take a while, so it shows from the start.
     fn shows(&self, t: &Thread, step: &Step<'_>) -> bool {
         match step {
-            Step::Calls { kind: Kind::Look | Kind::Edit | Kind::Web, calls } if self.live => calls.iter().any(|c| c.state != ToolState::Running),
+            Step::Calls { kind: Kind::Look | Kind::Edit | Kind::Web, calls } if self.live => {
+                calls.iter().any(|c| c.state != ToolState::Running)
+            }
             // The work it allowed goes on, which says as much.
             _ => !(self.live && allowed(t, step)),
         }
@@ -640,29 +919,52 @@ impl Run {
     fn behind<'a, 'b>(&self, look: Look<'_>, steps: &'b [Step<'a>], thinking: usize) -> Vec<&'b Step<'a>> {
         let mut steps: Vec<&Step<'_>> = steps.iter().filter(|s| self.shows(look.t, s)).collect();
         let total = steps.len() + thinking;
-        let behind = if self.live && total > LIVE_STEPS + 1 && !look.open(&all_key(look.t.id, self.first)) { total - LIVE_STEPS } else { 0 };
+        let behind = if self.live && total > LIVE_STEPS + 1 && !look.open(&all_key(look.t.id, self.first)) {
+            total - LIVE_STEPS
+        } else {
+            0
+        };
         steps.truncate(behind);
         steps
     }
 
     /// The turn goes on while the agent says something, which may be its answer.
-    fn speaking(&self, t: &Thread) -> bool { !self.live && self.latest && self.took.is_none() && t.status == ThreadStatus::Working }
+    fn speaking(&self, t: &Thread) -> bool {
+        !self.live && self.latest && self.took.is_none() && t.status == ThreadStatus::Working
+    }
 
     /// What the line says while the agent works.
     fn now(&self, look: Look<'_>, steps: &[Step<'_>]) -> String {
         let Look { s, t, cwd, .. } = look;
-        if t.stopping || s.trail.quiet(t) { return quiet(t); }
+        if t.stopping || s.trail.quiet(t) {
+            return quiet(t);
+        }
         s.trail.label(t.id, self.first).map_or_else(|| now(t, steps, cwd, super::progress::waits(s, t)), str::to_owned)
     }
 
     /// The line over the steps. `told`: the steps in view say how it went, so it only says what
     /// is happening.
-    fn line(&self, look: Look<'_>, steps: &[Step<'_>], sum: &trail::Outcome, trouble: Option<usize>, open: bool, opens: bool, told: bool) -> El {
+    fn line(
+        &self,
+        look: Look<'_>,
+        steps: &[Step<'_>],
+        sum: &trail::Outcome,
+        trouble: Option<usize>,
+        open: bool,
+        opens: bool,
+        told: bool,
+    ) -> El {
         let Look { s, t, cwd, k, mc, .. } = look;
         let (id, first) = (t.id, self.first);
         let what = trail::summary(steps, cwd);
         let only_thought = steps.iter().all(|s| matches!(s, Step::Thought { .. }));
-        let doing = if self.live { self.now(look, steps) } else if self.speaking(t) { if t.stopping { STOPPING } else { WORKING }.into() } else { String::new() };
+        let doing = if self.live {
+            self.now(look, steps)
+        } else if self.speaking(t) {
+            if t.stopping { STOPPING } else { WORKING }.into()
+        } else {
+            String::new()
+        };
         // While agents work for it, the line on the box is the one that moves. This one rests on what was done.
         let live = !doing.is_empty();
         let label = if live {
@@ -681,18 +983,35 @@ impl Run {
                 None => what.clone(),
             }
         };
-        let elapsed = t.turn_since.filter(|_| live).map(|since| crate::clock::now() - since).filter(|secs| *secs > 0)
+        let elapsed = t
+            .turn_since
+            .filter(|_| live)
+            .map(|since| crate::clock::now() - since)
+            .filter(|secs| *secs > 0)
             .map(|secs| trail::took(u32::try_from(secs).unwrap_or(u32::MAX)));
         // A screen reader says this line again whenever it changes, so the seconds stay out of it.
         let mut said = label.clone();
-        if !live && what != label && !what.is_empty() { said.push_str(&format!(" · {what}")); }
+        if !live && what != label && !what.is_empty() {
+            said.push_str(&format!(" · {what}"));
+        }
 
         let key = format!("run-{first}");
         // Pointing at the line says what the time went on, or all of a line too long to fit.
         let help = (!live && !open && trouble.is_none() && !what.is_empty()).then_some(what);
-        let mut line = row().key(key.clone()).label(streamer::plain(&said)).min_h(LINE_H).min_w(0.0).shrink().gap(GAP).center_y()
-            .mx(-HANG).px(HANG).radius(theme::RADIUS_ROW);
-        if let Some(help) = help { line = tips::unless_shown(line, &label, &format!("label-{label}"), streamer::plain(&help)); }
+        let mut line = row()
+            .key(key.clone())
+            .label(streamer::plain(&said))
+            .min_h(LINE_H)
+            .min_w(0.0)
+            .shrink()
+            .gap(GAP)
+            .center_y()
+            .mx(-HANG)
+            .px(HANG)
+            .radius(theme::RADIUS_ROW);
+        if let Some(help) = help {
+            line = tips::unless_shown(line, &label, &format!("label-{label}"), streamer::plain(&help));
+        }
         if live {
             let dot = if t.status == ThreadStatus::Waiting {
                 // Waiting on a person is a mark, not work going on.
@@ -701,7 +1020,8 @@ impl Run {
                 working_mark(k, mc)
             };
             // The dot and the time go at once: fading, they would show through the words taking their place.
-            line = line.role("status").child(dot.key("dot").transition(Transition::none()).a11y_hidden().shrink_by(0.0));
+            line =
+                line.role("status").child(dot.key("dot").transition(Transition::none()).a11y_hidden().shrink_by(0.0));
         }
         // Trouble stops the line where it was: a still mark, in the colour of something that waits for you.
         let act = trouble.filter(|_| self.latest).and_then(|at| super::trouble::main(s, t, at, k, mc));
@@ -709,12 +1029,29 @@ impl Run {
             let ink = if act.is_some() { mc.attention } else { mc.text_dim };
             line = line.role("status").child(super::trouble::dot(ink).key("dot").transition(Transition::none()));
         }
-        line = line.child(label_el(&label, act.is_some() || live && t.status == ThreadStatus::Working, trouble.is_some(), look).a11y_hidden());
+        line = line.child(
+            label_el(&label, act.is_some() || live && t.status == ThreadStatus::Working, trouble.is_some(), look)
+                .a11y_hidden(),
+        );
         // The chat's row in the sidebar counts too, so here the time waits for the pointer or the keyboard.
-        let elapsed = elapsed.map(|e| text(e).key("elapsed").live_region(rune::LiveRegion::Off).transition(Transition::none()).font(k.ty.small).color(mc.text_dim).shrink_by(0.0).group_opacity(0.0, 1.0));
+        let elapsed = elapsed.map(|e| {
+            text(e)
+                .key("elapsed")
+                .live_region(rune::LiveRegion::Off)
+                .transition(Transition::none())
+                .font(k.ty.small)
+                .color(mc.text_dim)
+                .shrink_by(0.0)
+                .group_opacity(0.0, 1.0)
+        });
         if opens {
             let held = key.clone();
-            line = line.role("button").expanded(open).focusable(true).hover(mc.hover).press(mc.press)
+            line = line
+                .role("button")
+                .expanded(open)
+                .focusable(true)
+                .hover(mc.hover)
+                .press(mc.press)
                 .child(disclosure(open, k).key("chevron"))
                 .on_press_tx(move |s: &mut Molly, tx| {
                     if open {
@@ -759,7 +1096,9 @@ impl Run {
             any = true;
         }
         // While the answer arrives, its list is still to come.
-        let lists = self.answered || (self.latest && t.status != ThreadStatus::Idle) || super::changed::under_notice(t, self.to);
+        let lists = self.answered
+            || (self.latest && t.status != ThreadStatus::Idle)
+            || super::changed::under_notice(t, self.to);
         if !lists && sum.added + sum.removed > 0 {
             let of = match sum.files.as_slice() {
                 // The words beside it already count the files.
@@ -776,18 +1115,42 @@ impl Run {
         }
         // The last page the work made, or else changed, in reach without opening the steps.
         // The answer's own list has the ones changed here.
-        let edited: Vec<_> = steps.iter().filter(|_| self.answered).filter_map(|s| match s { Step::Calls { calls, .. } => Some(calls), _ => None }).flatten()
-            .filter(|c| c.state == ToolState::Done).flat_map(|c| c.diffs).map(|d| crate::shown::resolve(&d.path, cwd)).collect();
+        let edited: Vec<_> = steps
+            .iter()
+            .filter(|_| self.answered)
+            .filter_map(|s| match s {
+                Step::Calls { calls, .. } => Some(calls),
+                _ => None,
+            })
+            .flatten()
+            .filter(|c| c.state == ToolState::Done)
+            .flat_map(|c| c.diffs)
+            .map(|d| crate::shown::resolve(&d.path, cwd))
+            .collect();
         let listed = |c: &&Call<'_>| edited.iter().any(|path| *path == crate::shown::resolve(c.summary, cwd));
-        let last = |changed| steps.iter().rev().find_map(|step| match step {
-            Step::Calls { calls, .. } => calls.iter().rev().filter(|c| !self.answered || (c.diffs.is_empty() && !listed(c))).find_map(|c| page_keys(look, c, "run", changed)),
-            _ => None,
-        });
+        let last = |changed| {
+            steps.iter().rev().find_map(|step| match step {
+                Step::Calls { calls, .. } => calls
+                    .iter()
+                    .rev()
+                    .filter(|c| !self.answered || (c.diffs.is_empty() && !listed(c)))
+                    .find_map(|c| page_keys(look, c, "run", changed)),
+                _ => None,
+            })
+        };
         let page = (!live && !self.live && !open).then(|| last(false).or_else(|| last(true))).flatten();
         let acts = act.is_some();
-        let whole = row().w_full().min_h(LINE_H).gap(10.0).center_y().hover_group_focus().child(line).children((any && trouble.is_none()).then(|| facts.key("facts")))
+        let whole = row()
+            .w_full()
+            .min_h(LINE_H)
+            .gap(10.0)
+            .center_y()
+            .hover_group_focus()
+            .child(line)
+            .children((any && trouble.is_none()).then(|| facts.key("facts")))
             // Well apart from the arrow, which opens the steps and doesn't lead to it.
-            .children(page.map(|keys| keys.ml(10.0))).children(act);
+            .children(page.map(|keys| keys.ml(10.0)))
+            .children(act);
         // In a narrow split the facts go under a line too long to sit beside them.
         if look.narrow || acts { whole.flex_wrap() } else { whole }
     }
@@ -826,7 +1189,11 @@ impl Run {
             if n > 0 {
                 let label = if n == 1 { "1 earlier step".to_owned() } else { format!("{n} earlier steps") };
                 let more = title_line(format!("run-{first}-earlier"), look)
-                    .role("button").label(format!("Show {label}")).focusable(true).hover(mc.hover).press(mc.press)
+                    .role("button")
+                    .label(format!("Show {label}"))
+                    .focusable(true)
+                    .hover(mc.hover)
+                    .press(mc.press)
                     .on_press_tx(move |s: &mut Molly, tx| {
                         s.expanded_tools.insert(all_key(id, first));
                         tx.release_stick_bottom(super::chat::timeline_key(id));
@@ -835,9 +1202,13 @@ impl Run {
                     .child(text(label).font(k.ty.ui).color(mc.text_dim));
                 list = list.child(row().w_full().child(more).key("earlier"));
             }
-            for s in kept { list = list.child(self.step(look, s, words)); }
+            for s in kept {
+                list = list.child(self.step(look, s, words));
+            }
         }
-        for s in &steps[earlier..] { list = list.child(self.step(look, s, words)); }
+        for s in &steps[earlier..] {
+            list = list.child(self.step(look, s, words));
+        }
         for (part, thought) in thinking.iter().enumerate() {
             list = list.child(self.thought(look, t.items.len(), part, thought, part + 1 == thinking.len()));
         }
@@ -855,18 +1226,22 @@ impl Run {
             Step::Thought { at, part, thought } => self.thought(look, *at, *part, thought, false),
             Step::Calls { kind, calls } => match asked(look.s, t, step) {
                 agents if agents.is_empty() => self.calls(look, *kind, calls),
-                agents => col().key(format!("step-calls-{}", calls[0].at)).w_full()
+                agents => col()
+                    .key(format!("step-calls-{}", calls[0].at))
+                    .w_full()
                     .children(agents.into_iter().map(|a| self.agent(look, a).key(format!("step-agent-{}", a.id)))),
             },
             Step::Plan { at, entries } => self.plan(look, *at, entries),
             Step::Note { at } => note(look, *at, &t.items[*at]),
             Step::Trouble { at } => {
                 let past = self.live || *at + 1 < self.to;
-                super::trouble::rest(look.s, t, *at, self.latest, past, look.k, look.mc).key(format!("step-trouble-{at}"))
+                super::trouble::rest(look.s, t, *at, self.latest, past, look.k, look.mc)
+                    .key(format!("step-trouble-{at}"))
             }
             // Nearer to the steps it leads to than to the ones before.
             Step::Words { at } => col().w_full().pt(14.0).pb(6.0).child(words(*at)).key(format!("words-{at}")),
-        }.transition(Transition::opacity())
+        }
+        .transition(Transition::opacity())
     }
 
     fn thought(&self, look: Look<'_>, at: usize, part: usize, thought: &trail::Thought, arriving: bool) -> El {
@@ -876,12 +1251,25 @@ impl Run {
         let opens = thought.opens();
         let open = opens && look.open(&toggle);
         let title = if open && !thought.headed { "Thought" } else { &thought.title };
-        let head = pressable(title_line(name.clone(), look).label(streamer::plain(title)), name.clone(), t.id, open, opens, toggle, look)
-            .child(one_line(title.to_owned()).font(k.ty.ui).color(mc.text_muted).shrink().min_w(0.0))
-            .children(opens.then(|| chevron(open, open, k)));
+        let head = pressable(
+            title_line(name.clone(), look).label(streamer::plain(title)),
+            name.clone(),
+            t.id,
+            open,
+            opens,
+            toggle,
+            look,
+        )
+        .child(one_line(title.to_owned()).font(k.ty.ui).color(mc.text_muted).shrink().min_w(0.0))
+        .children(opens.then(|| chevron(open, open, k)));
         let mut body = col().w_full().child(held(head));
         if open {
-            body = body.child(col().key(format!("thought-body-{at}")).w_full().pl(INSIDE).pb(6.0).child(quiet_prose(&thought.body, &format!("{}/{name}", t.id), k, mc)));
+            body = body.child(col().key(format!("thought-body-{at}")).w_full().pl(INSIDE).pb(6.0).child(quiet_prose(
+                &thought.body,
+                &format!("{}/{name}", t.id),
+                k,
+                mc,
+            )));
         }
         body.key(format!("step-{at}-{part}"))
     }
@@ -899,12 +1287,22 @@ impl Run {
         let open = look.open(&toggle) == past;
         let (done, of) = trail::progress(entries);
         let name = format!("plan-{at}");
-        let head = pressable(title_line(name.clone(), look).label(format!("Plan, {done} of {of} done")), name, t.id, open, true, toggle, look)
-            .child(text("Plan").font(k.ty.ui).color(mc.text_muted))
-            .child(text(format!("{done} of {of}")).font(k.ty.small).color(mc.text_dim))
-            .child(chevron(open, open, k));
+        let head = pressable(
+            title_line(name.clone(), look).label(format!("Plan, {done} of {of} done")),
+            name,
+            t.id,
+            open,
+            true,
+            toggle,
+            look,
+        )
+        .child(text("Plan").font(k.ty.ui).color(mc.text_muted))
+        .child(text(format!("{done} of {of}")).font(k.ty.small).color(mc.text_dim))
+        .child(chevron(open, open, k));
         let mut body = col().key(format!("history-{}-{at}", t.id)).w_full().child(held(head));
-        if open { body = body.child(plan_steps(&format!("plan-{at}"), entries, k, mc).pl(INSIDE).pb(6.0)); }
+        if open {
+            body = body.child(plan_steps(&format!("plan-{at}"), entries, k, mc).pl(INSIDE).pb(6.0));
+        }
         col().w_full().child(body).key(format!("step-plan-{at}"))
     }
 
@@ -912,7 +1310,10 @@ impl Run {
     fn agent(&self, look: Look<'_>, a: &Thread) -> El {
         let Look { t, k, mc, .. } = look;
         let answer = match &a.delegate_result {
-            Some(Ok(at)) => match a.items.get(*at) { Some(Item::Assistant { text }) => text.as_str(), _ => "" },
+            Some(Ok(at)) => match a.items.get(*at) {
+                Some(Item::Assistant { text }) => text.as_str(),
+                _ => "",
+            },
             _ => "",
         };
         let ended = match &a.delegate_result {
@@ -923,16 +1324,47 @@ impl Run {
         let (toggle, name, agent) = (agent_key(t.id, a.id), format!("agent-{}", a.id), a.id);
         let opens = !answer.trim().is_empty();
         let open = opens && look.open(&toggle);
-        let back = (opens && !open).then(|| one_line(crate::activity::plain_line(answer)).font(k.ty.small).color(mc.text_dim).shrink().min_w(0.0));
-        let head = pressable(title_line(name.clone(), look).label(streamer::plain(&a.title)), name, t.id, open, opens, toggle, look)
-            .child(title_words(&trail::Title { verb: a.title.clone(), what: String::new() }, k, mc)).children(back).children(opens.then(|| chevron(open, open, k)));
+        let back = (opens && !open).then(|| {
+            one_line(crate::activity::plain_line(answer)).font(k.ty.small).color(mc.text_dim).shrink().min_w(0.0)
+        });
+        let head = pressable(
+            title_line(name.clone(), look).label(streamer::plain(&a.title)),
+            name,
+            t.id,
+            open,
+            opens,
+            toggle,
+            look,
+        )
+        .child(title_words(&trail::Title { verb: a.title.clone(), what: String::new() }, k, mc))
+        .children(back)
+        .children(opens.then(|| chevron(open, open, k)));
         // Its whole chat is a press further, once someone looks closer or has nothing else to open.
-        let chat = (open || !opens).then(|| row().key(format!("agent-chat-{}", a.id)).role("button").label("Open chat").focusable(true)
-            .h(24.0).px(6.0).mx(-6.0).shrink_by(0.0).center_y().radius(theme::RADIUS_ROW).hover(mc.hover).press(mc.press)
-            .on_press(move |s: &mut Molly| s.open_chat(agent)).child(text("Open chat").font(k.ty.small_medium).color(mc.text)));
+        let chat = (open || !opens).then(|| {
+            row()
+                .key(format!("agent-chat-{}", a.id))
+                .role("button")
+                .label("Open chat")
+                .focusable(true)
+                .h(24.0)
+                .px(6.0)
+                .mx(-6.0)
+                .shrink_by(0.0)
+                .center_y()
+                .radius(theme::RADIUS_ROW)
+                .hover(mc.hover)
+                .press(mc.press)
+                .on_press(move |s: &mut Molly| s.open_chat(agent))
+                .child(text("Open chat").font(k.ty.small_medium).color(mc.text))
+        });
         let head = held(head)
-            .children(ended.map(|(said, ink)| text(said).font(k.ty.small_medium).color(ink).shrink_by(0.0))).children(chat);
-        col().w_full().child(head).children(open.then(|| col().w_full().pl(INSIDE).pb(6.0).child(quiet_prose(answer, &format!("agent/{}", a.id), k, mc))))
+            .children(ended.map(|(said, ink)| text(said).font(k.ty.small_medium).color(ink).shrink_by(0.0)))
+            .children(chat);
+        col().w_full().child(head).children(
+            open.then(|| {
+                col().w_full().pl(INSIDE).pb(6.0).child(quiet_prose(answer, &format!("agent/{}", a.id), k, mc))
+            }),
+        )
     }
 
     /// Calls of one kind: a lone one opens to what it did, several to a row each.
@@ -945,8 +1377,12 @@ impl Run {
         let calls = if self.live && matches!(kind, Kind::Look | Kind::Edit | Kind::Web) {
             settled = calls.iter().filter(|c| c.state != ToolState::Running).copied().collect();
             &settled[..]
-        } else { calls };
-        if calls.is_empty() { return col(); }
+        } else {
+            calls
+        };
+        if calls.is_empty() {
+            return col();
+        }
         let running = self.live && calls.iter().any(|c| c.state == ToolState::Running);
         // Agents at work each have a line that moves.
         let mark = (kind == Kind::Agent && running).then(|| row().h(LINE_H).center_y().child(working_mark(k, mc)));
@@ -958,30 +1394,56 @@ impl Run {
             let mut title = trail::title(kind, calls, running, cwd);
             let names = names(kind, calls, cwd);
             // Two are as short to name as to count.
-            if let [a, b] = names.as_slice() && matches!(kind, Kind::Look | Kind::Edit | Kind::Command) && !title.what.is_empty() && a.len() + b.len() <= COMMAND_CHARS {
+            if let [a, b] = names.as_slice()
+                && matches!(kind, Kind::Look | Kind::Edit | Kind::Command)
+                && !title.what.is_empty()
+                && a.len() + b.len() <= COMMAND_CHARS
+            {
                 title.what = format!("{a} and {b}");
             }
             let name = format!("step-{at}");
             let (added, removed) = calls.iter().map(Call::stats).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
             let failed = calls.iter().filter(|c| c.failed()).count();
-            let mut head = pressable(title_line(name.clone(), look).label(streamer::plain(&title.line())), name, id, open, true, toggle, look)
-                .child(title_words(&title, k, mc)).child(chevron(open || failed > 0, open, k));
+            let mut head = pressable(
+                title_line(name.clone(), look).label(streamer::plain(&title.line())),
+                name,
+                id,
+                open,
+                true,
+                toggle,
+                look,
+            )
+            .child(title_words(&title, k, mc))
+            .child(chevron(open || failed > 0, open, k));
             // Pointing at it names what it counts.
-            if !open { head = head.help(streamer::plain(&names.join("\n")).into_owned()); }
-            let head = held(head).children(stats_label(added, removed, k, mc).map(|n| n.group_opacity(0.0, 1.0)))
+            if !open {
+                head = head.help(streamer::plain(&names.join("\n")).into_owned());
+            }
+            let head = held(head)
+                .children(stats_label(added, removed, k, mc).map(|n| n.group_opacity(0.0, 1.0)))
                 .children((failed > 0).then(|| {
                     let (keys, target) = failures(id, &[Step::Calls { kind, calls: calls.to_vec() }]);
                     let step = step_key(id, at);
-                    failure_button(format!("step-{at}-failed"), format!("{failed} failed"), failed, mc.danger_text, k, mc, move |s, tx| {
-                        s.expanded_tools.insert(step.clone());
-                        s.expanded_tools.extend(keys.iter().cloned());
-                        go_to(s, id, target.clone(), tx);
-                    })
+                    failure_button(
+                        format!("step-{at}-failed"),
+                        format!("{failed} failed"),
+                        failed,
+                        mc.danger_text,
+                        k,
+                        mc,
+                        move |s, tx| {
+                            s.expanded_tools.insert(step.clone());
+                            s.expanded_tools.extend(keys.iter().cloned());
+                            go_to(s, id, target.clone(), tx);
+                        },
+                    )
                 }));
             let body = col().w_full().child(head);
             if open {
                 body.child(col().w_full().pl(INSIDE).pb(4.0).children(calls.iter().map(|c| self.call(look, c, false))))
-            } else { body }
+            } else {
+                body
+            }
         };
         row().w_full().gap(GAP).children(mark).child(body.grow(1.0).shrink().min_w(0.0)).key(format!("step-calls-{at}"))
     }
@@ -993,19 +1455,41 @@ impl Run {
         let kind = c.kind();
         let command = kind == Kind::Command && c.summary.chars().count() > COMMAND_CHARS;
         let sites = if kind == Kind::Web { sites(look, c) } else { None };
-        let opens = command || sites.is_some() || !c.diffs.is_empty() || !c.steps.is_empty() || !c.output.trim().is_empty();
+        let opens =
+            command || sites.is_some() || !c.diffs.is_empty() || !c.steps.is_empty() || !c.output.trim().is_empty();
         let toggle = tool_key(id, c.at, c.id);
         let open = opens && look.open(&toggle);
         let running = self.live && c.state == ToolState::Running;
         let name = format!("tool-{}-{}", c.at, c.id);
-        let help = if c.plain() { trail::call_label(c, cwd) } else if c.summary.is_empty() { c.name.to_owned() } else { format!("{} · {}", c.name, c.summary) };
-        let mut head = pressable(title_line(name.clone(), look).label(streamer::plain(&help)), name, id, open, opens, toggle, look);
+        let help = if c.plain() {
+            trail::call_label(c, cwd)
+        } else if c.summary.is_empty() {
+            c.name.to_owned()
+        } else {
+            format!("{} · {}", c.name, c.summary)
+        };
+        let mut head = pressable(
+            title_line(name.clone(), look).label(streamer::plain(&help)),
+            name,
+            id,
+            open,
+            opens,
+            toggle,
+            look,
+        );
         if let Some(url) = link(c).filter(|_| !opens) {
-            head = head.role("link").focusable(true).hover(mc.hover).press(mc.press).on_press_tx(move |s: &mut Molly, tx| s.open_link(&url, tx));
+            head = head
+                .role("link")
+                .focusable(true)
+                .hover(mc.hover)
+                .press(mc.press)
+                .on_press_tx(move |s: &mut Molly, tx| s.open_link(&url, tx));
         }
         // The words on the row already say what was done: its tooltip has the path or the command they leave out.
         let whole = if c.plain() || c.summary.is_empty() { &help } else { c.summary };
-        let tip = |head: El, shown: &str, words: &str| if open { head } else { tips::unless_shown(head, shown, words, streamer::plain(whole)) };
+        let tip = |head: El, shown: &str, words: &str| {
+            if open { head } else { tips::unless_shown(head, shown, words, streamer::plain(whole)) }
+        };
         if alone {
             let title = trail::title(kind, std::slice::from_ref(c), running, cwd);
             // A command reads best whole: its plain name first when it has one.
@@ -1014,9 +1498,17 @@ impl Run {
                 Kind::Web => Some(c.summary.to_owned()).filter(|q| trail::host(q).is_none()),
                 _ => None,
             };
-            let title = if kind == Kind::Command && !title.what.is_empty() { trail::Title { what: c.summary.to_owned(), ..title } } else { title };
+            let title = if kind == Kind::Command && !title.what.is_empty() {
+                trail::Title { what: c.summary.to_owned(), ..title }
+            } else {
+                title
+            };
             // The line above says "Running the tests"; the step says which command that is.
-            let title = if running && kind == Kind::Command { trail::Title { verb: String::new(), what: c.summary.to_owned() } } else { title };
+            let title = if running && kind == Kind::Command {
+                trail::Title { verb: String::new(), what: c.summary.to_owned() }
+            } else {
+                title
+            };
             let raw = raw.filter(|_| !(running && kind == Kind::Command));
             // The plain name is short; the command after it gives way.
             let words = title_words(&title, k, mc).key("words");
@@ -1024,18 +1516,30 @@ impl Run {
                 Some(raw) => tip(head, raw, "raw"),
                 None => tip(head, &title.line(), "words"),
             };
-            head = head.child(if raw.is_some() { words.shrink_by(0.0) } else { words })
+            head = head
+                .child(if raw.is_some() { words.shrink_by(0.0) } else { words })
                 .children(raw.map(|r| one_line(r).key("raw").font(k.ty.ui).color(mc.text_dim).shrink().min_w(0.0)));
             if kind == Kind::Agent {
                 let doing = if running { trail::now(&trail::nested(c.steps), cwd) } else { None };
                 // What it came back with says more than how much it did.
-                let back = (c.state == ToolState::Done && !c.output.trim().is_empty()).then(|| if open { String::new() } else { crate::activity::plain_line(c.output) });
-                let doing = doing.or(back).or_else(|| match c.steps.len() { 0 => None, 1 => Some("1 step".into()), n => Some(format!("{n} steps")) });
-                head = head.children(doing.filter(|d| !d.is_empty()).map(|d| one_line(d).font(k.ty.small).color(mc.text_dim).shrink().min_w(0.0)));
+                let back = (c.state == ToolState::Done && !c.output.trim().is_empty())
+                    .then(|| if open { String::new() } else { crate::activity::plain_line(c.output) });
+                let doing = doing.or(back).or_else(|| match c.steps.len() {
+                    0 => None,
+                    1 => Some("1 step".into()),
+                    n => Some(format!("{n} steps")),
+                });
+                head = head.children(
+                    doing
+                        .filter(|d| !d.is_empty())
+                        .map(|d| one_line(d).font(k.ty.small).color(mc.text_dim).shrink().min_w(0.0)),
+                );
             }
         } else {
             let label = if kind == Kind::Command { c.summary.to_owned() } else { trail::call_label(c, cwd) };
-            head = tip(head, &label, "words").child(text(label).key("words").font(k.ty.ui).color(mc.text_muted).truncate_middle().shrink().min_w(0.0));
+            head = tip(head, &label, "words").child(
+                text(label).key("words").font(k.ty.ui).color(mc.text_muted).truncate_middle().shrink().min_w(0.0),
+            );
         }
         let head = head.children(opens.then(|| chevron(open || c.failed(), open, k)));
         let (added, removed) = c.stats();
@@ -1054,22 +1558,42 @@ impl Run {
         let retry = (!self.live && c.state == ToolState::Failed && !said_below && s.can_retry_step(t, at)).then(|| {
             // Someone who pressed the wrong answer gets the question again.
             let again = if c.refused { "Ask me again" } else { "Retry step" };
-            row().key(format!("retry-step-{id}-{at}")).role("button").label(again).focusable(true)
-                .h(24.0).px(6.0).mx(-6.0).shrink_by(0.0).center_y().radius(theme::RADIUS_ROW).hover(mc.hover).press(mc.press)
+            row()
+                .key(format!("retry-step-{id}-{at}"))
+                .role("button")
+                .label(again)
+                .focusable(true)
+                .h(24.0)
+                .px(6.0)
+                .mx(-6.0)
+                .shrink_by(0.0)
+                .center_y()
+                .radius(theme::RADIUS_ROW)
+                .hover(mc.hover)
+                .press(mc.press)
                 .on_press(move |s: &mut Molly| s.retry_step(id, at))
                 .child(text(again).font(k.ty.small_medium).color(mc.text))
         });
         let page = page_keys(look, c, "step", false);
         // Among other files each has its count; a lone step's waits for the pointer or the keyboard.
-        let head = held(head).children(stats_label(added, removed, k, mc).map(|n| if alone { n.group_opacity(0.0, 1.0) } else { n }))
-            .children(ended.map(|(said, ink)| text(said).font(k.ty.small_medium).color(ink).shrink_by(0.0))).children(retry).children(page);
+        let head = held(head)
+            .children(stats_label(added, removed, k, mc).map(|n| if alone { n.group_opacity(0.0, 1.0) } else { n }))
+            .children(ended.map(|(said, ink)| text(said).font(k.ty.small_medium).color(ink).shrink_by(0.0)))
+            .children(retry)
+            .children(page);
         let mut block = col().w_full().child(head);
         if open {
             let mut body = col().w_full().gap(GAP).pt(4.0).pb(GAP).children(sites);
-            if !c.steps.is_empty() { body = body.child(nested(look, c)); }
-            for d in c.diffs { body = body.child(diff_block(d, false, k, mc)); }
+            if !c.steps.is_empty() {
+                body = body.child(nested(look, c));
+            }
+            for d in c.diffs {
+                body = body.child(diff_block(d, false, k, mc));
+            }
             let place = format!("{id}/{}-{}", c.at, c.id);
-            if command { body = body.child(output_block(c.summary, Some("bash"), &place, false, k, mc)); }
+            if command {
+                body = body.child(output_block(c.summary, Some("bash"), &place, false, k, mc));
+            }
             if !c.output.trim().is_empty() {
                 // A subagent reports back in prose; what went wrong with one reads as output.
                 body = body.child(if kind == Kind::Agent && c.state == ToolState::Done {
@@ -1111,16 +1635,38 @@ fn go_to(s: &mut Molly, chat: usize, step: String, tx: &mut Tx) {
 }
 
 /// Says that something failed, and opens it.
-fn failure_button(key: String, label: String, n: usize, ink: rune::Color, k: &Kit, mc: &MollyColors, on_press: impl Fn(&mut Molly, &mut Tx) + 'static) -> El {
+fn failure_button(
+    key: String,
+    label: String,
+    n: usize,
+    ink: rune::Color,
+    k: &Kit,
+    mc: &MollyColors,
+    on_press: impl Fn(&mut Molly, &mut Tx) + 'static,
+) -> El {
     let help = if n == 1 { "Show failed step".to_owned() } else { format!("Show {n} failed steps") };
-    row().key(key).role("button").label(streamer::plain(&label)).help(help).focusable(true)
-        .h(24.0).px(6.0).mx(-6.0).shrink_by(0.0).center_y().radius(theme::RADIUS_ROW).hover(mc.hover).press(mc.press)
+    row()
+        .key(key)
+        .role("button")
+        .label(streamer::plain(&label))
+        .help(help)
+        .focusable(true)
+        .h(24.0)
+        .px(6.0)
+        .mx(-6.0)
+        .shrink_by(0.0)
+        .center_y()
+        .radius(theme::RADIUS_ROW)
+        .hover(mc.hover)
+        .press(mc.press)
         .on_press_tx(on_press)
         .child(text(label).font(k.ty.small_medium).color(ink))
 }
 
 /// The row a step's title is on: what it holds back shows while the pointer or the keyboard is there.
-fn held(title: El) -> El { row().w_full().gap(10.0).center_y().hover_group_focus().child(title) }
+fn held(title: El) -> El {
+    row().w_full().gap(10.0).center_y().hover_group_focus().child(title)
+}
 
 /// Says that a title opens. At rest the list is only words, but for what failed (`shows`).
 fn chevron(shows: bool, open: bool, k: &Kit) -> El {
@@ -1135,20 +1681,33 @@ fn title_line(key: String, _look: Look<'_>) -> El {
 
 /// Makes a title open and close what it heads, holding it in place under the pointer.
 fn pressable(line: El, key: String, chat: usize, open: bool, opens: bool, toggle: String, look: Look<'_>) -> El {
-    if !opens { return line; }
-    line.role("button").expanded(open).focusable(true).hover(look.mc.hover).press(look.mc.press)
-        .on_press_tx(move |s: &mut Molly, tx| {
-            if !s.expanded_tools.remove(&toggle) { s.expanded_tools.insert(toggle.clone()); }
+    if !opens {
+        return line;
+    }
+    line.role("button").expanded(open).focusable(true).hover(look.mc.hover).press(look.mc.press).on_press_tx(
+        move |s: &mut Molly, tx| {
+            if !s.expanded_tools.remove(&toggle) {
+                s.expanded_tools.insert(toggle.clone());
+            }
             // Opening something to read never pulls the view to its end.
-            if !open { tx.release_stick_bottom(super::chat::timeline_key(chat)); }
+            if !open {
+                tx.release_stick_bottom(super::chat::timeline_key(chat));
+            }
             tx.keep_on_screen(key.clone());
-        })
+        },
+    )
 }
 
 /// What a step did and to what, a word space apart.
 fn title_words(title: &trail::Title, k: &Kit, mc: &MollyColors) -> El {
     let named = !title.what.is_empty();
-    let verb = (!title.verb.is_empty()).then(|| one_line(title.verb.clone()).font(k.ty.ui).color(mc.text_dim).min_w(0.0).shrink_by(if named { 0.0 } else { 1.0 }));
+    let verb = (!title.verb.is_empty()).then(|| {
+        one_line(title.verb.clone()).font(k.ty.ui).color(mc.text_dim).min_w(0.0).shrink_by(if named {
+            0.0
+        } else {
+            1.0
+        })
+    });
     let what = named.then(|| one_line(title.what.clone()).font(k.ty.ui).color(mc.text_muted).shrink().min_w(0.0));
     row().gap(4.0).shrink().min_w(0.0).children(verb).children(what)
 }
@@ -1156,15 +1715,24 @@ fn title_words(title: &trail::Title, k: &Kit, mc: &MollyColors) -> El {
 /// What a step of several calls worked on, each once.
 fn names(kind: Kind, calls: &[Call<'_>], cwd: Option<&str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let mut add = |name: String| if !name.is_empty() && !out.contains(&name) { out.push(name) };
-    if kind == Kind::Web { trail::sites(calls).into_iter().for_each(|site| add(site.host)); }
+    let mut add = |name: String| {
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name)
+        }
+    };
+    if kind == Kind::Web {
+        trail::sites(calls).into_iter().for_each(|site| add(site.host));
+    }
     calls.iter().for_each(|c| add(trail::call_label(c, cwd)));
     out
 }
 
 /// The page a call read, when that is all there is to it.
 fn link(c: &Call<'_>) -> Option<String> {
-    (c.kind() == Kind::Web && !c.searches() && c.output.trim().is_empty()).then(|| c.summary.trim()).filter(|url| trail::host(url).is_some()).map(str::to_owned)
+    (c.kind() == Kind::Web && !c.searches() && c.output.trim().is_empty())
+        .then(|| c.summary.trim())
+        .filter(|url| trail::host(url).is_some())
+        .map(str::to_owned)
 }
 
 /// The pages a search or a fetch reached, each one press away. A page with nothing else to show
@@ -1172,15 +1740,23 @@ fn link(c: &Call<'_>) -> Option<String> {
 fn sites(look: Look<'_>, c: &Call<'_>) -> Option<El> {
     let Look { k, mc, .. } = look;
     let sites = trail::sites(std::slice::from_ref(c));
-    if sites.is_empty() || link(c).is_some() { return None; }
+    if sites.is_empty() || link(c).is_some() {
+        return None;
+    }
     Some(col().w_full().children(sites.into_iter().enumerate().map(|(n, site)| {
         let title = if site.title.is_empty() { site.url.clone() } else { site.title };
         let url = site.url;
-        row().w_full().child(title_line(format!("site-{}-{}-{n}", c.at, c.id), look).role("button").label(format!("Open {title}")).focusable(true)
-            .hover(mc.hover).press(mc.press)
-            .on_press_tx(move |s: &mut Molly, tx| s.open_link(&url, tx))
-            .child(one_line(title).font(k.ty.ui).color(mc.text_muted).shrink().min_w(0.0))
-            .child(text(site.host).font(k.ty.small).color(mc.text_dim).shrink_by(0.0)))
+        row().w_full().child(
+            title_line(format!("site-{}-{}-{n}", c.at, c.id), look)
+                .role("button")
+                .label(format!("Open {title}"))
+                .focusable(true)
+                .hover(mc.hover)
+                .press(mc.press)
+                .on_press_tx(move |s: &mut Molly, tx| s.open_link(&url, tx))
+                .child(one_line(title).font(k.ty.ui).color(mc.text_muted).shrink().min_w(0.0))
+                .child(text(site.host).font(k.ty.small).color(mc.text_dim).shrink_by(0.0)),
+        )
     })))
 }
 
@@ -1194,10 +1770,18 @@ fn nested(look: Look<'_>, c: &Call<'_>) -> El {
         let title = trail::title(*kind, calls, running, cwd);
         let failed = calls.iter().any(|c| c.failed());
         let names = calls.iter().map(|c| c.summary).collect::<Vec<_>>().join("\n");
-        tips::unless_shown(row().key(format!("tool-{}-{}-step-{i}", c.at, c.id)), &title.line(), "words", streamer::plain(&names))
-            .w_full().min_h(24.0).gap(6.0).center_y()
-            .child(title_words(&title, k, mc).key("words"))
-            .children(failed.then(|| text("Failed").font(k.ty.small_medium).color(mc.danger_text)))
+        tips::unless_shown(
+            row().key(format!("tool-{}-{}-step-{i}", c.at, c.id)),
+            &title.line(),
+            "words",
+            streamer::plain(&names),
+        )
+        .w_full()
+        .min_h(24.0)
+        .gap(6.0)
+        .center_y()
+        .child(title_words(&title, k, mc).key("words"))
+        .children(failed.then(|| text("Failed").font(k.ty.small_medium).color(mc.danger_text)))
     }))
 }
 
@@ -1209,10 +1793,17 @@ fn note(look: Look<'_>, at: usize, item: &Item) -> El {
         Item::Approval { request_id, tool, summary, state, choice, options, .. } => {
             let what = super::choices::answered(tool, options, *state, choice.as_deref());
             let summary = if summary.is_empty() { tool } else { summary };
-            row().key(format!("approval-{request_id}")).min_h(LINE_H).gap(6.0).center_y().child(line(what).shrink_by(0.0))
+            row()
+                .key(format!("approval-{request_id}"))
+                .min_h(LINE_H)
+                .gap(6.0)
+                .center_y()
+                .child(line(what).shrink_by(0.0))
                 .child(one_line(summary.clone()).font(k.ty.ui).color(mc.text_muted).shrink().min_w(0.0))
         }
-        Item::Notice { text: said, .. } => row().min_h(LINE_H).center_y().role("status").child(line(said.clone()).wrap()),
+        Item::Notice { text: said, .. } => {
+            row().min_h(LINE_H).center_y().role("status").child(line(said.clone()).wrap())
+        }
         _ => return col(),
     };
     col().w_full().child(content).key(format!("step-note-{at}"))
@@ -1227,9 +1818,20 @@ fn plan_steps(prefix: &str, entries: &[PlanEntry], k: &Kit, mc: &MollyColors) ->
             PlanStatus::InProgress => (&icons::CIRCLE_HALF, mc.text, mc.text, k.ty.ui_medium),
             PlanStatus::Pending => (&icons::CIRCLE, mc.text_dim, mc.text_muted, k.ty.ui),
         };
-        list = list.child(row().key(format!("{prefix}-{j}")).w_full().gap(GAP)
-            .child(icon(of, theme::ICON_ROW).color(ink).mt(3.0).key(format!("{prefix}-{j}-status")).motion(k.motion.control))
-            .child(text(e.content.clone()).font(font).color(words).wrap().grow(1.0).shrink().min_w(0.0)));
+        list = list.child(
+            row()
+                .key(format!("{prefix}-{j}"))
+                .w_full()
+                .gap(GAP)
+                .child(
+                    icon(of, theme::ICON_ROW)
+                        .color(ink)
+                        .mt(3.0)
+                        .key(format!("{prefix}-{j}-status"))
+                        .motion(k.motion.control),
+                )
+                .child(text(e.content.clone()).font(font).color(words).wrap().grow(1.0).shrink().min_w(0.0)),
+        );
     }
     list
 }

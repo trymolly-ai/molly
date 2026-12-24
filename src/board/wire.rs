@@ -25,7 +25,11 @@ const CORNER: f32 = 16.0;
 
 /// What an end of a line holds on to. A round one is only reached in the middle of its sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Hold { Card([f32; 4]), Round([f32; 4]), Point([f32; 2]) }
+pub enum Hold {
+    Card([f32; 4]),
+    Round([f32; 4]),
+    Point([f32; 2]),
+}
 
 impl Hold {
     /// The same with its corner at `to`.
@@ -39,7 +43,10 @@ impl Hold {
 
     /// How wide and tall it is.
     pub fn size(self) -> [f32; 2] {
-        match self { Hold::Card([.., w, h]) | Hold::Round([.., w, h]) => [w, h], Hold::Point(_) => [0.0; 2] }
+        match self {
+            Hold::Card([.., w, h]) | Hold::Round([.., w, h]) => [w, h],
+            Hold::Point(_) => [0.0; 2],
+        }
     }
 }
 
@@ -47,23 +54,38 @@ impl Hold {
 /// smaller one if it can, else in the middle of what they share.
 fn shared(i: usize, a: ([f32; 4], bool), b: ([f32; 4], bool)) -> Option<f32> {
     let mid = |r: [f32; 4]| r[i] + r[i + 2] / 2.0;
-    let holds = |(r, round): ([f32; 4], bool), at: f32| if round { (at - mid(r)).abs() <= LEVEL } else { at >= r[i] + CORNER && at <= r[i] + r[i + 2] - CORNER };
+    let holds = |(r, round): ([f32; 4], bool), at: f32| {
+        if round { (at - mid(r)).abs() <= LEVEL } else { at >= r[i] + CORNER && at <= r[i] + r[i + 2] - CORNER }
+    };
     let (small, large) = if a.1 || !b.1 && a.0[i + 2] <= b.0[i + 2] { (a, b) } else { (b, a) };
     let (lo, hi) = (a.0[i].max(b.0[i]), (a.0[i] + a.0[i + 2]).min(b.0[i] + b.0[i + 2]));
-    [mid(small.0), mid(large.0), (lo + hi) / 2.0].into_iter().find(|&at| (holds(small, at) || at == mid(small.0)) && (holds(large, at) || at == mid(large.0)))
+    [mid(small.0), mid(large.0), (lo + hi) / 2.0]
+        .into_iter()
+        .find(|&at| (holds(small, at) || at == mid(small.0)) && (holds(large, at) || at == mid(large.0)))
 }
 
 /// A line from its first point to its last, with the two points that bend it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wire(pub [[f32; 2]; 4]);
 
-fn plus(a: [f32; 2], b: [f32; 2], k: f32) -> [f32; 2] { [a[0] + b[0] * k, a[1] + b[1] * k] }
-fn less(a: [f32; 2], b: [f32; 2]) -> [f32; 2] { [a[0] - b[0], a[1] - b[1]] }
-fn unit(v: [f32; 2]) -> [f32; 2] { let far = v[0].hypot(v[1]); if far > 0.001 { [v[0] / far, v[1] / far] } else { [1.0, 0.0] } }
-fn middle([x, y, w, h]: [f32; 4]) -> [f32; 2] { [x + w / 2.0, y + h / 2.0] }
+fn plus(a: [f32; 2], b: [f32; 2], k: f32) -> [f32; 2] {
+    [a[0] + b[0] * k, a[1] + b[1] * k]
+}
+fn less(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
+    [a[0] - b[0], a[1] - b[1]]
+}
+fn unit(v: [f32; 2]) -> [f32; 2] {
+    let far = v[0].hypot(v[1]);
+    if far > 0.001 { [v[0] / far, v[1] / far] } else { [1.0, 0.0] }
+}
+fn middle([x, y, w, h]: [f32; 4]) -> [f32; 2] {
+    [x + w / 2.0, y + h / 2.0]
+}
 
 /// The space between two cards, across and down. Less than none is how much they overlap.
-fn apart(a: [f32; 4], b: [f32; 4]) -> [f32; 2] { [0, 1].map(|i| (b[i] - (a[i] + a[i + 2])).max(a[i] - (b[i] + b[i + 2]))) }
+fn apart(a: [f32; 4], b: [f32; 4]) -> [f32; 2] {
+    [0, 1].map(|i| (b[i] - (a[i] + a[i + 2])).max(a[i] - (b[i] + b[i + 2])))
+}
 
 /// The middle of the side of `r` that `way` faces.
 fn side([x, y, w, h]: [f32; 4], way: [f32; 2]) -> [f32; 2] {
@@ -81,13 +103,16 @@ fn edge(r: [f32; 4], p: [f32; 2]) -> [f32; 2] {
 
 /// How far `p` is from the line through `points`.
 pub fn far(points: &[[f32; 2]], p: [f32; 2]) -> f32 {
-    points.windows(2).map(|ab| {
-        let (along, to) = (less(ab[1], ab[0]), less(p, ab[0]));
-        let long = along[0] * along[0] + along[1] * along[1];
-        let t = if long > 0.0 { ((to[0] * along[0] + to[1] * along[1]) / long).clamp(0.0, 1.0) } else { 0.0 };
-        let gap = less(p, plus(ab[0], along, t));
-        gap[0].hypot(gap[1])
-    }).fold(f32::INFINITY, f32::min)
+    points
+        .windows(2)
+        .map(|ab| {
+            let (along, to) = (less(ab[1], ab[0]), less(p, ab[0]));
+            let long = along[0] * along[0] + along[1] * along[1];
+            let t = if long > 0.0 { ((to[0] * along[0] + to[1] * along[1]) / long).clamp(0.0, 1.0) } else { 0.0 };
+            let gap = less(p, plus(ab[0], along, t));
+            gap[0].hypot(gap[1])
+        })
+        .fold(f32::INFINITY, f32::min)
 }
 
 /// Whether the line through `points` goes through `[x, y, w, h]`.
@@ -97,7 +122,9 @@ pub fn crosses(points: &[[f32; 2]], [x, y, w, h]: [f32; 4]) -> bool {
         let (mut enter, mut leave) = (0.0f32, 1.0f32);
         for (at, by, lo, hi) in [(ab[0][0], along[0], x, x + w), (ab[0][1], along[1], y, y + h)] {
             if by.abs() < 1e-6 {
-                if at < lo || at > hi { return false; }
+                if at < lo || at > hi {
+                    return false;
+                }
                 continue;
             }
             let (a, b) = ((lo - at) / by, (hi - at) / by);
@@ -108,7 +135,9 @@ pub fn crosses(points: &[[f32; 2]], [x, y, w, h]: [f32; 4]) -> bool {
 }
 
 impl Wire {
-    fn straight(a: [f32; 2], b: [f32; 2]) -> Wire { Wire([a, plus(a, less(b, a), 1.0 / 3.0), plus(a, less(b, a), 2.0 / 3.0), b]) }
+    fn straight(a: [f32; 2], b: [f32; 2]) -> Wire {
+        Wire([a, plus(a, less(b, a), 1.0 / 3.0), plus(a, less(b, a), 2.0 / 3.0), b])
+    }
 
     pub fn between(from: Hold, to: Hold) -> Wire {
         let (a, b) = match (from, to) {
@@ -120,13 +149,19 @@ impl Wire {
         let round = |hold| matches!(hold, Hold::Round(_));
         let [across, down] = apart(a, b);
         let (ma, mb) = (middle(a), middle(b));
-        if across.max(down) < ROOM { return Wire::round(a, b, 1.0); }
+        if across.max(down) < ROOM {
+            return Wire::round(a, b, 1.0);
+        }
         let way = if across >= down { [(mb[0] - ma[0]).signum(), 0.0] } else { [0.0, (mb[1] - ma[1]).signum()] };
         let (mut p, mut q) = (side(a, way), side(b, [-way[0], -way[1]]));
         let i = usize::from(way[0] != 0.0);
-        if let Some(at) = shared(i, (a, round(from)), (b, round(to))) { (p[i], q[i]) = (at, at); }
+        if let Some(at) = shared(i, (a, round(from)), (b, round(to))) {
+            (p[i], q[i]) = (at, at);
+        }
         let off = if way[0] == 0.0 { p[0] - q[0] } else { p[1] - q[1] };
-        if off.abs() <= LEVEL { return Wire::straight(p, q); }
+        if off.abs() <= LEVEL {
+            return Wire::straight(p, q);
+        }
         // Further where it has far to go sideways, so it still arrives straight.
         let out = (across.max(down) * 0.5).max(off.abs() * 0.3).clamp(REACH[0], REACH[1]);
         Wire([p, plus(p, way, out), plus(q, way, -out), q])
@@ -164,7 +199,11 @@ impl Wire {
     pub fn beside(mut self, n: usize, by: f32) -> Wire {
         let i = self.along();
         let level = (self.0[0][i] - self.0[3][i]).abs() <= LEVEL;
-        for (k, p) in self.0.iter_mut().enumerate() { if level || k / 2 == n { p[i] += by; } }
+        for (k, p) in self.0.iter_mut().enumerate() {
+            if level || k / 2 == n {
+                p[i] += by;
+            }
+        }
         self
     }
 
@@ -175,26 +214,39 @@ impl Wire {
         [0, 1].map(|i| a[i] * k[0] + b[i] * k[1] + c[i] * k[2] + d[i] * k[3])
     }
 
-    pub fn points(&self) -> impl Iterator<Item = [f32; 2]> + '_ { (0..=PIECES).map(|i| self.at(i as f32 / PIECES as f32)) }
+    pub fn points(&self) -> impl Iterator<Item = [f32; 2]> + '_ {
+        (0..=PIECES).map(|i| self.at(i as f32 / PIECES as f32))
+    }
 
-    pub fn middle(&self) -> [f32; 2] { self.at(0.5) }
+    pub fn middle(&self) -> [f32; 2] {
+        self.at(0.5)
+    }
 
     /// The rect it fills.
     pub fn bounds(&self) -> [f32; 4] {
         let (mut lo, mut hi) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
-        for p in self.points() { for i in 0..2 { (lo[i], hi[i]) = (lo[i].min(p[i]), hi[i].max(p[i])); } }
+        for p in self.points() {
+            for i in 0..2 {
+                (lo[i], hi[i]) = (lo[i].min(p[i]), hi[i].max(p[i]));
+            }
+        }
         [lo[0], lo[1], (hi[0] - lo[0]).max(1.0), (hi[1] - lo[1]).max(1.0)]
     }
 
     /// How far `p` is from it.
-    pub fn far(&self, p: [f32; 2]) -> f32 { far(&self.points().collect::<Vec<_>>(), p) }
+    pub fn far(&self, p: [f32; 2]) -> f32 {
+        far(&self.points().collect::<Vec<_>>(), p)
+    }
 
     /// Its line, and a head at either end, moved by `[-x, -y]`.
     pub fn path(&self, [x, y]: [f32; 2], heads: [bool; 2]) -> Path {
         let [a, b, c, d] = self.0.map(|p| [p[0] - x, p[1] - y]);
         // Drawn as one stroke where it's straight, so its ink is even.
         let (along, long) = (less(d, a), less(d, a)[0].hypot(less(d, a)[1]).max(0.01));
-        let off = |p: [f32; 2]| { let p = less(p, a); ((along[0] * p[1] - along[1] * p[0]) / long).abs() };
+        let off = |p: [f32; 2]| {
+            let p = less(p, a);
+            ((along[0] * p[1] - along[1] * p[0]) / long).abs()
+        };
         let begun = Path::new().move_to(a);
         let mut path = if off(b).max(off(c)) < 0.05 { begun.line_to(d) } else { begun.cubic_to(b, c, d) };
         let tips = [(a, unit(less(a, if b == a { d } else { b }))), (d, unit(less(d, if c == d { a } else { c })))];
@@ -227,7 +279,13 @@ mod tests {
     #[test]
     fn a_line_between_cards_that_touch_goes_round_their_words() {
         let a = [0.0, 0.0, 240.0, 60.0];
-        for b in [[0.0, 60.0, 240.0, 60.0], [0.0, 76.0, 240.0, 60.0], [0.0, 60.0, 300.0, 60.0], [240.0, 0.0, 240.0, 60.0], [250.0, 10.0, 240.0, 90.0]] {
+        for b in [
+            [0.0, 60.0, 240.0, 60.0],
+            [0.0, 76.0, 240.0, 60.0],
+            [0.0, 60.0, 300.0, 60.0],
+            [240.0, 0.0, 240.0, 60.0],
+            [250.0, 10.0, 240.0, 90.0],
+        ] {
             let w = Wire::between(Hold::Card(a), Hold::Card(b));
             let points: Vec<_> = w.points().collect();
             assert!(!crosses(&points, a) && !crosses(&points, b), "{b:?}: {w:?}");

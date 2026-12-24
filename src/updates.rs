@@ -201,7 +201,9 @@ fn fetch() -> Result<Option<Update>, CheckFailed> {
         .call()
         .map_err(|_| CheckFailed::Unreachable)?;
     let status = res.status().as_u16();
-    if matches!(status, 403 | 429) && res.headers().get("x-ratelimit-remaining").is_some_and(|left| left.as_bytes() == b"0") {
+    if matches!(status, 403 | 429)
+        && res.headers().get("x-ratelimit-remaining").is_some_and(|left| left.as_bytes() == b"0")
+    {
         return Err(CheckFailed::RateLimited);
     }
     if !res.status().is_success() {
@@ -252,7 +254,9 @@ impl Molly {
     fn ask_for_updates(&mut self, here: bool) {
         self.update_asked_here = here;
         self.overlay = None;
-        if self.toast.as_ref().is_some_and(|t| t.offer == Some(crate::state::ToastOffer::RetryUpdate)) { self.toast = None; }
+        if self.toast.as_ref().is_some_and(|t| t.offer == Some(crate::state::ToastOffer::RetryUpdate)) {
+            self.toast = None;
+        }
         if self.update_checking {
             return;
         }
@@ -269,7 +273,9 @@ impl Molly {
 
     /// Whether the row that checks was asked and still shows, so its button can answer.
     fn check_row_shows(&self) -> bool {
-        self.update_asked_here && self.route == crate::state::Route::Settings(crate::state::SettingsSection::General) && self.overlay.is_none()
+        self.update_asked_here
+            && self.route == crate::state::Route::Settings(crate::state::SettingsSection::General)
+            && self.overlay.is_none()
     }
 
     fn land_update_check(&mut self, found: Result<Option<Update>, CheckFailed>) {
@@ -279,7 +285,9 @@ impl Molly {
                 let message = format!("Molly {} is available", update.version);
                 self.offer_update(Some(update));
                 // The row turns into View update.
-                if self.check_row_shows() { return self.say(message); }
+                if self.check_row_shows() {
+                    return self.say(message);
+                }
                 (message, Some(ToastOffer::ViewUpdate))
             }
             Ok(None) => {
@@ -292,9 +300,13 @@ impl Molly {
                 }
                 (message, None)
             }
-            Err(CheckFailed::Unreachable) => ("Couldn't reach GitHub to check for updates".to_owned(), Some(ToastOffer::RetryUpdate)),
+            Err(CheckFailed::Unreachable) => {
+                ("Couldn't reach GitHub to check for updates".to_owned(), Some(ToastOffer::RetryUpdate))
+            }
             // Asking again at once only spends another request; the allowance resets within the hour.
-            Err(CheckFailed::RateLimited) => ("GitHub is limiting update checks. Try again in an hour.".to_owned(), None),
+            Err(CheckFailed::RateLimited) => {
+                ("GitHub is limiting update checks. Try again in an hour.".to_owned(), None)
+            }
             Err(CheckFailed::Unreadable) => ("Couldn't check for updates".to_owned(), Some(ToastOffer::RetryUpdate)),
         };
         let offer = offer.filter(|_| !self.store.as_ref().is_some_and(crate::store::Store::needs_update));
@@ -329,7 +341,11 @@ mod tests {
         let json = r#"{"tag_name":"v0.2.1","html_url":"https://github.com/trymolly-ai/molly/releases/tag/v0.2.1","draft":false,"prerelease":false,"assets":[]}"#;
         assert_eq!(
             read_latest(json, "0.2.0"),
-            Ok(Some(Update { version: "0.2.1".into(), url: "https://github.com/trymolly-ai/molly/releases/tag/v0.2.1".into(), installer: None }))
+            Ok(Some(Update {
+                version: "0.2.1".into(),
+                url: "https://github.com/trymolly-ai/molly/releases/tag/v0.2.1".into(),
+                installer: None
+            }))
         );
         assert_eq!(read_latest(json, "0.2.1"), Ok(None));
         assert_eq!(read_latest(json, "0.3.0"), Ok(None));
@@ -372,9 +388,13 @@ mod tests {
         let url = "https://github.com/trymolly-ai/molly/releases/tag/v0.2.1";
         rt.update(|s, _| s.update = Some(Update { version: "0.2.1".into(), url: url.into(), installer: None }));
         rt.frame(0.0);
-        let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap();
+        let rect =
+            |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap();
         let (update, help) = (rect("sidebar-update"), rect("sidebar-help"));
-        assert!((update[1] - help[1]).abs() < 0.5 && update[0] + update[2] <= help[0], "on the footer line, before Help: {update:?} vs {help:?}");
+        assert!(
+            (update[1] - help[1]).abs() < 0.5 && update[0] + update[2] <= help[0],
+            "on the footer line, before Help: {update:?} vs {help:?}"
+        );
         let (x, y) = rt.find("sidebar-update").expect("the update key shows beside Help");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
@@ -383,7 +403,12 @@ mod tests {
     }
 
     fn settings_runtime() -> rune::Runtime<Molly> {
-        let mut rt = rune::Runtime::new(crate::tests::hermetic(), crate::shell::view, (1240.0, 780.0), rune::Env::new(false, 1.0));
+        let mut rt = rune::Runtime::new(
+            crate::tests::hermetic(),
+            crate::shell::view,
+            (1240.0, 780.0),
+            rune::Env::new(false, 1.0),
+        );
         rt.frame(0.0);
         rt.update(|s, _| s.open_settings(crate::state::SettingsSection::General));
         rt.frame(0.0);
@@ -410,7 +435,6 @@ mod tests {
         rt.state.toast.as_ref().map(|t| (t.message.clone(), t.offer.clone()))
     }
 
-
     #[test]
     fn check_for_updates_answers_each_way() {
         use crate::state::ToastOffer;
@@ -421,7 +445,11 @@ mod tests {
         // Up to date.
         rt.state.update_fetch = || Ok(None);
         click(&mut rt, "advanced-check-updates");
-        assert_eq!((rt.state.said.take(), toast(&rt)), (Some(format!("Molly {VERSION} is up to date")), None), "the button answers");
+        assert_eq!(
+            (rt.state.said.take(), toast(&rt)),
+            (Some(format!("Molly {VERSION} is up to date")), None),
+            "the button answers"
+        );
         assert!(rt.state.morphs.answered(CHECK_KEY));
         rt.state.morphs.take_back();
         rt.invalidate();
@@ -430,7 +458,10 @@ mod tests {
         // Offline: Try again asks again.
         rt.state.update_fetch = || Err(CheckFailed::Unreachable);
         click(&mut rt, "advanced-check-updates");
-        assert_eq!(toast(&rt), Some(("Couldn't reach GitHub to check for updates".into(), Some(ToastOffer::RetryUpdate))));
+        assert_eq!(
+            toast(&rt),
+            Some(("Couldn't reach GitHub to check for updates".into(), Some(ToastOffer::RetryUpdate)))
+        );
         // GitHub's allowance used up: asking again at once wouldn't help.
         rt.state.update_fetch = || Err(CheckFailed::RateLimited);
         click(&mut rt, "advanced-check-updates");
@@ -439,13 +470,23 @@ mod tests {
         click(&mut rt, "advanced-check-updates");
         rt.state.update_fetch = || Ok(None);
         click(&mut rt, "toast-retry-update");
-        assert_eq!((rt.state.said.take(), toast(&rt)), (Some(format!("Molly {VERSION} is up to date")), None), "its answer takes the toast's place");
+        assert_eq!(
+            (rt.state.said.take(), toast(&rt)),
+            (Some(format!("Molly {VERSION} is up to date")), None),
+            "its answer takes the toast's place"
+        );
         rt.state.morphs.take_back();
         rt.invalidate();
         rt.frame(0.0);
 
         // A newer release: the row turns into View update, which opens its window.
-        rt.state.update_fetch = || Ok(Some(Update { version: "9.0.0".into(), url: "https://github.com/trymolly-ai/molly/releases/tag/v9.0.0".into(), installer: None }));
+        rt.state.update_fetch = || {
+            Ok(Some(Update {
+                version: "9.0.0".into(),
+                url: "https://github.com/trymolly-ai/molly/releases/tag/v9.0.0".into(),
+                installer: None,
+            }))
+        };
         click(&mut rt, "advanced-check-updates");
         assert_eq!((rt.state.said.take().as_deref(), toast(&rt)), (Some("Molly 9.0.0 is available"), None));
         assert_eq!(rt.state.update.as_ref().map(|u| u.version.as_str()), Some("9.0.0"), "the sidebar offers it too");
@@ -471,7 +512,10 @@ mod tests {
         // The row in Settings may be out of sight, so an answer asked for in search is a toast.
         rt.update(|s, _| s.check_for_updates());
         assert_eq!(toast(&rt).map(|t| t.0), Some(format!("Molly {VERSION} is up to date")));
-        rt.update(|s, _| { s.toast = None; s.route = crate::state::Route::Chat; });
+        rt.update(|s, _| {
+            s.toast = None;
+            s.route = crate::state::Route::Chat;
+        });
         rt.frame(0.0);
         rt.update(|s, _| s.check_for_updates());
         assert_eq!(toast(&rt).map(|t| t.0), Some(format!("Molly {VERSION} is up to date")));

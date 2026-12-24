@@ -22,7 +22,9 @@ fn window(s: Molly, size: (f32, f32)) -> Runtime<Molly> {
     rt
 }
 
-fn runtime(s: Molly) -> Runtime<Molly> { window(s, (1240.0, 780.0)) }
+fn runtime(s: Molly) -> Runtime<Molly> {
+    window(s, (1240.0, 780.0))
+}
 
 fn go(rt: &mut Runtime<Molly>, key: &str) {
     click(rt, key);
@@ -32,17 +34,25 @@ fn go(rt: &mut Runtime<Molly>, key: &str) {
 
 /// As the app's own poll does.
 fn tick(rt: &mut Runtime<Molly>) {
-    rt.update(|s, tx| { s.tick_onboarding(1.0, tx); });
+    rt.update(|s, tx| {
+        s.tick_onboarding(1.0, tx);
+    });
     rt.frame(0.016);
     rt.settle_all();
 }
 
 /// Read from what a screen reader gets, which has the words waiting in an empty box too.
-fn said(rt: &Runtime<Molly>, words: &str) -> bool { rt.accessibility_json().to_string().contains(words) }
+fn said(rt: &Runtime<Molly>, words: &str) -> bool {
+    rt.accessibility_json().to_string().contains(words)
+}
 
-fn on(s: &mut Molly, id: &str) { turn_on(s.providers.iter_mut().find(|p| p.id == id).unwrap()); }
+fn on(s: &mut Molly, id: &str) {
+    turn_on(s.providers.iter_mut().find(|p| p.id == id).unwrap());
+}
 
-fn auth(signed_in: Option<bool>, checking: bool) -> AgentAuth { AgentAuth { signed_in, checking } }
+fn auth(signed_in: Option<bool>, checking: bool) -> AgentAuth {
+    AgentAuth { signed_in, checking }
+}
 
 /// A chat with one message in it, whose agent isn't on this computer any more.
 fn left_by(s: &mut Molly, id: &str) {
@@ -57,7 +67,12 @@ fn left_by(s: &mut Molly, id: &str) {
 fn the_box_says_there_is_no_agent_before_anything_is_written_and_loses_no_words() {
     let mut rt = runtime(hermetic());
     assert!(said(&rt, "Set up an agent") && said(&rt, "Ask anything"));
-    assert!(["composer-send", "composer-model", "launch-project", "permission", "composer-keep"].iter().all(|key| rt.find(key).is_none()), "nothing to choose until there is one");
+    assert!(
+        ["composer-send", "composer-model", "launch-project", "permission", "composer-keep"]
+            .iter()
+            .all(|key| rt.find(key).is_none()),
+        "nothing to choose until there is one"
+    );
     let placed = rect_of(&rt, "composer");
     click(&mut rt, "composer-input");
     // Return with nothing written is no question.
@@ -90,10 +105,15 @@ fn what_was_written_goes_by_itself_once_an_agent_is_ready() {
     assert!(said(&rt, "Your message goes as soon as it’s ready."));
     go(&mut rt, "onboarding-others");
     assert!(said(&rt, "Your message goes as soon as one is ready."));
-    rt.update(|s, _| { on(s, "opencode"); s.agent_auth.insert("opencode", auth(None, true)); });
+    rt.update(|s, _| {
+        on(s, "opencode");
+        s.agent_auth.insert("opencode", auth(None, true));
+    });
     tick(&mut rt);
     assert!(rt.state.agents_sheet() && rt.state.threads.is_empty(), "it waits for the agent to answer");
-    rt.update(|s, _| { s.agent_auth.insert("opencode", auth(Some(true), false)); });
+    rt.update(|s, _| {
+        s.agent_auth.insert("opencode", auth(Some(true), false));
+    });
     tick(&mut rt);
     assert_eq!(rt.state.overlay, None);
     let chat = &rt.state.threads[0];
@@ -214,7 +234,10 @@ fn an_agents_terminal_is_on_the_sheet_and_not_beside_the_chat_too() {
     go(&mut rt, "onboarding-others");
     go(&mut rt, "onboarding-install-opencode");
     go(&mut rt, "onboarding-opencode-terminal");
-    assert_eq!(rt.elements().iter().filter(|e| e.key.as_deref() == Some("rail-terminal-surface") && !e.exiting).count(), 1);
+    assert_eq!(
+        rt.elements().iter().filter(|e| e.key.as_deref() == Some("rail-terminal-surface") && !e.exiting).count(),
+        1
+    );
 }
 
 #[test]
@@ -251,7 +274,9 @@ fn the_box_asks_only_once_every_agent_has_answered() {
     assert_eq!(ask(Some(true), false), None);
     // Another one is ready, whatever Claude Code says.
     let mut s = hermetic();
-    for id in ["claude", "opencode"] { on(&mut s, id); }
+    for id in ["claude", "opencode"] {
+        on(&mut s, id);
+    }
     s.agent_auth.insert("claude", auth(Some(false), false));
     assert_eq!(s.missing_agent(None), None);
 }
@@ -279,7 +304,11 @@ fn a_chat_whose_agent_is_gone_goes_on_with_another() {
     tick(&mut rt);
     let chat = &rt.state.threads[0];
     assert_eq!(chat.provider, "opencode");
-    assert!(chat.items.iter().any(|item| matches!(item, Item::User { text, .. } if text == WRITTEN)), "{:?}", chat.items);
+    assert!(
+        chat.items.iter().any(|item| matches!(item, Item::User { text, .. } if text == WRITTEN)),
+        "{:?}",
+        chat.items
+    );
 }
 
 /// A pane or a window beside the chat has a box of its own.
@@ -305,17 +334,32 @@ fn the_sheet_lines_up_and_stays_in_small_windows() {
             scenes::sheet(&mut s);
             let mut rt = window(s, size);
             rt.set_system_text_scale(text);
-            for _ in 0..4 { rt.frame(0.016); }
+            for _ in 0..4 {
+                rt.frame(0.016);
+            }
             rt.settle_all();
             let [left, top, w, h] = rect_of(&rt, "agents-sheet");
-            assert!(left >= 0.0 && top >= 0.0 && left + w <= size.0 + 0.5 && top + h <= size.1 + 0.5, "{size:?} at {text}: {:?}", [left, top, w, h]);
+            assert!(
+                left >= 0.0 && top >= 0.0 && left + w <= size.0 + 0.5 && top + h <= size.1 + 0.5,
+                "{size:?} at {text}: {:?}",
+                [left, top, w, h]
+            );
             let [x, y, kw, kh] = rect_of(&rt, "agents-sheet-close");
             assert!(x >= left && x + kw <= left + w && y >= top && y + kh <= top + h, "{size:?}, {text}");
             let elements = rt.elements();
-            let at = |words: &str| elements.iter().find(|e| e.text.as_deref() == Some(words)).unwrap_or_else(|| panic!("{words} at {size:?}")).rect[0];
+            let at = |words: &str| {
+                elements
+                    .iter()
+                    .find(|e| e.text.as_deref() == Some(words))
+                    .unwrap_or_else(|| panic!("{words} at {size:?}"))
+                    .rect[0]
+            };
             let names = at("Claude Code");
             assert_eq!([at("Antigravity"), at("Install another agent")], [names; 2]);
-            assert!((names - at("Connect your agents") - theme::ICON_TOOL - 1.5 * theme::GUTTER).abs() < 0.5, "{size:?}");
+            assert!(
+                (names - at("Connect your agents") - theme::ICON_TOOL - 1.5 * theme::GUTTER).abs() < 0.5,
+                "{size:?}"
+            );
         }
     }
 }
@@ -330,7 +374,9 @@ fn the_first_install_has_its_words_and_keys_apart_at_every_size() {
             scenes::sheet(&mut s);
             let mut rt = window(s, size);
             rt.set_system_text_scale(text);
-            for _ in 0..4 { rt.frame(0.016); }
+            for _ in 0..4 {
+                rt.frame(0.016);
+            }
             rt.settle_all();
             let elements = rt.elements();
             let [left, _, w, _] = rect_of(&rt, "agents-sheet");
@@ -338,7 +384,12 @@ fn the_first_install_has_its_words_and_keys_apart_at_every_size() {
             let seen = words.parent.map(|over| elements[over].rect).unwrap();
             for key in ["onboarding-others", "agents-sheet-install"] {
                 let [x, y, kw, _] = rect_of(&rt, key);
-                assert!(y >= seen[1] + seen[3] && x >= left + theme::SETTINGS_PAD - 0.5 && x + kw <= left + w - theme::SETTINGS_PAD + 0.5, "{key} at {size:?}, {text}: {x} {y} {kw}, words {seen:?}, sheet {left} {w}");
+                assert!(
+                    y >= seen[1] + seen[3]
+                        && x >= left + theme::SETTINGS_PAD - 0.5
+                        && x + kw <= left + w - theme::SETTINGS_PAD + 0.5,
+                    "{key} at {size:?}, {text}: {x} {y} {kw}, words {seen:?}, sheet {left} {w}"
+                );
             }
         }
     }

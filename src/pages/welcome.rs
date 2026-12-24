@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use rune::El;
 use crate::streamer::text;
+use rune::El;
 use rune_kit::Kit;
 
 use crate::state::{Gone, JustNow, Molly, ProviderInfo};
@@ -66,9 +66,11 @@ pub(crate) fn parse_status(code: Option<i32>, stdout: &str, stderr: &str) -> Opt
         return Some(false);
     }
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(stdout.trim())
-        && let Some(b) = ["loggedIn", "logged_in", "signedIn", "authenticated"].iter().find_map(|k| v.get(*k)?.as_bool()) {
-            return Some(b);
-        }
+        && let Some(b) =
+            ["loggedIn", "logged_in", "signedIn", "authenticated"].iter().find_map(|k| v.get(*k)?.as_bool())
+    {
+        return Some(b);
+    }
     (code == Some(0)).then_some(true)
 }
 
@@ -107,11 +109,22 @@ fn run_with(bin: &Path, args: &[&str], env: &[(&str, &str)]) -> Option<(Option<i
     probe(bin, args, env, None)
 }
 
-pub(crate) fn probe(bin: &Path, args: &[&str], env: &[(&str, &str)], input: Option<&str>) -> Option<(Option<i32>, String, String)> {
+pub(crate) fn probe(
+    bin: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    input: Option<&str>,
+) -> Option<(Option<i32>, String, String)> {
     probe_with_timeout(bin, args, env, input, Duration::from_secs(15))
 }
 
-fn probe_with_timeout(bin: &Path, args: &[&str], env: &[(&str, &str)], input: Option<&str>, timeout: Duration) -> Option<(Option<i32>, String, String)> {
+fn probe_with_timeout(
+    bin: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    input: Option<&str>,
+    timeout: Duration,
+) -> Option<(Option<i32>, String, String)> {
     let mut cmd = crate::desktop::command(bin);
     for (name, _) in env {
         match *name {
@@ -124,22 +137,26 @@ fn probe_with_timeout(bin: &Path, args: &[&str], env: &[(&str, &str)], input: Op
     // From a neutral folder: an agent reads the project config where it starts (OpenCode's
     // model list failed from inside a checkout with config of its own).
     let deadline = Instant::now() + timeout;
-    let mut child = crate::agent::conn::ProbeChild::spawn(cmd
-        .args(args)
-        .current_dir(std::env::temp_dir())
-        .env("PATH", probe_path(bin))
-        .envs(env.iter().map(|(k, v)| (*k, *v)))
-        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())).ok()?;
+    let mut child = crate::agent::conn::ProbeChild::spawn(
+        cmd.args(args)
+            .current_dir(std::env::temp_dir())
+            .env("PATH", probe_path(bin))
+            .envs(env.iter().map(|(k, v)| (*k, *v)))
+            .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+    .ok()?;
     // Drain both pipes while the process runs. Model catalogs can exceed the pipe capacity.
     let drain = |mut pipe: Box<dyn Read + Send>| {
         let (send, recv) = std::sync::mpsc::channel();
-        std::thread::Builder::new().spawn(move || {
-            let mut bytes = Vec::new();
-            let result = pipe.read_to_end(&mut bytes).map(|_| String::from_utf8_lossy(&bytes).into_owned());
-            let _ = send.send(result);
-        }).ok()?;
+        std::thread::Builder::new()
+            .spawn(move || {
+                let mut bytes = Vec::new();
+                let result = pipe.read_to_end(&mut bytes).map(|_| String::from_utf8_lossy(&bytes).into_owned());
+                let _ = send.send(result);
+            })
+            .ok()?;
         Some(recv)
     };
     let out = drain(Box::new(child.0.stdout.take()?))?;
@@ -147,16 +164,22 @@ fn probe_with_timeout(bin: &Path, args: &[&str], env: &[(&str, &str)], input: Op
     if let Some(input) = input {
         let input = rune::SecretString::from(input);
         let mut stdin = child.0.stdin.take()?;
-        std::thread::Builder::new().spawn(move || {
-            input.expose_secret(|value| { let _ = stdin.write_all(value.as_bytes()); });
-        }).ok()?;
+        std::thread::Builder::new()
+            .spawn(move || {
+                input.expose_secret(|value| {
+                    let _ = stdin.write_all(value.as_bytes());
+                });
+            })
+            .ok()?;
     }
     let status = loop {
         if let Some(status) = child.0.try_wait().ok()? {
             break status;
         }
         let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() { return None; }
+        if left.is_zero() {
+            return None;
+        }
         std::thread::sleep(left.min(Duration::from_millis(50)));
     };
     let read = |pipe: std::sync::mpsc::Receiver<std::io::Result<String>>| {
@@ -186,7 +209,8 @@ fn windows_agent_command(bin: &Path, args: &[&str], vars: &[(&str, String)]) -> 
 /// Agents whose models and sign-in Molly reads by opening a scratch ACP session: the ACP
 /// agents with no model command of their own.
 pub(crate) fn probed_over_acp(id: &str) -> bool {
-    crate::agent::spec(id).is_some_and(|s| s.protocol == crate::agent::Protocol::Acp) && !matches!(id, "antigravity" | "opencode" | "acp")
+    crate::agent::spec(id).is_some_and(|s| s.protocol == crate::agent::Protocol::Acp)
+        && !matches!(id, "antigravity" | "opencode" | "acp")
 }
 
 impl Molly {
@@ -208,7 +232,8 @@ impl Molly {
                 }
                 let has_models = self.models.iter().any(|o| o.provider == p.id && !o.auto);
                 if probed_over_acp(p.id) {
-                    let proven = self.agent_auth.get(p.id).is_some_and(|a| a.signed_in == Some(true)) && !self.model_probe_failures.contains(p.id);
+                    let proven = self.agent_auth.get(p.id).is_some_and(|a| a.signed_in == Some(true))
+                        && !self.model_probe_failures.contains(p.id);
                     has_models || proven
                 } else {
                     has_models || !self.model_probes.contains_key(p.id)
@@ -253,7 +278,8 @@ impl Molly {
     /// here" instead of listing models that would only fail.
     pub fn composer_signed_out(&self) -> bool {
         // Only the account new chats use is asked.
-        self.composer_agent().is_some_and(|id| self.agent_signed_out(id) && self.composer_account(id) == self.active_account(id))
+        self.composer_agent()
+            .is_some_and(|id| self.agent_signed_out(id) && self.composer_account(id) == self.active_account(id))
     }
 
     /// The sign-in answers worth keeping for the next launch, by agent id.
@@ -289,7 +315,10 @@ impl Molly {
     /// An agent's variables, with those just removed still in their places and marked.
     pub fn listed_env(&self, id: &str) -> Vec<(&(String, String), bool)> {
         let vars = self.settings.provider_env.get(id).map(Vec::as_slice).unwrap_or_default();
-        self.with_gone(vars, |gone| match gone { Gone::Variable(agent, pair) if *agent == id => Some(pair), _ => None })
+        self.with_gone(vars, |gone| match gone {
+            Gone::Variable(agent, pair) if *agent == id => Some(pair),
+            _ => None,
+        })
     }
 
     /// Removes one of an agent's variables.
@@ -298,7 +327,9 @@ impl Molly {
         let Some(list) = self.settings.provider_env.get_mut(id) else { return };
         let Some(i) = list.iter().position(|(k, _)| k == name) else { return };
         let pair = list.remove(i);
-        if list.is_empty() { self.settings.provider_env.remove(id); }
+        if list.is_empty() {
+            self.settings.provider_env.remove(id);
+        }
         self.say(format!("Removed {name}."));
         self.next_focus = Some(format!("env-undo-{id}-{at}"));
         self.just_now.push(JustNow::Gone(at, Gone::Variable(id, pair)));
@@ -306,7 +337,11 @@ impl Molly {
 
     /// Puts a variable that was just removed back in its place.
     pub fn undo_remove_env(&mut self, id: &'static str, name: &str) {
-        let Some((at, Gone::Variable(_, pair))) = self.take_gone(|gone| matches!(gone, Gone::Variable(agent, (k, _)) if *agent == id && k == name)) else { return };
+        let Some((at, Gone::Variable(_, pair))) =
+            self.take_gone(|gone| matches!(gone, Gone::Variable(agent, (k, _)) if *agent == id && k == name))
+        else {
+            return;
+        };
         let list = self.settings.provider_env.entry(id.to_owned()).or_default();
         list.insert(at.min(list.len()), pair);
         let at = self.listed_env(id).iter().position(|((k, _), _)| k == name).unwrap_or(at);
@@ -316,7 +351,9 @@ impl Molly {
     /// Saves the binary path typed for an agent and looks for it again.
     pub fn set_provider_path(&mut self, id: &'static str) {
         self.acp_probed.remove(id);
-        if id == "claude" { self.context_asked.clear(); }
+        if id == "claude" {
+            self.context_asked.clear();
+        }
         let typed = self.path_edits.get(id).map(|e| e.text.trim().to_owned()).unwrap_or_default();
         if typed.is_empty() {
             self.settings.provider_paths.remove(id);
@@ -342,8 +379,10 @@ impl Molly {
             .filter(|p| p.enabled && only.is_none_or(|only| only.contains(&p.id)))
             .filter_map(|p| Some((p.id, p.path.clone()?)))
             .filter(|(id, _)| match *id {
-                "claude" | "codex" | "opencode" | "muse" => !self.model_probes.contains_key(id)
-                    && self.acp_probed.get(id).is_none_or(|at| at.elapsed() > Duration::from_secs(600)),
+                "claude" | "codex" | "opencode" | "muse" => {
+                    !self.model_probes.contains_key(id)
+                        && self.acp_probed.get(id).is_none_or(|at| at.elapsed() > Duration::from_secs(600))
+                }
                 "antigravity" | "pi" => true,
                 _ => false,
             })
@@ -355,11 +394,10 @@ impl Molly {
             self.model_probes.insert(id, probe_id);
             self.acp_probed.insert(id, Instant::now());
             let vars = self.provider_vars(id);
-            let focus = (self.selected_model_provider.as_deref() == Some(id))
-                .then(|| self.selected_model.clone())
-                .flatten();
+            let focus =
+                (self.selected_model_provider.as_deref() == Some(id)).then(|| self.selected_model.clone()).flatten();
             self.spawn_job(move || {
-                let configured: Vec<_> = vars.iter().map(|(k,v)| (k.as_str(), v.as_str())).collect();
+                let configured: Vec<_> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
                 let read = |env: &[(&str, &str)]| {
                     run_with(&bin, &["models"], env)
                         .map(|(_, out, _)| crate::agent::models::parse_cli_models(&out, id))
@@ -370,7 +408,8 @@ impl Molly {
                     // Codex's session list leaves out how much context each model holds.
                     if let Some(models) = models.as_mut().filter(|_| id == "codex") {
                         let sizes = run_with(&bin, &["debug", "models"], &configured)
-                            .map(|(_, out, _)| crate::agent::models::parse_codex_cache(out.as_bytes())).unwrap_or_default();
+                            .map(|(_, out, _)| crate::agent::models::parse_codex_cache(out.as_bytes()))
+                            .unwrap_or_default();
                         for m in models {
                             m.context_max = sizes.iter().find(|s| s.id == m.id).and_then(|s| s.context_max);
                         }
@@ -390,30 +429,50 @@ impl Molly {
                         _ => read(&configured),
                     }
                 } else if id == "pi" {
-                    probe(&bin, &["--mode", "rpc", "--no-session", "--no-extensions", "--no-mcp"], &configured,
-                        Some("{\"type\":\"get_available_models\"}\n"))
-                        .and_then(|(_, out, _)| out.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-                            .find(|v| v["command"] == "get_available_models" && v["success"] == true))
-                        .map(|v| crate::agent::pi::catalog(&v))
-                } else { read(&configured) }.or_else(|| {
+                    probe(
+                        &bin,
+                        &["--mode", "rpc", "--no-session", "--no-extensions", "--no-mcp"],
+                        &configured,
+                        Some("{\"type\":\"get_available_models\"}\n"),
+                    )
+                    .and_then(|(_, out, _)| {
+                        out.lines()
+                            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                            .find(|v| v["command"] == "get_available_models" && v["success"] == true)
+                    })
+                    .map(|v| crate::agent::pi::catalog(&v))
+                } else {
+                    read(&configured)
+                }
+                .or_else(|| {
                     // A newer OpenCode's data can't be read by an older CLI; what it offers by
                     // default (its free models) still lists from a clean folder.
                     if id != "opencode" {
                         return None;
                     }
                     let dir = std::env::temp_dir().join("molly-opencode-probe");
-                    let owned = [("XDG_DATA_HOME", dir.join("data")), ("XDG_CONFIG_HOME", dir.join("config")), ("XDG_CACHE_HOME", dir.join("cache"))]
-                        .map(|(k, v)| (k, v.to_string_lossy().into_owned()));
+                    let owned = [
+                        ("XDG_DATA_HOME", dir.join("data")),
+                        ("XDG_CONFIG_HOME", dir.join("config")),
+                        ("XDG_CACHE_HOME", dir.join("cache")),
+                    ]
+                    .map(|(k, v)| (k, v.to_string_lossy().into_owned()));
                     let env: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
                     read(&env)
                 });
                 Box::new(move |s: &mut Molly| {
-                    if s.model_probes.get(id) != Some(&probe_id) { return; }
+                    if s.model_probes.get(id) != Some(&probe_id) {
+                        return;
+                    }
                     s.model_probes.remove(id);
-                    if s.provider_bin(id).as_ref() != Some(&bin) || s.provider_vars(id) != vars { return s.ask_moved_agent(id); }
+                    if s.provider_bin(id).as_ref() != Some(&bin) || s.provider_vars(id) != vars {
+                        return s.ask_moved_agent(id);
+                    }
                     if let Some(models) = models {
                         s.set_agent_models(id, models);
-                        if id == "claude" { s.probe_context_sizes(bin, vars); }
+                        if id == "claude" {
+                            s.probe_context_sizes(bin, vars);
+                        }
                     } else {
                         s.acp_probed.remove(id);
                         s.model_probe_failures.insert(id);
@@ -434,18 +493,29 @@ impl Molly {
     /// yet known, so the model menu offers only limits that work. It takes some seconds, so the
     /// list itself doesn't wait for it.
     fn probe_context_sizes(&mut self, bin: PathBuf, vars: Vec<(String, String)>) {
-        let ids: Vec<String> = self.models.iter()
+        let ids: Vec<String> = self
+            .models
+            .iter()
             .filter(|m| m.provider == "claude" && (m.context_max.is_none() || !self.context_asked.contains(&m.id)))
-            .map(|m| m.id.clone()).collect();
-        if ids.is_empty() { return; }
+            .map(|m| m.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
         self.context_asked.extend(ids.iter().cloned());
         self.spawn_job(move || {
             let sizes = crate::agent::command_probe::claude_context_sizes(&bin, &vars, &ids);
             Box::new(move |s: &mut Molly| {
-                if s.provider_bin("claude").as_ref() != Some(&bin) || s.provider_vars("claude") != vars { return; }
+                if s.provider_bin("claude").as_ref() != Some(&bin) || s.provider_vars("claude") != vars {
+                    return;
+                }
                 for m in s.models.iter_mut().filter(|m| m.provider == "claude") {
                     match &sizes {
-                        Some(sizes) => if let Some((_, n)) = sizes.iter().find(|(id, _)| *id == m.id) { m.context_max = Some(*n); },
+                        Some(sizes) => {
+                            if let Some((_, n)) = sizes.iter().find(|(id, _)| *id == m.id) {
+                                m.context_max = Some(*n);
+                            }
+                        }
                         None => m.context_max = None,
                     }
                 }
@@ -466,7 +536,8 @@ impl Molly {
             .filter_map(|p| Some((p.id, p.path.clone()?, crate::agent::spec(p.id)?.args_for(p.path.as_ref()?))))
             .filter(|(id, _, _)| !self.model_probes.contains_key(id))
             .filter(|(id, _, _)| {
-                let nothing_yet = !self.models_reported.contains(id) || self.agent_auth.get(id).is_none_or(|a| a.signed_in != Some(true));
+                let nothing_yet = !self.models_reported.contains(id)
+                    || self.agent_auth.get(id).is_none_or(|a| a.signed_in != Some(true));
                 nothing_yet || self.acp_probed.get(id).is_none_or(|at| at.elapsed() > FRESH)
             })
             .collect();
@@ -477,21 +548,32 @@ impl Molly {
             self.acp_probed.insert(id, Instant::now());
             let mut env: Vec<(String, String)> = Vec::new();
             if let Some(account) = self.active_account(id) {
-                env.extend(crate::accounts::env_for(id, &account.dir).into_iter().map(|(k, v)| (k.to_string(), v.to_string())));
+                env.extend(
+                    crate::accounts::env_for(id, &account.dir).into_iter().map(|(k, v)| (k.to_string(), v.to_string())),
+                );
             }
             let vars = self.settings.provider_env.get(id).cloned().unwrap_or_default();
             env.extend(vars.iter().cloned());
-            let focus = (self.selected_model_provider.as_deref() == Some(id))
-                .then(|| self.selected_model.clone())
-                .flatten();
+            let focus =
+                (self.selected_model_provider.as_deref() == Some(id)).then(|| self.selected_model.clone()).flatten();
             self.spawn_job(move || {
                 let outcome = crate::agent::acp_probe::run_for_model(
-                    id, &bin, args, &env, probe_path(&bin), crate::agent::acp_probe::TIMEOUT, focus.as_deref(),
+                    id,
+                    &bin,
+                    args,
+                    &env,
+                    probe_path(&bin),
+                    crate::agent::acp_probe::TIMEOUT,
+                    focus.as_deref(),
                 );
                 Box::new(move |s: &mut Molly| {
-                    if s.model_probes.get(id) != Some(&probe_id) { return; }
+                    if s.model_probes.get(id) != Some(&probe_id) {
+                        return;
+                    }
                     s.model_probes.remove(id);
-                    if s.provider_bin(id).as_ref() != Some(&bin) { return s.ask_moved_agent(id); }
+                    if s.provider_bin(id).as_ref() != Some(&bin) {
+                        return s.ask_moved_agent(id);
+                    }
                     use crate::agent::acp_probe::Probe;
                     match outcome {
                         Probe::Ready(models) => {
@@ -534,8 +616,11 @@ impl Molly {
     /// Looks for each agent with `find`, here and now.
     #[cfg(test)]
     pub(crate) fn rescan_agents(&mut self, find: impl Fn(&str) -> Option<PathBuf>) {
-        let found: Vec<_> = self.providers.iter().map(|p| (p.id, self.custom_bin(p.id).or_else(|| find(p.binary)))).collect();
-        for (id, path) in found { self.place_agent(id, path); }
+        let found: Vec<_> =
+            self.providers.iter().map(|p| (p.id, self.custom_bin(p.id).or_else(|| find(p.binary)))).collect();
+        for (id, path) in found {
+            self.place_agent(id, path);
+        }
     }
 
     /// Asks agents whether they're signed in, off the UI thread. Runs at launch, from "Check
@@ -566,7 +651,11 @@ impl Molly {
                 };
                 Box::new(move |s: &mut Molly| {
                     // A later check has the newer answer.
-                    if s.settings.active_account.get(id) != account_id.as_ref() || s.sign_in_checks.get(id) != Some(&turn) { return; }
+                    if s.settings.active_account.get(id) != account_id.as_ref()
+                        || s.sign_in_checks.get(id) != Some(&turn)
+                    {
+                        return;
+                    }
                     let a = s.agent_auth.entry(id).or_default();
                     a.checking = false;
                     a.signed_in = signed_in;
@@ -586,7 +675,9 @@ impl Molly {
     /// Runs the agent's own sign-in in a new Terminal tab beside the landing.
     pub fn sign_in_agent(&mut self, id: &str) {
         if let Some((_, login)) = auth_commands(id) {
-            if self.run_agent_command(id, login) { self.agent_signs_here(id, true); }
+            if self.run_agent_command(id, login) {
+                self.agent_signs_here(id, true);
+            }
         } else if let Some(spec) = crate::agent::spec(id) {
             self.leave_settings();
             self.start_new_chat();
@@ -598,7 +689,9 @@ impl Molly {
     /// Typing a command is not proof of sign-out. The next status probe owns the result.
     pub fn logout_agent(&mut self, id: &str) {
         let Some(logout) = logout_command(id) else { return };
-        if self.run_agent_command(id, logout) { self.agent_signs_here(id, false); }
+        if self.run_agent_command(id, logout) {
+            self.agent_signs_here(id, false);
+        }
     }
 
     /// Runs `<agent binary> <args>` in a new Terminal tab.
@@ -628,7 +721,9 @@ impl Molly {
 }
 
 fn action(key: String, label: &'static str, a11y: String, k: &Kit, mc: &theme::MollyColors) -> El {
-    crate::overlays::dialogs::quiet_shell(key, a11y, mc).hover(mc.hover).press(mc.press)
+    crate::overlays::dialogs::quiet_shell(key, a11y, mc)
+        .hover(mc.hover)
+        .press(mc.press)
         .child(text(label).font(k.ty.ui).color(k.c.text_base))
 }
 
@@ -661,25 +756,54 @@ pub(super) fn install(s: &Molly, p: &ProviderInfo) -> Option<Install> {
     let again = move |s: &mut Molly, _: &mut rune::Tx| s.install_agent(id);
     if let Some(going) = s.install_of(id) {
         return Some(match (&going.stage, going.terminal) {
-            (crate::onboarding::Stage::Failed(why), _) => Install { word: "Try again", said: format!("Couldn’t install {}. {why} Try again", p.name),
-                help: format!("Couldn’t install it. {why}"), outside: false, going: true, press: Box::new(again) },
-            (_, terminal) => Install { word: "Installing", said: format!("Installing {}", p.name),
-                help: if terminal.is_some() { "Show terminal".into() } else { String::new() }, outside: false, going: true,
-                press: Box::new(move |s, _| if let Some(terminal) = terminal { s.show_shell_beside_chat(terminal) }) },
+            (crate::onboarding::Stage::Failed(why), _) => Install {
+                word: "Try again",
+                said: format!("Couldn’t install {}. {why} Try again", p.name),
+                help: format!("Couldn’t install it. {why}"),
+                outside: false,
+                going: true,
+                press: Box::new(again),
+            },
+            (_, terminal) => Install {
+                word: "Installing",
+                said: format!("Installing {}", p.name),
+                help: if terminal.is_some() { "Show terminal".into() } else { String::new() },
+                outside: false,
+                going: true,
+                press: Box::new(move |s, _| {
+                    if let Some(terminal) = terminal {
+                        s.show_shell_beside_chat(terminal)
+                    }
+                }),
+            },
         });
     }
     let url = installer::guide(id)?;
     Some(match installer::command(id, cfg!(windows)) {
-        Some(command) => Install { word: "Install", said: format!("Install {}", p.name), help: format!("Runs {command}"), outside: false, going: false, press: Box::new(again) },
-        None => Install { word: "Open guide", said: format!("Open the {} installation guide", p.name), help: String::new(), outside: true, going: false,
-            press: Box::new(move |s, tx| open_guide(s, tx, id, url)) },
+        Some(command) => Install {
+            word: "Install",
+            said: format!("Install {}", p.name),
+            help: format!("Runs {command}"),
+            outside: false,
+            going: false,
+            press: Box::new(again),
+        },
+        None => Install {
+            word: "Open guide",
+            said: format!("Open the {} installation guide", p.name),
+            help: String::new(),
+            outside: true,
+            going: false,
+            press: Box::new(move |s, tx| open_guide(s, tx, id, url)),
+        },
     })
 }
 
 /// The one next step of an agent that's here (Turn on, Sign in or Sign out), keyed `{prefix}-{id}-…`.
 pub fn next_step(prefix: &str, p: &ProviderInfo, state: AgentState, k: &Kit, mc: &theme::MollyColors) -> Option<El> {
     let id = p.id;
-    let step = |suffix: &str, label: &'static str, name: String| action(format!("{prefix}-{id}-{suffix}"), label, name, k, mc);
+    let step =
+        |suffix: &str, label: &'static str, name: String| action(format!("{prefix}-{id}-{suffix}"), label, name, k, mc);
     match state {
         AgentState::Off => Some(
             step("turn-on", "Turn on", format!("Turn on {}", p.name))
@@ -691,8 +815,7 @@ pub fn next_step(prefix: &str, p: &ProviderInfo, state: AgentState, k: &Kit, mc:
             } else {
                 ("Start chat", format!("Start chat with {} to sign in", p.name))
             };
-            Some(step("sign-in", label, name)
-                .on_press(move |s: &mut Molly| s.sign_in_agent(id)))
+            Some(step("sign-in", label, name).on_press(move |s: &mut Molly| s.sign_in_agent(id)))
         }
         AgentState::Ready => logout_command(id).map(|_| {
             action(format!("{prefix}-{id}-sign-out"), "Sign out", format!("Sign out of {}", p.name), k, mc)
@@ -718,7 +841,11 @@ mod tests {
     #[test]
     fn a_probe_times_out_when_a_helper_keeps_its_pipes_open() {
         let result = probe_with_timeout(
-            Path::new("/bin/sh"), &["-c", "sleep 1 & printf 'ready'"], &[], None, Duration::from_millis(250),
+            Path::new("/bin/sh"),
+            &["-c", "sleep 1 & printf 'ready'"],
+            &[],
+            None,
+            Duration::from_millis(250),
         );
         assert_eq!(result, None);
     }
@@ -744,7 +871,12 @@ mod tests {
             }
             out
         };
-        let real = |id: &str| ModelOption { id: format!("{id}-fast"), name: "Fast".into(), provider: crate::agent::spec(id).unwrap().id, ..Default::default() };
+        let real = |id: &str| ModelOption {
+            id: format!("{id}-fast"),
+            name: "Fast".into(),
+            provider: crate::agent::spec(id).unwrap().id,
+            ..Default::default()
+        };
 
         // Nothing is known about Grok Build or Kiro yet: they stay out, not a dead-end "Default model".
         assert!(!listed(&s).contains(&"cursor") && !listed(&s).contains(&"kiro"));
@@ -780,7 +912,9 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("molly-moved-agent-{}", std::process::id()));
         let program = |name: &str, model: &str| {
-            let session = format!(r#"{{"jsonrpc":"2.0","id":2,"result":{{"sessionId":"s","models":{{"currentModelId":"{model}","availableModels":[{{"modelId":"{model}","name":"{model}"}}]}}}}}}"#);
+            let session = format!(
+                r#"{{"jsonrpc":"2.0","id":2,"result":{{"sessionId":"s","models":{{"currentModelId":"{model}","availableModels":[{{"modelId":"{model}","name":"{model}"}}]}}}}}}"#
+            );
             let path = dir.join(name);
             std::fs::write(&path, format!(
                 "#!/bin/sh\nif [ \"$1\" = models ]; then echo {model}; exit; fi\n\
@@ -802,7 +936,8 @@ mod tests {
             s.finish_first_job();
             assert!(!s.models_reported.contains(id), "{id}: the old one's models aren't the new one's");
             s.finish_jobs();
-            let listed: Vec<&str> = s.models.iter().filter(|m| m.provider == id && !m.auto).map(|m| m.id.as_str()).collect();
+            let listed: Vec<&str> =
+                s.models.iter().filter(|m| m.provider == id && !m.auto).map(|m| m.id.as_str()).collect();
             assert_eq!(listed, ["test/after"], "{id}");
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -874,7 +1009,10 @@ mod tests {
         s.agent_auth.insert("antigravity", AgentAuth { signed_in: Some(true), checking: false });
         s.logout_agent("antigravity");
         assert_eq!(s.agent_auth.get("antigravity").and_then(|a| a.signed_in), Some(true));
-        assert!(s.rail.is_open() && s.rail_tab == crate::state::RailTab::Terminal && s.toast.is_none(), "the command runs in a terminal tab, which says how it went");
+        assert!(
+            s.rail.is_open() && s.rail_tab == crate::state::RailTab::Terminal && s.toast.is_none(),
+            "the command runs in a terminal tab, which says how it went"
+        );
         // An agent with no known sign-out command is left alone.
         s.logout_agent("claude");
         assert_eq!(s.agent_auth.get("claude").and_then(|a| a.signed_in), None);
@@ -882,7 +1020,10 @@ mod tests {
 
     #[test]
     fn a_status_command_names_the_account() {
-        assert_eq!(account_name(r#"{"loggedIn":true,"email":"work@example.com"}"#, ""), Some("work@example.com".into()));
+        assert_eq!(
+            account_name(r#"{"loggedIn":true,"email":"work@example.com"}"#, ""),
+            Some("work@example.com".into())
+        );
         assert_eq!(account_name("Signed in as me@example.com (Google OAuth)\n", ""), Some("me@example.com".to_owned()));
         assert_eq!(account_name("", "Logged in as chloe."), Some("chloe".to_owned()));
         assert_eq!(account_name("not signed in", ""), None);
@@ -907,7 +1048,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let bin = dir.join("agent login.cmd");
         std::fs::write(&bin, "@echo off\r\nif not \"%CLAUDE_CONFIG_DIR%\"==\"C:\\offline account\" exit /b 3\r\nif not \"%*\"==\"auth login\" exit /b 4\r\nexit /b 42\r\n").unwrap();
-        let (program, args) = windows_agent_command(&bin, &["auth", "login"], &[("CLAUDE_CONFIG_DIR", "C:\\offline account".into())]);
+        let (program, args) =
+            windows_agent_command(&bin, &["auth", "login"], &[("CLAUDE_CONFIG_DIR", "C:\\offline account".into())]);
         let status = crate::desktop::command(program).raw_arg(args.join(" ")).status().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(status.code(), Some(42));

@@ -38,27 +38,57 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
         _ if update.installer.is_none() => {
             body = body.child(line("Download it from the release page.".into()));
             let url = update.url.clone();
-            footer = footer.child(primary_btn("update-release-page", "Open release page", false, k, &mc, |_| {})
-                .on_press_tx(move |s: &mut Molly, tx| {
-                    s.overlay = None;
-                    let _ = tx.open_url(&url);
-                }));
+            footer = footer.child(
+                primary_btn("update-release-page", "Open release page", false, k, &mc, |_| {}).on_press_tx(
+                    move |s: &mut Molly, tx| {
+                        s.overlay = None;
+                        let _ = tx.open_url(&url);
+                    },
+                ),
+            );
         }
         Download::Idle => {
             body = body.child(line(format!("The update is {}.", size_label(total))));
-            footer = footer.child(primary_btn("update-download", "Download", false, k, &mc, crate::state::Molly::download_update));
+            footer = footer.child(primary_btn(
+                "update-download",
+                "Download",
+                false,
+                k,
+                &mc,
+                crate::state::Molly::download_update,
+            ));
         }
         d @ Download::Fetching(_) => {
             let frac = d.fraction(total).unwrap_or(0.0);
             let caption = format!("{} of {}", size_label(d.done_bytes()), size_label(total));
             // The body sits 16pt in from each side of the window.
-            let fill = el().key("update-bar-fill").motion(k.motion.control).w(frac * (WIDTH - 32.0)).h(BAR_H).radius(BAR_H / 2.0).fill(mc.primary_key);
+            let fill = el()
+                .key("update-bar-fill")
+                .motion(k.motion.control)
+                .w(frac * (WIDTH - 32.0))
+                .h(BAR_H)
+                .radius(BAR_H / 2.0)
+                .fill(mc.primary_key);
             body = body
-                .child(row().key("update-bar").role("progressbar").label(format!("Downloading, {caption}"))
-                    .w_full().h(BAR_H).radius(BAR_H / 2.0).fill(mc.card_edge).child(fill))
-                .child(row().w_full().gap(theme::GUTTER).center_y()
-                    .child(text(caption).font(k.ty.small.features("'tnum' 1")).color(mc.text_muted).grow(1.0))
-                    .child(text("Continues in the background").font(k.ty.small).color(mc.text_muted)));
+                .child(
+                    row()
+                        .key("update-bar")
+                        .role("progressbar")
+                        .label(format!("Downloading, {caption}"))
+                        .w_full()
+                        .h(BAR_H)
+                        .radius(BAR_H / 2.0)
+                        .fill(mc.card_edge)
+                        .child(fill),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(theme::GUTTER)
+                        .center_y()
+                        .child(text(caption).font(k.ty.small.features("'tnum' 1")).color(mc.text_muted).grow(1.0))
+                        .child(text("Continues in the background").font(k.ty.small).color(mc.text_muted)),
+                );
         }
         Download::Ready(_) => {
             let ready = if cfg!(target_os = "macos") {
@@ -70,37 +100,71 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
             let working = s.chats_working();
             if s.update_confirm && working > 0 {
                 let warning = if working == 1 {
-                    "1 chat is still working. Restarting now stops it; you can send its last message again afterwards.".to_owned()
+                    "1 chat is still working. Restarting now stops it; you can send its last message again afterwards."
+                        .to_owned()
                 } else {
-                    format!("{working} chats are still working. Restarting now stops them; you can send their last messages again afterwards.")
+                    format!(
+                        "{working} chats are still working. Restarting now stops them; you can send their last messages again afterwards."
+                    )
                 };
-                body = body.child(row().key("update-warning").w_full().gap(theme::GUTTER).padding(12.0)
-                    .radius(theme::RADIUS_ROW).fill(mc.hover)
-                    .child(text(warning)
-                        .font(k.ty.ui).color(mc.text).wrap().grow(1.0).min_w(0.0)));
-                let answers = row().gap(theme::GUTTER)
+                body = body.child(
+                    row()
+                        .key("update-warning")
+                        .w_full()
+                        .gap(theme::GUTTER)
+                        .padding(12.0)
+                        .radius(theme::RADIUS_ROW)
+                        .fill(mc.hover)
+                        .child(text(warning).font(k.ty.ui).color(mc.text).wrap().grow(1.0).min_w(0.0)),
+                );
+                let answers = row()
+                    .gap(theme::GUTTER)
                     .child(quiet_labeled("update-wait", "Wait", k, &mc, |s| {
                         s.update_confirm = false;
                         s.overlay = None;
                     }))
-                    .child(primary_btn("update-install-anyway", "Restart anyway", false, k, &mc, |s| s.install_update(true)));
+                    .child(primary_btn("update-install-anyway", "Restart anyway", false, k, &mc, |s| {
+                        s.install_update(true)
+                    }));
                 return question("update-dialog", title, WIDTH, k, &mc, body, answers);
             } else {
-                footer = footer.child(primary_btn("update-install", "Install and restart", false, k, &mc, |s| s.install_update(false)));
+                footer = footer.child(primary_btn("update-install", "Install and restart", false, k, &mc, |s| {
+                    s.install_update(false)
+                }));
             }
         }
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         Download::Installing => {
-            body = body.child(row().key("update-installing").gap(theme::GUTTER).center_y().busy(true)
-                .child(Spinner::new().size(14.0).color(mc.text_muted).build(k))
-                .child(text("Installing").font(k.ty.ui).color(mc.text)));
+            body = body.child(
+                row()
+                    .key("update-installing")
+                    .gap(theme::GUTTER)
+                    .center_y()
+                    .busy(true)
+                    .child(Spinner::new().size(14.0).color(mc.text_muted).build(k))
+                    .child(text("Installing").font(k.ty.ui).color(mc.text)),
+            );
         }
         Download::Failed { why, image } => {
             body = body.child(text(*why).key("update-failed").font(k.ty.ui).color(mc.text).wrap());
             if image.is_some() {
-                footer = footer.child(primary_btn("update-reveal", crate::desktop::REVEAL, false, k, &mc, crate::state::Molly::reveal_update));
+                footer = footer.child(primary_btn(
+                    "update-reveal",
+                    crate::desktop::REVEAL,
+                    false,
+                    k,
+                    &mc,
+                    crate::state::Molly::reveal_update,
+                ));
             } else {
-                footer = footer.child(primary_btn("update-retry", "Try again", false, k, &mc, crate::state::Molly::download_update));
+                footer = footer.child(primary_btn(
+                    "update-retry",
+                    "Try again",
+                    false,
+                    k,
+                    &mc,
+                    crate::state::Molly::download_update,
+                ));
             }
         }
     }

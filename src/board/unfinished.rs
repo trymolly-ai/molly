@@ -10,14 +10,22 @@ use crate::state::Molly;
 
 /// The words of a card somebody is still writing in.
 #[derive(Serialize, Deserialize)]
-pub(crate) struct Unfinished { chat: BoardKey, card: CardId, words: String }
+pub(crate) struct Unfinished {
+    chat: BoardKey,
+    card: CardId,
+    words: String,
+}
 
 /// The words still being written, on every board.
 pub(crate) fn unfinished(s: &Molly) -> Vec<Unfinished> {
-    let mut all: Vec<Unfinished> = s.boards.iter().filter_map(|(&chat, ui)| {
-        let (card, edit) = ui.editing.as_ref().filter(|(_, edit)| !cards::untouched(edit))?;
-        Some(Unfinished { chat, card: *card, words: edit.text.clone() })
-    }).collect();
+    let mut all: Vec<Unfinished> = s
+        .boards
+        .iter()
+        .filter_map(|(&chat, ui)| {
+            let (card, edit) = ui.editing.as_ref().filter(|(_, edit)| !cards::untouched(edit))?;
+            Some(Unfinished { chat, card: *card, words: edit.text.clone() })
+        })
+        .collect();
     // The same words are the same file.
     all.sort_by_key(|w| w.chat);
     all
@@ -57,7 +65,9 @@ mod tests {
         again
     }
 
-    fn put(board: &mut Board, kind: Kind) -> CardId { board.add(kind, [0.0, 0.0, 240.0, 40.0], Author::You).unwrap() }
+    fn put(board: &mut Board, kind: Kind) -> CardId {
+        board.add(kind, [0.0, 0.0, 240.0, 40.0], Author::You).unwrap()
+    }
 
     fn type_in(s: &mut Molly, key: BoardKey, id: CardId, words: &str) {
         cards::start_editing(s, key, id);

@@ -26,10 +26,18 @@ pub(crate) struct HalfWritten {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Review { folder: String, number: u64, words: String }
+struct Review {
+    folder: String,
+    number: u64,
+    words: String,
+}
 
 #[derive(Serialize, Deserialize)]
-struct Commit { folder: String, branch: String, words: String }
+struct Commit {
+    folder: String,
+    branch: String,
+    words: String,
+}
 
 impl HalfWritten {
     pub(crate) fn is_empty(&self) -> bool {
@@ -37,27 +45,58 @@ impl HalfWritten {
     }
 
     /// The comments, as drafts for `Molly::restore_drafts` to add to the ones it has.
-    pub(crate) fn take_comments(&mut self) -> Vec<Draft> { std::mem::take(&mut self.comments) }
+    pub(crate) fn take_comments(&mut self) -> Vec<Draft> {
+        std::mem::take(&mut self.comments)
+    }
 }
 
 pub(crate) fn half_written(s: &Molly) -> HalfWritten {
-    let mut reviews: Vec<Review> = s.pr_detail.replies.iter().filter(|(_, edit)| !edit.text.trim().is_empty())
-        .map(|((folder, number), edit)| Review { folder: folder.clone(), number: *number, words: edit.text.clone() }).collect();
+    let mut reviews: Vec<Review> = s
+        .pr_detail
+        .replies
+        .iter()
+        .filter(|(_, edit)| !edit.text.trim().is_empty())
+        .map(|((folder, number), edit)| Review { folder: folder.clone(), number: *number, words: edit.text.clone() })
+        .collect();
     // The same words are the same file.
     reviews.sort_by(|a, b| (&a.folder, a.number).cmp(&(&b.folder, b.number)));
-    let mut commits: Vec<Commit> = s.git.drafts.iter().filter(|(_, edit)| !edit.text.trim().is_empty())
-        .map(|((folder, branch), edit)| Commit { folder: folder.clone(), branch: branch.clone(), words: edit.text.clone() }).collect();
+    let mut commits: Vec<Commit> = s
+        .git
+        .drafts
+        .iter()
+        .filter(|(_, edit)| !edit.text.trim().is_empty())
+        .map(|((folder, branch), edit)| Commit {
+            folder: folder.clone(),
+            branch: branch.clone(),
+            words: edit.text.clone(),
+        })
+        .collect();
     commits.sort_by(|a, b| (&a.folder, &a.branch).cmp(&(&b.folder, &b.branch)));
-    let mut workflows: Vec<_> = s.workflow_drafts.values().chain([&s.workflow_editor]).filter_map(crate::workflow::Editor::edits).collect();
+    let mut workflows: Vec<_> =
+        s.workflow_drafts.values().chain([&s.workflow_editor]).filter_map(crate::workflow::Editor::edits).collect();
     workflows.sort_by_key(crate::workflow::Edits::chat);
 
     let on_lines = s.diff_note.iter().map(|n| (n.chat, &n.context, &n.edit));
-    let mut on_files: Vec<_> = s.file_note.iter().chain(s.files_watch.notes.values()).map(|n| (s.draft_thread, &n.context, &n.edit)).collect();
+    let mut on_files: Vec<_> =
+        s.file_note.iter().chain(s.files_watch.notes.values()).map(|n| (s.draft_thread, &n.context, &n.edit)).collect();
     on_files.sort_by_key(|(_, context, _)| (&context.title, &context.source));
-    let mut comments: Vec<Draft> = on_lines.chain(on_files).filter(|(.., edit)| !edit.text.trim().is_empty())
-        .map(|(thread, context, edit)| Draft { thread, context: vec![with_note(context.clone(), &edit.text)], ..Draft::default() }).collect();
-    comments.extend(s.browser.notes.sets.iter().map(|set| Draft { thread: set.chat, context: set.contexts(), ..Draft::default() })
-        .filter(|d| !d.context.is_empty()));
+    let mut comments: Vec<Draft> = on_lines
+        .chain(on_files)
+        .filter(|(.., edit)| !edit.text.trim().is_empty())
+        .map(|(thread, context, edit)| Draft {
+            thread,
+            context: vec![with_note(context.clone(), &edit.text)],
+            ..Draft::default()
+        })
+        .collect();
+    comments.extend(
+        s.browser
+            .notes
+            .sets
+            .iter()
+            .map(|set| Draft { thread: set.chat, context: set.contexts(), ..Draft::default() })
+            .filter(|d| !d.context.is_empty()),
+    );
     HalfWritten { reviews, commits, workflows, comments }
 }
 
@@ -165,11 +204,13 @@ mod tests {
 
     #[test]
     fn comments_on_a_page_are_in_their_chats_box() {
-        let mark = |tag| serde_json::json!({
-            "kind": "element", "at": [0.5, 0.5],
-            "anchor": { "path": "body > a", "tag": tag, "text": "" },
-            "about": { "selector": tag, "name": "Buy", "text": "" },
-        });
+        let mark = |tag| {
+            serde_json::json!({
+                "kind": "element", "at": [0.5, 0.5],
+                "anchor": { "path": "body > a", "tag": tag, "text": "" },
+                "about": { "selector": tag, "name": "Buy", "text": "" },
+            })
+        };
         let s = after(|s| {
             let mut set = crate::browser_notes::Set::new(1, Some(8));
             set.keep(1, "https://x.test/", &mark("button"), "Make it green");

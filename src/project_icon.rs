@@ -9,8 +9,22 @@ use crate::state::Molly;
 
 /// Where logos live, nearest the root first.
 const DIRS: &[&str] = &[
-    "", "public", "static", "assets", "src/assets", "app", "src/app", "images", "img", "media", "resources", "docs",
-    ".github", "src-tauri/icons", "branding", "brand",
+    "",
+    "public",
+    "static",
+    "assets",
+    "src/assets",
+    "app",
+    "src/app",
+    "images",
+    "img",
+    "media",
+    "resources",
+    "docs",
+    ".github",
+    "src-tauri/icons",
+    "branding",
+    "brand",
 ];
 /// What a logo is called, in the order a project's own mark is preferred.
 const STEMS: &[&str] = &["logo", "icon", "app-icon", "appicon", "favicon", "mark"];
@@ -51,10 +65,15 @@ pub fn find(project: &Path) -> Option<PathBuf> {
             .filter(|p| {
                 let name = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
                 let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-                EXTS.contains(&ext.as_str()) && (name.contains("logo") || name.contains("icon")) && !name.contains("iconfont") && !name.contains("sprite")
+                EXTS.contains(&ext.as_str())
+                    && (name.contains("logo") || name.contains("icon"))
+                    && !name.contains("iconfont")
+                    && !name.contains("sprite")
             })
             .collect();
-        named.sort_by_key(|p| (EXTS.iter().position(|e| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(e))), p.clone()));
+        named.sort_by_key(|p| {
+            (EXTS.iter().position(|e| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(e))), p.clone())
+        });
         if let Some(path) = named.into_iter().find(|p| usable(p, &root)) {
             return Some(path);
         }
@@ -66,7 +85,12 @@ impl Molly {
     /// Looks for the logo of every project not yet looked at, starts loading the ones found, and
     /// notes the ones that finished so the badge shows them (run from `poll`). True when one did.
     pub fn sync_project_icons(&mut self) -> bool {
-        let ask: Vec<(usize, String)> = self.projects.iter().filter(|p| !self.project_icon_asked.contains(&p.id)).map(|p| (p.id, p.path.clone())).collect();
+        let ask: Vec<(usize, String)> = self
+            .projects
+            .iter()
+            .filter(|p| !self.project_icon_asked.contains(&p.id))
+            .map(|p| (p.id, p.path.clone()))
+            .collect();
         for (id, path) in ask {
             self.project_icon_asked.insert(id);
             self.spawn_job(move || {
@@ -76,7 +100,12 @@ impl Molly {
                 })
             });
         }
-        let found: Vec<(usize, String)> = self.project_icons.iter().filter(|(id, _)| !self.project_icon_images.contains_key(id)).filter_map(|(id, p)| Some((*id, p.clone()?))).collect();
+        let found: Vec<(usize, String)> = self
+            .project_icons
+            .iter()
+            .filter(|(id, _)| !self.project_icon_images.contains_key(id))
+            .filter_map(|(id, p)| Some((*id, p.clone()?)))
+            .collect();
         for (id, path) in found {
             let image = self.images.file_scaled(&path, crate::theme::BADGE, self.ui_scale);
             self.project_icon_images.insert(id, image);
@@ -128,17 +157,32 @@ mod tests {
         let named = tree("named");
         put(&named, "docs/molly-logo-dark.svg", b"<svg/>");
         put(&named, "docs/iconfont.svg", b"<svg/>");
-        assert!(find(&named).unwrap().ends_with("docs/molly-logo-dark.svg"), "any file that says logo, never an icon font");
+        assert!(
+            find(&named).unwrap().ends_with("docs/molly-logo-dark.svg"),
+            "any file that says logo, never an icon font"
+        );
     }
 
     #[test]
     fn a_projects_logo_reaches_its_badge() {
         let dir = tree("badge");
-        put(&dir, "logo.svg", b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><rect width='8' height='8'/></svg>");
+        put(
+            &dir,
+            "logo.svg",
+            b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><rect width='8' height='8'/></svg>",
+        );
         let mut s = crate::tests::hermetic();
-        s.projects.push(crate::state::Project { id: 7, name: "Badge".into(), path: dir.to_string_lossy().into_owned() });
+        s.projects.push(crate::state::Project {
+            id: 7,
+            name: "Badge".into(),
+            path: dir.to_string_lossy().into_owned(),
+        });
         s.sync_project_icons();
-        assert!(s.project_icons.get(&7).is_some_and(|p| p.as_deref().is_some_and(|p| p.ends_with("logo.svg"))), "{:?}", s.project_icons);
+        assert!(
+            s.project_icons.get(&7).is_some_and(|p| p.as_deref().is_some_and(|p| p.ends_with("logo.svg"))),
+            "{:?}",
+            s.project_icons
+        );
     }
 
     #[test]

@@ -21,7 +21,9 @@ pub(super) fn installer(v: &serde_json::Value, tag: &str, version: &str, arch: &
 }
 
 pub(super) fn running_install() -> Option<PathBuf> {
-    let data = std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()).map(PathBuf::from)
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
         .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))?;
     let current = data.canonicalize().ok()?.join("molly");
     let exe = std::env::current_exe().ok()?;
@@ -32,7 +34,8 @@ fn exchange(a: &Path, b: &Path) -> io::Result<()> {
     let a = CString::new(a.as_os_str().as_bytes())?;
     let b = CString::new(b.as_os_str().as_bytes())?;
     // SAFETY: the pointers name live, NUL-terminated paths for the duration of the call.
-    let result = unsafe { libc::renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), libc::RENAME_EXCHANGE) };
+    let result =
+        unsafe { libc::renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), libc::RENAME_EXCHANGE) };
     if result == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
@@ -41,12 +44,18 @@ pub(super) fn relaunch(exe: &Path) -> io::Result<()> {
         .args(rune::without_relaunch_drops(std::env::args_os().skip(1).collect()))
         .env_remove("RUNE_INSTANCE_HANDED")
         .env("RUNE_RELAUNCH_AFTER", std::process::id().to_string())
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-        .spawn().map(drop)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(drop)
 }
 
 pub(super) fn install(
-    asset: &Installer, archive: &Path, current: &Path, launch: impl FnOnce(&Path) -> io::Result<()>,
+    asset: &Installer,
+    archive: &Path,
+    current: &Path,
+    launch: impl FnOnce(&Path) -> io::Result<()>,
 ) -> Result<(), &'static str> {
     const INVALID: &str = "The download was damaged, so nothing was installed. Download the update again.";
     const REPLACE: &str = "Molly can’t replace itself in this folder. Check its permissions.";
@@ -60,7 +69,11 @@ pub(super) fn install(
     let result = (|| {
         let unpacked = crate::desktop::command("tar")
             .args(["--extract", "--gzip", "--file=-", "--no-same-owner", "--no-same-permissions", "--directory"])
-            .arg(&stage).stdin(file).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            .arg(&stage)
+            .stdin(file)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
         if !unpacked.is_ok_and(|s| s.success()) {
             return Err("Couldn’t open the downloaded update archive.");
         }

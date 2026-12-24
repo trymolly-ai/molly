@@ -6,12 +6,12 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{Color, El, Icon, ScrollSpec, col, icon, memo, row};
 use crate::streamer::{self, one_line, text};
+use rune::{Color, El, Icon, ScrollSpec, col, icon, memo, row};
 use rune_kit::{Kit, Spinner};
 
-use super::pull_requests::{cached, empty, loading_state, then_check_again};
 use super::code;
+use super::pull_requests::{cached, empty, loading_state, then_check_again};
 use super::timeline::{markdown, stats_label};
 use crate::icons;
 use crate::motion;
@@ -57,13 +57,27 @@ pub fn header(s: &Molly, k: &Kit, mc: &MollyColors) -> El {
         .child(icon(&icons::ARROW_LEFT, 16.0).color(c.text_muted).shrink_by(0.0))
         .child(one_line("Pull requests").font(k.ty.ui).color(c.text_muted).shrink().min_w(0.0));
     // A read shows here, so nothing on the page moves for it.
-    let trailing = row().gap(theme::GUTTER).center_y()
-        .children(s.pr_detail_loading().then(|| motion::piece(Spinner::new().size(14.0).color(c.text_muted).build(k).key("pr-reading"))))
-        .children(matches!(s.pr_shown(), Some(Ok(_))).then(|| shell::header_icon_btn("pr-actions", &icons::MORE_HORIZONTAL, "Pull request actions",
-            s.overlay == Some(Overlay::PrActions), k, mc, |s| {
-                s.pr_detail.armed = None;
-                s.toggle_overlay(Overlay::PrActions);
-            })));
+    let trailing = row()
+        .gap(theme::GUTTER)
+        .center_y()
+        .children(
+            s.pr_detail_loading()
+                .then(|| motion::piece(Spinner::new().size(14.0).color(c.text_muted).build(k).key("pr-reading"))),
+        )
+        .children(matches!(s.pr_shown(), Some(Ok(_))).then(|| {
+            shell::header_icon_btn(
+                "pr-actions",
+                &icons::MORE_HORIZONTAL,
+                "Pull request actions",
+                s.overlay == Some(Overlay::PrActions),
+                k,
+                mc,
+                |s| {
+                    s.pr_detail.armed = None;
+                    s.toggle_overlay(Overlay::PrActions);
+                },
+            )
+        }));
     shell::pane_header("page-header", shell::header_inset(s), k, leading, trailing)
 }
 
@@ -80,14 +94,37 @@ fn hero(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> El {
         .w_full()
         .gap(4.0)
         .child(text(d.title.clone()).font(theme::title_type(k)).color(k.c.text_base).wrap().selectable(true))
-        .child(opens("pr-about", facts.join(" · "), s.pr_detail.details, k, mc, |s| s.pr_detail.details = !s.pr_detail.details))
+        .child(opens("pr-about", facts.join(" · "), s.pr_detail.details, k, mc, |s| {
+            s.pr_detail.details = !s.pr_detail.details
+        }))
 }
 
 /// A quiet line that opens what it names, right under it.
-fn opens(key: &'static str, label: String, open: bool, k: &Kit, mc: &MollyColors, on_press: impl Fn(&mut Molly) + 'static) -> El {
-    row().key(key).role("button").label(streamer::plain(&label)).expanded(open).focusable(true)
-        .self_start().min_w(0.0).h(24.0).ml(-6.0).px(6.0).gap(4.0).center_y().radius(theme::RADIUS_ROW)
-        .hover(mc.hover).press(mc.press).on_press(on_press)
+fn opens(
+    key: &'static str,
+    label: String,
+    open: bool,
+    k: &Kit,
+    mc: &MollyColors,
+    on_press: impl Fn(&mut Molly) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(streamer::plain(&label))
+        .expanded(open)
+        .focusable(true)
+        .self_start()
+        .min_w(0.0)
+        .h(24.0)
+        .ml(-6.0)
+        .px(6.0)
+        .gap(4.0)
+        .center_y()
+        .radius(theme::RADIUS_ROW)
+        .hover(mc.hover)
+        .press(mc.press)
+        .on_press(on_press)
         .child(one_line(label).font(k.ty.ui).color(k.c.text_muted).min_w(0.0).shrink())
         .child(shell::turned(&icons::CHEVRON_DOWN, if open { std::f32::consts::PI } else { 0.0 }, k, mc.text_dim))
 }
@@ -116,26 +153,51 @@ struct Standing {
 
 /// The merge being asked about or under way: the card stays as it was asked while it runs.
 fn merging(s: &Molly) -> Option<PrAction> {
-    let running = s.pr_detail.busy.as_ref().filter(|(key, _)| s.detail_key().as_ref() == Some(key)).map(|(_, action)| *action);
+    let running =
+        s.pr_detail.busy.as_ref().filter(|(key, _)| s.detail_key().as_ref() == Some(key)).map(|(_, action)| *action);
     running.or(s.pr_detail.armed).filter(|action| action.merges())
 }
 
 /// Where it stands. Only GitHub's own word that it can merge now offers an immediate merge.
 fn standing(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Standing {
     let muted = k.c.text_muted;
-    let at = |key, glyph, ink, label: String, means: Option<String>| Standing { key, glyph, ink, label, means, checks: false };
+    let at = |key, glyph, ink, label: String, means: Option<String>| Standing {
+        key,
+        glyph,
+        ink,
+        label,
+        means,
+        checks: false,
+    };
     // What isn't about the checks says how they went after it.
-    let how = match checks_word(d) { Some(word) => format!(", {word}"), None => String::new() };
-    let over = |key, glyph, ink, label: String, means: String| Standing { key, glyph, ink, label, means: Some(means), checks: !d.checks.is_empty() };
+    let how = match checks_word(d) {
+        Some(word) => format!(", {word}"),
+        None => String::new(),
+    };
+    let over = |key, glyph, ink, label: String, means: String| Standing {
+        key,
+        glyph,
+        ink,
+        label,
+        means: Some(means),
+        checks: !d.checks.is_empty(),
+    };
     match merging(s) {
-        Some(PrAction::Merge(_)) => return at("merge?", &icons::CIRCLE_CHECK, mc.success_text, format!("Merge into {}?", d.base), None),
-        Some(PrAction::AutoMerge(_)) => return at("auto?", &icons::CIRCLE_HALF, muted, format!("Merge into {} by itself?", d.base), None),
+        Some(PrAction::Merge(_)) => {
+            return at("merge?", &icons::CIRCLE_CHECK, mc.success_text, format!("Merge into {}?", d.base), None);
+        }
+        Some(PrAction::AutoMerge(_)) => {
+            return at("auto?", &icons::CIRCLE_HALF, muted, format!("Merge into {} by itself?", d.base), None);
+        }
         _ => {}
     }
     let checks = d.checks_rollup();
     let count = |state| d.checks.iter().filter(|c| c.state == state).count();
-    let who = |verdict| named(&d.reviewers.iter().filter(|r| r.verdict == Some(verdict)).map(|r| r.name.clone()).collect::<Vec<_>>());
-    let failed = || named(&d.checks.iter().filter(|c| c.state == Checks::Failing).map(|c| c.name.clone()).collect::<Vec<_>>());
+    let who = |verdict| {
+        named(&d.reviewers.iter().filter(|r| r.verdict == Some(verdict)).map(|r| r.name.clone()).collect::<Vec<_>>())
+    };
+    let failed =
+        || named(&d.checks.iter().filter(|c| c.state == Checks::Failing).map(|c| c.name.clone()).collect::<Vec<_>>());
     if matches!(d.status, PrStatus::Merged | PrStatus::Closed) {
         let by = d.merged_by.as_ref().map(|by| format!("By {by}")).unwrap_or_default();
         let when = d.ended.map(ago_said).unwrap_or_default();
@@ -147,7 +209,9 @@ fn standing(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Standing {
             at("closed", &icons::CLOSE, muted, "Closed without merging".into(), means)
         };
     }
-    if let Some(fix) = PrFix::first(d) && let Some(chat) = s.chat_fixing(d) {
+    if let Some(fix) = PrFix::first(d)
+        && let Some(chat) = s.chat_fixing(d)
+    {
         let on = match fix {
             PrFix::Conflicts => format!("Conflicts with {}{how}", d.base),
             PrFix::Checks => format!("{} failed", failed()),
@@ -160,25 +224,50 @@ fn standing(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Standing {
         };
     }
     if d.mergeable == Mergeable::Conflicts {
-        return over("conflicts", &icons::ALERT, mc.danger_text, format!("Conflicts with {}", d.base), format!("Both changed the same lines{how}"));
+        return over(
+            "conflicts",
+            &icons::ALERT,
+            mc.danger_text,
+            format!("Conflicts with {}", d.base),
+            format!("Both changed the same lines{how}"),
+        );
     }
     if checks == Some(Checks::Failing) {
         // One is named, and opens its log. Several are counted, then named.
         let one = (count(Checks::Failing) == 1).then(failed);
         // The checks that would stop a merge are already in GitHub's answer.
-        let means = if d.mergeable == Mergeable::Unstable { "Not required to merge".into() }
-            else if one.is_some() { format!("{} of {} passed", d.checks.len() - 1 - count(Checks::Pending) - count(Checks::Skipped), d.checks.len()) }
-            else { failed() };
+        let means = if d.mergeable == Mergeable::Unstable {
+            "Not required to merge".into()
+        } else if one.is_some() {
+            format!(
+                "{} of {} passed",
+                d.checks.len() - 1 - count(Checks::Pending) - count(Checks::Skipped),
+                d.checks.len()
+            )
+        } else {
+            failed()
+        };
         let label = one.unwrap_or_else(|| plural(count(Checks::Failing), "check")) + " failed";
         return over("failing", &icons::ALERT, mc.danger_text, label, means);
     }
     if d.review == Some(Review::ChangesRequested) {
         let who = who(Verdict::ChangesRequested);
-        return over("changes", &icons::ALERT, mc.danger_text, "Changes requested".into(),
-            format!("By {}{how}", if who.is_empty() { "a reviewer" } else { &who }));
+        return over(
+            "changes",
+            &icons::ALERT,
+            mc.danger_text,
+            "Changes requested".into(),
+            format!("By {}{how}", if who.is_empty() { "a reviewer" } else { &who }),
+        );
     }
     if d.wants_my_review() {
-        return over("yours", &icons::CIRCLE_HALF, mc.attention, "Waiting for your review".into(), checks_word(d).map(capital).unwrap_or_else(|| format!("{} asked for it", d.author)));
+        return over(
+            "yours",
+            &icons::CIRCLE_HALF,
+            mc.attention,
+            "Waiting for your review".into(),
+            checks_word(d).map(capital).unwrap_or_else(|| format!("{} asked for it", d.author)),
+        );
     }
     if checks == Some(Checks::Pending) {
         let done = format!("{} of {} done", d.checks.len() - count(Checks::Pending), d.checks.len());
@@ -192,8 +281,12 @@ fn standing(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Standing {
     let (key, label, means) = match d.mergeable {
         _ if d.status == PrStatus::Draft => ("draft", "Draft".to_owned(), format!("Not open for review yet{how}")),
         Mergeable::Behind => ("behind", format!("Behind {}", d.base), format!("{} has newer commits{how}", d.base)),
-        _ if d.review == Some(Review::Required) => ("review", "Waiting for a review".into(), format!("Someone has to approve it{how}")),
-        Mergeable::Blocked => ("blocked", "GitHub blocked merging".into(), format!("One of the repository’s rules isn’t met{how}")),
+        _ if d.review == Some(Review::Required) => {
+            ("review", "Waiting for a review".into(), format!("Someone has to approve it{how}"))
+        }
+        Mergeable::Blocked => {
+            ("blocked", "GitHub blocked merging".into(), format!("One of the repository’s rules isn’t met{how}"))
+        }
         Mergeable::Clean => {
             let by = who(Verdict::Approved);
             let means = match (checks == Some(Checks::Passing), by.is_empty()) {
@@ -204,7 +297,9 @@ fn standing(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Standing {
             };
             return over("ready", &icons::CIRCLE_CHECK, mc.success_text, "Ready to merge".into(), means);
         }
-        Mergeable::Unstable => ("unstable", "Some checks haven’t passed".into(), "They aren’t required to merge".into()),
+        Mergeable::Unstable => {
+            ("unstable", "Some checks haven’t passed".into(), "They aren’t required to merge".into())
+        }
         _ => ("unknown", "Checking whether it can merge".into(), "GitHub is still working it out".into()),
     };
     let means = if d.auto_merge { "GitHub merges it when it’s ready".to_owned() } else { means };
@@ -231,29 +326,78 @@ fn capital(words: &str) -> String {
 fn journey(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> El {
     let at = standing(s, d, k, mc);
     let listed = if at.checks { s.pr_detail.all_checks } else { s.pr_detail.details && !d.checks.is_empty() };
-    let label = text(at.label.clone()).key("pr-status").font(rune::TextStyle { weight: 500.0, ..k.ty.body }).color(k.c.text_base).wrap();
+    let label = text(at.label.clone())
+        .key("pr-status")
+        .font(rune::TextStyle { weight: 500.0, ..k.ty.body })
+        .color(k.c.text_base)
+        .wrap();
     // One failed check is named, and its name opens its log.
     let mut failing = d.checks.iter().filter(|c| c.state == Checks::Failing && at.key == "failing");
-    let log = failing.next().filter(|c| failing.next().is_none() && crate::links::run_id(&c.url).is_some()).map(|c| c.url.clone());
-    let words = col().grow(1.0).min_w(0.0).gap(2.0)
+    let log = failing
+        .next()
+        .filter(|c| failing.next().is_none() && crate::links::run_id(&c.url).is_some())
+        .map(|c| c.url.clone());
+    let words = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
         .child(match log {
-            Some(url) => row().key("pr-failed").role("button").label(streamer::plain(&format!("{}. Read the log", at.label))).help("Read the log").focusable(true)
-                .self_start().ml(-6.0).px(6.0).radius(theme::RADIUS_ROW).hover(mc.hover).press(mc.press)
-                .on_press(move |s: &mut Molly| s.show_check_log(&url)).child(label.min_w(0.0).shrink()),
+            Some(url) => row()
+                .key("pr-failed")
+                .role("button")
+                .label(streamer::plain(&format!("{}. Read the log", at.label)))
+                .help("Read the log")
+                .focusable(true)
+                .self_start()
+                .ml(-6.0)
+                .px(6.0)
+                .radius(theme::RADIUS_ROW)
+                .hover(mc.hover)
+                .press(mc.press)
+                .on_press(move |s: &mut Molly| s.show_check_log(&url))
+                .child(label.min_w(0.0).shrink()),
             None => label,
         })
-        .children(at.means.map(|m| if !at.checks { row().min_h(22.0).center_y().child(text(m).font(k.ty.ui).color(k.c.text_muted).wrap().min_w(0.0).shrink()) } else {
-            // The checks open from the words about them.
-            opens("pr-checks-all", m, s.pr_detail.all_checks, k, mc, |s| s.pr_detail.all_checks = !s.pr_detail.all_checks).my(-1.0)
+        .children(at.means.map(|m| {
+            if !at.checks {
+                row()
+                    .min_h(22.0)
+                    .center_y()
+                    .child(text(m).font(k.ty.ui).color(k.c.text_muted).wrap().min_w(0.0).shrink())
+            } else {
+                // The checks open from the words about them.
+                opens("pr-checks-all", m, s.pr_detail.all_checks, k, mc, |s| {
+                    s.pr_detail.all_checks = !s.pr_detail.all_checks
+                })
+                .my(-1.0)
+            }
         }))
         .children(merging(s).map(|_| merge_way(s, k, mc)));
     // The words keep a readable width, and the buttons go under them when that leaves no room.
-    let line = row().key("pr-merge-status").w_full().flex_wrap().justify_between().gap(12.0)
-        .child(motion::piece(row().key(at.key).w(240.0).grow(1.0).gap(theme::GUTTER)
-            .child(row().h(22.0).center_y().child(icon(at.glyph, theme::ICON_TOOL).color(at.ink)))
-            .child(words)))
+    let line = row()
+        .key("pr-merge-status")
+        .w_full()
+        .flex_wrap()
+        .justify_between()
+        .gap(12.0)
+        .child(motion::piece(
+            row()
+                .key(at.key)
+                .w(240.0)
+                .grow(1.0)
+                .gap(theme::GUTTER)
+                .child(row().h(22.0).center_y().child(icon(at.glyph, theme::ICON_TOOL).color(at.ink)))
+                .child(words),
+        ))
         .children(actions(s, d, k, mc));
-    col().key("pr-journey").w_full().px(CARD_PAD).py(CARD_PAD).gap(12.0).radius(theme::RADIUS_PANEL).border(1.0, mc.card_edge)
+    col()
+        .key("pr-journey")
+        .w_full()
+        .px(CARD_PAD)
+        .py(CARD_PAD)
+        .gap(12.0)
+        .radius(theme::RADIUS_PANEL)
+        .border(1.0, mc.card_edge)
         .child(line)
         .children(listed.then(|| checks(d, k, mc)))
 }
@@ -265,18 +409,24 @@ const CARD_PAD: f32 = 2.0 * theme::GUTTER;
 fn merge_way(s: &Molly, k: &Kit, mc: &MollyColors) -> El {
     let method = s.pr_detail.merge_method;
     let open = s.overlay == Some(Overlay::MergeMethod);
-    let way = opens("pr-merge-method", method.meaning().into(), open, k, mc, |s| s.toggle_overlay(Overlay::MergeMethod))
-        .label(format!("How it merges: {}", method.meaning())).my(-1.0);
+    let way =
+        opens("pr-merge-method", method.meaning().into(), open, k, mc, |s| s.toggle_overlay(Overlay::MergeMethod))
+            .label(format!("How it merges: {}", method.meaning()))
+            .my(-1.0);
     if s.pr_detail.busy.is_some() { way.disabled(true).opacity(0.5) } else { way }
 }
 
 /// The card's buttons: one filled, which names what happens, and at most one beside it. The filled
 /// one is last, so it stays under the pointer as its words change.
 fn actions(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Option<El> {
-    let act = |key: &str, action: PrAction, label: String, primary| button(key.into(), label, primary, k, mc, |_: &mut Molly| {})
-        .on_press_tx(move |s: &mut Molly, tx| { s.press_pr_action(action, tx.clock()); });
+    let act = |key: &str, action: PrAction, label: String, primary| {
+        button(key.into(), label, primary, k, mc, |_: &mut Molly| {}).on_press_tx(move |s: &mut Molly, tx| {
+            s.press_pr_action(action, tx.clock());
+        })
+    };
     let method = s.pr_detail.merge_method;
-    let busy = s.pr_detail.busy.as_ref().filter(|(key, _)| s.detail_key().as_ref() == Some(key)).map(|(_, action)| *action);
+    let busy =
+        s.pr_detail.busy.as_ref().filter(|(key, _)| s.detail_key().as_ref() == Some(key)).map(|(_, action)| *action);
     let fix = PrFix::first(d);
     let now = matches!(d.mergeable, Mergeable::Clean | Mergeable::Unstable);
     let merge = if now { PrAction::Merge(method) } else { PrAction::AutoMerge(method) };
@@ -285,8 +435,13 @@ fn actions(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Option<El> {
         let was = action.confirms().then(|| not_now(k, mc));
         (was, act("pr-busy", action, action.doing().unwrap_or_default().into(), true).busy(true))
     } else if s.pr_detail.armed.is_some_and(PrAction::merges) {
-        (Some(not_now(k, mc)), act("pr-merge", merge, if now { "Confirm merge" } else { "Merge when ready" }.into(), true))
-    } else if fix.is_some() && let Some(chat) = s.chat_fixing(d) {
+        (
+            Some(not_now(k, mc)),
+            act("pr-merge", merge, if now { "Confirm merge" } else { "Merge when ready" }.into(), true),
+        )
+    } else if fix.is_some()
+        && let Some(chat) = s.chat_fixing(d)
+    {
         // It stops until it's answered, so then the way there is the main button.
         let (id, main) = (chat.id, chat.status == ThreadStatus::Waiting);
         (None, button("pr-fix-open".into(), "Open chat".into(), main, k, mc, move |s: &mut Molly| s.open_chat(id)))
@@ -301,8 +456,10 @@ fn actions(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Option<El> {
             // Filled only once it's ready: before that, nothing here should invite a merge.
             PrStatus::Open if now && d.mergeable == Mergeable::Clean => (None, act("pr-merge", merge, into, true)),
             // Theirs to approve, so that comes first.
-            PrStatus::Open if d.wants_my_review() && s.pr_reply_is_empty() =>
-                (None, act("pr-approve", PrAction::Approve, action_label(s, PrAction::Approve, "Approve", "Approving"), true)),
+            PrStatus::Open if d.wants_my_review() && s.pr_reply_is_empty() => (
+                None,
+                act("pr-approve", PrAction::Approve, action_label(s, PrAction::Approve, "Approve", "Approving"), true),
+            ),
             // GitHub has nothing to wait for when the checks aren't required, so it can't merge this by itself.
             PrStatus::Open if now => (None, act("pr-merge", merge, "Merge anyway".into(), false)),
             // GitHub has it from here.
@@ -312,7 +469,16 @@ fn actions(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Option<El> {
     };
     let waits = busy.is_some() || s.pr_fixing().is_some();
     let dimmed = |b: El| if waits { b.disabled(true).opacity(0.5) } else { b };
-    Some(row().key("pr-buttons").flex_wrap().gap(theme::GUTTER).center_y().shrink_by(0.0).children(beside.map(dimmed)).child(dimmed(main)))
+    Some(
+        row()
+            .key("pr-buttons")
+            .flex_wrap()
+            .gap(theme::GUTTER)
+            .center_y()
+            .shrink_by(0.0)
+            .children(beside.map(dimmed))
+            .child(dimmed(main)),
+    )
 }
 
 fn not_now(k: &Kit, mc: &MollyColors) -> El {
@@ -351,7 +517,9 @@ fn review_box(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> El {
         .key("pr-reply");
     // The buttons for what's written come with the words.
     let written = s.pr_detail.replies.get(&key_now).is_some_and(|r| !r.text.trim().is_empty());
-    let act = |key: &str, action: PrAction, rest: &str, busy: &str| button(key.into(), action_label(s, action, rest, busy), false, k, mc, move |s: &mut Molly| s.pr_action(action));
+    let act = |key: &str, action: PrAction, rest: &str, busy: &str| {
+        button(key.into(), action_label(s, action, rest, busy), false, k, mc, move |s: &mut Molly| s.pr_action(action))
+    };
     let mut buttons = Vec::new();
     if written || s.pr_did(PrAction::Comment) {
         buttons.push(act("pr-comment", PrAction::Comment, "Comment", "Posting"));
@@ -365,13 +533,9 @@ fn review_box(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> El {
             buttons.push(act("pr-approve", PrAction::Approve, "Approve", "Approving"));
         }
     }
-    let buttons = (!buttons.is_empty()).then(|| row().w_full().flex_wrap().justify_end().gap(theme::GUTTER).center_y().children(buttons));
-    col()
-        .key("pr-review")
-        .w_full()
-        .gap(8.0)
-        .child(field)
-        .children(buttons)
+    let buttons = (!buttons.is_empty())
+        .then(|| row().w_full().flex_wrap().justify_end().gap(theme::GUTTER).center_y().children(buttons));
+    col().key("pr-review").w_full().gap(8.0).child(field).children(buttons)
 }
 
 /// How long ago, inside a sentence.
@@ -400,7 +564,12 @@ fn checks(d: &PrDetail, k: &Kit, mc: &MollyColors) -> El {
     // Each row's highlight hangs outside the column, so its content keeps the card's line.
     let mut list = col().key("pr-checks").role("group").label("Checks").w_full().gap(1.0);
     let mut sorted: Vec<_> = d.checks.iter().enumerate().collect();
-    sorted.sort_by_key(|(_, c)| match c.state { Checks::Failing => 0, Checks::Pending => 1, Checks::Passing => 2, Checks::Skipped => 3 });
+    sorted.sort_by_key(|(_, c)| match c.state {
+        Checks::Failing => 0,
+        Checks::Pending => 1,
+        Checks::Passing => 2,
+        Checks::Skipped => 3,
+    });
     for (i, ch) in sorted {
         let name = ch.full_name();
         let mut r = row()
@@ -414,13 +583,20 @@ fn checks(d: &PrDetail, k: &Kit, mc: &MollyColors) -> El {
             .child(check_glyph(ch.state, k, mc))
             .child(one_line(name.clone()).font(k.ty.ui).color(k.c.text_base).grow(1.0).min_w(0.0))
             // The mark has said how it went, unless there is more to it.
-            .children((!matches!(ch.state, Checks::Passing | Checks::Pending) && ch.outcome != "Failure").then(|| text(ch.outcome.clone()).font(k.ty.small).color(mc.text_dim)));
+            .children(
+                (!matches!(ch.state, Checks::Passing | Checks::Pending) && ch.outcome != "Failure")
+                    .then(|| text(ch.outcome.clone()).font(k.ty.small).color(mc.text_dim)),
+            );
         if !ch.url.is_empty() {
             // One that has ended has a log to read here. Anything else is on its own page.
             let (url, log) = (ch.url.clone(), ch.state != Checks::Pending && crate::links::run_id(&ch.url).is_some());
             r = r
                 .role(if log { "button" } else { "link" })
-                .label(streamer::plain(&format!("{name}, {}. {}", ch.outcome, if log { "Read the log" } else { "Open on the web" })))
+                .label(streamer::plain(&format!(
+                    "{name}, {}. {}",
+                    ch.outcome,
+                    if log { "Read the log" } else { "Open on the web" }
+                )))
                 .focusable(true)
                 .hover(mc.hover)
                 .press(mc.press)
@@ -442,13 +618,28 @@ fn people(d: &PrDetail, k: &Kit, mc: &MollyColors) -> El {
             .child(row().h(28.0).w(88.0).center_y().shrink_by(0.0).child(text(label).font(k.ty.ui).color(c.text_muted)))
             .child(value.min_h(28.0).center_y().grow(1.0).min_w(0.0))
     };
-    let person = |name: &str| row().gap(theme::GUTTER).center_y().min_w(0.0).shrink()
-        .child(super::pull_requests::avatar(name))
-        .child(one_line(name).font(k.ty.ui).color(c.text_base).min_w(0.0).shrink());
+    let person = |name: &str| {
+        row()
+            .gap(theme::GUTTER)
+            .center_y()
+            .min_w(0.0)
+            .shrink()
+            .child(super::pull_requests::avatar(name))
+            .child(one_line(name).font(k.ty.ui).color(c.text_base).min_w(0.0).shrink())
+    };
     let quiet = |words: String| text(words).font(k.ty.ui).color(mc.text_dim);
-    let branch = |name: &str| text(name.to_owned()).font(k.ty.ui).color(c.text_base).truncate_middle().shrink().min_w(24.0);
-    let mut facts = col().key("pr-facts").role("group").label("Details").w_full()
-        .child(fact("Branch", row().key("pr-branches").gap(6.0).min_w(0.0).child(branch(&d.head)).child(quiet("into".into()).shrink_by(0.0)).child(branch(&d.base))));
+    let branch =
+        |name: &str| text(name.to_owned()).font(k.ty.ui).color(c.text_base).truncate_middle().shrink().min_w(24.0);
+    let mut facts = col().key("pr-facts").role("group").label("Details").w_full().child(fact(
+        "Branch",
+        row()
+            .key("pr-branches")
+            .gap(6.0)
+            .min_w(0.0)
+            .child(branch(&d.head))
+            .child(quiet("into".into()).shrink_by(0.0))
+            .child(branch(&d.base)),
+    ));
     // An author who looks after their own pull request is no news.
     let assigned = d.assignees.iter().any(|name| *name != d.author);
     if !d.reviewers.is_empty() {
@@ -470,16 +661,29 @@ fn people(d: &PrDetail, k: &Kit, mc: &MollyColors) -> El {
                     .role("img")
                     .label(streamer::plain(&format!("{}: {state}", r.name)))
                     .child(person(&r.name))
-                    .child(row().gap(6.0).center_y().shrink_by(0.0).child(icon(glyph, theme::ICON_ROW).color(ink)).child(quiet(state.into()))),
+                    .child(
+                        row()
+                            .gap(6.0)
+                            .center_y()
+                            .shrink_by(0.0)
+                            .child(icon(glyph, theme::ICON_ROW).color(ink))
+                            .child(quiet(state.into())),
+                    ),
             );
         }
         facts = facts.child(fact("Reviewers", who));
     }
     if assigned {
-        facts = facts.child(fact("Assignees", row().flex_wrap().gap(12.0).children(d.assignees.iter().map(|name| person(name)))));
+        facts = facts.child(fact(
+            "Assignees",
+            row().flex_wrap().gap(12.0).children(d.assignees.iter().map(|name| person(name))),
+        ));
     }
     if !d.labels.is_empty() {
-        facts = facts.child(fact("Labels", row().child(text(d.labels.join(", ")).font(k.ty.ui).color(c.text_base).wrap().min_w(0.0).shrink())));
+        facts = facts.child(fact(
+            "Labels",
+            row().child(text(d.labels.join(", ")).font(k.ty.ui).color(c.text_base).wrap().min_w(0.0).shrink()),
+        ));
     }
     if let Some(m) = &d.milestone {
         facts = facts.child(fact("Milestone", row().child(text(m.clone()).font(k.ty.ui).color(c.text_base))));
@@ -491,9 +695,24 @@ fn people(d: &PrDetail, k: &Kit, mc: &MollyColors) -> El {
 fn code_comments(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Option<El> {
     if d.threads.is_none() {
         let url = format!("{}/files", d.url);
-        return Some(row().key("pr-threads").w_full().gap(theme::GUTTER).center_y()
-            .child(text("GitHub didn’t return the comments on the code.").font(k.ty.ui).color(k.c.text_muted).wrap().grow(1.0).min_w(0.0))
-            .child(button("pr-threads-web".into(), "View on GitHub".into(), false, k, mc, move |s| s.open_link_later(url.clone()))));
+        return Some(
+            row()
+                .key("pr-threads")
+                .w_full()
+                .gap(theme::GUTTER)
+                .center_y()
+                .child(
+                    text("GitHub didn’t return the comments on the code.")
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted)
+                        .wrap()
+                        .grow(1.0)
+                        .min_w(0.0),
+                )
+                .child(button("pr-threads-web".into(), "View on GitHub".into(), false, k, mc, move |s| {
+                    s.open_link_later(url.clone())
+                })),
+        );
     }
     let open = d.open_threads().count();
     if open == 0 {
@@ -504,35 +723,68 @@ fn code_comments(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Option<E
     for (i, t) in d.open_threads().enumerate() {
         let name = t.path.rsplit_once('/').map_or(t.path.as_str(), |(_, name)| name);
         let name = t.line.map_or_else(|| name.to_owned(), |line| format!("{name}:{line}"));
-        let mut thread = col().key(format!("pr-thread-{i}")).w_full().gap(theme::GUTTER)
+        let mut thread = col()
+            .key(format!("pr-thread-{i}"))
+            .w_full()
+            .gap(theme::GUTTER)
             .child(file_line(i, d, t, &name, k, mc))
-            .children((!t.code.is_empty()).then(|| memo(format!("pr-thread-{i}-code"), (&t.path, &t.code, theme::stamp()), || {
-                col().w_full().py(4.0).radius(theme::RADIUS_ROW).fill(mc.code_well).clip_rounded(theme::RADIUS_ROW).child(code::changes(&t.path, &t.code, k, mc))
-            })));
+            .children((!t.code.is_empty()).then(|| {
+                memo(format!("pr-thread-{i}-code"), (&t.path, &t.code, theme::stamp()), || {
+                    col()
+                        .w_full()
+                        .py(4.0)
+                        .radius(theme::RADIUS_ROW)
+                        .fill(mc.code_well)
+                        .clip_rounded(theme::RADIUS_ROW)
+                        .child(code::changes(&t.path, &t.code, k, mc))
+                })
+            }));
         for (n, c) in t.comments.iter().enumerate() {
             thread = thread.child(said(c, format!("pr-thread/{i}/{n}"), now, k, mc));
         }
         list = list.child(thread);
     }
     let live = matches!(d.status, PrStatus::Open | PrStatus::Draft);
-    let answer = (live && PrFix::first(d) != Some(PrFix::Review) && s.chat_fixing(d).is_none()).then(|| fix_button("pr-answer", s, PrFix::Review, false, k, mc).self_start());
-    Some(col().key("pr-threads").role("group").label("Comments on the code").w_full().gap(16.0).child(list).children(answer))
+    let answer = (live && PrFix::first(d) != Some(PrFix::Review) && s.chat_fixing(d).is_none())
+        .then(|| fix_button("pr-answer", s, PrFix::Review, false, k, mc).self_start());
+    Some(
+        col()
+            .key("pr-threads")
+            .role("group")
+            .label("Comments on the code")
+            .w_full()
+            .gap(16.0)
+            .child(list)
+            .children(answer),
+    )
 }
 
 /// The file and line a comment is on. Pressing it shows the file's changes.
 fn file_line(i: usize, d: &PrDetail, t: &crate::pr_detail::PrThread, name: &str, k: &Kit, mc: &MollyColors) -> El {
-    let line = row().key(format!("pr-thread-{i}-file")).h(28.0).mx(-theme::GUTTER).px(theme::GUTTER).gap(theme::GUTTER).center_y().radius(theme::RADIUS_ROW)
+    let line = row()
+        .key(format!("pr-thread-{i}-file"))
+        .h(28.0)
+        .mx(-theme::GUTTER)
+        .px(theme::GUTTER)
+        .gap(theme::GUTTER)
+        .center_y()
+        .radius(theme::RADIUS_ROW)
         .help(streamer::plain(&t.place()))
         .child(text(name.to_owned()).font(k.ty.ui).color(k.c.text_muted).truncate_middle().shrink().min_w(24.0));
     if !d.files.iter().any(|f| f.path == t.path) {
         return line;
     }
     let path = t.path.clone();
-    line.role("button").label(streamer::plain(&format!("Show the changes to {}", t.path))).focusable(true)
-        .hover(mc.hover).press(mc.press)
+    line.role("button")
+        .label(streamer::plain(&format!("Show the changes to {}", t.path)))
+        .focusable(true)
+        .hover(mc.hover)
+        .press(mc.press)
         .on_press_tx(move |s: &mut Molly, tx| {
             let keyboard = tx.focus_visible();
-            if let Some(at) = s.show_pr_file(&path) { tx.focus_when_shown(format!("pr-file-{at}"), keyboard); }
+            if let Some(at) = s.show_pr_file(&path) {
+                tx.focus_when_shown(format!("pr-file-{at}"), keyboard);
+            }
         })
 }
 
@@ -556,24 +808,55 @@ fn said(e: &PrEvent, key: String, now: i64, k: &Kit, mc: &MollyColors) -> El {
 /// What was said, and the box to answer in. A review without words is on the card already.
 fn conversation(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> El {
     let now = now();
-    let list = d.events.iter().enumerate().filter(|(_, e)| !e.body.trim().is_empty()).map(|(i, e)| said(e, format!("pr-event-{i}"), now, k, mc));
+    let list = d
+        .events
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| !e.body.trim().is_empty())
+        .map(|(i, e)| said(e, format!("pr-event-{i}"), now, k, mc));
     let said = (list.clone().count() > 0).then(|| col().w_full().gap(16.0).children(list));
     // The box is further from the last comment than the comments are from each other.
-    col().key("pr-conversation").role("group").label("Conversation").w_full().gap(3.0 * theme::GUTTER).children(said).child(review_box(s, d, k, mc))
+    col()
+        .key("pr-conversation")
+        .role("group")
+        .label("Conversation")
+        .w_full()
+        .gap(3.0 * theme::GUTTER)
+        .children(said)
+        .child(review_box(s, d, k, mc))
 }
 
 /// What it changes: one line, which opens to the files, and past them to the commits.
 fn changes(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors, dark: bool) -> El {
     let at = &s.pr_detail;
     let n = d.changed_files.max(d.files.len() as u64) as usize;
-    let line = row().w_full().gap(6.0).center_y()
-        .child(opens("pr-files-open", format!("{} changed", plural(n, "file")), at.files, k, mc, |s| s.pr_detail.files = !s.pr_detail.files))
-        .child(row().key("pr-stats").role("img").gap(6.0).center_y().shrink_by(0.0).label(counts(d.additions, d.deletions))
-            .children(stats_label(d.additions as usize, d.deletions as usize, k, mc)));
-    let inside = at.files.then(|| col().w_full().gap(theme::GUTTER)
-        .child(files(s, d, k, mc, dark))
-        .child(opens("pr-commits-open", plural(d.commits.len(), "commit"), at.commits, k, mc, |s| s.pr_detail.commits = !s.pr_detail.commits))
-        .children(at.commits.then(|| commits(d, k, mc))));
+    let line = row()
+        .w_full()
+        .gap(6.0)
+        .center_y()
+        .child(opens("pr-files-open", format!("{} changed", plural(n, "file")), at.files, k, mc, |s| {
+            s.pr_detail.files = !s.pr_detail.files
+        }))
+        .child(
+            row()
+                .key("pr-stats")
+                .role("img")
+                .gap(6.0)
+                .center_y()
+                .shrink_by(0.0)
+                .label(counts(d.additions, d.deletions))
+                .children(stats_label(d.additions as usize, d.deletions as usize, k, mc)),
+        );
+    let inside = at.files.then(|| {
+        col()
+            .w_full()
+            .gap(theme::GUTTER)
+            .child(files(s, d, k, mc, dark))
+            .child(opens("pr-commits-open", plural(d.commits.len(), "commit"), at.commits, k, mc, |s| {
+                s.pr_detail.commits = !s.pr_detail.commits
+            }))
+            .children(at.commits.then(|| commits(d, k, mc)))
+    });
     col().key("pr-changes").w_full().gap(theme::GUTTER).child(line).children(inside)
 }
 
@@ -621,7 +904,11 @@ fn file_diff(i: usize, diff: &PrDiff, k: &Kit, mc: &MollyColors, dark: bool) -> 
             .radius(theme::RADIUS_ROW)
             .fill(mc.code_well)
             .clip_rounded(theme::RADIUS_ROW)
-            .child(if long { long_lines(diff, k, mc) } else { code::changes(&diff.lines.path, &diff.lines.patch, k, mc) })
+            .child(if long {
+                long_lines(diff, k, mc)
+            } else {
+                code::changes(&diff.lines.path, &diff.lines.patch, k, mc)
+            })
     })
 }
 
@@ -642,9 +929,17 @@ fn files(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors, dark: bool) -> El {
     }
     if !notes.is_empty() {
         let url = format!("{}/files", d.url);
-        list = list.child(row().key("pr-files-note").w_full().gap(theme::GUTTER).center_y()
-            .child(text(notes.join(" ")).font(k.ty.ui).color(c.text_muted).wrap().grow(1.0).min_w(0.0))
-            .child(button("pr-files-web".into(), "View on GitHub".into(), false, k, mc, move |s| s.open_link_later(url.clone()))));
+        list = list.child(
+            row()
+                .key("pr-files-note")
+                .w_full()
+                .gap(theme::GUTTER)
+                .center_y()
+                .child(text(notes.join(" ")).font(k.ty.ui).color(c.text_muted).wrap().grow(1.0).min_w(0.0))
+                .child(button("pr-files-web".into(), "View on GitHub".into(), false, k, mc, move |s| {
+                    s.open_link_later(url.clone())
+                })),
+        );
     }
     let diffs: HashMap<&str, &PrDiff> = d.diffs.iter().flatten().map(|diff| (diff.lines.path.as_str(), diff)).collect();
     for (i, f) in d.files.iter().enumerate() {
@@ -660,32 +955,46 @@ fn files(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors, dark: bool) -> El {
             Some(from) => format!("renamed from {from}"),
             None => f.change.clone(),
         };
-        let about = [f.path.as_str(), change.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ");
+        let about = [f.path.as_str(), change.as_str()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
         // Without any diff the note on top has said why, once.
         let (tag, why) = d.diffs.is_ok().then(|| no_lines(f, diff)).flatten().unwrap_or_default();
         let about = format!("{about}, {}", counts(f.additions, f.deletions));
         let about = if why.is_empty() { about } else { format!("{about}. {why}") };
-        let mut r = crate::tips::cut_and(row().key(format!("pr-file-{i}")), if dir.is_empty() { "name" } else { "folder" }, streamer::plain(&f.path), why)
-            .h(32.0)
-            .mx(-theme::GUTTER)
-            .px(theme::GUTTER)
-            .gap(8.0)
-            .center_y()
-            .radius(theme::RADIUS_ROW)
-            .child(
-                row()
-                    .size(12.0, 12.0)
-                    .center()
-                    .children(has_diff.then(|| crate::shell::disclosure(open, k, mc.text_dim))),
-            )
-            .child(text(name.to_owned()).key("name").font(k.ty.ui_medium).color(c.text_base).truncate_middle().shrink().min_w(24.0))
-            .child(text(dir.to_owned()).key("folder").font(k.ty.ui).color(mc.text_dim).truncate_head().grow(1.0).min_w(0.0))
-            .children((!change.is_empty() && change != "modified").then(|| {
-                let label = text(change.clone()).font(k.ty.text_xsmall).color(mc.text_dim);
-                if from.is_some() { label.truncate_middle().max_w(240.0).shrink().min_w(0.0) } else { label }
-            }))
-            .children((!tag.is_empty()).then(|| text(tag).font(k.ty.text_xsmall).color(mc.text_dim)))
-            .children(stats_label(f.additions as usize, f.deletions as usize, k, mc));
+        let mut r = crate::tips::cut_and(
+            row().key(format!("pr-file-{i}")),
+            if dir.is_empty() { "name" } else { "folder" },
+            streamer::plain(&f.path),
+            why,
+        )
+        .h(32.0)
+        .mx(-theme::GUTTER)
+        .px(theme::GUTTER)
+        .gap(8.0)
+        .center_y()
+        .radius(theme::RADIUS_ROW)
+        .child(
+            row().size(12.0, 12.0).center().children(has_diff.then(|| crate::shell::disclosure(open, k, mc.text_dim))),
+        )
+        .child(
+            text(name.to_owned())
+                .key("name")
+                .font(k.ty.ui_medium)
+                .color(c.text_base)
+                .truncate_middle()
+                .shrink()
+                .min_w(24.0),
+        )
+        .child(text(dir.to_owned()).key("folder").font(k.ty.ui).color(mc.text_dim).truncate_head().grow(1.0).min_w(0.0))
+        .children((!change.is_empty() && change != "modified").then(|| {
+            let label = text(change.clone()).font(k.ty.text_xsmall).color(mc.text_dim);
+            if from.is_some() { label.truncate_middle().max_w(240.0).shrink().min_w(0.0) } else { label }
+        }))
+        .children((!tag.is_empty()).then(|| text(tag).font(k.ty.text_xsmall).color(mc.text_dim)))
+        .children(stats_label(f.additions as usize, f.deletions as usize, k, mc));
         r = if has_diff {
             r.role("button")
                 .label(streamer::plain(&format!("{} {about}", if open { "Hide" } else { "Show" })))
@@ -713,9 +1022,13 @@ fn commits(d: &PrDetail, k: &Kit, mc: &MollyColors) -> El {
     let mut list = col().key("pr-commits").w_full().gap(1.0);
     if d.commits.is_empty() {
         let url = format!("{}/commits", d.url);
-        return list.gap(theme::GUTTER).items_center()
+        return list
+            .gap(theme::GUTTER)
+            .items_center()
             .child(text("GitHub returned no commits for this pull request.").font(k.ty.ui).color(c.text_muted).wrap())
-            .child(button("pr-commits-web".into(), "View on GitHub".into(), false, k, mc, move |s| s.open_link_later(url.clone())));
+            .child(button("pr-commits-web".into(), "View on GitHub".into(), false, k, mc, move |s| {
+                s.open_link_later(url.clone())
+            }));
     }
     for (i, cm) in d.commits.iter().enumerate() {
         let meta = match cm.when {
@@ -730,7 +1043,15 @@ fn commits(d: &PrDetail, k: &Kit, mc: &MollyColors) -> El {
                 .gap(12.0)
                 .center_y()
                 .radius(theme::RADIUS_ROW)
-                .child(row().h(22.0).px(6.0).center_y().radius(theme::RADIUS_MARK).fill(mc.code_chip).child(text(cm.oid.clone()).font(k.ty.mono).color(c.text_base)))
+                .child(
+                    row()
+                        .h(22.0)
+                        .px(6.0)
+                        .center_y()
+                        .radius(theme::RADIUS_MARK)
+                        .fill(mc.code_chip)
+                        .child(text(cm.oid.clone()).font(k.ty.mono).color(c.text_base)),
+                )
                 .child(
                     col()
                         .grow(1.0)
@@ -756,24 +1077,49 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
         page
     } else if let Some(why) = s.detail_key().and_then(|key| s.pr_detail.stale.get(&key)) {
         page.child(cached(format!("Showing the previous version. {why}"), k))
-    } else { page };
+    } else {
+        page
+    };
     let d = match s.pr_shown() {
         None => return page.child(loading_state("Reading pull request from GitHub", k)),
         Some(Err(PrError::GhMissing)) => {
-            let install = button("pr-install-gh".into(), "Install GitHub CLI".into(), true, k, &mc, |s: &mut Molly| s.open_pr_page(INSTALL_URL));
+            let install = button("pr-install-gh".into(), "Install GitHub CLI".into(), true, k, &mc, |s: &mut Molly| {
+                s.open_pr_page(INSTALL_URL)
+            });
             let install = then_check_again(install, k, &mc, |s| s.refresh_pr());
-            return page.child(empty("GitHub CLI isn't installed", Some("Molly reads pull requests with gh, GitHub's own CLI.".into()), Some(install), k));
+            return page.child(empty(
+                "GitHub CLI isn't installed",
+                Some("Molly reads pull requests with gh, GitHub's own CLI.".into()),
+                Some(install),
+                k,
+            ));
         }
         Some(Err(PrError::SignedOut)) => {
-            let sign_in = button("pr-sign-in".into(), "Sign in to GitHub".into(), true, k, &mc, |s: &mut Molly| s.sign_in_to_github());
-            return page.child(empty("Not signed in to GitHub", Some("It takes a minute in your browser.\nMolly never sees your password.".into()), Some(sign_in), k));
+            let sign_in = button("pr-sign-in".into(), "Sign in to GitHub".into(), true, k, &mc, |s: &mut Molly| {
+                s.sign_in_to_github()
+            });
+            return page.child(empty(
+                "Not signed in to GitHub",
+                Some("It takes a minute in your browser.\nMolly never sees your password.".into()),
+                Some(sign_in),
+                k,
+            ));
         }
         Some(Err(PrError::NotGitHub)) => return page.child(empty("Not a GitHub repository", None, Some(refresh()), k)),
-        Some(Err(PrError::Failed(why))) => return page.child(empty("Couldn't load this pull request", Some(why.clone()), Some(refresh()), k)),
+        Some(Err(PrError::Failed(why))) => {
+            return page.child(empty("Couldn't load this pull request", Some(why.clone()), Some(refresh()), k));
+        }
         Some(Ok(d)) => d,
     };
 
-    let description = (!d.body.trim().is_empty()).then(|| col().key("pr-description").role("group").label("Description").w_full().child(markdown(&d.body, "pr", false, k, &mc)));
+    let description = (!d.body.trim().is_empty()).then(|| {
+        col()
+            .key("pr-description")
+            .role("group")
+            .label("Description")
+            .w_full()
+            .child(markdown(&d.body, "pr", false, k, &mc))
+    });
     let column = col()
         .w_full()
         .max_w(theme::READING_W)
@@ -781,7 +1127,14 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
         .pt(12.0)
         .pb(40.0)
         .gap(PART_GAP)
-        .child(col().w_full().gap(3.0 * theme::GUTTER).child(hero(s, d, k, &mc)).children(s.pr_detail.details.then(|| people(d, k, &mc))).child(journey(s, d, k, &mc)))
+        .child(
+            col()
+                .w_full()
+                .gap(3.0 * theme::GUTTER)
+                .child(hero(s, d, k, &mc))
+                .children(s.pr_detail.details.then(|| people(d, k, &mc)))
+                .child(journey(s, d, k, &mc)),
+        )
         .child(col().w_full().gap(CARD_PAD).children(description).child(changes(s, d, k, &mc, dark)))
         .children(code_comments(s, d, k, &mc))
         .child(conversation(s, d, k, &mc));
@@ -800,13 +1153,24 @@ mod tests {
         let d = s.pr_detail.cache.values_mut().next().unwrap().as_mut().unwrap();
         d.files[1].change = "renamed".into();
         d.files[1].additions = 0;
-        d.diffs = Ok(crate::pr_detail::split_diff("diff --git a/src/net/fetch.rs b/src/net/fetch.rs\n--- a/src/net/fetch.rs\n+++ b/src/net/fetch.rs\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/old.rs b/src/net/tests.rs\nsimilarity index 100%\nrename from old.rs\nrename to src/net/tests.rs\n"));
+        d.diffs = Ok(crate::pr_detail::split_diff(
+            "diff --git a/src/net/fetch.rs b/src/net/fetch.rs\n--- a/src/net/fetch.rs\n+++ b/src/net/fetch.rs\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/old.rs b/src/net/tests.rs\nsimilarity index 100%\nrename from old.rs\nrename to src/net/tests.rs\n",
+        ));
         let mut rt = rune::Runtime::new(s, crate::shell::view, (1100.0, 760.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
-        let label = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.label.clone()).unwrap_or_default();
+        let label = |key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .and_then(|e| e.label.clone())
+                .unwrap_or_default()
+        };
         assert_eq!(label("pr-stats"), "48 lines added, 6 removed");
         assert_eq!(label("pr-file-0"), "Show src/net/fetch.rs, modified, 40 lines added, 6 removed");
-        assert_eq!(label("pr-file-1"), "src/net/tests.rs, renamed from old.rs, 0 lines added, 0 removed. Renamed without changes to its contents.");
+        assert_eq!(
+            label("pr-file-1"),
+            "src/net/tests.rs, renamed from old.rs, 0 lines added, 0 removed. Renamed without changes to its contents."
+        );
         crate::tests::snap_window(&mut rt, "pr-files-reasons");
     }
 
@@ -844,12 +1208,18 @@ mod tests {
 
     #[test]
     fn a_comment_leads_to_the_changes_it_is_about() {
-        let mut rt = shown((1100.0, 2000.0), PrFix::Review, |d| { d.files.pop(); });
+        let mut rt = shown((1100.0, 2000.0), PrFix::Review, |d| {
+            d.files.pop();
+        });
         crate::tests::snap_window(&mut rt, "pr-whole-page");
         let line = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("pr-thread-1-file")).unwrap();
         assert_ne!(line.role, "button", "a file no longer in it leads nowhere");
         press(&mut rt, "pr-thread-0-file");
-        assert!(rt.state.pr_detail.files && rt.state.pr_detail.expanded.contains("src/net/fetch.rs") && rt.find("pr-file-0").is_some());
+        assert!(
+            rt.state.pr_detail.files
+                && rt.state.pr_detail.expanded.contains("src/net/fetch.rs")
+                && rt.find("pr-file-0").is_some()
+        );
     }
 
     #[test]
@@ -883,9 +1253,18 @@ mod tests {
         assert_eq!(said(&|d| d.checks[0].state = Checks::Pending), "Checks running: 1 of 2 done");
         assert_eq!(said(&|d| d.auto_merge = true), "Checks running: 1 of 2 done, then GitHub merges it");
         assert_eq!(said(&|d| d.checks[0].state = Checks::Failing), "test (macos) failed: 1 of 2 passed");
-        assert_eq!(said(&|d| (d.review, d.checks[0].state) = (Some(Review::ChangesRequested), Checks::Passing)), "Changes requested: By a reviewer, checks passed");
-        assert_eq!(said(&|d| d.mergeable = Mergeable::Conflicts), "Conflicts with main: Both changed the same lines, checks passed");
-        assert_eq!(said(&|d| (d.status, d.ended, d.merged_by) = (PrStatus::Merged, Some(now()), Some("ana".into()))), "Merged into main: By ana just now");
+        assert_eq!(
+            said(&|d| (d.review, d.checks[0].state) = (Some(Review::ChangesRequested), Checks::Passing)),
+            "Changes requested: By a reviewer, checks passed"
+        );
+        assert_eq!(
+            said(&|d| d.mergeable = Mergeable::Conflicts),
+            "Conflicts with main: Both changed the same lines, checks passed"
+        );
+        assert_eq!(
+            said(&|d| (d.status, d.ended, d.merged_by) = (PrStatus::Merged, Some(now()), Some("ana".into()))),
+            "Merged into main: By ana just now"
+        );
         assert_eq!(named(&["a".into(), "b".into(), "c".into()]), "a and 2 more");
     }
 
@@ -894,7 +1273,11 @@ mod tests {
         let all = rt.elements();
         let of = |key: &str| all.iter().find(|e| e.key.as_deref() == Some(key));
         let button = ["pr-busy", "pr-fix-open", "pr-fix", "pr-merge"].into_iter().find_map(of);
-        (of("pr-journey").unwrap().rect[1], button.map_or(0.0, |b| b.rect[0] + b.rect[2]), button.and_then(|b| b.label.clone()).unwrap_or_default())
+        (
+            of("pr-journey").unwrap().rect[1],
+            button.map_or(0.0, |b| b.rect[0] + b.rect[2]),
+            button.and_then(|b| b.label.clone()).unwrap_or_default(),
+        )
     }
 
     #[test]
@@ -908,14 +1291,23 @@ mod tests {
             rt.frame(3.0);
             let (y, x, label) = card(rt);
             assert_eq!(label, says);
-            assert!((y - top).abs() < 0.6 && (x == 0.0 || (x - right).abs() < 0.6), "{says}: the card and its button stay put");
+            assert!(
+                (y - top).abs() < 0.6 && (x == 0.0 || (x - right).abs() < 0.6),
+                "{says}: the card and its button stay put"
+            );
         };
         rt.update(|s, _| crate::pr_detail::journey_scene(s, "fixing"));
         at(&mut rt, "Open chat");
         rt.update(|s, _| s.threads[0].status = ThreadStatus::Waiting);
         at(&mut rt, "Open chat");
-        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("An agent needs your answer")), "it stopped to ask");
-        rt.update(|s, _| { s.threads.clear(); crate::pr_detail::journey_scene(s, "running"); });
+        assert!(
+            rt.elements().iter().any(|e| e.text.as_deref() == Some("An agent needs your answer")),
+            "it stopped to ask"
+        );
+        rt.update(|s, _| {
+            s.threads.clear();
+            crate::pr_detail::journey_scene(s, "running");
+        });
         at(&mut rt, "Merge when ready");
         rt.update(|s, _| crate::pr_detail::scene(s));
         at(&mut rt, "Merge into main");
@@ -929,9 +1321,15 @@ mod tests {
         press(&mut rt, "pr-method-rebase");
         at(&mut rt, "Confirm merge");
         assert_eq!(rt.state.pr_detail.armed, Some(PrAction::Merge(crate::pr_detail::MergeMethod::Rebase)));
-        rt.update(|s, _| { s.pr_detail.armed = None; crate::pr_detail::journey_scene(s, "merging"); });
+        rt.update(|s, _| {
+            s.pr_detail.armed = None;
+            crate::pr_detail::journey_scene(s, "merging");
+        });
         at(&mut rt, "Merging");
-        rt.update(|s, _| { s.pr_detail.busy = None; crate::pr_detail::journey_scene(s, "merged"); });
+        rt.update(|s, _| {
+            s.pr_detail.busy = None;
+            crate::pr_detail::journey_scene(s, "merged");
+        });
         at(&mut rt, "");
         assert!(rt.find("pr-buttons").is_none(), "nothing left to do");
     }
@@ -939,13 +1337,17 @@ mod tests {
     #[test]
     fn a_review_offers_what_it_can_send() {
         let mut rt = shown((1100.0, 2000.0), PrFix::Review, |_| {});
-        let shows = |rt: &rune::Runtime<Molly>| ["pr-comment", "pr-request-changes", "pr-approve"].map(|key| rt.find(key).is_some());
+        let shows = |rt: &rune::Runtime<Molly>| {
+            ["pr-comment", "pr-request-changes", "pr-approve"].map(|key| rt.find(key).is_some())
+        };
         assert_eq!(shows(&rt), [false; 3], "nothing to send yet");
         press(&mut rt, "pr-actions");
         assert!(rt.find("pr-menu-approve").is_some());
         rt.update(|s, _| s.overlay = None);
         let key = rt.state.detail_key().unwrap();
-        rt.update(|s, _| { s.pr_detail.replies.insert(key.clone(), rune::TextEdit::new("Please rename it")); });
+        rt.update(|s, _| {
+            s.pr_detail.replies.insert(key.clone(), rune::TextEdit::new("Please rename it"));
+        });
         rt.frame(2.0);
         assert_eq!(shows(&rt), [true, true, true]);
         rt.update(|s, _| s.pr_detail.cache.get_mut(&key).unwrap().as_mut().unwrap().mine = Some(true));
@@ -962,7 +1364,9 @@ mod tests {
         });
         assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Waiting for your review")));
         crate::tests::snap_window(&mut rt, "pr-yours");
-        rt.update(|s, _| s.pr_detail.cache.values_mut().next().unwrap().as_mut().unwrap().review = Some(Review::Required));
+        rt.update(|s, _| {
+            s.pr_detail.cache.values_mut().next().unwrap().as_mut().unwrap().review = Some(Review::Required)
+        });
         rt.frame(2.0);
         assert!(rt.find("pr-approve").is_some() && rt.find("pr-merge").is_none());
         rt.update(|s, _| s.pr_detail.cache.values_mut().next().unwrap().as_mut().unwrap().mine = Some(true));

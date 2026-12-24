@@ -27,9 +27,13 @@ impl PageId {
     }
 
     /// Whether it can name a file here.
-    pub fn is_sound(&self) -> bool { self.0.len() == 32 && self.0.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) }
+    pub fn is_sound(&self) -> bool {
+        self.0.len() == 32 && self.0.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    }
 
-    pub fn as_str(&self) -> &str { &self.0 }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 pub(crate) struct Store {
@@ -41,23 +45,35 @@ pub(crate) struct Store {
 }
 
 /// A size the way a picture's name says it.
-fn whole(size: [f32; 2]) -> [u32; 2] { size.map(|v| v.round() as u32) }
+fn whole(size: [f32; 2]) -> [u32; 2] {
+    size.map(|v| v.round() as u32)
+}
 
 impl Default for Store {
-    fn default() -> Self { Store { dir: dir(), read: RefCell::default(), pictures: RefCell::default() } }
+    fn default() -> Self {
+        Store { dir: dir(), read: RefCell::default(), pictures: RefCell::default() }
+    }
 }
 
 impl Store {
     /// The designs in another Molly's folder.
-    pub fn at(dir: PathBuf) -> Store { Store { dir: Some(dir), ..Store::default() } }
+    pub fn at(dir: PathBuf) -> Store {
+        Store { dir: Some(dir), ..Store::default() }
+    }
 
-    pub fn dir(&self) -> Option<&Path> { self.dir.as_deref() }
+    pub fn dir(&self) -> Option<&Path> {
+        self.dir.as_deref()
+    }
 }
 
 /// Scenes and tests have a place of their own.
 fn dir() -> Option<PathBuf> {
     if cfg!(test) || rune::is_headless() {
-        return Some(std::env::temp_dir().join(format!("molly-designs-{}-{:?}", std::process::id(), std::thread::current().id())));
+        return Some(std::env::temp_dir().join(format!(
+            "molly-designs-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        )));
     }
     rune::dirs::AppDirs::new(crate::store::APP_ID).map(|d| d.data().join("designs"))
 }
@@ -71,7 +87,9 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// A page, on the disk itself before it takes its name: nothing else has a copy.
 fn write_page(path: &Path, html: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let part = path.with_extension("part");
     let mut file = std::fs::File::create(&part)?;
     std::io::Write::write_all(&mut file, html.as_bytes())?;
@@ -82,8 +100,12 @@ fn write_page(path: &Path, html: &str) -> std::io::Result<()> {
 impl Store {
     /// Keeps `html` and says which page it is.
     pub fn keep(&self, html: &str) -> Result<PageId, String> {
-        if html.trim().is_empty() { return Err("there's nothing in it.".into()); }
-        if html.len() > MAX_PAGE { return Err(format!("that's {} KB; a design holds {} KB.", html.len() / 1000, MAX_PAGE / 1000)); }
+        if html.trim().is_empty() {
+            return Err("there's nothing in it.".into());
+        }
+        if html.len() > MAX_PAGE {
+            return Err(format!("that's {} KB; a design holds {} KB.", html.len() / 1000, MAX_PAGE / 1000));
+        }
         let id = PageId::of(html);
         let path = self.file(&id).ok_or("Molly has nowhere to keep it.")?;
         // One a full disk or a power cut left damaged is written again.
@@ -96,7 +118,9 @@ impl Store {
 
     /// The page's HTML; `None` when its file is gone.
     pub fn html(&self, id: &PageId) -> Option<Arc<str>> {
-        if let Some(kept) = self.read.borrow().get(id) { return kept.clone(); }
+        if let Some(kept) = self.read.borrow().get(id) {
+            return kept.clone();
+        }
         let html: Option<Arc<str>> = self.file(id).and_then(|path| std::fs::read_to_string(path).ok()).map(Into::into);
         self.read.borrow_mut().insert(id.clone(), html.clone());
         html
@@ -146,7 +170,12 @@ impl Store {
         with(pictures.get_or_insert_with(|| {
             let mut all: HashMap<PageId, Vec<[u32; 2]>> = HashMap::new();
             let files = self.dir.as_ref().and_then(|dir| std::fs::read_dir(dir).ok());
-            for (id, size) in files.into_iter().flatten().flatten().filter_map(|file| pictured_in(&file.file_name().to_string_lossy())) {
+            for (id, size) in files
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|file| pictured_in(&file.file_name().to_string_lossy()))
+            {
                 all.entry(id).or_default().push(size);
             }
             all
@@ -160,7 +189,9 @@ impl Store {
     }
 
     /// Looks for pictures anew the next time one is wanted.
-    pub fn forget_pictures(&self) { self.pictures.take(); }
+    pub fn forget_pictures(&self) {
+        self.pictures.take();
+    }
 }
 
 /// Removes pictures older than `KEPT`: one still wanted is taken again. Pages stay, however old:
@@ -169,8 +200,15 @@ pub(crate) fn sweep() {
     let Some(files) = dir().and_then(|dir| std::fs::read_dir(dir).ok()) else { return };
     let now = SystemTime::now();
     for file in files.flatten() {
-        let old = file.metadata().and_then(|m| m.modified()).ok().and_then(|at| now.duration_since(at).ok()).is_some_and(|age| age > KEPT);
-        if old && pictured_in(&file.file_name().to_string_lossy()).is_some() { let _ = std::fs::remove_file(file.path()); }
+        let old = file
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| now.duration_since(at).ok())
+            .is_some_and(|age| age > KEPT);
+        if old && pictured_in(&file.file_name().to_string_lossy()).is_some() {
+            let _ = std::fs::remove_file(file.path());
+        }
     }
 }
 

@@ -10,26 +10,27 @@ use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use rune::{El, col, icon, row};
 use crate::streamer::{self, one_line, text};
+use rune::{El, col, icon, row};
 use rune_kit::Kit;
 use serde::{Deserialize, Serialize};
 
 use crate::git_process::{self, Cancel};
 use crate::jobs::Apply;
 use crate::overlays::dialogs;
+use crate::overlays::dialogs::action_btn as button;
 use crate::pages::empty::empty;
 use crate::pages::settings::{just_done, list_row, row_action, setting_group};
-use crate::overlays::dialogs::action_btn as button;
 use crate::state::{EnvMode, JustNow, Molly, Overlay, Route, SettingsSection, Toast};
-use crate::thread::{Item, NoticeAction};
 use crate::theme;
+use crate::thread::{Item, NoticeAction};
 
 mod underway;
 use underway::Underway;
 
 /// Ignored folders that a build or install makes again, so losing them loses nothing.
-const REGENERABLE: [&str; 8] = ["node_modules", "target", "dist", "build", ".next", ".turbo", "__pycache__", ".DS_Store"];
+const REGENERABLE: [&str; 8] =
+    ["node_modules", "target", "dist", "build", ".next", ".turbo", "__pycache__", ".DS_Store"];
 
 /// What a worktree's folder holds, read on a job.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,11 +63,17 @@ impl Contents {
             (self.changed.len(), "changed file"),
             (self.commits.len(), "loose commit"),
             (self.ignored.len(), if folder { "ignored item" } else { "ignored file" }),
-        ].into_iter().filter(|(n, _)| *n > 0).map(|(n, what)| counted(n, what)).collect()
+        ]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, what)| counted(n, what))
+        .collect()
     }
 
     /// Whether an agent's or your own work is in it, and not only files that Git ignores.
-    fn has_work(&self) -> bool { !self.changed.is_empty() || !self.commits.is_empty() }
+    fn has_work(&self) -> bool {
+        !self.changed.is_empty() || !self.commits.is_empty()
+    }
 
     /// What the remove dialog lists, a line for each kind.
     fn losses(&self) -> Vec<String> {
@@ -75,7 +82,11 @@ impl Contents {
             lines.push(format!("{}: {}", counted(self.changed.len(), "changed file"), some_of(&self.changed)));
         }
         if !self.commits.is_empty() {
-            lines.push(format!("{} that {} on a branch", counted(self.commits.len(), "commit"), if self.commits.len() == 1 { "isn’t" } else { "aren’t" }));
+            lines.push(format!(
+                "{} that {} on a branch",
+                counted(self.commits.len(), "commit"),
+                if self.commits.len() == 1 { "isn’t" } else { "aren’t" }
+            ));
         }
         if !self.ignored.is_empty() {
             lines.push(format!("Files that Git ignores: {}", some_of(&self.ignored)));
@@ -166,7 +177,8 @@ pub struct Worktrees {
 
 fn git(dir: &str, args: &[&str]) -> Result<String, String> {
     // Status reads never take the user's index lock.
-    let out = git_process::run(crate::agent::git_command().arg("-C").arg(dir).args(args).env("GIT_OPTIONAL_LOCKS", "0"))?;
+    let out =
+        git_process::run(crate::agent::git_command().arg("-C").arg(dir).args(args).env("GIT_OPTIONAL_LOCKS", "0"))?;
     git_result(out)
 }
 
@@ -184,7 +196,13 @@ pub fn read_status(path: &str) -> Status {
         Ok(m) if m.is_dir() => {}
         _ => return Status::Unreadable,
     }
-    let contents = || Ok::<_, String>(Contents { changed: changed_files(path)?, commits: loose_commits(path)?, ignored: ignored_files(path)? });
+    let contents = || {
+        Ok::<_, String>(Contents {
+            changed: changed_files(path)?,
+            commits: loose_commits(path)?,
+            ignored: ignored_files(path)?,
+        })
+    };
     match contents() {
         Ok(contents) if contents == Contents::default() => Status::Clean,
         Ok(contents) => Status::Holds(contents),
@@ -194,7 +212,9 @@ pub fn read_status(path: &str) -> Status {
 
 /// Changed and untracked files, whatever the user's settings hide from `git status`.
 fn changed_files(path: &str) -> Result<Vec<String>, String> {
-    let read = |untracked| git(path, &["-c", "core.quotePath=false", "status", "--porcelain", "--ignore-submodules=none", untracked]);
+    let read = |untracked| {
+        git(path, &["-c", "core.quotePath=false", "status", "--porcelain", "--ignore-submodules=none", untracked])
+    };
     // Too many new files to list one by one: their folders will do.
     let out = read("--untracked-files=all").or_else(|_| read("--untracked-files=normal"))?;
     Ok(out.lines().filter_map(|l| l.get(3..)).map(str::to_owned).collect())
@@ -240,11 +260,15 @@ pub fn remove(path: &str, force: bool) -> Result<(), String> {
     // Build output alone can take minutes to delete.
     let deadline = Instant::now() + git_process::COPY_LIMIT;
     // Only one with nothing to lose is noted: that one can be made whole again.
-    if force { return remove_until(path, true, None, deadline).map_err(|(e, _)| e); }
+    if force {
+        return remove_until(path, true, None, deadline).map_err(|(e, _)| e);
+    }
     let mut underway = Underway::begin(Path::new(path), None, deadline)?;
     underway.removing().map_err(|e| e.to_string())?;
     let removed = remove_until(path, false, Some(&underway), deadline);
-    if let Err((_, true)) = removed { put_back(path, path); }
+    if let Err((_, true)) = removed {
+        put_back(path, path);
+    }
     underway.done();
     removed.map_err(|(e, _)| e)
 }
@@ -259,7 +283,10 @@ fn remove_until(path: &str, force: bool, underway: Option<&Underway>, deadline: 
             Some(held) => git_process::run_holding(&mut git, held, None, deadline),
             None => git_process::run_until(&mut git, None, None, deadline),
         };
-        git_result(out.map_err(|e| (e, true))?).map(|_| ()).map_err(|e| { let part = e.contains("failed to delete"); (e, part) })
+        git_result(out.map_err(|e| (e, true))?).map(|_| ()).map_err(|e| {
+            let part = e.contains("failed to delete");
+            (e, part)
+        })
     };
     // Git makes its own check for changes, which must see new files too.
     let mut args = vec!["-c", "status.showUntrackedFiles=normal", "worktree", "remove"];
@@ -305,17 +332,25 @@ fn put_back(repo: &str, path: &str) {
     // The link to the repository can be among them.
     if !Path::new(path).join(".git").exists() {
         let _ = git(repo, &["worktree", "repair", path]);
-        if !Path::new(path).join(".git").exists() { return; }
+        if !Path::new(path).join(".git").exists() {
+            return;
+        }
     }
     let _ = git_process::run_until(
-        crate::agent::git_command().arg("-C").arg(path).args(["checkout-index", "--all", "--quiet"]), None, None, Instant::now() + git_process::COPY_LIMIT);
+        crate::agent::git_command().arg("-C").arg(path).args(["checkout-index", "--all", "--quiet"]),
+        None,
+        None,
+        Instant::now() + git_process::COPY_LIMIT,
+    );
 }
 
 /// Whether Git was cut off while it filled this folder: it writes the index last, and only then
 /// unlocks it. Anything else there is someone's.
 fn half_made(path: &str) -> bool {
     let link = Path::new(path).join(".git");
-    if !link.exists() { return std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none()); }
+    if !link.exists() {
+        return std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none());
+    }
     git(path, &["rev-parse", "--absolute-git-dir"]).is_ok_and(|dir| {
         let record = Path::new(crate::agent::git_path_line(&dir));
         record.join("locked").exists() && !record.join("index").exists()
@@ -330,7 +365,9 @@ fn finish_cut_off(repos: &[String], path: &str) {
     if underway.half_removed && Path::new(path).is_dir() {
         for repo in repos {
             put_back(repo, path);
-            if Path::new(path).join(".git").exists() { break; }
+            if Path::new(path).join(".git").exists() {
+                break;
+            }
         }
     }
     underway.done();
@@ -340,12 +377,17 @@ fn finish_cut_off(repos: &[String], path: &str) {
 /// (on a drive that isn't mounted, say). A record that alone names some commits stays. Returns
 /// the branch the folder was on, which its agent may have switched.
 fn forget(repo: &str, path: &str) -> Option<String> {
-    if !matches!(Path::new(path).try_exists(), Ok(false)) { return None; }
+    if !matches!(Path::new(path).try_exists(), Ok(false)) {
+        return None;
+    }
     let on = recorded(repo, path);
     if !matches!(&on, Some(Head::Commit(c)) if !unreferenced(repo, c).is_ok_and(|c| c.is_empty())) {
         let _ = git(repo, &["worktree", "remove", "--force", path]);
     }
-    match on { Some(Head::Branch(branch)) => Some(branch), _ => None }
+    match on {
+        Some(Head::Branch(branch)) => Some(branch),
+        _ => None,
+    }
 }
 
 enum Head {
@@ -371,7 +413,14 @@ fn recorded(repo: &str, path: &str) -> Option<Head> {
 }
 
 /// Returns whether this checkout reused an existing branch instead of creating one.
-pub(crate) fn checkout(repo: &str, path: &Path, branch: &str, create_branch: bool, cancel: Option<&Cancel>, deadline: Instant) -> Result<bool, String> {
+pub(crate) fn checkout(
+    repo: &str,
+    path: &Path,
+    branch: &str,
+    create_branch: bool,
+    cancel: Option<&Cancel>,
+    deadline: Instant,
+) -> Result<bool, String> {
     let parent = path.parent().ok_or("There’s no folder to put it in.")?;
     std::fs::create_dir_all(parent).map_err(|e| format!("Molly can’t make a folder for it. {e}"))?;
     let underway = Underway::begin(path, cancel, deadline)?;
@@ -380,11 +429,27 @@ pub(crate) fn checkout(repo: &str, path: &Path, branch: &str, create_branch: boo
     made
 }
 
-fn checkout_underway(repo: &str, path: &Path, branch: &str, create_branch: bool, underway: &Underway, cancel: Option<&Cancel>, deadline: Instant) -> Result<bool, String> {
-    let run = |args: &[&str], dir: &str| git_process::run_holding(
-        crate::agent::git_command().arg("-C").arg(dir).args(args), underway.held().map_err(|e| e.to_string())?, cancel, deadline);
+fn checkout_underway(
+    repo: &str,
+    path: &Path,
+    branch: &str,
+    create_branch: bool,
+    underway: &Underway,
+    cancel: Option<&Cancel>,
+    deadline: Instant,
+) -> Result<bool, String> {
+    let run = |args: &[&str], dir: &str| {
+        git_process::run_holding(
+            crate::agent::git_command().arg("-C").arg(dir).args(args),
+            underway.held().map_err(|e| e.to_string())?,
+            cancel,
+            deadline,
+        )
+    };
     let parent = path.parent().ok_or("There’s no folder to put it in.")?;
-    let expected = parent.canonicalize().map_err(|e| format!("Molly can’t open the folder it goes in. {e}"))?
+    let expected = parent
+        .canonicalize()
+        .map_err(|e| format!("Molly can’t open the folder it goes in. {e}"))?
         .join(path.file_name().ok_or("There’s no folder to put it in.")?);
     let target = path.to_str().ok_or("Its folder’s name has characters Molly can’t use.")?;
     let reference = format!("refs/heads/{branch}");
@@ -404,24 +469,36 @@ fn checkout_underway(repo: &str, path: &Path, branch: &str, create_branch: bool,
     let mut occupied = there()?;
     if let Some((_, head, found_branch)) = records.find(|(listed, ..)| {
         let listed = Path::new(listed);
-        listed == path || listed.parent().and_then(|parent| parent.canonicalize().ok())
-            .zip(listed.file_name()).is_some_and(|(parent, name)| parent.join(name) == expected)
+        listed == path
+            || listed
+                .parent()
+                .and_then(|parent| parent.canonicalize().ok())
+                .zip(listed.file_name())
+                .is_some_and(|(parent, name)| parent.join(name) == expected)
     }) {
         // Nobody has worked in half a folder, and an agent would take the rest for deleted.
         // Twice, since Git leaves one it was cut off in locked.
         let forget = || run(&["worktree", "remove", "--force", "--force", target], repo).and_then(git_result);
         let mut forgotten = false;
-        if occupied.as_ref().is_some_and(|m| m.is_dir()) && found_branch == Some(reference.as_str()) && half_made(target) {
+        if occupied.as_ref().is_some_and(|m| m.is_dir())
+            && found_branch == Some(reference.as_str())
+            && half_made(target)
+        {
             forgotten = forget().is_ok();
             if there()?.is_some() {
-                std::fs::remove_dir_all(path).map_err(|e| format!("Molly couldn’t clear the unfinished copy: {target}. {e}"))?;
+                std::fs::remove_dir_all(path)
+                    .map_err(|e| format!("Molly couldn’t clear the unfinished copy: {target}. {e}"))?;
             }
             occupied = None;
         }
         if found_branch.is_none() && occupied.is_none() {
-            let loose = git_result(run(&["rev-list", "--count", head, "--not", "--branches", "--tags", "--remotes"], repo)?)?;
+            let loose =
+                git_result(run(&["rev-list", "--count", head, "--not", "--branches", "--tags", "--remotes"], repo)?)?;
             if loose.trim() != "0" {
-                return Err(format!("Its last commits aren’t on a branch. To keep them, make a branch at {}, then try again.", head.get(..10).unwrap_or(head)));
+                return Err(format!(
+                    "Its last commits aren’t on a branch. To keep them, make a branch at {}, then try again.",
+                    head.get(..10).unwrap_or(head)
+                ));
             }
         } else if found_branch != Some(reference.as_str()) {
             return Err(format!("Its folder is on another branch now: {target}"));
@@ -429,9 +506,13 @@ fn checkout_underway(repo: &str, path: &Path, branch: &str, create_branch: bool,
         if let Some(metadata) = &occupied {
             let root = git_result(run(&["rev-parse", "--show-toplevel"], target)?)?;
             let root = Path::new(crate::agent::git_path_line(&root));
-            let common = |dir| git_result(run(&["rev-parse", "--path-format=absolute", "--git-common-dir"], dir)?)
-                .and_then(|out| Path::new(crate::agent::git_path_line(&out)).canonicalize().map_err(|e| e.to_string()));
-            if metadata.is_dir() && root.canonicalize().is_ok_and(|root| root == expected)
+            let common = |dir| {
+                git_result(run(&["rev-parse", "--path-format=absolute", "--git-common-dir"], dir)?).and_then(|out| {
+                    Path::new(crate::agent::git_path_line(&out)).canonicalize().map_err(|e| e.to_string())
+                })
+            };
+            if metadata.is_dir()
+                && root.canonicalize().is_ok_and(|root| root == expected)
                 && common(repo)? == common(target)?
                 && git_result(run(&["symbolic-ref", "HEAD"], target)?)?.trim_end() == reference
             {
@@ -439,15 +520,24 @@ fn checkout_underway(repo: &str, path: &Path, branch: &str, create_branch: bool,
             }
             return Err(format!("Something else is in its folder. Move that away, then try again: {target}"));
         }
-        if !forgotten { forget()?; }
+        if !forgotten {
+            forget()?;
+        }
     }
     let branch_status = run(&["show-ref", "--verify", "--quiet", &reference], repo)?;
     let exists = match branch_status.status.code() {
         Some(0) => true,
         Some(1) => false,
-        _ => return Err(git_result(branch_status).err().filter(|e| !e.is_empty()).unwrap_or_else(|| "Git couldn’t check its branch.".into())),
+        _ => {
+            return Err(git_result(branch_status)
+                .err()
+                .filter(|e| !e.is_empty())
+                .unwrap_or_else(|| "Git couldn’t check its branch.".into()));
+        }
     };
-    if occupied.is_some_and(|m| exists || !m.is_dir() || !std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())) {
+    if occupied.is_some_and(|m| {
+        exists || !m.is_dir() || !std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
+    }) {
         return Err(format!("Something else is in its folder. Move that away, then try again: {target}"));
     }
     if exists {
@@ -506,7 +596,11 @@ fn in_use(path: &str, folders: &[String]) -> bool {
 
 /// What stayed of a deleted chat. `title` is quoted already.
 fn kept_message(title: &str, status: &Status) -> String {
-    let what = if matches!(status, Status::Holds(contents) if !contents.has_work()) { "files that Git ignores" } else { "work" };
+    let what = if matches!(status, Status::Holds(contents) if !contents.has_work()) {
+        "files that Git ignores"
+    } else {
+        "work"
+    };
     format!("Kept the {what} of {title}.")
 }
 
@@ -532,20 +626,28 @@ fn quoted(title: &str) -> String {
 /// Whether the branch has work that neither the project's main branch nor its folder has.
 fn not_in_project(path: &str, branch: &str) -> bool {
     let revision = format!("refs/heads/{branch}");
-    let base = git(path, &["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]).ok()
+    let base = git(path, &["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])
+        .ok()
         .map(|r| r.trim().to_owned())
-        .or_else(|| ["refs/heads/main", "refs/heads/master"].into_iter()
-            .find(|r| git(path, &["show-ref", "--verify", "--quiet", r]).is_ok())
-            .map(str::to_owned));
+        .or_else(|| {
+            ["refs/heads/main", "refs/heads/master"]
+                .into_iter()
+                .find(|r| git(path, &["show-ref", "--verify", "--quiet", r]).is_ok())
+                .map(str::to_owned)
+        });
     // What the project's own folder is on, which may be ahead of what was pushed.
     let folder = "main-worktree/HEAD".to_owned();
     let has = |place: &String| {
-        if git(path, &["merge-base", "--is-ancestor", &revision, place]).is_ok() { return true; }
+        if git(path, &["merge-base", "--is-ancestor", &revision, place]).is_ok() {
+            return true;
+        }
         // Squashed into it: merging would change nothing. Git before 2.38 can't say.
         let tree = git(path, &["rev-parse", &format!("{place}^{{tree}}")]);
-        git(path, &["merge-tree", "--write-tree", place, &revision]).is_ok_and(|merged| tree.is_ok_and(|tree| merged == tree))
+        git(path, &["merge-tree", "--write-tree", place, &revision])
+            .is_ok_and(|merged| tree.is_ok_and(|tree| merged == tree))
     };
-    let there: Vec<String> = base.into_iter().chain([folder]).filter(|r| git(path, &["rev-parse", "-q", "--verify", r]).is_ok()).collect();
+    let there: Vec<String> =
+        base.into_iter().chain([folder]).filter(|r| git(path, &["rev-parse", "-q", "--verify", r]).is_ok()).collect();
     !there.is_empty() && !there.iter().any(has)
 }
 
@@ -583,7 +685,10 @@ impl Molly {
 
     /// Where the chats and projects still here work on this machine.
     fn folders_in_use(&self) -> Vec<String> {
-        self.threads.iter().filter(|t| t.host.is_none() && !t.worktree_parked).filter_map(|t| t.cwd.clone())
+        self.threads
+            .iter()
+            .filter(|t| t.host.is_none() && !t.worktree_parked)
+            .filter_map(|t| t.cwd.clone())
             .chain(self.projects.iter().map(|p| p.path.clone()))
             .collect()
     }
@@ -592,7 +697,10 @@ impl Molly {
     /// archiving would and nothing else works there. The rest stay listed in Settings.
     pub(crate) fn park_leftovers(&mut self, ids: &[usize]) {
         // Git may still be archiving or removing one: that job comes back here.
-        let waiting: Vec<(usize, String)> = self.worktrees.leftovers.iter()
+        let waiting: Vec<(usize, String)> = self
+            .worktrees
+            .leftovers
+            .iter()
             .filter(|w| ids.contains(&w.id) && !self.worktrees.removing.contains(&w.id))
             .map(|w| (w.id, w.path.clone()))
             .collect();
@@ -603,11 +711,14 @@ impl Molly {
         self.worktrees.removing.extend(started.iter().copied());
         let used = self.folders_in_use();
         if !self.try_spawn_job(move || {
-            let parked: Vec<(usize, Option<String>, Option<Parked>, bool)> = waiting.into_iter().map(|(id, path)| {
-                let branch = current_branch(&path);
-                let missing = branch.as_deref().is_some_and(|branch| not_in_project(&path, branch));
-                (id, branch, (!in_use(&path, &used)).then(|| park(&path)), missing)
-            }).collect();
+            let parked: Vec<(usize, Option<String>, Option<Parked>, bool)> = waiting
+                .into_iter()
+                .map(|(id, path)| {
+                    let branch = current_branch(&path);
+                    let missing = branch.as_deref().is_some_and(|branch| not_in_project(&path, branch));
+                    (id, branch, (!in_use(&path, &used)).then(|| park(&path)), missing)
+                })
+                .collect();
             Box::new(move |s: &mut Molly| s.leftovers_parked(parked))
         }) {
             for id in &started {
@@ -632,7 +743,9 @@ impl Molly {
                     let gone = self.worktrees.leftovers.remove(at);
                     self.worktrees.status.remove(&id);
                     // Its commits are safe there, but nothing in Molly leads to them any more.
-                    if missing { kept.push(format!("Kept the work of {title} on its branch, {}.", gone.branch)); }
+                    if missing {
+                        kept.push(format!("Kept the work of {title} on its branch, {}.", gone.branch));
+                    }
                 }
                 Some(Parked::Kept(status)) => {
                     listed = true;
@@ -687,7 +800,9 @@ impl Molly {
         if !self.threads.iter().any(|t| t.id == id && t.worktree_pending && t.preparing.is_none()) {
             return;
         }
-        if let Some(away) = self.chat_away(Some(id)) { return self.notify(away.ask()); }
+        if let Some(away) = self.chat_away(Some(id)) {
+            return self.notify(away.ask());
+        }
         self.start_worktree_job(id, self.worktree_repo(id));
     }
 
@@ -707,8 +822,9 @@ impl Molly {
                 .and_then(|()| repo.ok_or_else(|| "This project is no longer open.".to_owned()))
                 .and_then(|root| crate::agent::create_worktree(&root, id, &title, cancel));
             Box::new(move |s: &mut Molly| {
-                let retry = s.threads.iter().any(|t| t.id == id && t.prep_gen != generation
-                    && t.worktree_pending && !t.archived && !t.held.is_empty());
+                let retry = s.threads.iter().any(|t| {
+                    t.id == id && t.prep_gen != generation && t.worktree_pending && !t.archived && !t.held.is_empty()
+                });
                 if retry {
                     if let Some(t) = s.threads.iter_mut().find(|t| t.id == id) {
                         t.preparing = None;
@@ -717,8 +833,11 @@ impl Molly {
                 } else {
                     let stale = !s.threads.iter().any(|t| t.id == id && t.prep_gen == generation);
                     let made = made.and_then(|(path, branch, reused)| {
-                        if stale && reused { Err("The copy that was already there was left as it is.".into()) }
-                        else { Ok((path, branch)) }
+                        if stale && reused {
+                            Err("The copy that was already there was left as it is.".into())
+                        } else {
+                            Ok((path, branch))
+                        }
                     });
                     s.worktree_ready(id, generation, made);
                 }
@@ -740,7 +859,9 @@ impl Molly {
         let Some(path) = t.cwd.clone() else {
             return;
         };
-        if !self.worktrees.removing.insert(id) { return; }
+        if !self.worktrees.removing.insert(id) {
+            return;
+        }
         self.spawn_job(move || {
             let branch = current_branch(&path).unwrap_or(branch);
             let missing = not_in_project(&path, &branch);
@@ -776,13 +897,18 @@ impl Molly {
             }
             Parked::Failed => {
                 let title = quoted(&t.title);
-                return self.worktree_toast(format!("Git couldn’t remove the copy for {title}. Check its status in Settings."), Some(ToastAction::OpenWorktrees));
+                return self.worktree_toast(
+                    format!("Git couldn’t remove the copy for {title}. Check its status in Settings."),
+                    Some(ToastAction::OpenWorktrees),
+                );
             }
         };
         let Some(t) = self.threads.iter().find(|t| t.id == id) else { return };
         if !t.archived {
             // Undo landed while git was busy: put it back.
-            if t.worktree_parked { self.restore_worktree(id); }
+            if t.worktree_parked {
+                self.restore_worktree(id);
+            }
         } else if missing {
             self.say_work_is_missing(id);
         }
@@ -792,14 +918,21 @@ impl Molly {
     /// stays beside it.
     fn say_work_is_missing(&mut self, id: usize) {
         let Some(t) = self.threads.iter().find(|t| t.id == id) else { return };
-        let project = t.project.and_then(|p| self.projects.iter().find(|q| q.id == p)).map_or("the project", |p| p.name.as_str());
+        let project =
+            t.project.and_then(|p| self.projects.iter().find(|q| q.id == p)).map_or("the project", |p| p.name.as_str());
         let title = crate::overlays::toast::short_title(&t.title);
         let together = match self.undo_stack.last() {
             Some(crate::chat_org::Undo::Archive(chats)) if chats.iter().any(|&(chat, _)| chat == id) => chats.len(),
             _ => 0,
         };
-        let says = if together > 1 { format!(" Some of their work isn’t in {project} yet.") } else { format!(" Its work isn’t in {project} yet.") };
-        if together > 0 && let Some(toast) = self.toast.as_mut().filter(|t| t.undo && t.message.starts_with("Archived ")) {
+        let says = if together > 1 {
+            format!(" Some of their work isn’t in {project} yet.")
+        } else {
+            format!(" Its work isn’t in {project} yet.")
+        };
+        if together > 0
+            && let Some(toast) = self.toast.as_mut().filter(|t| t.undo && t.message.starts_with("Archived "))
+        {
             // Once, however many of them have some. One you just archived needs no name.
             if together == 1 {
                 toast.message = format!("Archived.{says}");
@@ -809,7 +942,11 @@ impl Molly {
             }
         } else if self.toast.is_none() {
             let message = format!("Archived “{title}”.{says}");
-            if together > 0 { self.notify_undo(message); } else { self.notify(message); }
+            if together > 0 {
+                self.notify_undo(message);
+            } else {
+                self.notify(message);
+            }
         }
     }
 
@@ -826,10 +963,15 @@ impl Molly {
     /// Re-creates the chat's worktree from its branch on a job. Messages sent meanwhile wait
     /// (`preparing`) and go out once it's back.
     pub fn restore_worktree(&mut self, id: usize) {
-        if self.worktrees.removing.contains(&id) || self.worktrees.preparing.contains_key(&id) || !self.worktree_needs_restore(id) {
+        if self.worktrees.removing.contains(&id)
+            || self.worktrees.preparing.contains_key(&id)
+            || !self.worktree_needs_restore(id)
+        {
             return;
         }
-        if let Some(away) = self.chat_away(Some(id)) { return self.notify(away.ask()); }
+        if let Some(away) = self.chat_away(Some(id)) {
+            return self.notify(away.ask());
+        }
         let repo = self.worktree_repo(id);
         let Some(t) = self.threads.iter_mut().find(|t| t.id == id) else {
             return;
@@ -849,7 +991,10 @@ impl Molly {
                 Some(repo) => wait_for_checkout_intent(saved, cancel).and_then(|()| {
                     // The agent may have switched it, and the folder can go without Molly's doing.
                     let on = if Path::new(&job_path).exists() { None } else { recorded(&repo, &job_path) };
-                    let branch = match on { Some(Head::Branch(on)) => on, _ => branch };
+                    let branch = match on {
+                        Some(Head::Branch(on)) => on,
+                        _ => branch,
+                    };
                     recreate_until(&repo, &job_path, &branch, Some(cancel)).map(|()| branch)
                 }),
                 None => Err("Its project isn't open in Molly.".to_owned()),
@@ -908,7 +1053,8 @@ impl Molly {
             }
             Err(e) => {
                 let branch = t.worktree_branch.clone().unwrap_or_default();
-                let text = format!("Couldn't restore its own copy on {branch}. {}", crate::git_actions::first_error(&e));
+                let text =
+                    format!("Couldn't restore its own copy on {branch}. {}", crate::git_actions::first_error(&e));
                 t.push(Item::Notice { text, error: true, action: Some(NoticeAction::WorktreeFailed) });
             }
         }
@@ -918,7 +1064,8 @@ impl Molly {
     /// Clears the notice's buttons once one is used.
     pub(crate) fn settle_worktree_notice(&mut self, id: usize, notice: usize) -> bool {
         let Some(t) = self.threads.iter_mut().find(|t| t.id == id) else { return false };
-        let Some(Item::Notice { action: action @ Some(NoticeAction::WorktreeFailed), .. }) = t.items.get_mut(notice) else {
+        let Some(Item::Notice { action: action @ Some(NoticeAction::WorktreeFailed), .. }) = t.items.get_mut(notice)
+        else {
             return false;
         };
         *action = None;
@@ -928,8 +1075,12 @@ impl Molly {
 
     /// The failure notice's Try again.
     pub fn retry_worktree(&mut self, id: usize, notice: usize) {
-        if let Some(ask) = self.waits_for_drive(Some(id)) { return self.notify(ask); }
-        if !self.settle_worktree_notice(id, notice) { return; }
+        if let Some(ask) = self.waits_for_drive(Some(id)) {
+            return self.notify(ask);
+        }
+        if !self.settle_worktree_notice(id, notice) {
+            return;
+        }
         if self.threads.iter().any(|t| t.id == id && t.worktree_pending) {
             self.begin_worktree(id);
         } else if self.worktree_needs_restore(id) {
@@ -944,13 +1095,19 @@ impl Molly {
     /// The failure notice's Work in the project folder: the chat leaves its branch for the
     /// project folder (never anywhere else), and what waited goes there.
     pub fn work_in_project(&mut self, id: usize, notice: usize) {
-        if self.worktrees.removing.contains(&id) { return; }
-        if let Some(ask) = self.waits_for_drive(Some(id)) { return self.notify(ask); }
+        if self.worktrees.removing.contains(&id) {
+            return;
+        }
+        if let Some(ask) = self.waits_for_drive(Some(id)) {
+            return self.notify(ask);
+        }
         let Some(repo) = self.worktree_repo(id).filter(|p| Path::new(p).is_dir()) else {
             self.notify("Open the chat's project in Molly first.");
             return;
         };
-        if !self.settle_worktree_notice(id, notice) { return; }
+        if !self.settle_worktree_notice(id, notice) {
+            return;
+        }
         let Some(key) = self.threads.iter().find(|t| t.id == id).map(|t| self.thread_key(t)) else { return };
         let Some(t) = self.threads.iter_mut().find(|t| t.id == id) else {
             return;
@@ -996,11 +1153,20 @@ impl Molly {
             return;
         }
         let chat = self.threads.iter().any(|t| t.id == id);
-        let Some(path) = self.threads.iter().find(|t| t.id == id && t.worktree_branch.is_some()).and_then(|t| t.cwd.clone())
-            .or_else(|| self.worktrees.leftovers.iter().find(|w| w.id == id).map(|w| w.path.clone())) else { return };
+        let Some(path) = self
+            .threads
+            .iter()
+            .find(|t| t.id == id && t.worktree_branch.is_some())
+            .and_then(|t| t.cwd.clone())
+            .or_else(|| self.worktrees.leftovers.iter().find(|w| w.id == id).map(|w| w.path.clone()))
+        else {
+            return;
+        };
         // A deleted chat's folder may be there because another chat works in it.
         let used = if chat { Vec::new() } else { self.folders_in_use() };
-        if !self.worktrees.removing.insert(id) { return; }
+        if !self.worktrees.removing.insert(id) {
+            return;
+        }
         // The chat's agent works in that folder: it ends first (it starts again when needed),
         // since Windows won't delete a folder a process is using.
         self.agents.close(id);
@@ -1009,7 +1175,9 @@ impl Molly {
             let branch = current_branch(&path);
             let removed: Option<Result<(), String>> = match confirmed {
                 _ if in_use(&path, &used) => Some(Err("Another chat or project uses this folder.".into())),
-                Some(previous) if previous != status => Some(Err("The copy changed. Review its status and try again.".into())),
+                Some(previous) if previous != status => {
+                    Some(Err("The copy changed. Review its status and try again.".into()))
+                }
                 Some(_) => Some(remove(&path, true)),
                 None => match status {
                     Status::Clean => Some(remove(&path, false)),
@@ -1100,7 +1268,8 @@ impl Molly {
         self.worktrees.read_generation += 1;
         let generation = self.worktrees.read_generation;
         self.worktrees.status.clear();
-        let paths: Vec<(usize, String)> = listed(self).filter_map(|t| Some((t.id, t.cwd.clone()?)))
+        let paths: Vec<(usize, String)> = listed(self)
+            .filter_map(|t| Some((t.id, t.cwd.clone()?)))
             .chain(self.worktrees.leftovers.iter().map(|w| (w.id, w.path.clone())))
             .collect();
         if paths.is_empty() {
@@ -1129,7 +1298,11 @@ impl Molly {
             .collect();
         // Any project may be the one: Git leaves the others alone.
         let repos: Vec<String> = self.projects.iter().map(|p| p.path.clone()).collect();
-        let folders: Vec<String> = made.iter().map(|(_, path)| path.clone()).chain(self.worktrees.leftovers.iter().map(|w| w.path.clone())).collect();
+        let folders: Vec<String> = made
+            .iter()
+            .map(|(_, path)| path.clone())
+            .chain(self.worktrees.leftovers.iter().map(|w| w.path.clone()))
+            .collect();
         if folders.is_empty() {
             return;
         }
@@ -1138,12 +1311,17 @@ impl Molly {
                 finish_cut_off(&repos, path);
             }
             // Asked here: a repository's drive may take long to answer.
-            let on: Vec<(String, String)> = made.into_iter().filter(|(repo, _)| Path::new(repo).is_dir())
-                .filter_map(|(repo, path)| Some((forget(&repo, &path)?, path))).collect();
+            let on: Vec<(String, String)> = made
+                .into_iter()
+                .filter(|(repo, _)| Path::new(repo).is_dir())
+                .filter_map(|(repo, path)| Some((forget(&repo, &path)?, path)))
+                .collect();
             // It comes back on the branch the work is on.
             Box::new(move |s: &mut Molly| {
                 for (branch, path) in on {
-                    for t in s.threads.iter_mut().filter(|t| t.cwd.as_deref() == Some(&path) && t.worktree_branch.as_ref().is_some_and(|b| *b != branch)) {
+                    for t in s.threads.iter_mut().filter(|t| {
+                        t.cwd.as_deref() == Some(&path) && t.worktree_branch.as_ref().is_some_and(|b| *b != branch)
+                    }) {
                         t.worktree_branch = Some(branch.clone());
                         t.touch();
                     }
@@ -1160,11 +1338,15 @@ fn lost_its_repo_to(copy: &Path, repo: &Path) -> bool {
     let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let link = copy.join(".git");
     let Some(text) = read(&link) else { return false };
-    let Some(record) = text.strip_prefix("gitdir: ").map(|line| Path::new(crate::agent::git_path_line(line))) else { return false };
+    let Some(record) = text.strip_prefix("gitdir: ").map(|line| Path::new(crate::agent::git_path_line(line))) else {
+        return false;
+    };
     let Some(name) = record.file_name() else { return false };
     let missing = |path: &Path| matches!(copy.join(path).try_exists(), Ok(false));
     let known = repo.join(".git/worktrees").join(name);
-    missing(record) && read(&known.join("gitdir")).is_some_and(|at| real(&known.join(crate::agent::git_path_line(&at))) == real(&link))
+    missing(record)
+        && read(&known.join("gitdir"))
+            .is_some_and(|at| real(&known.join(crate::agent::git_path_line(&at))) == real(&link))
 }
 
 impl Molly {
@@ -1172,9 +1354,14 @@ impl Molly {
     /// Only a chat's own copy can tell, by its record in the repository there.
     pub(crate) fn project_moved_to(&mut self, path: &str) -> Option<(usize, String)> {
         let repo = Path::new(path);
-        let gone = |id| self.removed_projects.iter().position(|p| Some(p.id) == id && matches!(Path::new(&p.path).try_exists(), Ok(false)));
-        let at = self.threads.iter().filter(|t| t.worktree_branch.is_some() && t.host.is_none())
-            .find_map(|t| gone(t.project).filter(|_| t.cwd.as_ref().is_some_and(|copy| lost_its_repo_to(Path::new(copy), repo))))?;
+        let gone = |id| {
+            self.removed_projects
+                .iter()
+                .position(|p| Some(p.id) == id && matches!(Path::new(&p.path).try_exists(), Ok(false)))
+        };
+        let at = self.threads.iter().filter(|t| t.worktree_branch.is_some() && t.host.is_none()).find_map(|t| {
+            gone(t.project).filter(|_| t.cwd.as_ref().is_some_and(|copy| lost_its_repo_to(Path::new(copy), repo)))
+        })?;
         let mut project = self.removed_projects.remove(at);
         let folder = |path: &str| Path::new(path).file_name().and_then(|name| name.to_str()).map(str::to_owned);
         if folder(&project.path).as_ref() == Some(&project.name) {
@@ -1208,7 +1395,9 @@ fn listed(s: &Molly) -> impl Iterator<Item = &crate::thread::Thread> {
 
 /// Opens the chat a copy belongs to, back from the archive if it's there.
 pub fn open_chat_of(s: &mut Molly, id: usize) {
-    if s.threads.iter().any(|t| t.id == id && t.archived) { s.restore_thread(id); }
+    if s.threads.iter().any(|t| t.id == id && t.archived) {
+        s.restore_thread(id);
+    }
     s.leave_settings();
     s.open_chat(id);
 }
@@ -1221,7 +1410,9 @@ pub fn folder_of(s: &Molly, id: usize) -> Option<String> {
 
 /// Nothing is using copy `id`, and its state is known.
 pub fn may_remove(s: &Molly, id: usize) -> bool {
-    folder_of(s, id).is_some() && !s.turn_running(id) && !s.worktrees.removing.contains(&id)
+    folder_of(s, id).is_some()
+        && !s.turn_running(id)
+        && !s.worktrees.removing.contains(&id)
         && s.worktrees.status.get(&id) != Some(&Status::Unreadable)
 }
 
@@ -1230,22 +1421,35 @@ pub fn section(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
     let mc = theme::colors(dark);
     // One just removed keeps its place, to say so and to take it back from.
     let removed = |id: usize| s.just_now.contains(&JustNow::CopyRemoved(id));
-    let chats: Vec<_> = s.threads.iter()
-        .filter(|t| t.worktree_branch.is_some() && (!t.worktree_parked || t.preparing.is_some() || removed(t.id))).collect();
+    let chats: Vec<_> = s
+        .threads
+        .iter()
+        .filter(|t| t.worktree_branch.is_some() && (!t.worktree_parked || t.preparing.is_some() || removed(t.id)))
+        .collect();
     let leftovers = &s.worktrees.leftovers;
     if chats.is_empty() && leftovers.is_empty() {
-        let start = button("worktree-start-chat".into(), "Start a chat in its own copy".into(), true, k, &mc, |s: &mut Molly| {
-            s.leave_settings();
-            s.start_new_chat();
-            s.env_mode = EnvMode::Worktree;
-        });
+        let start = button(
+            "worktree-start-chat".into(),
+            "Start a chat in its own copy".into(),
+            true,
+            k,
+            &mc,
+            |s: &mut Molly| {
+                s.leave_settings();
+                s.start_new_chat();
+                s.env_mode = EnvMode::Worktree;
+            },
+        );
         return vec![empty("In its own copy, a chat changes nothing in your project’s folder", None, Some(start), k)];
     }
     // A deleted chat's row opens its folder, since there's no chat to open.
     let entry = |id: usize, title: &str, branch: String, folder: Option<String>, chat: bool| -> El {
         let back = s.threads.iter().any(|t| t.id == id && t.worktree_parked && t.preparing.is_some());
         if back || removed(id) {
-            let undo = (!back).then(|| row_action(format!("worktree-undo-{id}"), "Undo", k, &mc, move |s| s.undo_remove_worktree(id)).label("Undo removing the copy"));
+            let undo = (!back).then(|| {
+                row_action(format!("worktree-undo-{id}"), "Undo", k, &mc, move |s| s.undo_remove_worktree(id))
+                    .label("Undo removing the copy")
+            });
             return just_done(title, if back { "Restoring" } else { "Removed" }, undo, k, &mc);
         }
         let gone = folder.is_none();
@@ -1256,23 +1460,47 @@ pub fn section(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         };
         let what = if chat { "Open chat" } else { crate::desktop::REVEAL };
         // What removing it would lose, then its branch.
-        let holds = [status.clone(), branch.clone()].into_iter().filter(|said| !said.is_empty()).collect::<Vec<_>>().join(" · ");
-        let open = crate::tips::when_cut(row().key(format!("worktree-open-{id}")), "words/title", streamer::plain(title)).role("button")
-            .label(streamer::plain(&format!("{what}: {title}, {branch}, {status}")))
-            .focusable(true).grow(1.0).min_w(0.0).center_y().gap(theme::GUTTER)
-            // The fill reaches past the words, which stay on the page's line.
-            .px(theme::GUTTER).ml(-theme::GUTTER).py(4.0).my(-4.0).radius(theme::RADIUS_ROW).hover(mc.hover).press(mc.press)
-            .on_press(move |s: &mut Molly| {
-                if !chat {
-                    if let Some(folder) = &folder { s.reveal_in_finder(folder); }
-                    return;
-                }
-                open_chat_of(s, id);
-            })
-            .child(col().key("words").grow(1.0).min_w(0.0).gap(theme::ITEM_GAP)
-                .child(one_line(title.to_owned()).key("title").font(k.ty.ui).color(mc.text).min_w(0.0))
-                .child(one_line(holds).font(k.ty.small).color(mc.text_muted).min_w(0.0)))
-            .child(icon(&crate::icons::CHEVRON_RIGHT, 12.0).color(mc.text_muted));
+        let holds = [status.clone(), branch.clone()]
+            .into_iter()
+            .filter(|said| !said.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let open =
+            crate::tips::when_cut(row().key(format!("worktree-open-{id}")), "words/title", streamer::plain(title))
+                .role("button")
+                .label(streamer::plain(&format!("{what}: {title}, {branch}, {status}")))
+                .focusable(true)
+                .grow(1.0)
+                .min_w(0.0)
+                .center_y()
+                .gap(theme::GUTTER)
+                // The fill reaches past the words, which stay on the page's line.
+                .px(theme::GUTTER)
+                .ml(-theme::GUTTER)
+                .py(4.0)
+                .my(-4.0)
+                .radius(theme::RADIUS_ROW)
+                .hover(mc.hover)
+                .press(mc.press)
+                .on_press(move |s: &mut Molly| {
+                    if !chat {
+                        if let Some(folder) = &folder {
+                            s.reveal_in_finder(folder);
+                        }
+                        return;
+                    }
+                    open_chat_of(s, id);
+                })
+                .child(
+                    col()
+                        .key("words")
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(theme::ITEM_GAP)
+                        .child(one_line(title.to_owned()).key("title").font(k.ty.ui).color(mc.text).min_w(0.0))
+                        .child(one_line(holds).font(k.ty.small).color(mc.text_muted).min_w(0.0)),
+                )
+                .child(icon(&crate::icons::CHEVRON_RIGHT, 12.0).color(mc.text_muted));
         let key = format!("worktree-remove-{id}");
         let remove = if gone {
             text("Open to restore").font(k.ty.small).color(mc.text_muted)
@@ -1281,18 +1509,23 @@ pub fn section(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         } else if s.worktrees.status.get(&id) == Some(&Status::Unreadable) {
             button(key, "Check again".into(), false, k, &mc, Molly::read_worktree_statuses)
         } else if s.worktrees.removing.contains(&id) {
-            crate::git_actions::steady_button(key, "Removing".into(), "Removing", "Remove copy", k, &mc).busy(true).aria_disabled(true)
+            crate::git_actions::steady_button(key, "Removing".into(), "Removing", "Remove copy", k, &mc)
+                .busy(true)
+                .aria_disabled(true)
         } else {
             // In sight on every row: it's what this page is for, and the list is short.
             row_action(key, "Remove", k, &mc, move |s| s.remove_worktree(id))
-                .label(streamer::plain(&format!("Remove the copy for {title}"))).help("Remove the copy and keep its branch")
+                .label(streamer::plain(&format!("Remove the copy for {title}")))
+                .help("Remove the copy and keep its branch")
         };
-        list_row().min_h(theme::SETTINGS_ROW).gap(theme::GUTTER).child(open).child(remove)
-            .on_secondary_press(move |s: &mut Molly, p, _| s.open_row_menu(crate::row_actions::RowTarget::Copy(id), p.x, p.y))
+        list_row().min_h(theme::SETTINGS_ROW).gap(theme::GUTTER).child(open).child(remove).on_secondary_press(
+            move |s: &mut Molly, p, _| s.open_row_menu(crate::row_actions::RowTarget::Copy(id), p.x, p.y),
+        )
     };
     let mut groups = Vec::new();
     if !chats.is_empty() {
-        let rows = chats.iter()
+        let rows = chats
+            .iter()
             .map(|t| entry(t.id, &t.title, t.worktree_branch.clone().unwrap_or_default(), t.cwd.clone(), true))
             .collect();
         // One list is what the page says it is; two need telling apart.
@@ -1300,9 +1533,8 @@ pub fn section(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         groups.push(setting_group(title, rows, k));
     }
     if !leftovers.is_empty() {
-        let rows = leftovers.iter()
-            .map(|w| entry(w.id, &w.title, w.branch.clone(), Some(w.path.clone()), false))
-            .collect();
+        let rows =
+            leftovers.iter().map(|w| entry(w.id, &w.title, w.branch.clone(), Some(w.path.clone()), false)).collect();
         groups.push(setting_group("From deleted chats", rows, k));
     }
     groups
@@ -1312,7 +1544,8 @@ pub fn section(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
 pub fn confirm_remove(s: &Molly, id: usize, k: &Kit, dark: bool) -> El {
     let mc = theme::colors(dark);
     let t = s.threads.iter().find(|t| t.id == id);
-    let title = t.map(|t| t.title.as_str())
+    let title = t
+        .map(|t| t.title.as_str())
         .or_else(|| s.worktrees.leftovers.iter().find(|w| w.id == id).map(|w| w.title.as_str()))
         .map_or_else(|| "this chat".to_owned(), quoted);
     let lost = match s.worktrees.status.get(&id) {
@@ -1353,10 +1586,15 @@ pub fn scene(s: &mut Molly, light: bool) {
     s.projects.push(crate::state::Project { id: 900, name: "molly".into(), path: format!("{home}/code/molly") });
     for (id, title, leaf, status) in [
         (1, "Fix the login redirect", "fix-the-login-redirect-1", Status::Clean),
-        (2, "Tidy the settings page", "tidy-the-settings-page-2", Status::Holds(Contents {
-            changed: ["src/settings.rs", "src/theme.rs", "notes.md"].map(str::to_owned).to_vec(),
-            ..Contents::default()
-        })),
+        (
+            2,
+            "Tidy the settings page",
+            "tidy-the-settings-page-2",
+            Status::Holds(Contents {
+                changed: ["src/settings.rs", "src/theme.rs", "notes.md"].map(str::to_owned).to_vec(),
+                ..Contents::default()
+            }),
+        ),
         (3, "Speed up the test suite", "speed-up-the-test-suite-3", Status::Clean),
     ] {
         let mut t = crate::thread::Thread::new(id, title.into(), Some(900));
@@ -1556,7 +1794,9 @@ mod tests {
             underway.removing().unwrap();
             drop(underway);
             std::fs::remove_file(wt.join("a.txt")).unwrap();
-            if !link { std::fs::remove_file(wt.join(".git")).unwrap(); }
+            if !link {
+                std::fs::remove_file(wt.join(".git")).unwrap();
+            }
             rt.state.prune_worktrees();
             assert_eq!((wt.join("a.txt").exists(), read_status(wt.to_str().unwrap())), (true, Status::Clean));
             assert_eq!(std::fs::read_dir(wt.parent().unwrap()).unwrap().count(), 2, "nothing is left beside it");
@@ -1852,7 +2092,10 @@ mod tests {
         let mut rt = runtime(&repo, &wt, false);
         rt.state.delete_thread(7);
         assert!(!wt.exists() && branch_exists(&repo));
-        assert_eq!(rt.state.toast.as_ref().unwrap().message, "Kept the work of “Fix the login redirect” on its branch, molly/wt.");
+        assert_eq!(
+            rt.state.toast.as_ref().unwrap().message,
+            "Kept the work of “Fix the login redirect” on its branch, molly/wt."
+        );
         assert_eq!(rt.state.worktree_toast_action(), None, "Settings doesn't list it");
     }
 
@@ -1936,25 +2179,37 @@ mod tests {
         let t = rt.state.threads.iter().find(|t| t.id == 7).unwrap();
         assert_eq!(t.held.len(), 1, "the message waits");
         assert_eq!((t.worktree_branch.as_deref(), t.cwd.as_deref()), (Some("molly/wt"), wt.to_str()));
-        let notice = t.items.iter().rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::WorktreeFailed), .. })).expect("a notice says so");
+        let notice = t
+            .items
+            .iter()
+            .rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::WorktreeFailed), .. }))
+            .expect("a notice says so");
         assert!(t.preparing.is_none());
 
         // Try again fails the same way and still sends nothing.
         click(&mut rt, &format!("notice-worktree-retry-{notice}"));
         let t = rt.state.threads.iter().find(|t| t.id == 7).unwrap();
         assert_eq!(t.held.len(), 1);
-        let notice = t.items.iter().rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::WorktreeFailed), .. })).unwrap();
+        let notice = t
+            .items
+            .iter()
+            .rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::WorktreeFailed), .. }))
+            .unwrap();
 
         // Work in the project folder: the chat moves there and the message goes.
         // The other choices are under the line's arrow.
-        let line = rt.state.threads.iter().find(|t| t.id == 7).unwrap().items.iter().position(crate::trouble::is).unwrap();
+        let line =
+            rt.state.threads.iter().find(|t| t.id == 7).unwrap().items.iter().position(crate::trouble::is).unwrap();
         click(&mut rt, &format!("run-{line}"));
         rt.settle_all();
         click(&mut rt, &format!("notice-worktree-project-{notice}"));
         let t = rt.state.threads.iter().find(|t| t.id == 7).unwrap();
         assert!(t.held.is_empty());
         assert_eq!((t.worktree_branch.as_deref(), t.cwd.as_deref()), (None, repo.to_str()));
-        assert!(t.items.iter().all(|i| !matches!(i, Item::Notice { action: Some(NoticeAction::WorktreeFailed), .. })), "the buttons go once used");
+        assert!(
+            t.items.iter().all(|i| !matches!(i, Item::Notice { action: Some(NoticeAction::WorktreeFailed), .. })),
+            "the buttons go once used"
+        );
     }
 
     #[test]
@@ -1994,7 +2249,10 @@ mod tests {
         assert!(wt.is_dir());
         let t = rt.state.threads.iter().find(|t| t.id == 7).unwrap();
         assert!(t.held.is_empty() && t.preparing.is_none() && !t.worktree_parked, "the message went");
-        assert!(t.items.iter().all(|i| !matches!(i, Item::Notice { action: Some(NoticeAction::WorktreeFailed), .. })), "no failure shown");
+        assert!(
+            t.items.iter().all(|i| !matches!(i, Item::Notice { action: Some(NoticeAction::WorktreeFailed), .. })),
+            "no failure shown"
+        );
     }
 
     /// The dialog names everything that goes, not only the first kind it finds.
@@ -2107,7 +2365,8 @@ mod tests {
         std::fs::create_dir(&moved).unwrap();
         // A copy of the project is another project, for as long as the first is there.
         let twin = repo.with_file_name("twin");
-        let copied = std::process::Command::new("cp").arg("-r").args([&repo, &twin]).status().is_ok_and(|s| s.success());
+        let copied =
+            std::process::Command::new("cp").arg("-r").args([&repo, &twin]).status().is_ok_and(|s| s.success());
         assert!(copied || cfg!(windows));
         if copied {
             rt.state.open_project_folder(&twin);
@@ -2137,7 +2396,9 @@ mod tests {
         for relaunched in [false, true] {
             let mut rt = runtime(&repo, &wt, false);
             std::fs::remove_dir_all(&wt).unwrap();
-            if relaunched { rt.state.prune_worktrees(); }
+            if relaunched {
+                rt.state.prune_worktrees();
+            }
             rt.state.restore_worktree(7);
             assert!(wt.join("work.txt").exists(), "{:?}", rt.state.threads[0].items);
             assert_eq!(rt.state.threads[0].worktree_branch.as_deref(), Some("feature/two"));
@@ -2202,13 +2463,19 @@ mod tests {
                 let mut rt = runtime(&repo, &wt, false);
                 let s = &mut rt.state;
                 s.defer_jobs();
-                if archive { s.archive_chats(&[7]); } else { s.remove_worktree(7); }
+                if archive {
+                    s.archive_chats(&[7]);
+                } else {
+                    s.remove_worktree(7);
+                }
                 s.open_chat(7);
                 s.composer.text = "check the branch".into();
                 s.send_composer();
                 assert_eq!(s.threads[0].held.len(), 1);
                 assert!(!s.agents.is_running(7));
-                if cancel { s.stop_turn(7); }
+                if cancel {
+                    s.stop_turn(7);
+                }
                 s.finish_jobs();
                 let t = &s.threads[0];
                 assert!(t.held.is_empty() && t.preparing.is_none());

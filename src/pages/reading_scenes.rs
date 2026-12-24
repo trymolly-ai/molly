@@ -66,13 +66,29 @@ fn says(text: &str) -> Item {
 }
 
 fn call(id: String, name: &str, summary: &str, state: ToolState) -> Item {
-    Item::Tool { id, name: name.into(), summary: summary.into(), state, output: String::new(), diffs: Vec::new(), steps: Vec::new() }
+    Item::Tool {
+        id,
+        name: name.into(),
+        summary: summary.into(),
+        state,
+        output: String::new(),
+        diffs: Vec::new(),
+        steps: Vec::new(),
+    }
 }
 
 fn edit(id: String, path: &str) -> Item {
     Item::Tool {
-        id, name: "Edit".into(), summary: path.into(), state: ToolState::Done, output: String::new(),
-        diffs: vec![FileDiff { path: path.into(), patch: " impl Cache {\n-    lock: RwLock<Map>,\n+    shards: [RwLock<Map>; SHARDS],\n+    seed: u64,\n }".into() }],
+        id,
+        name: "Edit".into(),
+        summary: path.into(),
+        state: ToolState::Done,
+        output: String::new(),
+        diffs: vec![FileDiff {
+            path: path.into(),
+            patch: " impl Cache {\n-    lock: RwLock<Map>,\n+    shards: [RwLock<Map>; SHARDS],\n+    seed: u64,\n }"
+                .into(),
+        }],
         steps: Vec::new(),
     }
 }
@@ -81,7 +97,9 @@ fn open(s: &mut Molly, title: &str, items: Vec<Item>) {
     let mut t = Thread::new(1, title.into(), None);
     t.provider = "claude".into();
     t.cwd = Some("/Projects/cache".into());
-    for item in items { t.push(item); }
+    for item in items {
+        t.push(item);
+    }
     s.next_thread_id = 2;
     s.active_thread = Some(1);
     s.threads.push(t);
@@ -89,28 +107,67 @@ fn open(s: &mut Molly, title: &str, items: Vec<Item>) {
 
 /// One long answer: headings, both kinds of list, a table, code, a quote and a rule.
 pub(crate) fn answer(s: &mut Molly) {
-    open(s, "Why the second load is slow", vec![user("Why is the second load slower than the first? Compare the ways to fix it."), says(ANSWER)]);
+    open(
+        s,
+        "Why the second load is slow",
+        vec![user("Why is the second load slower than the first? Compare the ways to fix it."), says(ANSWER)],
+    );
 }
 
 /// A table with more columns than fit, and one whose words are long.
 pub(crate) fn wide_tables(s: &mut Molly) {
-    open(s, "Compare the plans", vec![user("Compare the plans"), says("| Plan | Price | Seats | Storage | Support | Backups | Region | Uptime |\n| :-- | --: | --: | --: | :-- | :-- | :-- | --: |\n| Starter | $9 | 3 | 20 GB | Email | Weekly | Europe | 99.5% |\n| Team | $29 | 10 | 200 GB | Email and chat | Daily | Europe or US | 99.9% |\n| Business | $99 | Unlimited | 2 TB | A named person | Every hour | Anywhere | 99.99% |\n\nAnd what each file does:\n\n| File | What it does |\n| :-- | :-- |\n| `src/billing/subscriptions/renewal_reminders.rs` | Sends a reminder a week before a plan renews, and another the day before if the card on file has run out. |\n| `src/plans.rs` | Holds the prices. |")]);
+    open(
+        s,
+        "Compare the plans",
+        vec![
+            user("Compare the plans"),
+            says(
+                "| Plan | Price | Seats | Storage | Support | Backups | Region | Uptime |\n| :-- | --: | --: | --: | :-- | :-- | :-- | --: |\n| Starter | $9 | 3 | 20 GB | Email | Weekly | Europe | 99.5% |\n| Team | $29 | 10 | 200 GB | Email and chat | Daily | Europe or US | 99.9% |\n| Business | $99 | Unlimited | 2 TB | A named person | Every hour | Anywhere | 99.99% |\n\nAnd what each file does:\n\n| File | What it does |\n| :-- | :-- |\n| `src/billing/subscriptions/renewal_reminders.rs` | Sends a reminder a week before a plan renews, and another the day before if the card on file has run out. |\n| `src/plans.rs` | Holds the prices. |",
+            ),
+        ],
+    );
 }
 
 /// What someone asks over an afternoon, and how each is answered.
 const TURNS: [(&str, &str); 6] = [
     ("Why is the second load slower than the first?", ANSWER),
-    ("Make the change, and keep the old one behind a flag.", "Done. `Cache` now has 16 shards, and `CACHE_ONE_LOCK=1` brings the old behaviour back.\n\n- `src/cache.rs` holds the shards\n- `src/config.rs` reads the flag\n- The tests cover both"),
+    (
+        "Make the change, and keep the old one behind a flag.",
+        "Done. `Cache` now has 16 shards, and `CACHE_ONE_LOCK=1` brings the old behaviour back.\n\n- `src/cache.rs` holds the shards\n- `src/config.rs` reads the flag\n- The tests cover both",
+    ),
     ("Does the health check still work?", "Yes. It reads through the same `get`, so it no longer waits either."),
-    ("What about memory? We're close to the limit on the small machines, and I'd rather not find out in production.", "It goes from 48 MB to 51 MB with the cache full.\n\n## Where the 3 MB goes\n\nEach shard keeps room to grow, and 16 half-empty maps hold more spare room than one. You can get most of it back by calling `shrink_to_fit` after eviction, which costs about 2 ms a minute.\n\n## What I'd do\n\nLeave it. The small machines have 40 MB free with everything running, and the spare room is what keeps inserts fast."),
-    ("Run the benchmark again and compare", "Hits are **7.4 times faster** with eight readers, and the same with one.\n\n| Readers | Before | After |\n| --: | --: | --: |\n| 1 | 41 ns | 42 ns |\n| 4 | 160 ns | 42 ns |\n| 8 | 310 ns | 42 ns |"),
-    ("Write the changelog entry", "Added under Unreleased:\n\n> Reading from the cache no longer waits for other readers. With eight at once it's about seven times faster."),
+    (
+        "What about memory? We're close to the limit on the small machines, and I'd rather not find out in production.",
+        "It goes from 48 MB to 51 MB with the cache full.\n\n## Where the 3 MB goes\n\nEach shard keeps room to grow, and 16 half-empty maps hold more spare room than one. You can get most of it back by calling `shrink_to_fit` after eviction, which costs about 2 ms a minute.\n\n## What I'd do\n\nLeave it. The small machines have 40 MB free with everything running, and the spare room is what keeps inserts fast.",
+    ),
+    (
+        "Run the benchmark again and compare",
+        "Hits are **7.4 times faster** with eight readers, and the same with one.\n\n| Readers | Before | After |\n| --: | --: | --: |\n| 1 | 41 ns | 42 ns |\n| 4 | 160 ns | 42 ns |\n| 8 | 310 ns | 42 ns |",
+    ),
+    (
+        "Write the changelog entry",
+        "Added under Unreleased:\n\n> Reading from the cache no longer waits for other readers. With eight at once it's about seven times faster.",
+    ),
 ];
 
 /// What they ask about the next two caches, each answered as the first was.
 const AGAIN: [[&str; 6]; 2] = [
-    ["The search page is slow the same way. Is it the same cause?", "Do the same there, behind the same flag.", "Does anything else read the search index?", "How much memory is that one going to take?", "Compare the search page before and after", "Add it to the changelog too"],
-    ["Is there anywhere else that waits on one lock?", "Fix those as well, one commit each.", "Is the flag still needed?", "What happens to memory if we go to 64 shards instead of 16?", "Run every benchmark one last time", "Sum it all up for the release notes"],
+    [
+        "The search page is slow the same way. Is it the same cause?",
+        "Do the same there, behind the same flag.",
+        "Does anything else read the search index?",
+        "How much memory is that one going to take?",
+        "Compare the search page before and after",
+        "Add it to the changelog too",
+    ],
+    [
+        "Is there anywhere else that waits on one lock?",
+        "Fix those as well, one commit each.",
+        "Is the flag still needed?",
+        "What happens to memory if we go to 64 shards instead of 16?",
+        "Run every benchmark one last time",
+        "Sum it all up for the release notes",
+    ],
 ];
 
 /// The whole afternoon, with the work between.
@@ -129,7 +186,9 @@ pub(crate) fn long(s: &mut Molly) {
                 items.push(edit(id("f"), "src/config.rs"));
                 items.push(call(id("t"), "Bash", "cargo test", ToolState::Done));
             }
-            if n == 4 { items.push(call(id("b"), "Bash", "cargo bench --bench cache", ToolState::Done)); }
+            if n == 4 {
+                items.push(call(id("b"), "Bash", "cargo bench --bench cache", ToolState::Done));
+            }
             items.push(says(answer));
         }
     }

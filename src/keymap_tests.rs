@@ -5,19 +5,30 @@ use crate::browser::COMPOSER_KEY;
 use crate::state::Overlay;
 use crate::tests::{hermetic, press};
 
-fn cmd() -> Mods { Mods { cmd: true, ctrl: !MAC, logo: MAC, ..Mods::default() } }
-fn shift() -> Mods { Mods { shift: true, ..cmd() } }
-fn alt() -> Mods { Mods { alt: true, ..cmd() } }
-fn key(c: char, mods: Mods) -> KeyEvent { KeyEvent { key: Key::Command(c), mods } }
+fn cmd() -> Mods {
+    Mods { cmd: true, ctrl: !MAC, logo: MAC, ..Mods::default() }
+}
+fn shift() -> Mods {
+    Mods { shift: true, ..cmd() }
+}
+fn alt() -> Mods {
+    Mods { alt: true, ..cmd() }
+}
+fn key(c: char, mods: Mods) -> KeyEvent {
+    KeyEvent { key: Key::Command(c), mods }
+}
 
 fn with(changes: &[(&str, &str)]) -> Keymap {
     let mut keys = Keymap::default();
-    for (id, now) in changes { keys.set(id, now); }
+    for (id, now) in changes {
+        keys.set(id, now);
+    }
     keys
 }
 
 fn ids() -> Vec<&'static str> {
-    let mut ids: Vec<_> = SHORTCUTS.iter().flat_map(|sh| sh.keys.iter().copied().filter(move |own| changeable(sh, own))).collect();
+    let mut ids: Vec<_> =
+        SHORTCUTS.iter().flat_map(|sh| sh.keys.iter().copied().filter(move |own| changeable(sh, own))).collect();
     ids.sort_unstable();
     ids.dedup();
     ids
@@ -27,20 +38,27 @@ fn window(set: fn(&mut Molly)) -> Runtime<Molly> {
     let size = (1240.0, 1400.0);
     let mut spec = rune::AppSpec::new("Molly", size, hermetic, crate::shell::view);
     spec.on_key = Some(crate::shell::on_key);
-    let mut rt = crate::molly_app(spec).on_key_capture(crate::shell::on_key_capture).headless_runtime(size, Env::new(true, 1.0));
+    let mut rt =
+        crate::molly_app(spec).on_key_capture(crate::shell::on_key_capture).headless_runtime(size, Env::new(true, 1.0));
     rt.update(|s, _| set(s));
     rt.frame(0.0);
     rt
 }
 
-fn settings() -> Runtime<Molly> { window(|s| s.open_settings(SettingsSection::Shortcuts)) }
+fn settings() -> Runtime<Molly> {
+    window(|s| s.open_settings(SettingsSection::Shortcuts))
+}
 
 /// A screen reader goes through the page by its headings: its name, then the title of every group.
 #[test]
 fn every_group_is_a_heading() {
     fn headings(n: &serde_json::Value, found: &mut Vec<String>) {
-        if n["role"] == "heading" { found.push(n["name"].as_str().unwrap_or_default().to_owned()); }
-        for c in n["children"].as_array().into_iter().flatten() { headings(c, found); }
+        if n["role"] == "heading" {
+            found.push(n["name"].as_str().unwrap_or_default().to_owned());
+        }
+        for c in n["children"].as_array().into_iter().flatten() {
+            headings(c, found);
+        }
     }
     let mut found = Vec::new();
     headings(&settings().accessibility_json(), &mut found);
@@ -61,12 +79,21 @@ fn the_line_over_the_shortcuts_leaves_the_button_room() {
     let all = rt.elements();
     let line = all.iter().find(|e| e.text.as_deref().is_some_and(|text| text.starts_with("Press a shortcut"))).unwrap();
     let button = all.iter().find(|e| e.key.as_deref() == Some("shortcuts-reset")).unwrap().rect;
-    assert!(line.rect[0] + line.text_size.unwrap()[0] <= button[0] && button[2] > 60.0, "{:?} {:?} beside {button:?}", line.rect, line.text_size);
+    assert!(
+        line.rect[0] + line.text_size.unwrap()[0] <= button[0] && button[2] > 60.0,
+        "{:?} {:?} beside {button:?}",
+        line.rect,
+        line.text_size
+    );
 }
 
-fn row_of(name: &str) -> usize { SHORTCUTS.iter().position(|sh| sh.name == name).unwrap() }
+fn row_of(name: &str) -> usize {
+    SHORTCUTS.iter().position(|sh| sh.name == name).unwrap()
+}
 
-fn change(rt: &mut Runtime<Molly>, name: &str, id: &str) { crate::tests::click(rt, &button_key(row_of(name), id)); }
+fn change(rt: &mut Runtime<Molly>, name: &str, id: &str) {
+    crate::tests::click(rt, &button_key(row_of(name), id));
+}
 
 fn says(rt: &Runtime<Molly>, words: &str) -> bool {
     rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|text| text.contains(words)))
@@ -102,7 +129,11 @@ fn keys_another_shortcut_has_change_places_and_a_reset_changes_them_back() {
     for n in 0..400 {
         let (a, b) = (all[n * 7 % all.len()], all[n * 11 % all.len()]);
         let to = keys.now(b).unwrap().to_owned();
-        if n % 5 == 0 { keys.reset(a) } else { keys.set(a, &to) }
+        if n % 5 == 0 {
+            keys.reset(a)
+        } else {
+            keys.set(a, &to)
+        }
         let mut now: Vec<_> = all.iter().map(|id| keys.now(id).unwrap_or_else(|| panic!("{id} has keys"))).collect();
         now.sort_unstable();
         now.dedup();
@@ -180,8 +211,12 @@ fn keys_that_are_taken_say_by_what_and_can_be_swapped() {
     for _ in 0..2 {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
-        for _ in 0..8 { rt.frame(0.02); }
-        assert!(rt.state.settings.keys.is_empty() && rt.find("shortcuts-undo").is_some_and(|(at, _)| (at - x).abs() < 24.0));
+        for _ in 0..8 {
+            rt.frame(0.02);
+        }
+        assert!(
+            rt.state.settings.keys.is_empty() && rt.find("shortcuts-undo").is_some_and(|(at, _)| (at - x).abs() < 24.0)
+        );
     }
     rt.frame(0.5);
     crate::tests::click(&mut rt, "shortcuts-undo");
@@ -191,7 +226,10 @@ fn keys_that_are_taken_say_by_what_and_can_be_swapped() {
     change(&mut rt, "New chat", "⌘N");
     press(&mut rt, Key::Command('p'), cmd());
     rt.frame(0.5);
-    assert!(rt.find("shortcuts-undo").is_none() && rt.find("shortcuts-reset").is_some(), "keys chosen since aren't put aside");
+    assert!(
+        rt.find("shortcuts-undo").is_none() && rt.find("shortcuts-reset").is_some(),
+        "keys chosen since aren't put aside"
+    );
 }
 
 #[test]
@@ -200,8 +238,12 @@ fn keys_no_shortcut_can_have_say_why() {
     change(&mut rt, "Settings", "⌘,");
     let plain = Mods::default();
     for (k, mods, why) in [
-        (Key::Text("p".into()), plain, "Hold"), (Key::Command('c'), cmd(), "editing text"), (Key::Command('z'), shift(), "undo"),
-        (Key::Command('3'), cmd(), "Numbers"), (Key::Command('='), cmd(), "zooms"), (Key::Left, cmd(), "moves around"),
+        (Key::Text("p".into()), plain, "Hold"),
+        (Key::Command('c'), cmd(), "editing text"),
+        (Key::Command('z'), shift(), "undo"),
+        (Key::Command('3'), cmd(), "Numbers"),
+        (Key::Command('='), cmd(), "zooms"),
+        (Key::Left, cmd(), "moves around"),
     ] {
         press(&mut rt, k.clone(), mods);
         assert!(says(&rt, why), "{k:?}: {why}");
@@ -231,7 +273,9 @@ fn every_key_that_can_be_given_works_from_the_message_box() {
     for (glyphs, mods) in [("⌘", cmd()), ("⇧⌘", shift()), ("⌥⌘", alt())] {
         for c in ('a'..='z').chain("[]\\/.,;'".chars()) {
             let chord = format!("{glyphs}{}", c.to_ascii_uppercase());
-            if refusal(&chord).is_some() { continue; }
+            if refusal(&chord).is_some() {
+                continue;
+            }
             rt.update(|s, tx| {
                 s.route = Route::Chat;
                 s.settings.rich_text_composer = true;
@@ -270,7 +314,9 @@ fn a_place_keeps_the_keys_it_uses_and_the_row_says_so() {
     let open = rt.state.sidebar_visible();
     press(&mut rt, Key::Command('b'), cmd());
     assert_ne!(rt.state.sidebar_visible(), open);
-    for _ in 0..60 { rt.frame(0.016); }
+    for _ in 0..60 {
+        rt.frame(0.016);
+    }
     crate::tests::click(&mut rt, &format!("shortcut-reset-{}", row_of("Toggle sidebar")));
     assert!(rt.state.settings.keys.is_empty());
 }
@@ -299,19 +345,29 @@ fn a_page_opened_by_a_key_says_its_name() {
 
 #[test]
 fn f6_goes_between_the_sidebar_the_page_and_the_tools() {
-    let mut rt = window(|s| if !s.rail.is_open() { s.rail.toggle() });
+    let mut rt = window(|s| {
+        if !s.rail.is_open() {
+            s.rail.toggle()
+        }
+    });
     let next = |rt: &mut Runtime<Molly>, back: bool| {
         press(rt, Key::Function(6), Mods { shift: back, ..Mods::default() });
         let at = rt.presented_focus_key().expect("F6 lands somewhere");
-        ["back-left-page", "main-sheet", "rail-sheet"].into_iter().find(|area| {
-            let (x, y) = rt.find(at).unwrap();
-            let [left, top, w, h] = crate::tests::rect_of(rt, area);
-            (left..left + w).contains(&x) && (top..top + h).contains(&y)
-        }).unwrap_or_else(|| panic!("{at} is outside all three"))
+        ["back-left-page", "main-sheet", "rail-sheet"]
+            .into_iter()
+            .find(|area| {
+                let (x, y) = rt.find(at).unwrap();
+                let [left, top, w, h] = crate::tests::rect_of(rt, area);
+                (left..left + w).contains(&x) && (top..top + h).contains(&y)
+            })
+            .unwrap_or_else(|| panic!("{at} is outside all three"))
     };
     rt.update(|_, tx| tx.focus(COMPOSER_KEY, false));
     rt.frame(0.0);
-    assert_eq!([next(&mut rt, false), next(&mut rt, false), next(&mut rt, false)], ["back-left-page", "rail-sheet", "main-sheet"]);
+    assert_eq!(
+        [next(&mut rt, false), next(&mut rt, false), next(&mut rt, false)],
+        ["back-left-page", "rail-sheet", "main-sheet"]
+    );
     assert_eq!(rt.presented_focus_key(), Some("input"), "back in the message box, not at the top of the page");
     assert_eq!(next(&mut rt, true), "rail-sheet");
     assert_eq!(SHORTCUTS[row_of("Next part of the window")].keys, ["F6", "⇧F6"], "and Settings says so");

@@ -13,8 +13,25 @@ use crate::theme;
 pub(crate) fn empty(says: impl Into<String>, more: Option<String>, action: Option<El>, k: &Kit) -> El {
     let c = &k.c;
     col().w_full().grow(1.0).min_h(24.0 * theme::GUTTER).center().px(theme::SETTINGS_GAP).child(
-        col().key("page-empty").w_full().items_center().gap(theme::GUTTER)
-            .child(text(says.into()).font(k.ty.ui_medium).color(c.text_base).align(Align::Center).wrap().max_w(60.0 * theme::GUTTER))
-            .children(more.map(|more| text(more).font(k.ty.ui).color(c.text_muted).align(Align::Center).wrap().max_w(45.0 * theme::GUTTER)))
-            .children(action.map(|action| row().w_full().justify_center().pt(theme::GUTTER).child(action.shrink().min_w(0.0)))))
+        col()
+            .key("page-empty")
+            .w_full()
+            .items_center()
+            .gap(theme::GUTTER)
+            .child(
+                text(says.into())
+                    .font(k.ty.ui_medium)
+                    .color(c.text_base)
+                    .align(Align::Center)
+                    .wrap()
+                    .max_w(60.0 * theme::GUTTER),
+            )
+            .children(more.map(|more| {
+                text(more).font(k.ty.ui).color(c.text_muted).align(Align::Center).wrap().max_w(45.0 * theme::GUTTER)
+            }))
+            .children(
+                action
+                    .map(|action| row().w_full().justify_center().pt(theme::GUTTER).child(action.shrink().min_w(0.0))),
+            ),
+    )
 }

@@ -24,7 +24,9 @@ fn says(rt: &Runtime<Molly>) -> String {
     let (_, edit) = ui(rt).editing.as_ref().expect("still written in");
     let (from, to) = edit.range();
     let text = &edit.text;
-    if from == to { return format!("{}|{}", &text[..from], &text[from..]); }
+    if from == to {
+        return format!("{}|{}", &text[..from], &text[from..]);
+    }
     format!("{}‹{}›{}", &text[..from], &text[from..to], &text[to..])
 }
 
@@ -33,12 +35,22 @@ fn tap(rt: &mut Runtime<Molly>, key: Key) {
     settle(rt);
 }
 
-fn types(rt: &mut Runtime<Molly>, words: &str) { for c in words.chars() { tap(rt, Key::Text(c.to_string())); } }
+fn types(rt: &mut Runtime<Molly>, words: &str) {
+    for c in words.chars() {
+        tap(rt, Key::Text(c.to_string()));
+    }
+}
 
-fn shows(rt: &Runtime<Molly>, key: &str) -> bool { rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting) }
+fn shows(rt: &Runtime<Molly>, key: &str) -> bool {
+    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+}
 
 fn rect(rt: &Runtime<Molly>, key: &str) -> [f32; 4] {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key} is drawn")).rect
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+        .unwrap_or_else(|| panic!("{key} is drawn"))
+        .rect
 }
 
 fn click(rt: &mut Runtime<Molly>, key: &str) {
@@ -51,7 +63,16 @@ fn click(rt: &mut Runtime<Molly>, key: &str) {
 
 /// What the list under a slash has.
 fn listed(rt: &Runtime<Molly>) -> Vec<String> {
-    rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref().is_some_and(|key| key.starts_with("board-write-list-") && key != "board-write-list-key")).filter_map(|e| e.label).collect()
+    rt.elements()
+        .into_iter()
+        .filter(|e| {
+            !e.exiting
+                && e.key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with("board-write-list-") && key != "board-write-list-key")
+        })
+        .filter_map(|e| e.label)
+        .collect()
 }
 
 #[test]
@@ -129,7 +150,10 @@ fn picked_words_have_keys_over_them() {
     let mut rt = writing("Buy ‹milk› and eggs");
     let ([x, y, w, h], at) = (rect(&rt, "board-write-keys"), rect(&rt, AT));
     assert!((y + h + AWAY - at[1]).abs() < 1.0, "just over the words");
-    assert!((x + w / 2.0 - at[0] - at[2] / 2.0).abs() < 1.0 && at[2] > 20.0 && at[2] < 40.0, "in the middle of them: {at:?}");
+    assert!(
+        (x + w / 2.0 - at[0] - at[2] / 2.0).abs() < 1.0 && at[2] > 20.0 && at[2] < 40.0,
+        "in the middle of them: {at:?}"
+    );
     click(&mut rt, "board-write-bold");
     assert_eq!(says(&rt), "Buy **‹milk›** and eggs", "and writing goes on");
     click(&mut rt, "board-write-bold");
@@ -158,9 +182,13 @@ fn picked_words_have_keys_over_them() {
 fn keys_stand_by_the_words_at_any_zoom() {
     let mut rt = writing("Buy ‹milk›");
     for scale in [0.5, 1.0, 2.0] {
-        rt.update(|s, tx| s.boards.get_mut(&Some(1)).unwrap().look(crate::board::model::View { scale, x: 200.0, y: 100.0 }, tx));
+        rt.update(|s, tx| {
+            s.boards.get_mut(&Some(1)).unwrap().look(crate::board::model::View { scale, x: 200.0, y: 100.0 }, tx)
+        });
         settle(&mut rt);
-        if !shows(&rt, "board-write-keys") { continue; }
+        if !shows(&rt, "board-write-keys") {
+            continue;
+        }
         let ([x, y, w, h], at) = (rect(&rt, "board-write-keys"), rt.find(AT).unwrap());
         assert!((h - STRIP_H).abs() < 0.1, "as large as ever");
         let gap = at.1 - 10.0 * scale - y - h;

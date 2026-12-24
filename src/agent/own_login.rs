@@ -14,7 +14,9 @@ pub(super) const METHOD: &str = "molly:own-login";
 /// The line that offers the login, when `said` is `t`'s agent saying that it needs one.
 pub(super) fn offer(t: &Thread, said: &str) -> Option<Item> {
     // On another computer the login has to happen there.
-    if t.host.is_some() || !crate::trouble::signed_out(said) { return None; }
+    if t.host.is_some() || !crate::trouble::signed_out(said) {
+        return None;
+    }
     let (_, login) = crate::pages::welcome::auth_commands(&t.provider)?;
     let name = provider_name(&t.provider);
     // What to type in the agent's own terminal follows a dot, and there's no typing it here.
@@ -26,7 +28,11 @@ pub(super) fn offer(t: &Thread, said: &str) -> Option<Item> {
             // The line beside it says to what.
             name: "Sign in".into(),
             description: format!("{name} said: {words}"),
-            terminal: Some(TerminalLogin { command: None, args: login.iter().map(|a| (*a).to_owned()).collect(), env: Vec::new() }),
+            terminal: Some(TerminalLogin {
+                command: None,
+                args: login.iter().map(|a| (*a).to_owned()).collect(),
+                env: Vec::new(),
+            }),
         }],
         done: false,
     })
@@ -65,7 +71,9 @@ impl Molly {
         if !*done {
             if waited {
                 // The line offers it again, opened to say why. Terminal has the login's own words.
-                for m in methods { m.description = "The last sign-in didn’t finish.".into(); }
+                for m in methods {
+                    m.description = "The last sign-in didn’t finish.".into();
+                }
                 t.touch();
                 self.expanded_tools.insert(crate::pages::sign_in_key(thread_id, at));
             }
@@ -76,15 +84,21 @@ impl Molly {
         // Settings and the model picker speak of the account in use.
         let current = self.thread_account(t).map(|a| &a.id) == self.active_account(&t.provider).map(|a| &a.id);
         if let Some(agent) = spec(&t.provider).filter(|_| current) {
-            self.agent_auth.insert(agent.id, crate::pages::welcome::AgentAuth { signed_in: Some(true), checking: false });
+            self.agent_auth
+                .insert(agent.id, crate::pages::welcome::AgentAuth { signed_in: Some(true), checking: false });
         }
         let Some(t) = self.threads.iter().find(|t| t.id == thread_id) else { return };
         // The chat went on by itself since, or was put away.
-        if t.archived || self.turn_running(thread_id) || t.items[at..].iter().any(|i| matches!(i, Item::User { .. })) { return; }
+        if t.archived || self.turn_running(thread_id) || t.items[at..].iter().any(|i| matches!(i, Item::User { .. })) {
+            return;
+        }
         let Some(message) = t.items[..at].iter().rposition(|i| matches!(i, Item::User { .. })) else { return };
         let begun = t.items[message..at].iter().any(|i| matches!(i, Item::Assistant { .. } | Item::Tool { .. }));
-        let step = t.workflow.as_ref().is_some_and(|w| w.phase == Phase::Interrupted && w.start == message
-            && matches!(&t.items[message], Item::User { text, .. } if w.steps.get(w.cursor) == Some(text)));
+        let step = t.workflow.as_ref().is_some_and(|w| {
+            w.phase == Phase::Interrupted
+                && w.start == message
+                && matches!(&t.items[message], Item::User { text, .. } if w.steps.get(w.cursor) == Some(text))
+        });
         // The process that runs began signed out.
         self.agents.close(thread_id);
         if step {

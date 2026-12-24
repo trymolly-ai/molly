@@ -20,10 +20,17 @@ fn found(s: &mut Molly) {
 
 fn recents(s: &mut Molly) {
     let home = rune::dirs::home().unwrap_or_default();
-    s.onboarding.recents = Some(["Developer/analytical-engine", "Developer/notes", "Work/site"].map(|path| {
-        let path = home.join(path);
-        Recent { name: path.file_name().unwrap().to_string_lossy().into_owned(), path: path.to_string_lossy().into_owned() }
-    }).into());
+    s.onboarding.recents = Some(
+        ["Developer/analytical-engine", "Developer/notes", "Work/site"]
+            .map(|path| {
+                let path = home.join(path);
+                Recent {
+                    name: path.file_name().unwrap().to_string_lossy().into_owned(),
+                    path: path.to_string_lossy().into_owned(),
+                }
+            })
+            .into(),
+    );
 }
 
 /// As a new person sees it at `step`, everything where it comes to rest.
@@ -58,7 +65,9 @@ pub fn with_chats(s: &mut Molly) {
 
 pub fn empty(s: &mut Molly, step: Step) {
     at(s, step);
-    for p in &mut s.providers { (p.path, p.installed) = (None, false); }
+    for p in &mut s.providers {
+        (p.path, p.installed) = (None, false);
+    }
     s.projects.clear();
     (s.onboarding.recents, s.onboarding.worked_in) = (Some(Vec::new()), Some(Vec::new()));
 }
@@ -75,12 +84,16 @@ pub fn signed_out(s: &mut Molly) {
 
 /// The same with no agent on this computer, and something written.
 pub fn nobody(s: &mut Molly) {
-    for p in &mut s.providers { (p.path, p.installed, p.enabled) = (None, false, false); }
+    for p in &mut s.providers {
+        (p.path, p.installed, p.enabled) = (None, false, false);
+    }
     s.composer = rune::TextEdit::new("Make a page for Juno’s Tea, with opening hours and a map");
 }
 
 /// What the key in send's place opens.
-pub fn sheet(s: &mut Molly) { s.find_agent(None, !s.box_is_empty()); }
+pub fn sheet(s: &mut Molly) {
+    s.find_agent(None, !s.box_is_empty());
+}
 
 /// The sheet with an install on its way.
 pub fn sheet_installing(s: &mut Molly) {
@@ -91,7 +104,8 @@ pub fn sheet_installing(s: &mut Molly) {
 }
 
 const HALFWAY: &str = "\r\nInstalling opencode version: 2.6.7\r\n■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■･･････････････････  62%";
-const OFFLINE: &str = "$ curl -fsSL https://example.com/install | sh\r\n\r\ncurl: (6) Could not resolve host: example.com\r\n";
+const OFFLINE: &str =
+    "$ curl -fsSL https://example.com/install | sh\r\n\r\ncurl: (6) Could not resolve host: example.com\r\n";
 
 /// Setup with the first agent on its way, or not.
 pub fn leading(s: &mut Molly, failed: bool) {
@@ -108,7 +122,9 @@ fn writes(s: &mut Molly, agent: &str, said: &str, over: bool) {
         *shell = crate::terminal::Shell::fixture(id, &cwd, said.as_bytes(), &size, true, s.jobs.sender());
         (shell.exited, shell.exit_code) = (over, over.then_some(0));
     }
-    if over { s.finish_install(id); }
+    if over {
+        s.finish_install(id);
+    }
 }
 
 /// All the agents to install, in place of the one.
@@ -120,8 +136,12 @@ pub fn others(s: &mut Molly) {
 /// Nothing is ready, one sign-in is running and another didn't finish.
 pub fn signing_in(s: &mut Molly) {
     at(s, Step::Agents);
-    for id in ["claude", "codex", "antigravity"] { s.agent_auth.insert(id, AgentAuth { signed_in: Some(false), checking: false }); }
-    if let Some(p) = s.providers.iter_mut().find(|p| p.id == "cursor") { (p.path, p.installed) = (None, false); }
+    for id in ["claude", "codex", "antigravity"] {
+        s.agent_auth.insert(id, AgentAuth { signed_in: Some(false), checking: false });
+    }
+    if let Some(p) = s.providers.iter_mut().find(|p| p.id == "cursor") {
+        (p.path, p.installed) = (None, false);
+    }
     s.onboarding.login = Some(Login { agent: "claude", terminal: 0 });
     s.onboarding.unfinished = Some("codex");
 }
@@ -167,7 +187,9 @@ pub fn finish_again(s: &mut Molly) {
 /// Chats in both projects, one of them at work.
 fn workspace(s: &mut Molly) {
     crate::panes::scenes::chats(s);
-    for (t, (project, provider)) in s.threads.iter_mut().zip([(1, "claude"), (1, "codex"), (1, "claude"), (2, "codex"), (2, "cursor")]) {
+    for (t, (project, provider)) in
+        s.threads.iter_mut().zip([(1, "claude"), (1, "codex"), (1, "claude"), (2, "codex"), (2, "cursor")])
+    {
         (t.project, t.provider) = (Some(project), provider.into());
     }
     s.threads[1].status = crate::state::ThreadStatus::Working;

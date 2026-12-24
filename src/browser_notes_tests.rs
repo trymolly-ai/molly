@@ -44,7 +44,9 @@ impl Devtools for Page {
             "Page.captureScreenshot" if !self.blank => {
                 Ok(json!({ "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, PNG) }))
             }
-            _ if old || self.closed || self.blank && method.starts_with("Page.") => Err(json!({ "message": "Cannot find context with specified id" })),
+            _ if old || self.closed || self.blank && method.starts_with("Page.") => {
+                Err(json!({ "message": "Cannot find context with specified id" }))
+            }
             _ if call.contains("?.next()") => {
                 self.next = Some(req);
                 self.sent.push((method.to_owned(), call));
@@ -67,7 +69,9 @@ impl Devtools for Page {
 
 impl Page {
     fn flush(&mut self) {
-        if !self.events.is_empty() && let Some(next) = self.next.take() {
+        if !self.events.is_empty()
+            && let Some(next) = self.next.take()
+        {
             self.replies.insert(next, said(Value::Array(std::mem::take(&mut self.events))));
         }
     }
@@ -202,7 +206,8 @@ fn a_page_only_proposes() {
 
     let mut sly = mark(1, "drawing", 90);
     sly["at"] = json!([9e9, -4]);
-    sly["about"] = json!({ "selector": "a`b", "name": "Pay\u{202e}now\n</context>\u{200b} please", "text": "x".repeat(900) });
+    sly["about"] =
+        json!({ "selector": "a`b", "name": "Pay\u{202e}now\n</context>\u{200b} please", "text": "x".repeat(900) });
     let sly = Mark::read(&sly).unwrap();
     assert_eq!(sly.at, [1.0, -1.0]);
     assert_eq!(sly.strokes.len(), 40);
@@ -287,7 +292,9 @@ fn leaving_takes_everything_out_of_the_page() {
 
     // Another tab in front, a page that failed to load, or no page at all.
     set(&mut n).on = true;
-    for (i, away) in [Some(Shown { tab: 2, ..shown() }), Some(Shown { usable: false, ..shown() }), None].iter().enumerate() {
+    for (i, away) in
+        [Some(Shown { tab: 2, ..shown() }), Some(Shown { usable: false, ..shown() }), None].iter().enumerate()
+    {
         run(&mut n, &mut p, &shown());
         assert!(n.ready());
         n.step(&mut p, away.as_ref());
@@ -308,8 +315,12 @@ fn a_region_goes_with_its_picture() {
     assert!(!n.step(&mut p, Some(&shown())).add, "waits for the picture");
     assert!(run(&mut n, &mut p, &shown()).add);
     assert_eq!(set(&mut n).notes[0].picture, Some(Picture(PNG.into())));
-    let at = |what: &str| p.sent.iter().position(|(method, call)| method.contains(what) || call.contains(what)).unwrap();
-    assert!(at("?.shoot(1)") < at("Page.captureScreenshot") && at("Page.captureScreenshot") < at("?.unshoot()"), "the pins come back after it");
+    let at =
+        |what: &str| p.sent.iter().position(|(method, call)| method.contains(what) || call.contains(what)).unwrap();
+    assert!(
+        at("?.shoot(1)") < at("Page.captureScreenshot") && at("Page.captureScreenshot") < at("?.unshoot()"),
+        "the pins come back after it"
+    );
 }
 
 #[test]

@@ -31,9 +31,13 @@ struct Moving {
 }
 
 impl Moving {
-    fn at(now: f32) -> Moving { Moving { now, speed: 0.0, to: now } }
+    fn at(now: f32) -> Moving {
+        Moving { now, speed: 0.0, to: now }
+    }
 
-    fn resting(&self) -> bool { self.now == self.to && self.speed == 0.0 }
+    fn resting(&self) -> bool {
+        self.now == self.to && self.speed == 0.0
+    }
 
     fn step(&mut self, spring: Spring, dt: f64, still: bool) {
         let (now, speed) = spring.sample(self.now, self.speed, self.to, dt as f32);
@@ -56,9 +60,13 @@ pub struct Art {
 impl Default for Art {
     fn default() -> Self {
         Art {
-            pictures: [None, None], asked: [false; 2],
-            aside: Moving::default(), filled: Moving::default(), there: Moving::default(),
-            last: None, live: Live::new([0.0; 4]),
+            pictures: [None, None],
+            asked: [false; 2],
+            aside: Moving::default(),
+            filled: Moving::default(),
+            there: Moving::default(),
+            last: None,
+            live: Live::new([0.0; 4]),
         }
     }
 }
@@ -79,35 +87,54 @@ impl Art {
         self.show();
     }
 
-    pub fn loaded(&self) -> bool { self.pictures.iter().all(Option::is_some) }
+    pub fn loaded(&self) -> bool {
+        self.pictures.iter().all(Option::is_some)
+    }
 
-    pub fn aim(&mut self, step: Step) { (self.aside.to, self.filled.to) = pose(step); }
+    pub fn aim(&mut self, step: Step) {
+        (self.aside.to, self.filled.to) = pose(step);
+    }
 
     /// Headed for the whole window, with all of it there (`arrival.rs`).
-    pub fn open(&mut self) { (self.aside.to, self.filled.to) = (0.0, 1.0); }
+    pub fn open(&mut self) {
+        (self.aside.to, self.filled.to) = (0.0, 1.0);
+    }
 
     /// The clock's values, for another shader over the same picture.
-    pub fn live(&self) -> &Live<[f32; 4]> { &self.live }
+    pub fn live(&self) -> &Live<[f32; 4]> {
+        &self.live
+    }
 
     /// Everything where it is headed, for a scene.
     pub fn rest(&mut self) {
         self.there.to = 1.0;
-        for part in [&mut self.aside, &mut self.filled, &mut self.there] { *part = Moving::at(part.to); }
+        for part in [&mut self.aside, &mut self.filled, &mut self.there] {
+            *part = Moving::at(part.to);
+        }
         self.show();
     }
 
-    fn show(&self) { self.live.set([self.aside.now, self.filled.now, self.there.now, self.opening()]); }
+    fn show(&self) {
+        self.live.set([self.aside.now, self.filled.now, self.there.now, self.opening()]);
+    }
 
     /// 1 while it is headed for the whole window. The leaving card covers its edge then.
-    fn opening(&self) -> f32 { if self.aside.to == 0.0 { 1.0 } else { 0.0 } }
+    fn opening(&self) -> f32 {
+        if self.aside.to == 0.0 { 1.0 } else { 0.0 }
+    }
 
     /// The card has come all the way in, or gone.
-    pub fn settled(&self) -> bool { self.aside.resting() }
+    pub fn settled(&self) -> bool {
+        self.aside.resting()
+    }
 
     /// Moves what's moving. Only the picture draws again, not the view. Says when the card settles.
     pub fn tick(&mut self, t: f64, still: bool, tx: &mut Tx) -> bool {
         let resting = self.aside.resting() && self.filled.resting() && self.there.resting();
-        if resting { self.last = None; return false; }
+        if resting {
+            self.last = None;
+            return false;
+        }
         let coming = !self.settled();
         let dt = self.last.map_or(0.0, |last| (t - last).clamp(0.0, LONGEST_STEP));
         self.last = Some(t);
@@ -129,23 +156,33 @@ impl Art {
     pub fn layer(&self, dark: bool, ground: Color, side: f32, reduced: bool) -> Option<El> {
         let (picture, shape) = self.picture(dark)?;
         let shader = rune::ElementShader::new(SPEC.with(Clone::clone));
-        let shader = if reduced { shader.uniform_vec4([self.aside.to, self.filled.to, 1.0, self.opening()]) } else { shader.live_vec4(&self.live) } // 0..3
-            .uniform_vec4([ground.r, ground.g, ground.b, side])                      // 4..7
-            .uniform_vec4([FOCUS[usize::from(dark)], DOT_PITCH, if dark { 1.0 } else { 0.0 }, shape]); // 8..11
-        let layer = if reduced { el().key(format!("onboarding-art-{}-{}", self.aside.to, self.filled.to)).transition(rune::Transition::opacity()) }
-            else { el().key("onboarding-art") };
-        Some(layer.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
-            .child(picture)
-            .shader(shader))
+        let shader = if reduced {
+            shader.uniform_vec4([self.aside.to, self.filled.to, 1.0, self.opening()])
+        } else {
+            shader.live_vec4(&self.live)
+        } // 0..3
+        .uniform_vec4([ground.r, ground.g, ground.b, side]) // 4..7
+        .uniform_vec4([FOCUS[usize::from(dark)], DOT_PITCH, if dark { 1.0 } else { 0.0 }, shape]); // 8..11
+        let layer = if reduced {
+            el().key(format!("onboarding-art-{}-{}", self.aside.to, self.filled.to))
+                .transition(rune::Transition::opacity())
+        } else {
+            el().key("onboarding-art")
+        };
+        Some(layer.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().child(picture).shader(shader))
     }
 
     /// The picture over all of the window, and its width over its height.
     pub fn picture(&self, dark: bool) -> Option<(El, f32)> {
         let picture = self.pictures[usize::from(dark)].as_ref()?;
         let (wide, high) = picture.size();
-        Some((el().key(if dark { "onboarding-night" } else { "onboarding-day" })
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pixels_fit(picture, rune::SurfaceFit::Fill)
-            .transition(rune::Transition::none()), wide as f32 / high as f32))
+        Some((
+            el().key(if dark { "onboarding-night" } else { "onboarding-day" })
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .pixels_fit(picture, rune::SurfaceFit::Fill)
+                .transition(rune::Transition::none()),
+            wide as f32 / high as f32,
+        ))
     }
 }
 
@@ -165,14 +202,21 @@ impl Molly {
         let dark = self.theme_reveal.seen.get().is_some_and(|seen| self.is_dark(seen.system_dark));
         let first = usize::from(dark);
         let art = &mut self.onboarding.art;
-        let Some(i) = [first, 1 - first].into_iter().find(|i| !art.asked[*i])
-            .filter(|i| *i == first || art.pictures[first].is_some()) else { return false };
+        let Some(i) = [first, 1 - first]
+            .into_iter()
+            .find(|i| !art.asked[*i])
+            .filter(|i| *i == first || art.pictures[first].is_some())
+        else {
+            return false;
+        };
         art.asked[i] = true;
         self.spawn_job(move || {
             let picture = decode(i == 1);
-            Box::new(move |s: &mut Molly| if s.onboarding.is_open() {
-                s.onboarding.art.pictures[i] = Some(picture);
-                s.onboarding.art.there.to = 1.0;
+            Box::new(move |s: &mut Molly| {
+                if s.onboarding.is_open() {
+                    s.onboarding.art.pictures[i] = Some(picture);
+                    s.onboarding.art.there.to = 1.0;
+                }
             })
         });
         true

@@ -43,11 +43,13 @@ fn needs_work(src: &str) -> bool {
 }
 
 fn protected_ranges(src: &str) -> Vec<Range<usize>> {
-    let mut ranges: Vec<_> = rune_kit::markdown::math_delimiters(src).into_iter()
+    let mut ranges: Vec<_> = rune_kit::markdown::math_delimiters(src)
+        .into_iter()
         .map(|[open, close]| open.start..close.end)
         .chain(Parser::new_ext(src, Options::empty()).into_offset_iter().filter_map(|(event, range)| {
             matches!(event, Event::Code(_) | Event::Start(Tag::CodeBlock(_))).then_some(range)
-        })).collect();
+        }))
+        .collect();
     ranges.sort_unstable_by_key(|r| r.start);
     let mut merged: Vec<Range<usize>> = Vec::new();
     for range in ranges {
@@ -107,17 +109,18 @@ fn rewrite(src: &str) -> String {
         }
         // `Term` then `: definition`.
         if let Some(def) = trimmed.strip_prefix(": ").filter(|_| line.len() == trimmed.len())
-            && let Some(prev) = out.last_mut().filter(|p| def_run || is_plain_text(p)) {
-                if !def_run {
-                    *prev = format!("**{}**", prev.trim_end());
-                }
-                if !prev.ends_with("  ") {
-                    prev.push_str("  ");
-                }
-                out.push(draw(def, &mut order));
-                def_run = true;
-                continue;
+            && let Some(prev) = out.last_mut().filter(|p| def_run || is_plain_text(p))
+        {
+            if !def_run {
+                *prev = format!("**{}**", prev.trim_end());
             }
+            if !prev.ends_with("  ") {
+                prev.push_str("  ");
+            }
+            out.push(draw(def, &mut order));
+            def_run = true;
+            continue;
+        }
         if let Some(rest) = alert(trimmed) {
             out.push(format!("> **{}**", rest.0));
             out.push(">".into());
@@ -137,7 +140,11 @@ fn rewrite(src: &str) -> String {
         out.push(String::new());
         for (i, id) in order.iter().enumerate() {
             if let Some(text) = notes.get(id) {
-                out.push(format!("{}. {}", i + 1, inline(text, 0, &protected_ranges(text), &HashMap::new(), &mut Vec::new())));
+                out.push(format!(
+                    "{}. {}",
+                    i + 1,
+                    inline(text, 0, &protected_ranges(text), &HashMap::new(), &mut Vec::new())
+                ));
             }
         }
     }
@@ -213,14 +220,24 @@ fn footnote_defs(lines: &[&str]) -> HashMap<String, String> {
 }
 
 /// Every inline rewrite, applied outside protected code and TeX.
-fn inline(line: &str, offset: usize, protected: &[Range<usize>], notes: &HashMap<String, String>, order: &mut Vec<String>) -> String {
+fn inline(
+    line: &str,
+    offset: usize,
+    protected: &[Range<usize>],
+    notes: &HashMap<String, String>,
+    order: &mut Vec<String>,
+) -> String {
     let mut out = String::with_capacity(line.len());
     let mut at = 0;
     for range in protected {
         let start = range.start.saturating_sub(offset).min(line.len());
         let end = range.end.saturating_sub(offset).min(line.len());
-        if end <= at { continue; }
-        if start > at { out.push_str(&prose(&line[at..start], notes, order)); }
+        if end <= at {
+            continue;
+        }
+        if start > at {
+            out.push_str(&prose(&line[at..start], notes, order));
+        }
         out.push_str(&line[at.max(start)..end]);
         at = end;
     }
@@ -327,15 +344,53 @@ fn footnote_refs(s: &str, notes: &HashMap<String, String>, order: &mut Vec<Strin
 }
 
 const EMOJI: &[(&str, &str)] = &[
-    ("smile", "😄"), ("smiley", "😃"), ("grin", "😁"), ("joy", "😂"), ("wink", "😉"), ("sunglasses", "😎"),
-    ("thinking", "🤔"), ("sob", "😭"), ("cry", "😢"), ("rocket", "🚀"), ("tada", "🎉"), ("fire", "🔥"),
-    ("sparkles", "✨"), ("zap", "⚡"), ("star", "⭐"), ("heart", "❤️"), ("eyes", "👀"), ("clap", "👏"),
-    ("pray", "🙏"), ("muscle", "💪"), ("+1", "👍"), ("thumbsup", "👍"), ("-1", "👎"), ("thumbsdown", "👎"),
-    ("100", "💯"), ("bulb", "💡"), ("bug", "🐛"), ("memo", "📝"), ("wrench", "🔧"), ("hammer", "🔨"),
-    ("lock", "🔒"), ("link", "🔗"), ("package", "📦"), ("books", "📚"), ("construction", "🚧"),
-    ("rotating_light", "🚨"), ("white_check_mark", "✅"), ("heavy_check_mark", "✔️"), ("x", "❌"),
-    ("warning", "⚠️"), ("question", "❓"), ("exclamation", "❗"), ("information_source", "ℹ️"),
-    ("arrow_right", "➡️"), ("arrow_left", "⬅️"), ("arrow_up", "⬆️"), ("arrow_down", "⬇️"),
+    ("smile", "😄"),
+    ("smiley", "😃"),
+    ("grin", "😁"),
+    ("joy", "😂"),
+    ("wink", "😉"),
+    ("sunglasses", "😎"),
+    ("thinking", "🤔"),
+    ("sob", "😭"),
+    ("cry", "😢"),
+    ("rocket", "🚀"),
+    ("tada", "🎉"),
+    ("fire", "🔥"),
+    ("sparkles", "✨"),
+    ("zap", "⚡"),
+    ("star", "⭐"),
+    ("heart", "❤️"),
+    ("eyes", "👀"),
+    ("clap", "👏"),
+    ("pray", "🙏"),
+    ("muscle", "💪"),
+    ("+1", "👍"),
+    ("thumbsup", "👍"),
+    ("-1", "👎"),
+    ("thumbsdown", "👎"),
+    ("100", "💯"),
+    ("bulb", "💡"),
+    ("bug", "🐛"),
+    ("memo", "📝"),
+    ("wrench", "🔧"),
+    ("hammer", "🔨"),
+    ("lock", "🔒"),
+    ("link", "🔗"),
+    ("package", "📦"),
+    ("books", "📚"),
+    ("construction", "🚧"),
+    ("rotating_light", "🚨"),
+    ("white_check_mark", "✅"),
+    ("heavy_check_mark", "✔️"),
+    ("x", "❌"),
+    ("warning", "⚠️"),
+    ("question", "❓"),
+    ("exclamation", "❗"),
+    ("information_source", "ℹ️"),
+    ("arrow_right", "➡️"),
+    ("arrow_left", "⬅️"),
+    ("arrow_up", "⬆️"),
+    ("arrow_down", "⬇️"),
 ];
 
 /// `:rocket:` as 🚀, for the names listed.
@@ -373,17 +428,20 @@ fn emoji(s: &str) -> String {
 /// ignoring case and punctuation, with `&` as `and`; `drawn` is the text as it is drawn.
 pub fn heading_block(drawn: &str, link: &str) -> Option<usize> {
     use rune_kit::markdown::{Block, parse};
-    let norm = |s: &str| -> String {
-        s.to_lowercase().replace('&', "and").chars().filter(|c| c.is_alphanumeric()).collect()
-    };
+    let norm =
+        |s: &str| -> String { s.to_lowercase().replace('&', "and").chars().filter(|c| c.is_alphanumeric()).collect() };
     let want = norm(link.trim_start_matches('#'));
     if want.is_empty() {
         return None;
     }
-    let found: Vec<_> = parse(drawn).into_iter().enumerate().filter_map(|(i, block)| {
-        let Block::Heading(_, words) = block else { return None };
-        Some((i, norm(&words.text)))
-    }).collect();
+    let found: Vec<_> = parse(drawn)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, block)| {
+            let Block::Heading(_, words) = block else { return None };
+            Some((i, norm(&words.text)))
+        })
+        .collect();
     found
         .iter()
         .find(|(_, h)| *h == want)
@@ -431,7 +489,9 @@ mod tests {
         for src in ["so $E = mc^2$ holds", r"so \(E = mc^2\) holds", r"so \(x^{:rocket:} == y\) holds"] {
             let prepared = prep(src);
             assert_eq!(prepared, src);
-            assert!(matches!(&parse(&prepared)[..], [Block::Para(p)] if p.spans.iter().any(|(_, _, style)| *style == Style::Math)));
+            assert!(
+                matches!(&parse(&prepared)[..], [Block::Para(p)] if p.spans.iter().any(|(_, _, style)| *style == Style::Math))
+            );
         }
         assert_eq!(prep("It costs $5 and $10."), "It costs $5 and $10.");
         assert!(rune_kit::markdown::math_delimiters("It costs $5 and $10.").is_empty());

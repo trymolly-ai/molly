@@ -51,12 +51,15 @@ impl Glyph {
         };
         // Off and the agent's own choice are never steps; the rest are, once one name is new.
         let step = |level: &&(&str, &str)| !known(level).is_some_and(|g| matches!(g.fill, Fill::Auto | Fill::Parts(0)));
-        if let Some(glyph) = known(&levels[at]).filter(|_| !step(&&levels[at]) || levels.iter().all(|l| known(l).is_some())) {
+        if let Some(glyph) =
+            known(&levels[at]).filter(|_| !step(&&levels[at]) || levels.iter().all(|l| known(l).is_some()))
+        {
             return glyph;
         }
         let steps = levels.iter().filter(step).count();
         let place = levels[..=at].iter().filter(step).count();
-        let parts = if steps <= BLOCKS { place * usize::from(PARTS) } else { (place * usize::from(FULL)).div_ceil(steps) };
+        let parts =
+            if steps <= BLOCKS { place * usize::from(PARTS) } else { (place * usize::from(FULL)).div_ceil(steps) };
         Glyph { fill: Fill::Parts(parts as u8), orange: 0 }
     }
 
@@ -97,7 +100,9 @@ fn paint(blocks: &[Block; BLOCKS], size: f32, ink: Color, mut shape: Shape) -> S
 /// The icon, still. It is a picture of the name beside it, so screen readers skip it.
 pub fn effort_glyph(glyph: Glyph, size: f32, ink: Color) -> El {
     canvas_with(move |[w, h], _| paint(&glyph.blocks(), w.min(h), ink, Shape::with_capacity(BLOCKS)))
-        .size(size, size).shrink_by(0.0).a11y_hidden()
+        .size(size, size)
+        .shrink_by(0.0)
+        .a11y_hidden()
 }
 
 /// One shape becoming another.
@@ -111,9 +116,13 @@ const CLOCK: rune::WakeKey = rune::WakeKey::new(0x6d6f_6c6c_7965_6666);
 
 const NUMBERS: usize = 4;
 
-fn numbers(b: &Block) -> [f32; NUMBERS] { [b.side, b.ink, b.hollow, b.cue] }
+fn numbers(b: &Block) -> [f32; NUMBERS] {
+    [b.side, b.ink, b.hollow, b.cue]
+}
 
-fn block([side, ink, hollow, cue]: [f32; NUMBERS]) -> Block { Block { side, ink, hollow, cue } }
+fn block([side, ink, hollow, cue]: [f32; NUMBERS]) -> Block {
+    Block { side, ink, hollow, cue }
+}
 
 /// One block on its way to its next shape.
 struct Moving {
@@ -207,13 +216,21 @@ impl Glyphs {
         let place = places.entry(chat).or_insert_with(|| Place::at(glyph, build));
         place.build = build;
         if place.glyph != glyph {
-            if still { *place = Place::at(glyph, build); } else { place.aim(glyph); place.rev.bump(); }
+            if still {
+                *place = Place::at(glyph, build);
+            } else {
+                place.aim(glyph);
+                place.rev.bump();
+            }
         }
         let blocks = place.blocks.clone();
         canvas_with_live(&place.rev, move |[w, h], _, shape| {
             let blocks = blocks.borrow();
             paint(&std::array::from_fn(|i| block(blocks[i].now)), w.min(h), ink, shape)
-        }).size(size, size).shrink_by(0.0).a11y_hidden()
+        })
+        .size(size, size)
+        .shrink_by(0.0)
+        .a11y_hidden()
     }
 
     /// Run on every poll. Only the icon repaints: nothing is built or laid out, and nothing is
@@ -227,7 +244,9 @@ impl Glyphs {
             place.rev.bump();
             moving |= place.moving;
         }
-        if moving { tx.wake_after_key(CLOCK, FRAME); }
+        if moving {
+            tx.wake_after_key(CLOCK, FRAME);
+        }
     }
 }
 
@@ -241,11 +260,16 @@ mod tests {
         levels.iter().map(|l| Glyph::new(&list, l)).collect()
     }
 
-    fn parts(levels: &[&str]) -> Vec<Fill> { glyphs(levels).iter().map(|g| g.fill).collect() }
+    fn parts(levels: &[&str]) -> Vec<Fill> {
+        glyphs(levels).iter().map(|g| g.fill).collect()
+    }
 
     #[test]
     fn a_level_looks_the_same_on_every_agent() {
-        assert!(crate::agent::PROVIDERS.iter().all(|p| LISTS.iter().any(|(id, _)| *id == p.id)), "the sheet shows every agent");
+        assert!(
+            crate::agent::PROVIDERS.iter().all(|p| LISTS.iter().any(|(id, _)| *id == p.id)),
+            "the sheet shows every agent"
+        );
         let mut seen: HashMap<&str, Glyph> = HashMap::new();
         for (id, levels) in LISTS {
             for (level, glyph) in levels.iter().zip(glyphs(levels)) {
@@ -254,13 +278,20 @@ mod tests {
         }
         assert_eq!(glyphs(&["low", "high", "max"])[1], glyphs(&["low", "medium", "high", "xhigh", "max"])[2]);
         assert_eq!(glyphs(&["High", "Medium", "Low"])[0], glyphs(&["low", "high"])[1], "in any order");
-        assert_eq!(Glyph::new(&[("a", "Off"), ("b", "High")], "b"), glyphs(&["high"])[0], "a value nobody can read, by its name");
+        assert_eq!(
+            Glyph::new(&[("a", "Off"), ("b", "High")], "b"),
+            glyphs(&["high"])[0],
+            "a value nobody can read, by its name"
+        );
     }
 
     #[test]
     fn names_nobody_has_seen_go_by_their_place() {
         assert_eq!(parts(&["swift", "steady", "deep"]), [4, 8, 12].map(Fill::Parts));
-        assert_eq!(parts(&["off", "swift", "high", "auto"]), [Fill::Parts(0), Fill::Parts(4), Fill::Parts(8), Fill::Auto]);
+        assert_eq!(
+            parts(&["off", "swift", "high", "auto"]),
+            [Fill::Parts(0), Fill::Parts(4), Fill::Parts(8), Fill::Auto]
+        );
         let long = parts(&["a", "b", "c", "d", "e", "f", "g"]);
         assert!(long.windows(2).all(|w| w[0] != w[1]) && long[6] == Fill::Parts(FULL));
         assert_eq!(Glyph::new(&[("low", "Low")], "gone").fill, Fill::Auto);
@@ -277,7 +308,11 @@ mod tests {
     fn every_level_of_every_agent_looks_different() {
         for (id, levels) in LISTS {
             let all: Vec<[Block; BLOCKS]> = glyphs(levels).into_iter().map(Glyph::blocks).collect();
-            for a in 0..all.len() { for b in 0..a { assert!(all[a] != all[b], "{id}: {} looks like {}", levels[a], levels[b]); } }
+            for a in 0..all.len() {
+                for b in 0..a {
+                    assert!(all[a] != all[b], "{id}: {} looks like {}", levels[a], levels[b]);
+                }
+            }
         }
     }
 
@@ -289,7 +324,9 @@ mod tests {
         moving
     }
 
-    fn drawn(place: &Place) -> Vec<[f32; NUMBERS]> { place.blocks.borrow().iter().map(|m| m.now).collect() }
+    fn drawn(place: &Place) -> Vec<[f32; NUMBERS]> {
+        place.blocks.borrow().iter().map(|m| m.now).collect()
+    }
 
     #[test]
     fn a_new_level_grows_out_of_the_old_one_and_then_rests() {
@@ -319,7 +356,9 @@ mod tests {
         assert!(!moving(Some(1)));
         show(Some(1), all[0], false);
         assert!(moving(Some(1)));
-        for _ in 0..3 { show(Some(2), all[1], false); }
+        for _ in 0..3 {
+            show(Some(2), all[1], false);
+        }
         assert!(!moving(Some(2)));
         show(Some(1), all[2], false);
         assert!(!moving(Some(1)), "a chat you come back to shows its level as it is");

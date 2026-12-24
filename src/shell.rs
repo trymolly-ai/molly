@@ -4,15 +4,15 @@
 //! 48pt header of its own (`pane_header`): the chat's breadcrumb and context, a page's title,
 //! the workspace tools' tabs (`rail.rs`).
 
-use rune::{Cx, Drag, El, Phase, Icon, Key, KeyEvent, Spring, Tx, col, el, icon, row};
 use crate::streamer::{self, one_line, text};
+use rune::{Cx, Drag, El, Icon, Key, KeyEvent, Phase, Spring, Tx, col, el, icon, row};
 use rune_kit::shell::is_sidebar_toggle;
 use rune_kit::{Kit, TextInput};
 
 use crate::grip::{self, Seam};
-use crate::state::{Molly, Overlay, Project, Route};
 use crate::onboarding::arrival::{self, Part};
 use crate::overlays::dialogs;
+use crate::state::{Molly, Overlay, Project, Route};
 use crate::theme::MollyColors;
 use crate::{icons, overlays, pages, rail, sidebar, theme, window_buttons, wordmark};
 
@@ -67,7 +67,9 @@ const LIGHTS_END: f32 = 2.0 * GUTTER;
 /// Where a header starts clear of the window's traffic lights. They keep their size while the
 /// line beside them grows with the zoom, so in the view's points they end sooner.
 pub(crate) fn lights_end(cx: &Cx<Molly>, zoom: f32) -> f32 {
-    if window_buttons::AVAILABLE { return window_buttons::reach(zoom) + 14.0; }
+    if window_buttons::AVAILABLE {
+        return window_buttons::reach(zoom) + 14.0;
+    }
     (cx.titlebar_inset() + 14.0).max(LIGHTS_END)
 }
 /// The wordmark's box on the sidebar's header line.
@@ -100,13 +102,25 @@ fn closed_chrome_w(s: &Molly) -> f32 {
 /// Rune Kit's built-in clear glyph is not a Tab stop. Return to the editor
 /// before this accessory disappears so typing can resume immediately.
 pub(crate) fn clear_field(
-    field: impl Into<String>, label: &'static str, k: &Kit,
+    field: impl Into<String>,
+    label: &'static str,
+    k: &Kit,
     clear: impl Fn(&mut Molly, &mut Tx) + 'static,
 ) -> El {
     let field = field.into();
-    row().key(format!("{field}-clear-button")).role("button").label(label).help(label)
-        .focusable(true).press_on_return().size(28.0, 28.0).mr(-theme::GUTTER).center()
-        .radius(theme::RADIUS_ROW).hover(k.c.hover).press(k.c.pressed)
+    row()
+        .key(format!("{field}-clear-button"))
+        .role("button")
+        .label(label)
+        .help(label)
+        .focusable(true)
+        .press_on_return()
+        .size(28.0, 28.0)
+        .mr(-theme::GUTTER)
+        .center()
+        .radius(theme::RADIUS_ROW)
+        .hover(k.c.hover)
+        .press(k.c.pressed)
         .focus_ring(2.0, -2.0, k.c.border_focus)
         .on_press_tx(move |s: &mut Molly, tx| {
             clear(s, tx);
@@ -213,14 +227,23 @@ pub fn provider_mark(id: &str, size: f32, ink: rune::Color, k: &Kit, mc: &MollyC
 pub fn account_mark(id: &str, number: Option<usize>, size: f32, ink: rune::Color, k: &Kit, mc: &MollyColors) -> El {
     let mark = provider_mark(id, size, ink, k, mc);
     let Some(number) = number else { return mark };
-    el().size(size, size).a11y_hidden().child(mark)
-        .child(row().absolute(size - 5.0, size - 6.0).h(11.0).min_w(11.0).px(2.0).center().radius(theme::RADIUS_BADGE).fill(mc.badge_bg)
-            .child(text(number.to_string()).font(theme::badge_type(k)).color(mc.on_badge)))
+    el().size(size, size).a11y_hidden().child(mark).child(
+        row()
+            .absolute(size - 5.0, size - 6.0)
+            .h(11.0)
+            .min_w(11.0)
+            .px(2.0)
+            .center()
+            .radius(theme::RADIUS_BADGE)
+            .fill(mc.badge_bg)
+            .child(text(number.to_string()).font(theme::badge_type(k)).color(mc.on_badge)),
+    )
 }
 
 /// An agent's initial on a small rounded square, for one whose logo Molly doesn't have.
 fn letter_badge(name: &str, k: &Kit, mc: &MollyColors) -> El {
-    let letter: String = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    let letter: String =
+        name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
     row()
         .size(theme::BADGE, theme::BADGE)
         .radius(theme::RADIUS_BADGE)
@@ -267,8 +290,13 @@ pub(crate) fn outside(p: &rune::PointerEvent) -> bool {
 }
 
 fn is_adjacent_chat_key(s: &Molly, ev: &KeyEvent, tx: &Tx) -> bool {
-    s.overlay.is_none() && s.route == Route::Chat && ev.mods.cmd && ev.mods.alt && !ev.mods.shift
-        && matches!(ev.key, Key::Up | Key::Down) && !tx.focus_within("rail-sheet")
+    s.overlay.is_none()
+        && s.route == Route::Chat
+        && ev.mods.cmd
+        && ev.mods.alt
+        && !ev.mods.shift
+        && matches!(ev.key, Key::Up | Key::Down)
+        && !tx.focus_within("rail-sheet")
 }
 
 /// ⌘Z takes back the last archive, settle, snooze or unpin, before a focused field sees it, unless
@@ -277,17 +305,32 @@ pub fn on_key_capture(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.tab_pressed = ev.key == Key::Tab;
     crate::pages::send_button::key_down(s, tx);
     crate::chat_numbers::key_down(s, ev, tx);
-    if crate::window_buttons::full_screen_key(ev, tx) { return true; }
-    if s.new_keys(ev, tx) { return true; }
-    if s.arrival_key(tx) { return true; }
-    if s.onboarding.is_open() { return false; }
+    if crate::window_buttons::full_screen_key(ev, tx) {
+        return true;
+    }
+    if s.new_keys(ev, tx) {
+        return true;
+    }
+    if s.arrival_key(tx) {
+        return true;
+    }
+    if s.onboarding.is_open() {
+        return false;
+    }
     let first = crate::keymap::first(s, ev, tx);
     let Some(ev) = &s.settings.keys.meant(ev, tx.key_base()) else { return false };
-    if first && shortcut(s, ev, tx) { return true; }
+    if first && shortcut(s, ev, tx) {
+        return true;
+    }
     // Arrow keys in a text field are handled before window shortcuts.
-    if s.overlay.is_none() && s.route == Route::Chat && !tx.focus_within("rail-sheet")
+    if s.overlay.is_none()
+        && s.route == Route::Chat
+        && !tx.focus_within("rail-sheet")
         && !tx.window_key().is_some_and(|key| s.detached.contains_key(key))
-        && ev.mods.cmd && ev.mods.alt && !ev.mods.shift && !extra_ctrl(ev)
+        && ev.mods.cmd
+        && ev.mods.alt
+        && !ev.mods.shift
+        && !extra_ctrl(ev)
         && matches!(ev.key, Key::Left | Key::Right)
         && let Some(ids) = s.split_chats()
     {
@@ -297,7 +340,9 @@ pub fn on_key_capture(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
     }
-    if crate::pages::find::on_key(s, ev, tx) || crate::pages::place::on_key(s, ev, tx) { return true; }
+    if crate::pages::find::on_key(s, ev, tx) || crate::pages::place::on_key(s, ev, tx) {
+        return true;
+    }
     if cfg!(target_os = "linux") && is_adjacent_chat_key(s, ev, tx) {
         s.adjacent_chat(ev.key == Key::Up, tx);
         return true;
@@ -306,9 +351,11 @@ pub fn on_key_capture(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     // The board has its own.
-    if s.board_showing() && tx.focused() == Some(crate::board::input::CANVAS) { return false; }
-    let field_has_undo = tx.text_focused()
-        && (!tx.focus_within(crate::browser::COMPOSER_KEY) || s.composer.history_len().0 > 0);
+    if s.board_showing() && tx.focused() == Some(crate::board::input::CANVAS) {
+        return false;
+    }
+    let field_has_undo =
+        tx.text_focused() && (!tx.focus_within(crate::browser::COMPOSER_KEY) || s.composer.history_len().0 > 0);
     !field_has_undo && s.undo_last()
 }
 
@@ -324,14 +371,17 @@ fn plain_command(ev: &KeyEvent, c: char) -> bool {
 
 /// The main window shows a chat box, with nothing over it but the box's own menus.
 fn box_on_screen(s: &Molly, tx: &Tx) -> bool {
-    s.route == Route::Chat && s.backdrop_preview.is_none()
+    s.route == Route::Chat
+        && s.backdrop_preview.is_none()
         && s.overlay.is_none_or(|over| matches!(over, Overlay::ComposerMenu(_)))
         && !tx.window_key().is_some_and(|key| s.detached.contains_key(key))
 }
 
 /// The window's shortcuts (each listed in `shortcuts::SHORTCUTS`).
 pub fn on_key(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.onboarding.is_open() { return crate::onboarding::on_key(s, ev, tx); }
+    if s.onboarding.is_open() {
+        return crate::onboarding::on_key(s, ev, tx);
+    }
     if s.browser_key(ev, tx) || s.terminal_chord(ev, tx) || s.changes_find_key(ev, tx) {
         return true;
     }
@@ -342,14 +392,20 @@ pub fn on_key(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// Words and what is pasted have one place to go in a chat, so they go there when no field has the
 /// keyboard: after a press on the page, or a walk through its messages.
 fn box_waits(s: &Molly, tx: &Tx) -> bool {
-    box_on_screen(s, tx) && s.overlay.is_none() && !s.board_showing() && !tx.text_focused() && !tx.focus_within("rail-sheet")
+    box_on_screen(s, tx)
+        && s.overlay.is_none()
+        && !s.board_showing()
+        && !tx.text_focused()
+        && !tx.focus_within("rail-sheet")
         && s.draft_protection(s.active_thread).is_none()
 }
 
 /// A letter with nowhere of its own to go. Space stays a press or a page down.
 fn write_in_box(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Key::Text(words) = &ev.key else { return false };
-    if ev.mods.cmd || words.trim().is_empty() || words.chars().any(char::is_control) || !box_waits(s, tx) { return false; }
+    if ev.mods.cmd || words.trim().is_empty() || words.chars().any(char::is_control) || !box_waits(s, tx) {
+        return false;
+    }
     s.composer.insert_user(words);
     crate::pages::composer::written(s);
     tx.focus(crate::browser::COMPOSER_KEY, false);
@@ -377,24 +433,46 @@ fn shortcut(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 s.close_composer_menu();
             } else {
                 s.overlay = None;
-                if ov == Overlay::FileMenu { tx.focus("file-menu-trigger", true); }
-                if ov == Overlay::ChangedFiles { tx.focus(crate::reviewed::SUMMARY, true); }
-                if ov == Overlay::ChangesScope { tx.focus("changes-scope", true); }
-                if let Overlay::Answers(at) = ov { tx.focus(at.key(), true); }
-                if ov == Overlay::MergeMethod { tx.focus("pr-merge-method", true); }
-                if ov == Overlay::PrActions { tx.focus("pr-actions", true); }
-                if let Overlay::SettingMenu(choice) = ov { tx.focus(choice.key(), true); }
-                if ov == Overlay::WhenAgentsAskMenu { tx.focus("when-agents-ask", true); }
-                if let Overlay::BackdropMenu(choice) = ov { tx.focus(choice.key(), true); }
+                if ov == Overlay::FileMenu {
+                    tx.focus("file-menu-trigger", true);
+                }
+                if ov == Overlay::ChangedFiles {
+                    tx.focus(crate::reviewed::SUMMARY, true);
+                }
+                if ov == Overlay::ChangesScope {
+                    tx.focus("changes-scope", true);
+                }
+                if let Overlay::Answers(at) = ov {
+                    tx.focus(at.key(), true);
+                }
+                if ov == Overlay::MergeMethod {
+                    tx.focus("pr-merge-method", true);
+                }
+                if ov == Overlay::PrActions {
+                    tx.focus("pr-actions", true);
+                }
+                if let Overlay::SettingMenu(choice) = ov {
+                    tx.focus(choice.key(), true);
+                }
+                if ov == Overlay::WhenAgentsAskMenu {
+                    tx.focus("when-agents-ask", true);
+                }
+                if let Overlay::BackdropMenu(choice) = ov {
+                    tx.focus(choice.key(), true);
+                }
             }
             return true;
         }
-        if crate::pages::progress::escape(s, tx) { return true; }
+        if crate::pages::progress::escape(s, tx) {
+            return true;
+        }
         if s.message_match().is_some() {
             s.search = Default::default();
             return true;
         }
-        if crate::pages::find::escape(s, tx) { return true; }
+        if crate::pages::find::escape(s, tx) {
+            return true;
+        }
         if s.backdrop_preview.is_some() {
             s.cancel_backdrop_preview();
             tx.focus_when_shown("backdrop-customize", true);
@@ -411,28 +489,42 @@ fn shortcut(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
     }
-    if matches!(ev.key, Key::PageUp | Key::PageDown) && ev.mods == rune::Mods::default()
-        && s.route == Route::Chat && !s.board_showing() && s.overlay.is_none() && !tx.focus_within("rail-sheet")
+    if matches!(ev.key, Key::PageUp | Key::PageDown)
+        && ev.mods == rune::Mods::default()
+        && s.route == Route::Chat
+        && !s.board_showing()
+        && s.overlay.is_none()
+        && !tx.focus_within("rail-sheet")
         && (!tx.text_focused() || (tx.focus_within(crate::browser::COMPOSER_KEY) && s.composer.text.is_empty()))
-        && let Some(id) = s.active_thread {
-            tx.scroll_page(crate::pages::chat::timeline_key(id), if ev.key == Key::PageUp { -1 } else { 1 });
-            return true;
-        }
+        && let Some(id) = s.active_thread
+    {
+        tx.scroll_page(crate::pages::chat::timeline_key(id), if ev.key == Key::PageUp { -1 } else { 1 });
+        return true;
+    }
     if plain_command(ev, '.') && !tx.key_repeat() && s.active_turn_running() {
         s.stop_active_turn();
         return true;
     }
     if plain_command(ev, 'l') && !tx.focus_within("terminal-screen") {
-        if s.overlay.is_none() && s.ask_about_words(tx) { return true; }
+        if s.overlay.is_none() && s.ask_about_words(tx) {
+            return true;
+        }
         s.focus_composer();
         return true;
     }
-    if ev.key == Key::Enter && !ev.mods.shift && !ev.mods.cmd && !ev.mods.alt && !ev.mods.ctrl
-        && s.renaming_thread.is_some() {
-            s.commit_rename();
-            return true;
-        }
-    if ev.is_command('g') && !ev.mods.alt && !extra_ctrl(ev) && s.overlay.is_none() && s.step_find(ev.mods.shift, tx) { return true; }
+    if ev.key == Key::Enter
+        && !ev.mods.shift
+        && !ev.mods.cmd
+        && !ev.mods.alt
+        && !ev.mods.ctrl
+        && s.renaming_thread.is_some()
+    {
+        s.commit_rename();
+        return true;
+    }
+    if ev.is_command('g') && !ev.mods.alt && !extra_ctrl(ev) && s.overlay.is_none() && s.step_find(ev.mods.shift, tx) {
+        return true;
+    }
     if ev.is_command('g') && !ev.mods.alt && !extra_ctrl(ev) && s.overlay.is_none() && s.message_match().is_some() {
         s.step_match(ev.mods.shift, tx);
         return true;
@@ -441,7 +533,9 @@ fn shortcut(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
         s.adjacent_chat(ev.key == Key::Up, tx);
         return true;
     }
-    if crate::chat_numbers::on_key(s, ev, tx) { return true; }
+    if crate::chat_numbers::on_key(s, ev, tx) {
+        return true;
+    }
     // The terminal's shell has its own Ctrl+J.
     if plain_command(ev, 'j') && s.overlay.is_none() && !tx.focus_within("terminal-screen") {
         s.open_next_needing();
@@ -458,7 +552,9 @@ fn shortcut(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // A terminal, page or note that finds in itself took it before this.
     if plain_command(ev, 'f') && s.route == Route::Chat && s.overlay.is_none() {
         // With no chat to look through, what every chat and board says.
-        if !s.find_in_chat(tx) { s.open_palette(); }
+        if !s.find_in_chat(tx) {
+            s.open_palette();
+        }
         return true;
     }
     if plain_command(ev, 'f') && matches!(s.route, Route::Settings(_)) && s.overlay.is_none() {
@@ -500,8 +596,16 @@ fn shortcut(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
         s.toggle_tools();
         return true;
     }
-    if ev.is_command('b') && ev.mods.alt && !ev.mods.shift && !extra_ctrl(ev) && box_on_screen(s, tx) && s.has_board_tab() {
-        if !tx.key_repeat() { s.show_board(!s.board_showing()); }
+    if ev.is_command('b')
+        && ev.mods.alt
+        && !ev.mods.shift
+        && !extra_ctrl(ev)
+        && box_on_screen(s, tx)
+        && s.has_board_tab()
+    {
+        if !tx.key_repeat() {
+            s.show_board(!s.board_showing());
+        }
         return true;
     }
     false
@@ -526,14 +630,24 @@ fn chat_header(s: &Molly, k: &Kit, mc: &MollyColors, grid: Option<&crate::panes:
                 .help(streamer::plain(&proj.path))
                 .child(project_badge(s, proj, mc))
                 .children((room >= theme::CHAT_COMFORT_W).then(|| {
-                    streamer::fade(text(proj.name.clone()).font(k.ty.ui_compact).color(mc.text_dim), &proj.name).max_w(room * 0.22)
+                    streamer::fade(text(proj.name.clone()).font(k.ty.ui_compact).color(mc.text_dim), &proj.name)
+                        .max_w(room * 0.22)
                 })),
             // As far from the project as from the title, whose own padding is on its other side.
             text("/").font(k.ty.ui).color(mc.text_dim).ml(4.0),
         ];
         // Its room stays when it's gone, so the title uncovers and covers it as it passes.
-        leading = leading.child(row().key("chat-header-where").h(28.0).gap(4.0).center_y().clip_x().shrink_by(0.0).mr(if fits { 0.0 } else { -4.0 })
-            .children(fits.then_some(place).into_iter().flatten()));
+        leading = leading.child(
+            row()
+                .key("chat-header-where")
+                .h(28.0)
+                .gap(4.0)
+                .center_y()
+                .clip_x()
+                .shrink_by(0.0)
+                .mr(if fits { 0.0 } else { -4.0 })
+                .children(fits.then_some(place).into_iter().flatten()),
+        );
     }
     if s.renaming_thread.is_some() {
         let width = rune::text::advance(&s.rename_input.text, k.ty.ui_compact).ceil() + 24.0;
@@ -548,7 +662,8 @@ fn chat_header(s: &Molly, k: &Kit, mc: &MollyColors, grid: Option<&crate::panes:
             .build(k)
             .key(crate::state::RENAME_FIELD)
             .on_escape(|s: &mut Molly, _| s.cancel_rename())
-            .shrink().min_w(0.0)
+            .shrink()
+            .min_w(0.0)
             // Clicking away keeps what was typed, as in Finder.
             .chain_on_focus_change(|s: &mut Molly, focused, _| {
                 if !focused && s.renaming_thread.is_some() {
@@ -568,25 +683,53 @@ fn chat_header(s: &Molly, k: &Kit, mc: &MollyColors, grid: Option<&crate::panes:
         } else {
             // Hang the padding into the inset to keep the title on the 16pt header line.
             let hang = if header_project(s).is_none() || s.sidebar_visible() { -8.0 } else { -4.0 };
-            let title = row().ml(hang).h(28.0).px(8.0).gap(6.0).center_y()
-                .radius(theme::RADIUS_TRACK).shrink().min_w(28.0)
+            let title = row()
+                .ml(hang)
+                .h(28.0)
+                .px(8.0)
+                .gap(6.0)
+                .center_y()
+                .radius(theme::RADIUS_TRACK)
+                .shrink()
+                .min_w(28.0)
                 .children(t.pinned.then(|| icon(&icons::PIN, theme::ICON_DETAIL).color(c.text_muted)))
-                .child(one_line(t.title.clone()).key("title").font(k.ty.ui_medium).color(c.text_base).shrink().min_w(0.0));
+                .child(
+                    one_line(t.title.clone()).key("title").font(k.ty.ui_medium).color(c.text_base).shrink().min_w(0.0),
+                );
             leading = leading.child(crate::motion::piece(chat_title_menu(s, title, &t.title, &t.title, mc)));
         }
     }
-    if grid.is_none() { leading = leading.children(crate::board::view::header(s, width - header_inset(s), k, k.dark)); }
-    let tools = arrival::come(s, Part::Tools, row().center_y().gap(4.0)
-        .children(grid.is_none().then(|| board_switch(s, k, mc)).flatten())
-        .child(chat_tools(s, grid.is_none(), width, k, mc)));
+    if grid.is_none() {
+        leading = leading.children(crate::board::view::header(s, width - header_inset(s), k, k.dark));
+    }
+    let tools =
+        arrival::come(
+            s,
+            Part::Tools,
+            row()
+                .center_y()
+                .gap(4.0)
+                .children(grid.is_none().then(|| board_switch(s, k, mc)).flatten())
+                .child(chat_tools(s, grid.is_none(), width, k, mc)),
+        );
     pane_header("chat-header", header_inset(s), k, leading, tools)
 }
 
 /// In the title's field, for who would rather have the agent name the chat.
 fn suggest_title(k: &Kit) -> El {
-    row().key("rename-suggest").role("button").label("Regenerate title").help("Regenerate title")
-        .focusable(true).press_on_return().size(24.0, 24.0).mr(-4.0).center()
-        .radius(theme::RADIUS_MARK).hover(k.c.hover).press(k.c.pressed)
+    row()
+        .key("rename-suggest")
+        .role("button")
+        .label("Regenerate title")
+        .help("Regenerate title")
+        .focusable(true)
+        .press_on_return()
+        .size(24.0, 24.0)
+        .mr(-4.0)
+        .center()
+        .radius(theme::RADIUS_MARK)
+        .hover(k.c.hover)
+        .press(k.c.pressed)
         .on_press(|s: &mut Molly| {
             let Some(id) = s.renaming_thread else { return };
             s.cancel_rename();
@@ -597,24 +740,48 @@ fn suggest_title(k: &Kit) -> El {
 
 /// The way to the chat's board, and back: one key, which says where it goes.
 fn board_switch(s: &Molly, k: &Kit, mc: &MollyColors) -> Option<El> {
-    if !s.has_board_tab() { return None; }
+    if !s.has_board_tab() {
+        return None;
+    }
     let on = s.board_showing();
     let (label, keys) = (if on { "Show the chat" } else { "Show the board" }, s.settings.keys.caps("⌥⌘B"));
     // As wide for either word, so nothing beside it moves.
-    let width = ["Chat", "Board"].map(|word| rune::text::advance(word, k.ty.ui_compact)).into_iter().fold(0.0, f32::max).ceil() + 16.0;
-    Some(row().key("chat-or-board").role("button").label(label).help(label).help_keys(keys).focusable(true)
-        .size(width, 28.0).shrink_by(0.0).radius(theme::RADIUS_ROW).center().hover(mc.hover).press(mc.press).hover_group_focus()
-        .on_press(move |s: &mut Molly| s.show_board(!on))
-        .child(text(if on { "Chat" } else { "Board" }).font(k.ty.ui_compact).color(mc.text_muted).group_color(mc.text)))
+    let width =
+        ["Chat", "Board"].map(|word| rune::text::advance(word, k.ty.ui_compact)).into_iter().fold(0.0, f32::max).ceil()
+            + 16.0;
+    Some(
+        row()
+            .key("chat-or-board")
+            .role("button")
+            .label(label)
+            .help(label)
+            .help_keys(keys)
+            .focusable(true)
+            .size(width, 28.0)
+            .shrink_by(0.0)
+            .radius(theme::RADIUS_ROW)
+            .center()
+            .hover(mc.hover)
+            .press(mc.press)
+            .hover_group_focus()
+            .on_press(move |s: &mut Molly| s.show_board(!on))
+            .child(
+                text(if on { "Chat" } else { "Board" }).font(k.ty.ui_compact).color(mc.text_muted).group_color(mc.text),
+            ),
+    )
 }
 
 /// `title` holds the chat's `name` in a text keyed `title`; `label` says more about it.
 pub(crate) fn chat_title_menu(s: &Molly, title: El, name: &str, label: &str, mc: &MollyColors) -> El {
     let open = matches!(s.overlay, Some(Overlay::ThreadMenu | Overlay::HeaderSnoozeMenu(_)));
-    crate::tips::when_cut(title.key("thread-menu-trigger"), "title", streamer::plain(name)).role("button").expanded(open)
+    crate::tips::when_cut(title.key("thread-menu-trigger"), "title", streamer::plain(name))
+        .role("button")
+        .expanded(open)
         .label(streamer::plain(&format!("Chat actions: {label}")))
-        .focusable(true).fill(if open { mc.selected } else { mc.transparent })
-        .hover(mc.hover).press(mc.press)
+        .focusable(true)
+        .fill(if open { mc.selected } else { mc.transparent })
+        .hover(mc.hover)
+        .press(mc.press)
         .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::ThreadMenu))
         .child(icon(&icons::CHEVRON_DOWN, theme::ICON_DETAIL).color(mc.text_muted).a11y_hidden())
 }
@@ -626,12 +793,31 @@ pub(crate) fn chat_tools(s: &Molly, ring: bool, width: f32, k: &Kit, mc: &MollyC
     // Only replace the sidebar's commands when it is out of reach, and they all fit beside Board.
     if thread.is_none() && !s.sidebar_visible() && width >= header_inset(s) + 20.0 * GUTTER {
         trailing = trailing
-            .child(header_icon_btn("launch-folder", &icons::FOLDER_PLUS, "Open a project folder", false, k, mc, Molly::open_add_project))
-            .child(header_icon_btn("launch-search", &icons::SEARCH, "Search chats and commands", false, k, mc, Molly::open_palette)
-                .help_keys(s.settings.keys.caps("⌘K")));
+            .child(header_icon_btn(
+                "launch-folder",
+                &icons::FOLDER_PLUS,
+                "Open a project folder",
+                false,
+                k,
+                mc,
+                Molly::open_add_project,
+            ))
+            .child(
+                header_icon_btn(
+                    "launch-search",
+                    &icons::SEARCH,
+                    "Search chats and commands",
+                    false,
+                    k,
+                    mc,
+                    Molly::open_palette,
+                )
+                .help_keys(s.settings.keys.caps("⌘K")),
+            );
     }
     // How much of the model's context the chat has used, as the agent last reported it.
-    trailing = trailing.children(thread.filter(|_| ring).and_then(|t| crate::context_card::ring_button(s, t, None, k, mc)));
+    trailing =
+        trailing.children(thread.filter(|_| ring).and_then(|t| crate::context_card::ring_button(s, t, None, k, mc)));
     // The workspace button belongs to the rightmost visible pane.
     if s.rail.is_open() {
         return trailing;
@@ -649,7 +835,11 @@ pub(crate) fn rail_key(s: &Molly, key: &'static str, label: &'static str, k: &Ki
     })
     .help_keys(s.settings.keys.caps("⌥⌘I"))
     // The key that was pressed goes, which isn't the pointer leaving.
-    .on_hover_change(move |s: &mut Molly, over, _| if !over && s.rail.is_open() == open { s.rail_pressed = false; });
+    .on_hover_change(move |s: &mut Molly, over, _| {
+        if !over && s.rail.is_open() == open {
+            s.rail_pressed = false;
+        }
+    });
     if s.rail_pressed { b.help_delay(f64::MAX) } else { b }
 }
 
@@ -659,20 +849,33 @@ fn pr_header(s: &Molly, k: &Kit, mc: &MollyColors) -> El {
         "prs-header",
         header_inset(s),
         k,
-        row().min_w(0.0).gap(theme::GUTTER).center_y()
+        row()
+            .min_w(0.0)
+            .gap(theme::GUTTER)
+            .center_y()
             .child(text("Pull requests").font(k.ty.ui_medium).color(k.c.text_base))
-            .children(s.current_project().map(|p| {
-                one_line(p.name.clone()).font(k.ty.ui).color(k.c.text_muted).shrink().min_w(0.0)
-            })),
+            .children(
+                s.current_project()
+                    .map(|p| one_line(p.name.clone()).font(k.ty.ui).color(k.c.text_muted).shrink().min_w(0.0)),
+            ),
         // A plain word: most people come here to answer one. Only with something to send, beside a list. Where there's none the page has the next step.
-        row().children((s.pr_work_waits() && matches!(s.pr_listing(), Some(Ok(rows)) if !rows.is_empty()))
-            .then(|| dialogs::quiet_labeled("pr-create-open", "Create pull request", k, mc, |s| s.open_pr_create(false)).fill(mc.transparent))),
+        row().children((s.pr_work_waits() && matches!(s.pr_listing(), Some(Ok(rows)) if !rows.is_empty())).then(
+            || {
+                dialogs::quiet_labeled("pr-create-open", "Create pull request", k, mc, |s| s.open_pr_create(false))
+                    .fill(mc.transparent)
+            },
+        )),
     )
 }
 
 /// Molly's wordmark: small on the window's top-left line, large where the first run starts.
 pub(crate) fn wordmark(key: &'static str, width: f32, ink: rune::Color) -> El {
-    row().key(key).label("Molly").size(width, (width * WORDMARK_H / WORDMARK_W).round()).center_y().clip_soft(0.0)
+    row()
+        .key(key)
+        .label("Molly")
+        .size(width, (width * WORDMARK_H / WORDMARK_W).round())
+        .center_y()
+        .clip_soft(0.0)
         .child(icon(&wordmark::MOLLY_WORDMARK, width).color(ink).transition(rune::Transition::none()))
 }
 
@@ -707,12 +910,20 @@ pub struct Extents {
 
 impl Extents {
     /// `sidebar_shown` and `rail_shown` are the preferred widths of the panes that are open.
-    pub fn fit(window: f32, sidebar_shown: Option<f32>, sidebar_pref: f32, rail_shown: Option<f32>, chat_min: f32) -> Extents {
+    pub fn fit(
+        window: f32,
+        sidebar_shown: Option<f32>,
+        sidebar_pref: f32,
+        rail_shown: Option<f32>,
+        chat_min: f32,
+    ) -> Extents {
         let rail_open = rail_shown.is_some();
         let sidebar_limit = |room: f32| room.clamp(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W);
         let sidebar_max = sidebar_limit(window - 2.0 * GUTTER - theme::CHAT_MIN_W);
         let narrowest_sidebar = sidebar_shown.map_or(0.0, |_| sidebar_pref.min(theme::SIDEBAR_MIN_W));
-        if let Some(w) = rail_shown.filter(|_| window - GUTTER - narrowest_sidebar - theme::CHAT_MIN_W < theme::RAIL_FLOOR_W) {
+        if let Some(w) =
+            rail_shown.filter(|_| window - GUTTER - narrowest_sidebar - theme::CHAT_MIN_W < theme::RAIL_FLOOR_W)
+        {
             let sidebar = sidebar_pref.min(sidebar_max);
             // At most over the chat card itself, so the sidebar stays in reach.
             let rail = w.min(theme::RAIL_MIN_W).min(window - sidebar_shown.map_or(0.0, |_| sidebar));
@@ -812,8 +1023,7 @@ pub(crate) fn resize_handle(
 
 /// What every resize handle is before its mark: a separator to grab, focus and step.
 pub(crate) fn resize_strip(key: impl Into<String>, label: &str, vertical: bool) -> El {
-    el()
-        .key(key)
+    el().key(key)
         .role("separator")
         .label(label)
         .cursor(if vertical { rune::Cursor::ResizeColumn } else { rune::Cursor::ResizeRow })
@@ -841,14 +1051,18 @@ fn sidebar_edge(s: &Molly, width: f32, max: f32, k: &Kit, mc: &MollyColors) -> E
                 let x = d.window_point()[0];
                 let next = s.grips.pull(Seam::Sidebar, x, x - d.start_x - left, [min, max], tx).round();
                 // Only the grip and the cards' edges move past a limit.
-                if next == s.sidebar.width().min(max).round() { return tx.live_only(); }
+                if next == s.sidebar.width().min(max).round() {
+                    return tx.live_only();
+                }
                 tx.instant();
                 set(s, next);
             }
             Phase::Up => {
                 s.resizing = None;
                 s.grips.release(Seam::Sidebar, tx);
-                if d.cancelled() { s.sidebar.set_width(d.data); }
+                if d.cancelled() {
+                    s.sidebar.set_width(d.data);
+                }
             }
         })
         .on_step(move |s: &mut Molly, steps: i32, tx| {
@@ -885,14 +1099,18 @@ fn rail_edge(s: &Molly, rail_w: f32, rail_max: f32, k: &Kit, mc: &MollyColors) -
             }
             Phase::Move => {
                 let next = s.grips.pull(Seam::Rail, d.window_point()[0], d.data - d.dx, limits, tx).round();
-                if next == s.rail.width().min(limits[1]).round() { return tx.live_only(); }
+                if next == s.rail.width().min(limits[1]).round() {
+                    return tx.live_only();
+                }
                 tx.instant();
                 set(s, next);
             }
             Phase::Up => {
                 s.resizing = None;
                 s.grips.release(Seam::Rail, tx);
-                if d.cancelled() { s.rail.set_width(d.data_xy()[0]); }
+                if d.cancelled() {
+                    s.rail.set_width(d.data_xy()[0]);
+                }
             }
         })
         .on_step(move |s: &mut Molly, steps: i32, tx| {
@@ -908,11 +1126,14 @@ fn rail_edge(s: &Molly, rail_w: f32, rail_max: f32, k: &Kit, mc: &MollyColors) -
 
 impl Molly {
     pub fn sidebar_drawer(&self) -> bool {
-        self.compact_sidebar.get() == Some(true) && self.viewport.get().0 < theme::SIDEBAR_MIN_W + theme::CHAT_MIN_W + 2.0 * GUTTER
+        self.compact_sidebar.get() == Some(true)
+            && self.viewport.get().0 < theme::SIDEBAR_MIN_W + theme::CHAT_MIN_W + 2.0 * GUTTER
     }
 
     pub fn close_sidebar_drawer(&self) {
-        if self.sidebar_drawer() { self.compact_sidebar.set(Some(false)); }
+        if self.sidebar_drawer() {
+            self.compact_sidebar.set(Some(false));
+        }
     }
 
     pub fn sidebar_visible(&self) -> bool {
@@ -936,11 +1157,15 @@ impl Molly {
 }
 
 pub fn view(s: &Molly, cx: &mut Cx<Molly>) -> El {
-    if s.effort_glyphs.sheet { return crate::effort_sheet::view(s, cx); }
+    if s.effort_glyphs.sheet {
+        return crate::effort_sheet::view(s, cx);
+    }
     // Return presses what the keyboard is on, as Space does and as every other app's does on Windows
     // and Linux. A control that has its own use for the key still gets it first. In setup Return goes
     // on once a row is ticked, and each key there says for itself that it takes it.
-    if !s.onboarding.is_open() { cx.press_on_return(); }
+    if !s.onboarding.is_open() {
+        cx.press_on_return();
+    }
     let zoom = interface_zoom(s, cx);
     let window = theme::with_appearance(s, || view_with_appearance(s, zoom, cx));
     crate::second_press::over(s, window, cx)
@@ -962,8 +1187,12 @@ fn view_with_appearance(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
     if cx.window_key().is_some_and(|key| s.detached.contains_key(key)) {
         return crate::pages::chat::detached(s, zoom, cx);
     }
-    if let Some(step) = s.onboarding.step() { return crate::onboarding::build(s, step, zoom, cx); }
-    if s.arriving() && !s.arrival_under_way() { return arrival::build(s, zoom, cx); }
+    if let Some(step) = s.onboarding.step() {
+        return crate::onboarding::build(s, step, zoom, cx);
+    }
+    if s.arriving() && !s.arrival_under_way() {
+        return arrival::build(s, zoom, cx);
+    }
     let dark = s.is_dark(cx.system_dark());
     let reduced = cx.is_reduced_motion();
     let k = theme::kit(dark, reduced);
@@ -993,80 +1222,129 @@ fn view_with_appearance(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
         rail_open.then(|| s.rail.width()),
         chat_min,
     );
-    if show_rail && !drawer { s.rail_fits.set(!Extents::fit(cx.window_size().0, sidebar_open.then(|| s.sidebar.width()), s.sidebar.width(), Some(s.rail.width()), chat_min).rail_floats); }
+    if show_rail && !drawer {
+        s.rail_fits.set(
+            !Extents::fit(
+                cx.window_size().0,
+                sidebar_open.then(|| s.sidebar.width()),
+                s.sidebar.width(),
+                Some(s.rail.width()),
+                chat_min,
+            )
+            .rail_floats,
+        );
+    }
     // `keep_rail_beside` closes it before the next frame.
     let rail_open = rail_open && !(rail_floats && s.rail_place == RailPlace::Beside);
     s.rail_over_chat.set(rail_open && rail_floats);
     let line = top_line(s, cx, zoom);
 
     // ── The sidebar, straight on the ground: lights, wordmark and toggle on its header line ──
-    let left = s.sidebar_visible().then(|| {
-        // The lights, wordmark and toggle are drawn once, above everything (`window-chrome`),
-        // so they stay put as the sidebar opens and closes; this strip only drags the window.
-        let header = row().key("sidebar-header").w_full().h(PANE_HEADER_H).window_drag();
-        let panel = col().key("back-left-page");
-        let panel = if drawer {
-            panel.paint_order(CHROME).fill(mc.page_card).box_shadow(mc.elevation.modal_ambient)
-        } else { panel.paint_order(BEHIND_SHEET) };
-        panel
-            .pin(Some(0.0), Some(0.0), None, Some(0.0))
-            .w(sidebar_w)
-            .child(el().key("sidebar-top-gutter").w_full().h(GUTTER).window_drag())
-            .child(header)
-            // A landmark, as the chat and the workspace tools are: F6 goes from one to the next.
-            .child(sidebar::build(s, &theme::ground_kit(dark, reduced), dark).grow(1.0).min_h(0.0)
-                .role("navigation").label(if matches!(s.route, Route::Settings(_)) { "Settings" } else { "Sidebar" }))
-    }).map(|panel| arrival::come(s, Part::Pane, panel));
+    let left = s
+        .sidebar_visible()
+        .then(|| {
+            // The lights, wordmark and toggle are drawn once, above everything (`window-chrome`),
+            // so they stay put as the sidebar opens and closes; this strip only drags the window.
+            let header = row().key("sidebar-header").w_full().h(PANE_HEADER_H).window_drag();
+            let panel = col().key("back-left-page");
+            let panel = if drawer {
+                panel.paint_order(CHROME).fill(mc.page_card).box_shadow(mc.elevation.modal_ambient)
+            } else {
+                panel.paint_order(BEHIND_SHEET)
+            };
+            panel
+                .pin(Some(0.0), Some(0.0), None, Some(0.0))
+                .w(sidebar_w)
+                .child(el().key("sidebar-top-gutter").w_full().h(GUTTER).window_drag())
+                .child(header)
+                // A landmark, as the chat and the workspace tools are: F6 goes from one to the next.
+                .child(
+                    sidebar::build(s, &theme::ground_kit(dark, reduced), dark)
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .role("navigation")
+                        .label(if matches!(s.route, Route::Settings(_)) { "Settings" } else { "Sidebar" }),
+                )
+        })
+        .map(|panel| arrival::come(s, Part::Pane, panel));
 
     // ── The workspace rail: its own card (rail.rs), 8pt off the window's edges; in a window too
     // narrow for both, it floats over the chat card instead ──
     // Reaching as far as the lights and the toggle, it starts under their line.
-    let rail_top = if rail_floats && cx.window_size().0 - rail_w + GUTTER < header_inset(s) { PANE_HEADER_H } else { 0.0 };
-    let right = rail_open.then(|| {
-        col()
-            .key("back-right-page")
-            .paint_order(if rail_floats { CHROME } else { BEHIND_SHEET })
-            .pin(None, Some(rail_top), Some(0.0), Some(0.0))
-            .w(rail_w)
-            .child(theme::on_solid(s, || rail::build(s, &theme::kit(dark, reduced), dark, (rail_w, cx.window_size().1 - rail_top), rail_floats,
-                cfg!(target_os = "linux") && cx.renderer_kind().is_cpu())))
-    }).map(|rail| arrival::come(s, Part::Pane, arrival::come(s, Part::Tools, rail)));
+    let rail_top =
+        if rail_floats && cx.window_size().0 - rail_w + GUTTER < header_inset(s) { PANE_HEADER_H } else { 0.0 };
+    let right = rail_open
+        .then(|| {
+            col()
+                .key("back-right-page")
+                .paint_order(if rail_floats { CHROME } else { BEHIND_SHEET })
+                .pin(None, Some(rail_top), Some(0.0), Some(0.0))
+                .w(rail_w)
+                .child(theme::on_solid(s, || {
+                    rail::build(
+                        s,
+                        &theme::kit(dark, reduced),
+                        dark,
+                        (rail_w, cx.window_size().1 - rail_top),
+                        rail_floats,
+                        cfg!(target_os = "linux") && cx.renderer_kind().is_cpu(),
+                    )
+                }))
+        })
+        .map(|rail| arrival::come(s, Part::Pane, arrival::come(s, Part::Tools, rail)));
 
     // The rail's edge: a strip over the gap between the chat card and the rail card.
-    let edge = (rail_open && !rail_floats).then(|| arrival::come(s, Part::Seam, rail_edge(s, rail_w, rail_max, &k, &mc)));
+    let edge =
+        (rail_open && !rail_floats).then(|| arrival::come(s, Part::Seam, rail_edge(s, rail_w, rail_max, &k, &mc)));
 
     let sheet_left = if sidebar_open { sidebar_w + GUTTER } else { GUTTER };
     let sheet_right = if rail_open && !rail_floats { rail_w } else { GUTTER };
 
     let sheet_width = cx.window_size().0 - sheet_left - sheet_right;
     let sheet_height = cx.window_size().1 - 2.0 * GUTTER;
-    let split_height = if pages::split::shares_header(s) && !s.board_showing() { sheet_height } else { sheet_height - PANE_HEADER_H };
+    let split_height =
+        if pages::split::shares_header(s) && !s.board_showing() { sheet_height } else { sheet_height - PANE_HEADER_H };
     let grid = split.as_ref().filter(|tree| pages::split::fits(tree, (sheet_width, split_height)));
     let header = match s.route {
         Route::Chat if grid.is_some() && pages::split::shares_header(s) => None,
         Route::Chat => Some(chat_header(s, &k, &mc, grid, sheet_width)),
-        Route::PullRequests if s.pr_detail.open.is_some() && s.current_project().is_some() => Some(pages::pr_detail::header(s, &k, &mc)),
+        Route::PullRequests if s.pr_detail.open.is_some() && s.current_project().is_some() => {
+            Some(pages::pr_detail::header(s, &k, &mc))
+        }
         Route::PullRequests => Some(pr_header(s, &k, &mc)),
         // Settings pages open with their own header (`pane_header` at `header_inset`).
         Route::Settings(_) => None,
-    }.map(crate::motion::piece);
+    }
+    .map(crate::motion::piece);
     let rail_owns_toast = rail_open && rail_floats;
     let main_content = pages::build(s, &k, dark, split.as_ref(), (sheet_width, split_height), !rail_owns_toast);
     let dock = if s.route == Route::Chat { pages::split::sheet_overlay(s, &k, dark) } else { Vec::new() };
 
     // Settings has its own, over its first group.
-    let storage = (s.route == Route::PullRequests).then(|| pages::storage_line::card(s, &k, &mc)).flatten()
+    let storage = (s.route == Route::PullRequests)
+        .then(|| pages::storage_line::card(s, &k, &mc))
+        .flatten()
         .map(|card| col().w_full().px(GUTTER).pb(GUTTER).child(card));
     let in_chat = s.route == Route::Chat && s.current_thread().is_some() || s.board_showing();
-    let page_toast = overlays::toast::dock(s, &k, dark, 20.0, None, !in_chat && !rail_owns_toast && !(s.route == Route::Chat && pages::chat::on_box(s)));
+    let page_toast = overlays::toast::dock(
+        s,
+        &k,
+        dark,
+        20.0,
+        None,
+        !in_chat && !rail_owns_toast && !(s.route == Route::Chat && pages::chat::on_box(s)),
+    );
 
     // The chat background lies under everything on the card, once for the whole card, so a
     // split's panes show one picture between them rather than one each.
     crate::backdrop::COLUMN_SHARE.with(|c| c.set(Some((pages::chat::COLUMN_W / sheet_width.max(1.0)).min(1.0))));
     let target = crate::backdrop::text_target(s.contrast());
     // A new chat's quieter words sit on their own panels; only its heading is on the picture.
-    let landing = if s.backdrop_preview.is_some() { s.settings.backdrop.scope == crate::backdrop::Scope::Empty }
-        else { grid.is_none() && s.current_thread().is_none() };
+    let landing = if s.backdrop_preview.is_some() {
+        s.settings.backdrop.scope == crate::backdrop::Scope::Empty
+    } else {
+        grid.is_none() && s.current_thread().is_none()
+    };
     let ink = if landing { mc.text } else { mc.text_muted };
     s.reduced_motion_seen.set(cx.is_reduced_motion());
     s.grips.fit(cx.is_reduced_motion() || cx.renderer_kind().is_cpu(), sheet_width, rail_w - 2.0 * GUTTER);
@@ -1076,12 +1354,28 @@ fn view_with_appearance(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
         ground: mc.tray,
         zoom,
     }));
-    let stage = arrival::stage(s, cx.window_size(), [sheet_left, GUTTER, sheet_width, sheet_height], line.named.then_some(line.start),
-        cx.renderer_kind().is_cpu(), dark, &mc);
+    let stage = arrival::stage(
+        s,
+        cx.window_size(),
+        [sheet_left, GUTTER, sheet_width, sheet_height],
+        line.named.then_some(line.start),
+        cx.renderer_kind().is_cpu(),
+        dark,
+        &mc,
+    );
     let (under, over, veil) = stage.map_or_else(Default::default, |stage| (stage.under, stage.over, stage.veil));
     let veiled = veil.is_some();
     let card_fill = if veiled { mc.transparent } else { crate::board::view::ground(s, &mc) };
-    let backdrop = crate::backdrop::layers(s, dark, mc.page_card, ink, target, (landing, sheet_height), cx.is_reduced_motion(), veil.as_ref());
+    let backdrop = crate::backdrop::layers(
+        s,
+        dark,
+        mc.page_card,
+        ink,
+        target,
+        (landing, sheet_height),
+        cx.is_reduced_motion(),
+        veil.as_ref(),
+    );
     let backdrop = arrival::veiled(veil, backdrop, s.settings.backdrop.shaded(), &mc);
     // A picture on its way has its place already. Without it the page would move up one and be a new
     // page to Rune, which couldn't give the keyboard back to its box as a dialog closes.
@@ -1122,7 +1416,11 @@ fn view_with_appearance(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
         .motion(sheet_motion)
         .paint_order(SHEET)
         .box_shadow(mc.elevation.sheet_contact)
-        .box_shadow(if veiled { rune::Shadow { color: mc.transparent, ..mc.elevation.sheet_ambient } } else { mc.elevation.sheet_ambient })
+        .box_shadow(if veiled {
+            rune::Shadow { color: mc.transparent, ..mc.elevation.sheet_ambient }
+        } else {
+            mc.elevation.sheet_ambient
+        })
         // New only when setup closes from its first page, whose words go first.
         .enter_delay(0.12)
         .child(s.grips.chat_part(sheet_inner));
@@ -1131,12 +1429,19 @@ fn view_with_appearance(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
     // The ground lets the desktop through where the system can show it (`glass.rs`).
     let glass = crate::glass::look(s, cx);
     let leave = if reduced { rune::Anim::INSTANT } else { rune::Curve::tween(0.12, rune::Easing::EASE_OUT).into() };
-    let mut root = el().key(ROOT).w_full().h_full().fill(crate::glass::ground(glass, &mc))
+    let mut root = el()
+        .key(ROOT)
+        .w_full()
+        .h_full()
+        .fill(crate::glass::ground(glass, &mc))
         .hover_motion_within(rune::Anim::INSTANT, leave);
     if rail_open && rail_floats {
         root = root.on_key_preview(|s: &mut Molly, ev, tx| {
-            if ev.key != Key::Escape || ev.mods != rune::Mods::default()
-                || s.overlay.is_some() || s.renaming_thread.is_some() || s.renaming_project.is_some()
+            if ev.key != Key::Escape
+                || ev.mods != rune::Mods::default()
+                || s.overlay.is_some()
+                || s.renaming_thread.is_some()
+                || s.renaming_project.is_some()
             {
                 return false;
             }
@@ -1152,39 +1457,63 @@ fn view_with_appearance(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
     // until they go. The sidebar stays usable beside them.
     let covered = rail_open && rail_floats;
     let shade = covered.then(|| {
-        el().key("rail-dismiss").paint_order(CHROME)
+        el().key("rail-dismiss")
+            .paint_order(CHROME)
             .pin(Some(sheet_left), Some(GUTTER), Some(sheet_right), Some(GUTTER))
-            .radius(SHEET_RADIUS).fill(mc.scrim).a11y_hidden()
+            .radius(SHEET_RADIUS)
+            .fill(mc.scrim)
+            .a11y_hidden()
             .on_press_tx(|s: &mut Molly, tx| {
                 s.rail.toggle();
                 tx.focus_when_shown("rail-toggle", false);
             })
     });
     let sheet = if drawer || covered { sheet.inert() } else { sheet };
-    root = root.on_paste_content(|s: &mut Molly, content, tx| if s.board_showing() {
-        if tx.focus_within(crate::board::input::CANVAS) {
-            let key = s.board_key();
-            crate::board::input::paste(s, key, content, None, tx);
+    root = root.on_paste_content(|s: &mut Molly, content, tx| {
+        if s.board_showing() {
+            if tx.focus_within(crate::board::input::CANVAS) {
+                let key = s.board_key();
+                crate::board::input::paste(s, key, content, None, tx);
+            }
+        } else if box_waits(s, tx) {
+            if !s.paste_into_composer(content) {
+                s.composer.insert_user(content.text());
+            }
+            tx.focus(crate::browser::COMPOSER_KEY, false);
         }
-    } else if box_waits(s, tx) {
-        if !s.paste_into_composer(content) { s.composer.insert_user(content.text()); }
-        tx.focus(crate::browser::COMPOSER_KEY, false);
     });
-    let light = (!s.arriving()).then(|| crate::backdrop::ground(s, dark, glass != crate::glass::Look::Solid, reduced)).flatten();
-    root = root.children(crate::glass::underlay(glass, &mc)).children(light).children(under)
-        .children(drawer.then(|| el().key("sidebar-dismiss").paint_order(CHROME)
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .fill(mc.hover).on_press(|s: &mut Molly| s.close_sidebar_drawer())))
-        .children(left).children(shade).children(right).child(sheet).children(edge)
-        .child(el().key("below-window-chrome")
-            .pin(Some(0.0), Some(PANE_HEADER_H), Some(0.0), Some(0.0)).a11y_hidden())
-        .children((sidebar_open && s.panes.drag.is_none()).then(|| arrival::come(s, Part::Seam, sidebar_edge(s, sidebar_w, sidebar_max, &k, &mc))));
+    let light = (!s.arriving())
+        .then(|| crate::backdrop::ground(s, dark, glass != crate::glass::Look::Solid, reduced))
+        .flatten();
+    root = root
+        .children(crate::glass::underlay(glass, &mc))
+        .children(light)
+        .children(under)
+        .children(drawer.then(|| {
+            el().key("sidebar-dismiss")
+                .paint_order(CHROME)
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(mc.hover)
+                .on_press(|s: &mut Molly| s.close_sidebar_drawer())
+        }))
+        .children(left)
+        .children(shade)
+        .children(right)
+        .child(sheet)
+        .children(edge)
+        .child(el().key("below-window-chrome").pin(Some(0.0), Some(PANE_HEADER_H), Some(0.0), Some(0.0)).a11y_hidden())
+        .children(
+            (sidebar_open && s.panes.drag.is_none())
+                .then(|| arrival::come(s, Part::Seam, sidebar_edge(s, sidebar_w, sidebar_max, &k, &mc))),
+        );
 
     // Wordmark and toggle sit in one fixed spot on the lights' line, open or closed: nothing
     // swaps or travels when the sidebar moves, and the toggle stays under the pointer. The
     // sheet's header insets its content to clear them (`header_inset`), and glides with them
     // when the lights go and they take their place (`window_buttons.rs`).
-    root = root.child(arrival::come(s, Part::Pane,
+    root = root.child(arrival::come(
+        s,
+        Part::Pane,
         row()
             .key("window-chrome")
             .paint_order(CHROME)
@@ -1194,14 +1523,31 @@ fn view_with_appearance(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
             .drawn_rect_into(&line.drawn)
             .gap(8.0)
             .center_y()
-            .children(line.named.then(|| arrival::come(s, Part::Mark, wordmark("sidebar-wordmark", WORDMARK_W, mc.text_quiet))))
-            .child(arrival::come(s, Part::Toggle, sidebar_toggle(s.sidebar_visible(), s.settings.keys.caps("⇧⌘B"), &theme::ground_kit(dark, reduced), &mc))),
+            .children(
+                line.named
+                    .then(|| arrival::come(s, Part::Mark, wordmark("sidebar-wordmark", WORDMARK_W, mc.text_quiet))),
+            )
+            .child(arrival::come(
+                s,
+                Part::Toggle,
+                sidebar_toggle(
+                    s.sidebar_visible(),
+                    s.settings.keys.caps("⇧⌘B"),
+                    &theme::ground_kit(dark, reduced),
+                    &mc,
+                ),
+            )),
     ));
 
     root = root.children(crate::ask_words::layer(s, cx, &k, &mc).into_iter().map(|el| el.paint_order(CHROME)));
-    root = root.children(crate::context_card::layer(s, cx.window_key(), cx.window_size(), zoom, &k, &mc).map(|el| el.paint_order(OVERLAY)));
+    root = root.children(
+        crate::context_card::layer(s, cx.window_key(), cx.window_size(), zoom, &k, &mc)
+            .map(|el| el.paint_order(OVERLAY)),
+    );
     root = root.children(crate::board::cards::writing(s, &k, dark).map(|el| el.paint_order(OVERLAY)));
-    for overlay in theme::on_solid(s, || overlays::build(s, &theme::kit(dark, reduced), dark, [sheet_left, sheet_width], cx)) {
+    for overlay in
+        theme::on_solid(s, || overlays::build(s, &theme::kit(dark, reduced), dark, [sheet_left, sheet_width], cx))
+    {
         root = root.child(overlay.paint_order(OVERLAY));
     }
     // The pointer at the model menu after a sign-in, until dismissed.
@@ -1214,9 +1560,10 @@ fn view_with_appearance(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
     }
     #[cfg(target_os = "linux")]
     {
-        root = root.children(overlays::native_popup(s, &k, cx.window_key()).into_iter()
-            .map(|el| el.paint_order(OVERLAY)));
+        root =
+            root.children(overlays::native_popup(s, &k, cx.window_key()).into_iter().map(|el| el.paint_order(OVERLAY)));
     }
-    root.children(over).children(s.theme_reveal.layer().map(|el| el.paint_order(REVEAL)))
+    root.children(over)
+        .children(s.theme_reveal.layer().map(|el| el.paint_order(REVEAL)))
         .children(crate::window_buttons::layer(s, cx).into_iter().map(|el| el.paint_order(LIGHTS)))
 }

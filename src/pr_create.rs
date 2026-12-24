@@ -54,7 +54,10 @@ impl Work {
             return (subject.clone(), body.clone());
         }
         let list = self.commits.iter().rev().map(|(subject, _)| format!("- {subject}")).collect::<Vec<_>>().join("\n");
-        let title = chat.map(str::to_owned).or_else(|| self.commits.last().map(|(subject, _)| subject.clone())).unwrap_or_default();
+        let title = chat
+            .map(str::to_owned)
+            .or_else(|| self.commits.last().map(|(subject, _)| subject.clone()))
+            .unwrap_or_default();
         (title.trim_end_matches('…').trim().to_owned(), list)
     }
 }
@@ -99,9 +102,14 @@ fn waiting(dir: &str) -> Option<String> {
     let branch = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"]).filter(|_| !git_actions::in_progress(dir))?;
     git(dir, &["remote", "get-url", "origin"])?;
     let changed = git(dir, &["status", "--porcelain"]).is_some_and(|files| !files.is_empty());
-    let base = git(dir, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"])
-        .or_else(|| ["origin/main", "origin/master"].into_iter().find(|name| git(dir, &["rev-parse", "-q", "--verify", name]).is_some()).map(str::to_owned));
-    let ahead = || base.and_then(|base| git(dir, &["rev-list", "--count", &format!("{base}..HEAD")])).is_some_and(|n| n != "0");
+    let base = git(dir, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]).or_else(|| {
+        ["origin/main", "origin/master"]
+            .into_iter()
+            .find(|name| git(dir, &["rev-parse", "-q", "--verify", name]).is_some())
+            .map(str::to_owned)
+    });
+    let ahead =
+        || base.and_then(|base| git(dir, &["rev-list", "--count", &format!("{base}..HEAD")])).is_some_and(|n| n != "0");
     (changed || ahead()).then_some(branch)
 }
 
@@ -117,12 +125,15 @@ fn look(dir: &str) -> Found {
         return refuse("You’re not on a branch. Switch to one, then try again.");
     }
     let base = match run_gh(&gh, &["repo", "view", "--json", "defaultBranchRef"], dir) {
-        Ok((Some(0), out, _)) => serde_json::from_str::<serde_json::Value>(&out).ok()
+        Ok((Some(0), out, _)) => serde_json::from_str::<serde_json::Value>(&out)
+            .ok()
             .and_then(|v| v["defaultBranchRef"]["name"].as_str().filter(|name| !name.is_empty()).map(str::to_owned)),
         Ok((code, _, err)) => return Found::Refused(classify(code, &err)),
         Err(e) => return refuse(&e.to_string()),
     };
-    let Some(base) = base else { return refuse("This repository is empty on GitHub. Push its first commit, then try again.") };
+    let Some(base) = base else {
+        return refuse("This repository is empty on GitHub. Push its first commit, then try again.");
+    };
     if st.branch != base && st.upstream.is_some() {
         let pr = if st.pr == Pr::Unavailable { git_actions::read_pr(dir) } else { st.pr };
         if let Pr::Open { url } = pr {
@@ -130,8 +141,13 @@ fn look(dir: &str) -> Found {
         }
     }
     let commits = git(dir, &["log", "-z", "--format=%s%n%b", &format!("origin/{base}..HEAD")]).unwrap_or_default();
-    let commits: Vec<_> = commits.split('\0').filter(|c| !c.trim().is_empty())
-        .map(|c| c.split_once('\n').map_or((c.to_owned(), String::new()), |(subject, body)| (subject.to_owned(), body.trim().to_owned())))
+    let commits: Vec<_> = commits
+        .split('\0')
+        .filter(|c| !c.trim().is_empty())
+        .map(|c| {
+            c.split_once('\n')
+                .map_or((c.to_owned(), String::new()), |(subject, body)| (subject.to_owned(), body.trim().to_owned()))
+        })
         .collect();
     if st.dirty == 0 && commits.is_empty() {
         return Found::Nothing;
@@ -142,15 +158,19 @@ fn look(dir: &str) -> Found {
 /// A branch name from a title that neither this folder nor GitHub, as last fetched, has yet.
 fn free_branch(dir: &str, title: &str) -> String {
     let slug = crate::agent::slug(title);
-    let taken = |name: &str| ["refs/heads/", "refs/remotes/origin/"].iter()
-        .any(|at| git(dir, &["show-ref", "--verify", "--quiet", &format!("{at}{name}")]).is_some());
+    let taken = |name: &str| {
+        ["refs/heads/", "refs/remotes/origin/"]
+            .iter()
+            .any(|at| git(dir, &["show-ref", "--verify", "--quiet", &format!("{at}{name}")]).is_some())
+    };
     std::iter::once(slug.clone()).chain((2..).map(|n| format!("{slug}-{n}"))).find(|name| !taken(name)).unwrap_or(slug)
 }
 
 /// Does what [`Work::plan`] says and returns the pull request's address. Runs on a worker thread.
 fn create(dir: &str, work: &Work, title: &str, body: &str, draft: bool) -> Result<String, String> {
     let gh = gh_binary().ok_or("GitHub CLI isn’t installed.")?;
-    let on = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"]).ok_or("You’re not on a branch. Switch to one, then try again.")?;
+    let on = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"])
+        .ok_or("You’re not on a branch. Switch to one, then try again.")?;
     if on != work.branch {
         return Err(format!("The branch changed to {on}. Close this and open it again to see what it holds."));
     }
@@ -177,7 +197,11 @@ fn create(dir: &str, work: &Work, title: &str, body: &str, draft: bool) -> Resul
             other => other.why(),
         });
     }
-    out.lines().map(str::trim).rev().find(|l| l.starts_with("https://")).map(str::to_owned)
+    out.lines()
+        .map(str::trim)
+        .rev()
+        .find(|l| l.starts_with("https://"))
+        .map(str::to_owned)
         .ok_or_else(|| "GitHub didn’t say where the pull request is. Refresh the list to see it.".to_owned())
 }
 
@@ -195,19 +219,28 @@ impl Molly {
     pub(crate) fn look_for_pr_work(&mut self) {
         let dirs = self.pr_folders();
         self.try_spawn_job(move || {
-            let found: Vec<_> = dirs.into_iter().map(|dir| { let on = waiting(&dir); (dir, on) }).collect();
-            Box::new(move |s: &mut Molly| for (dir, on) in found {
-                match on {
-                    Some(branch) => s.pr_create.waiting.insert(dir, branch),
-                    None => s.pr_create.waiting.remove(&dir),
-                };
+            let found: Vec<_> = dirs
+                .into_iter()
+                .map(|dir| {
+                    let on = waiting(&dir);
+                    (dir, on)
+                })
+                .collect();
+            Box::new(move |s: &mut Molly| {
+                for (dir, on) in found {
+                    match on {
+                        Some(branch) => s.pr_create.waiting.insert(dir, branch),
+                        None => s.pr_create.waiting.remove(&dir),
+                    };
+                }
             })
         });
     }
 
     /// Whether there's work to send that no listed pull request has already.
     pub fn pr_work_waits(&self) -> bool {
-        let listed = |branch: &str| matches!(self.pr_listing(), Some(Ok(rows)) if rows.iter().any(|pr| pr.branch == branch));
+        let listed =
+            |branch: &str| matches!(self.pr_listing(), Some(Ok(rows)) if rows.iter().any(|pr| pr.branch == branch));
         self.pr_folders().iter().any(|dir| self.pr_create.waiting.get(dir).is_some_and(|branch| !listed(branch)))
     }
 
@@ -323,13 +356,15 @@ impl Molly {
         self.pr_create.busy = false;
         self.refresh_rail_diff();
         let watched = self.overlay == Some(Overlay::CreatePr);
-        let here = self.workspace_root().as_deref() == Some(dir) || self.current_project().is_some_and(|p| p.path == dir);
+        let here =
+            self.workspace_root().as_deref() == Some(dir) || self.current_project().is_some_and(|p| p.path == dir);
         match done {
             Ok(url) => {
                 self.pr_create = PrCreate { req: self.pr_create.req, ..Default::default() };
                 let Some((repo, number, kind)) = crate::links::parse(&url) else { return self.open_link_later(url) };
                 // The chat that did the work shows how the checks go.
-                if let Some(t) = self.threads.iter_mut().find(|t| t.cwd.as_deref() == Some(dir) && Some(t.id) == self.active_thread)
+                if let Some(t) =
+                    self.threads.iter_mut().find(|t| t.cwd.as_deref() == Some(dir) && Some(t.id) == self.active_thread)
                     && !t.links.iter().any(|l| l.kind == LinkKind::PullRequest && l.repo == repo && l.number == number)
                 {
                     t.links.push(crate::links::placeholder(kind, &repo, number, &url));
@@ -364,11 +399,15 @@ pub fn scene(s: &mut Molly, found: Option<Found>) {
     s.pr_create.dir = s.workspace_root();
     s.pr_create.dirs.extend(s.workspace_root());
     s.pr_create.waiting.extend(s.workspace_root().map(|dir| (dir, "main".into())));
-    s.pr_create.found = found.unwrap_or_else(|| Found::Work(Work { branch: "main".into(), base: "main".into(), changed: 3, commits: Vec::new() }));
+    s.pr_create.found = found.unwrap_or_else(|| {
+        Found::Work(Work { branch: "main".into(), base: "main".into(), changed: 3, commits: Vec::new() })
+    });
     if matches!(s.pr_create.found, Found::Work(_)) {
         s.pr_create.title = TextEdit::new("Retry a failed download three times");
         s.pr_create.title.focused = true;
-        s.pr_create.body = TextEdit::new("A dropped connection used to lose the whole sync. Now each download is tried again, waiting a little longer each time.");
+        s.pr_create.body = TextEdit::new(
+            "A dropped connection used to lose the whole sync. Now each download is tried again, waiting a little longer each time.",
+        );
     }
     s.overlay = Some(Overlay::CreatePr);
 }
@@ -378,7 +417,12 @@ mod tests {
     use super::*;
 
     fn work(branch: &str, changed: usize, commits: &[&str]) -> Work {
-        Work { branch: branch.into(), base: "main".into(), changed, commits: commits.iter().map(|c| ((*c).to_owned(), String::new())).collect() }
+        Work {
+            branch: branch.into(),
+            base: "main".into(),
+            changed,
+            commits: commits.iter().map(|c| ((*c).to_owned(), String::new())).collect(),
+        }
     }
 
     #[test]
@@ -396,7 +440,10 @@ mod tests {
         let mut one = work("fix", 0, &["Retry downloads"]);
         one.commits[0].1 = "They used to fail.".into();
         assert_eq!(one.words(Some("Chat")), ("Retry downloads".into(), "They used to fail.".into()));
-        assert_eq!(work("fix", 0, &["Second", "First"]).words(Some("Make it retry…")), ("Make it retry".into(), "- First\n- Second".into()));
+        assert_eq!(
+            work("fix", 0, &["Second", "First"]).words(Some("Make it retry…")),
+            ("Make it retry".into(), "- First\n- Second".into())
+        );
         assert_eq!(work("fix", 0, &["Second", "First"]).words(None).0, "First");
         assert_eq!(work("main", 2, &[]).words(None), (String::new(), String::new()));
     }
@@ -456,7 +503,12 @@ esac
         }
 
         fn created(&self) -> Vec<String> {
-            std::fs::read_to_string(self.0.join("calls.log")).unwrap_or_default().lines().filter(|l| l.starts_with("pr create")).map(str::to_owned).collect()
+            std::fs::read_to_string(self.0.join("calls.log"))
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| l.starts_with("pr create"))
+                .map(str::to_owned)
+                .collect()
         }
 
         fn molly(&self) -> Molly {
@@ -495,7 +547,10 @@ esac
         s.pr_create.body = TextEdit::new("Why not");
         s.open_pr_create(true);
         s.create_pr();
-        assert_eq!(r.created(), ["pr create --title Retry downloads --body Why not --base main --head retry-downloads-2 --draft"]);
+        assert_eq!(
+            r.created(),
+            ["pr create --title Retry downloads --body Why not --base main --head retry-downloads-2 --draft"]
+        );
         assert_eq!(r.git(&["log", "-1", "--format=%s", "origin/retry-downloads-2"]), "Retry downloads");
         assert_eq!(r.git(&["log", "-1", "--format=%s", "origin/main"]), "start", "main stays as it was");
         assert_eq!((s.overlay, s.pr_detail.open, s.git.busy), (None, Some(7), None), "it shows in Molly");
@@ -538,11 +593,19 @@ esac
         s.create_pr();
         assert!(s.pr_create.error.as_ref().is_some_and(|e| e.contains("Something is off")), "{:?}", s.pr_create.error);
         assert_eq!((s.overlay, s.pr_create.title.text.as_str()), (Some(Overlay::CreatePr), "Add a file"));
-        assert_eq!(s.pr_create.found, Found::Work(work("add-a-file", 0, &["Add a file"])), "its branch and commit are made");
+        assert_eq!(
+            s.pr_create.found,
+            Found::Work(work("add-a-file", 0, &["Add a file"])),
+            "its branch and commit are made"
+        );
         std::fs::remove_file(r.0.join("refuse")).unwrap();
         s.create_pr();
         assert_eq!(r.created().len(), 2);
-        assert_eq!(r.git(&["rev-list", "--count", "origin/main..origin/add-a-file"]), "1", "nothing is committed twice");
+        assert_eq!(
+            r.git(&["rev-list", "--count", "origin/main..origin/add-a-file"]),
+            "1",
+            "nothing is committed twice"
+        );
         assert_eq!(s.pr_detail.open, Some(7));
     }
 
@@ -559,14 +622,22 @@ esac
         s.threads[0].worktree_branch = Some("chat".into());
         s.active_thread = Some(1);
         s.open_pr_create(false);
-        assert_eq!((&s.pr_create.found, s.pr_create.dir.as_deref()), (&Found::Nothing, Some(tree.as_str())), "a chat asks about its own folder");
+        assert_eq!(
+            (&s.pr_create.found, s.pr_create.dir.as_deref()),
+            (&Found::Nothing, Some(tree.as_str())),
+            "a chat asks about its own folder"
+        );
         s.route = Route::PullRequests;
         s.open_pr_create(false);
         assert_eq!((&s.pr_create.found, s.pr_create.dir.clone()), (&Found::Work(work("main", 1, &[])), Some(r.dir())));
         r.write("tree/theirs.txt", "one\n");
         s.pr_create.title = TextEdit::new("About the project's file");
         s.read_pr_create();
-        assert_eq!((s.pr_create.dir.as_deref(), s.pr_create.title.text.as_str()), (Some(tree.as_str()), "Chat"), "the chat's work comes first, in its own words");
+        assert_eq!(
+            (s.pr_create.dir.as_deref(), s.pr_create.title.text.as_str()),
+            (Some(tree.as_str()), "Chat"),
+            "the chat's work comes first, in its own words"
+        );
     }
 
     #[cfg(unix)]
@@ -587,8 +658,20 @@ esac
         assert!(s.pr_work_waits(), "a commit GitHub's main branch doesn't have");
         let key = s.pr_key().unwrap();
         let row = crate::pull_requests::PullRequest {
-            number: 7, title: "Add a file".into(), author: "chloe".into(), branch: "fix".into(), base: "main".into(), draft: false, bot: false,
-            review: None, asked: Vec::new(), checks: None, failed: Vec::new(), mergeable: crate::pr_detail::Mergeable::Clean, updated: None, url: "https://github.com/acme/rocket/pull/7".into(),
+            number: 7,
+            title: "Add a file".into(),
+            author: "chloe".into(),
+            branch: "fix".into(),
+            base: "main".into(),
+            draft: false,
+            bot: false,
+            review: None,
+            asked: Vec::new(),
+            checks: None,
+            failed: Vec::new(),
+            mergeable: crate::pr_detail::Mergeable::Clean,
+            updated: None,
+            url: "https://github.com/acme/rocket/pull/7".into(),
         };
         s.prs.finish(key, Ok(vec![row]));
         assert!(!s.pr_work_waits(), "its pull request is on the list already");
@@ -614,7 +697,11 @@ esac
         r.git(&["push", "-q", "-u", "origin", "fix"]);
         r.write("open", "");
         s.read_pr_create();
-        assert_eq!(s.pr_create.found, Found::Already("https://github.com/acme/rocket/pull/7".into()), "even with changes to commit");
+        assert_eq!(
+            s.pr_create.found,
+            Found::Already("https://github.com/acme/rocket/pull/7".into()),
+            "even with changes to commit"
+        );
         r.git(&["checkout", "-q", "--detach"]);
         s.read_pr_create();
         assert!(matches!(&s.pr_create.found, Found::Refused(PrError::Failed(why)) if why.contains("not on a branch")));
@@ -622,9 +709,15 @@ esac
 
     #[test]
     fn the_dialog_fits_the_smallest_window_in_every_state() {
-        for found in [None, Some(Found::Reading), Some(Found::Nothing), Some(Found::Already("https://github.com/acme/rocket/pull/7".into())),
-            Some(Found::Refused(PrError::GhMissing)), Some(Found::Refused(PrError::SignedOut)), Some(Found::Refused(PrError::NotGitHub))]
-        {
+        for found in [
+            None,
+            Some(Found::Reading),
+            Some(Found::Nothing),
+            Some(Found::Already("https://github.com/acme/rocket/pull/7".into())),
+            Some(Found::Refused(PrError::GhMissing)),
+            Some(Found::Refused(PrError::SignedOut)),
+            Some(Found::Refused(PrError::NotGitHub)),
+        ] {
             let mut s = crate::tests::hermetic();
             scene(&mut s, found.clone());
             let mut rt = rune::Runtime::new(s, crate::shell::view, (374.0, 320.0), rune::Env::new(false, 1.0));
@@ -633,10 +726,17 @@ esac
             rt.frame(1.0);
             let els = rt.elements();
             let card = els.iter().find(|e| e.key.as_deref() == Some("pr-create")).expect("the dialog shows").rect;
-            assert!(card[0] >= 0.0 && card[0] + card[2] <= 374.0 && card[1] >= 0.0 && card[1] + card[3] <= 320.0, "{card:?} for {found:?}");
+            assert!(
+                card[0] >= 0.0 && card[0] + card[2] <= 374.0 && card[1] >= 0.0 && card[1] + card[3] <= 320.0,
+                "{card:?} for {found:?}"
+            );
             for key in ["pr-create-ok", "pr-create-again", "pr-create-sign-in"] {
                 if let Some(e) = els.iter().find(|e| e.key.as_deref() == Some(key)) {
-                    assert!(e.rect[1] + e.rect[3] <= card[1] + card[3] && e.rect[0] >= card[0], "{key} {:?} in {card:?}", e.rect);
+                    assert!(
+                        e.rect[1] + e.rect[3] <= card[1] + card[3] && e.rect[0] >= card[0],
+                        "{key} {:?} in {card:?}",
+                        e.rect
+                    );
                 }
             }
         }
@@ -648,19 +748,28 @@ esac
         scene(&mut s, None);
         s.settings.interface_scale = Some(200);
         let mut rt = rune::Runtime::new(s, crate::shell::view, (560.0, 480.0), rune::Env::new(false, 1.0));
-        for _ in 0..4 { rt.frame(0.25); }
+        for _ in 0..4 {
+            rt.frame(0.25);
+        }
         let [_, words, _, tall] = crate::tests::rect_of(&rt, "pr-create-words");
         let [_, plan, _, _] = crate::tests::rect_of(&rt, "pr-create-plan");
         let [_, send, _, high] = crate::tests::rect_of(&rt, "pr-create-ok");
-        assert!(words + tall <= plan + 0.5 && plan < send && send + high <= 480.0, "{words} {tall} {plan} {send} {high}");
+        assert!(
+            words + tall <= plan + 0.5 && plan < send && send + high <= 480.0,
+            "{words} {tall} {plan} {send} {high}"
+        );
         // Writing on past the last line in sight brings the words along.
         rt.update(|s, _| {
             s.pr_create.title.focused = false;
             s.pr_create.body.focused = true;
         });
-        for _ in 0..4 { rt.frame(0.1); }
+        for _ in 0..4 {
+            rt.frame(0.1);
+        }
         crate::tests::press(&mut rt, rune::Key::Text("More".into()), rune::Mods::default());
-        for _ in 0..30 { rt.frame(0.016); }
+        for _ in 0..30 {
+            rt.frame(0.016);
+        }
         assert!(rt.state.pr_create.body.text.ends_with("More"));
         assert!(rt.scroll_offset_f64("pr-create-words").unwrap().1 > 0.0);
     }

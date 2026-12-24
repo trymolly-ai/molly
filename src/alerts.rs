@@ -33,7 +33,8 @@ fn count_on_icon(count: usize) {
     WINDOW.with(|main| {
         let mut main = main.borrow_mut();
         let Some((window, shown)) = main.as_mut().filter(|(_, shown)| *shown != count) else { return };
-        let words = if count == 1 { "1 chat needs your answer".into() } else { format!("{count} chats need your answer") };
+        let words =
+            if count == 1 { "1 chat needs your answer".into() } else { format!("{count} chats need your answer") };
         window.set_taskbar(Taskbar::new().badge(count as u32, words));
         *shown = count;
     });
@@ -146,7 +147,9 @@ impl Molly {
     /// request it's fixing.
     fn question_on_screen(&self, id: usize) -> bool {
         let pr = || match self.pr_shown() {
-            Some(Ok(d)) if self.route == crate::state::Route::PullRequests => crate::pr_fix::PrFix::first(d).is_some() && self.chat_fixing(d).is_some_and(|t| t.id == id),
+            Some(Ok(d)) if self.route == crate::state::Route::PullRequests => {
+                crate::pr_fix::PrFix::first(d).is_some() && self.chat_fixing(d).is_some_and(|t| t.id == id)
+            }
             _ => false,
         };
         self.chat_on_screen(id) || pr()
@@ -158,7 +161,8 @@ impl Molly {
     }
 
     fn needing(&self, what: Attention) -> Vec<usize> {
-        let mut chats: Vec<_> = self.threads.iter().filter(|t| t.attention() == Some(what)).map(|t| (t.updated_at, t.id)).collect();
+        let mut chats: Vec<_> =
+            self.threads.iter().filter(|t| t.attention() == Some(what)).map(|t| (t.updated_at, t.id)).collect();
         chats.sort_unstable();
         chats.into_iter().map(|(_, id)| id).collect()
     }
@@ -168,7 +172,8 @@ impl Molly {
     pub fn tick_alerts(&mut self) -> bool {
         let asking = self.asking();
         let before = self.alerts.asking.replace(asking.iter().copied().collect());
-        let new = before.map_or(Vec::new(), |before| asking.iter().copied().filter(|id| !before.contains(id)).collect());
+        let new =
+            before.map_or(Vec::new(), |before| asking.iter().copied().filter(|id| !before.contains(id)).collect());
         for (id, what) in std::mem::take(&mut self.alerts.news) {
             self.post(id, what, false);
             self.read_out(id);
@@ -177,9 +182,13 @@ impl Molly {
             self.read_out(id);
             // What stopped it may have said so in better words, such as that it needs a sign-in.
             let told = self.alerts.posted.contains_key(&id);
-            if !told { self.post(id, NEEDS, true); }
+            if !told {
+                self.post(id, NEEDS, true);
+            }
             self.alerts.posted.entry(id).and_modify(|question| *question = true);
-            if !self.question_on_screen(id) && !self.toast.as_ref().is_some_and(|t| t.open_chat == Some(id)) { self.chat_toast(id, NEEDS); }
+            if !self.question_on_screen(id) && !self.toast.as_ref().is_some_and(|t| t.open_chat == Some(id)) {
+                self.chat_toast(id, NEEDS);
+            }
             if let Some(toast) = self.toast.as_ref().filter(|t| t.open_chat == Some(id)) {
                 self.alerts.question = Some(toast.message.clone());
             }
@@ -187,13 +196,16 @@ impl Molly {
         // Closing the sidebar takes the rows away, so the chat box says what they said.
         let showing = self.sidebar_visible();
         let closed = std::mem::replace(&mut self.alerts.sidebar, showing) && !showing;
-        if closed && self.toast.is_none()
+        if closed
+            && self.toast.is_none()
             && let Some(&id) = asking.iter().find(|id| !self.chat_on_screen(**id))
         {
             self.chat_toast(id, NEEDS);
             self.alerts.question = self.toast.as_ref().map(|t| t.message.clone());
         }
-        if closed { self.alerts.hushed.clear(); }
+        if closed {
+            self.alerts.hushed.clear();
+        }
         self.alerts.hushed.retain(|id| asking.contains(id));
         let toast = self.keep_question(&asking);
         let waiting = self.waiting_elsewhere();
@@ -216,7 +228,9 @@ impl Molly {
             return true;
         };
         let message = self.asks_for_you(&elsewhere);
-        if message == self.alerts.question { return false; }
+        if message == self.alerts.question {
+            return false;
+        }
         if let (Some(message), Some(toast)) = (message, &mut self.toast) {
             (toast.message, toast.open_chat) = (message.clone(), Some(first));
             self.alerts.question = Some(message);
@@ -232,7 +246,9 @@ impl Molly {
     /// Chats waiting for an answer that nothing on the page says, for the line on the chat box. It
     /// stands beside any other notice, so neither hides the other.
     pub(crate) fn waiting_elsewhere(&self) -> Vec<usize> {
-        if !self.settings.activity_toasts { return Vec::new(); }
+        if !self.settings.activity_toasts {
+            return Vec::new();
+        }
         self.asking().into_iter().filter(|id| self.out_of_sight(*id) && !self.alerts.hushed.contains(id)).collect()
     }
 
@@ -251,7 +267,9 @@ impl Molly {
 
     /// You closed the line that says chats wait.
     pub(crate) fn hush_waiting(&mut self) {
-        if self.toast_asks() { self.toast = None; }
+        if self.toast_asks() {
+            self.toast = None;
+        }
         self.alerts.hushed.extend(self.asking());
     }
 
@@ -268,18 +286,26 @@ impl Molly {
     /// begins, or what went wrong. It shows on the page, away from the keyboard, so a screen reader
     /// has no other way to know.
     fn read_out(&mut self, id: usize) {
-        if !self.chat_seen(id) { return; }
+        if !self.chat_seen(id) {
+            return;
+        }
         let Some(t) = self.threads.iter().find(|t| t.id == id) else { return };
         let words = match t.items.last() {
-            Some(crate::thread::Item::Assistant { text }) if t.attention() != Some(Attention::Input) => crate::activity::plain(text),
+            Some(crate::thread::Item::Assistant { text }) if t.attention() != Some(Attention::Input) => {
+                crate::activity::plain(text)
+            }
             _ => t.activity_detail(self.settings.use_24h_time),
         };
-        if !words.is_empty() { self.say(words); }
+        if !words.is_empty() {
+            self.say(words);
+        }
     }
 
     /// Tells the system about a chat while you use another app.
     fn post(&mut self, id: usize, what: &str, question: bool) {
-        if !self.alerts.in_front.is_empty() || !self.settings.activity_toasts { return; }
+        if !self.alerts.in_front.is_empty() || !self.settings.activity_toasts {
+            return;
+        }
         let Some(t) = self.threads.iter().find(|t| t.id == id) else { return };
         // The first words of the reply, the question or what went wrong. Nothing can be blurred
         // there, so streamer mode leaves an address out.
@@ -287,8 +313,11 @@ impl Molly {
         if detail.is_empty() {
             detail = capitalised(what);
         }
-        let shown = |words: &str| if self.settings.streamer_mode { crate::streamer::masked(words).into_owned() } else { words.to_owned() };
-        let note = Notification::new(name(id), shown(&preview(&t.title))).body(shown(&detail)).info(CHAT, id.to_string());
+        let shown = |words: &str| {
+            if self.settings.streamer_mode { crate::streamer::masked(words).into_owned() } else { words.to_owned() }
+        };
+        let note =
+            Notification::new(name(id), shown(&preview(&t.title))).body(shown(&detail)).info(CHAT, id.to_string());
         self.alerts.posted.insert(id, question);
         #[cfg(test)]
         self.alerts.sent.push(note);
@@ -299,11 +328,19 @@ impl Molly {
     }
 
     fn take_back_seen(&mut self) {
-        if self.alerts.posted.is_empty() { return; }
-        let over: Vec<usize> = self.alerts.posted.iter().filter(|(id, question)| {
-            let answered = **question && !self.alerts.asking.as_ref().is_some_and(|a| a.contains(id));
-            answered || self.chat_seen(**id) || !self.threads.iter().any(|t| t.id == **id && !t.archived)
-        }).map(|(id, _)| *id).collect();
+        if self.alerts.posted.is_empty() {
+            return;
+        }
+        let over: Vec<usize> = self
+            .alerts
+            .posted
+            .iter()
+            .filter(|(id, question)| {
+                let answered = **question && !self.alerts.asking.as_ref().is_some_and(|a| a.contains(id));
+                answered || self.chat_seen(**id) || !self.threads.iter().any(|t| t.id == **id && !t.archived)
+            })
+            .map(|(id, _)| *id)
+            .collect();
         for id in over {
             self.alerts.posted.remove(&id);
             if !cfg!(test) && !rune::is_headless() {
@@ -313,9 +350,15 @@ impl Molly {
     }
 
     fn open_from_notification(&mut self, id: usize, token: String) {
-        WINDOW.with(|main| if let Some((window, _)) = &*main.borrow() { window.activate(token) });
+        WINDOW.with(|main| {
+            if let Some((window, _)) = &*main.borrow() {
+                window.activate(token)
+            }
+        });
         rune_notify::bring_to_front();
-        if self.onboarding.is_open() { self.close_onboarding(); }
+        if self.onboarding.is_open() {
+            self.close_onboarding();
+        }
         self.open_chat(id);
     }
 
@@ -370,8 +413,14 @@ mod tests {
         let t = chat(s, id);
         t.status = ThreadStatus::Waiting;
         t.items.push(Item::Approval {
-            request_id: id.to_string(), tool: "Bash".into(), summary: "cargo check".into(), detail: String::new(),
-            state: ApprovalState::Pending, options: Vec::new(), diffs: Vec::new(), choice: None,
+            request_id: id.to_string(),
+            tool: "Bash".into(),
+            summary: "cargo check".into(),
+            detail: String::new(),
+            state: ApprovalState::Pending,
+            options: Vec::new(),
+            diffs: Vec::new(),
+            choice: None,
         });
         s.tick_alerts();
     }
@@ -459,10 +508,13 @@ mod tests {
         ask(&mut s, 1);
         finish(&mut s, 2, "The redirect **keeps** the `query` now.");
         let sent: Vec<_> = std::mem::take(&mut s.alerts.sent);
-        assert_eq!(sent, [
-            Notification::new("chat-1", "Chat 1").body(chat(&mut s, 1).activity_detail(false)).info(CHAT, "1"),
-            Notification::new("chat-2", "Chat 2").body("The redirect keeps the query now.").info(CHAT, "2"),
-        ]);
+        assert_eq!(
+            sent,
+            [
+                Notification::new("chat-1", "Chat 1").body(chat(&mut s, 1).activity_detail(false)).info(CHAT, "1"),
+                Notification::new("chat-2", "Chat 2").body("The redirect keeps the query now.").info(CHAT, "2"),
+            ]
+        );
         assert_eq!(s.alerts.posted.len(), 2);
         // Coming back shows chat 1, so only the other's notification stays.
         s.window_focused(None, true);

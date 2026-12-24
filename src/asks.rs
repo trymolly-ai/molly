@@ -45,11 +45,17 @@ impl Molly {
     }
 
     /// What a turn of chat `id` may do, to hold a later message to it.
-    pub(crate) fn access(&self, id: usize) -> (Permission, bool) { (self.asks(Some(id)), self.mode == InteractionMode::Plan) }
+    pub(crate) fn access(&self, id: usize) -> (Permission, bool) {
+        (self.asks(Some(id)), self.mode == InteractionMode::Plan)
+    }
 
     /// `asks` as `model` runs with it. Auto is Claude's own, so anything else asks instead.
     pub(crate) fn permission_for(&self, asks: Permission, model: Option<&ModelOption>) -> Permission {
-        if asks == Permission::Auto && !model.and_then(|m| self.model_caps(m)).is_some_and(|m| m.auto_mode) { Permission::Supervised } else { asks }
+        if asks == Permission::Auto && !model.and_then(|m| self.model_caps(m)).is_some_and(|m| m.auto_mode) {
+            Permission::Supervised
+        } else {
+            asks
+        }
     }
 
     /// Chats saved while one answer held for them all keep the one they had. Those an agent started
@@ -57,13 +63,20 @@ impl Molly {
     pub(crate) fn settle_asks(&mut self) {
         let ids: std::collections::HashSet<usize> = self.threads.iter().map(|t| t.id).collect();
         let usual = self.permission;
-        for t in self.threads.iter_mut().filter(|t| t.asks.is_none() && !t.delegated_from.is_some_and(|p| ids.contains(&p))) { t.asks = Some(usual); }
+        for t in
+            self.threads.iter_mut().filter(|t| t.asks.is_none() && !t.delegated_from.is_some_and(|p| ids.contains(&p)))
+        {
+            t.asks = Some(usual);
+        }
     }
 
     /// Chat `id` is about to be deleted. The ones its agent started keep what they may do.
     pub(crate) fn leave_asks(&mut self, id: usize) {
-        let kids: Vec<(usize, Permission)> = self.threads.iter().filter(|t| t.delegated_from == Some(id)).map(|t| (t.id, self.asks_in(t))).collect();
-        for (kid, asks) in kids { self.set_asks(Some(kid), asks); }
+        let kids: Vec<(usize, Permission)> =
+            self.threads.iter().filter(|t| t.delegated_from == Some(id)).map(|t| (t.id, self.asks_in(t))).collect();
+        for (kid, asks) in kids {
+            self.set_asks(Some(kid), asks);
+        }
     }
 }
 
@@ -83,7 +96,12 @@ mod tests {
         use Permission::{AcceptEdits, FullAccess, Supervised};
         let mut s = hermetic();
         s.permission = FullAccess;
-        s.threads = vec![chat(1, None, Some(AcceptEdits)), chat(2, Some(1), None), chat(3, Some(1), Some(FullAccess)), chat(4, Some(1), Some(Supervised))];
+        s.threads = vec![
+            chat(1, None, Some(AcceptEdits)),
+            chat(2, Some(1), None),
+            chat(3, Some(1), Some(FullAccess)),
+            chat(4, Some(1), Some(Supervised)),
+        ];
         let asks = |s: &Molly| [2, 3, 4].map(|id| s.asks(Some(id)));
         assert_eq!(asks(&s), [AcceptEdits, AcceptEdits, Supervised]);
         s.set_asks(Some(1), Supervised);
@@ -102,15 +120,24 @@ mod tests {
         let old = r#"[{"id":1,"title":"One"},{"id":2,"title":"Two","delegated_from":1},{"id":3,"title":"Three","delegated_from":9}]"#;
         let blank = serde_json::to_value(Thread::new(1, String::new(), None)).unwrap();
         assert!(blank.get("asks").is_none(), "an older Molly reads what it always did");
-        let threads: Vec<Thread> = serde_json::from_str::<Vec<serde_json::Value>>(old).unwrap().into_iter().map(|t| {
-            let mut whole = blank.clone();
-            for (k, v) in t.as_object().unwrap() { whole[k] = v.clone(); }
-            serde_json::from_value(whole).unwrap()
-        }).collect();
+        let threads: Vec<Thread> = serde_json::from_str::<Vec<serde_json::Value>>(old)
+            .unwrap()
+            .into_iter()
+            .map(|t| {
+                let mut whole = blank.clone();
+                for (k, v) in t.as_object().unwrap() {
+                    whole[k] = v.clone();
+                }
+                serde_json::from_value(whole).unwrap()
+            })
+            .collect();
         let mut s = hermetic();
         (s.permission, s.threads) = (Permission::AcceptEdits, threads);
         s.settle_asks();
-        assert_eq!(s.threads.iter().map(|t| t.asks).collect::<Vec<_>>(), [Some(Permission::AcceptEdits), None, Some(Permission::AcceptEdits)]);
+        assert_eq!(
+            s.threads.iter().map(|t| t.asks).collect::<Vec<_>>(),
+            [Some(Permission::AcceptEdits), None, Some(Permission::AcceptEdits)]
+        );
         s.permission = Permission::FullAccess;
         assert_eq!([1, 2, 3].map(|id| s.asks(Some(id))), [Permission::AcceptEdits; 3]);
         // What a chat was given is saved with it.

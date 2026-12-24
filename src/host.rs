@@ -22,7 +22,8 @@ use crate::local_link;
 use crate::thread::Prompt;
 
 /// What a turn ends with when the host can't open the chat's session. The next one starts afresh.
-pub const SESSION_LOST: &str = "The host couldn’t reopen this conversation. Send again to carry on from the messages here.";
+pub const SESSION_LOST: &str =
+    "The host couldn’t reopen this conversation. Send again to carry on from the messages here.";
 
 pub const CODE_ENV: &str = "MOLLY_HOST_CODE";
 
@@ -101,20 +102,16 @@ impl Server {
             .filter(|p| provider.is_none_or(|id| p.id == id))
             .find_map(|p| agent::find_tool(p.binary).map(|bin| (p, bin)))
             .ok_or("No matching agent on this machine. Check --provider and PATH.")?;
-        let folder = std::env::current_dir()
-            .map_err(|e| e.to_string())?
-            .to_string_lossy()
-            .into_owned();
-        let root =
-            private_dir(&address.with_file_name(format!("{}.runs", address.file_name().unwrap_or_default().to_string_lossy())))?;
+        let folder = std::env::current_dir().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+        let root = private_dir(
+            &address.with_file_name(format!("{}.runs", address.file_name().unwrap_or_default().to_string_lossy())),
+        )?;
         let identity = root.join("identity");
         let id = if identity.exists() {
             fs::read_to_string(&identity).map_err(|e| e.to_string())?
         } else {
             let id = random_id();
-            File::create_new(&identity)
-                .and_then(|mut f| f.write_all(id.as_bytes()))
-                .map_err(|e| e.to_string())?;
+            File::create_new(&identity).and_then(|mut f| f.write_all(id.as_bytes())).map_err(|e| e.to_string())?;
             id
         };
         if !valid_id(&id) {
@@ -122,15 +119,7 @@ impl Server {
         }
         let mut who = HostId::this_mac();
         who.id = id;
-        Ok(Self {
-            root,
-            id: who,
-            folder,
-            provider,
-            bin,
-            code: code.into(),
-            live: Mutex::default(),
-        })
+        Ok(Self { root, id: who, folder, provider, bin, code: code.into(), live: Mutex::default() })
     }
 
     fn accept(self: &Arc<Self>, listener: &local_link::Listener) -> Result<(), String> {
@@ -164,11 +153,7 @@ impl Server {
             crate::store::write_atomic(&path, &serde_json::to_vec(&clients).unwrap()).map_err(|e| e.to_string())?;
             drop(_guard);
             let mut reply = answer(&self.id, HostAccess::Approval);
-            reply["endpoint"] = json!(Endpoint {
-                key,
-                provider: self.provider.id.into(),
-                folder: self.folder.clone()
-            });
+            reply["endpoint"] = json!(Endpoint { key, provider: self.provider.id.into(), folder: self.folder.clone() });
             return conn.reply(&reply.to_string()).map_err(|e| e.to_string());
         }
         let req: Request = serde_json::from_value(value).map_err(|_| "Pair again with this version of Molly.")?;
@@ -190,11 +175,14 @@ impl Server {
                 .unwrap()
                 .get(&run)
                 .ok_or("This turn has already ended.")?
-                .controls.send(Delivery { control, receipt })
+                .controls
+                .send(Delivery { control, receipt })
                 .map_err(|_| "The turn ended before the answer arrived.")?;
             match result.recv_timeout(Duration::from_secs(10)) {
                 Ok(true) => {}
-                Ok(false) => return Err("That request is no longer available. Reconnect to see the latest response.".into()),
+                Ok(false) => {
+                    return Err("That request is no longer available. Reconnect to see the latest response.".into());
+                }
                 Err(_) => return Err("The host couldn’t confirm your response. Reconnect to check the turn.".into()),
             }
             return conn.reply(r#"{"accepted":true}"#).map_err(|e| e.to_string());
@@ -213,7 +201,8 @@ impl Server {
             let mut live = self.live.lock().unwrap();
             if run.try_exists().map_err(|e| e.to_string())? {
                 let mut saved = vec![0; header.len()];
-                File::open(&run).and_then(|mut file| file.read_exact(&mut saved))
+                File::open(&run)
+                    .and_then(|mut file| file.read_exact(&mut saved))
                     .map_err(|_| "Couldn’t verify this turn. Reconnect without resending.")?;
                 if saved != header.as_bytes() {
                     return Err("This turn ID belongs to another request. Reconnect to review it.".into());
@@ -278,33 +267,46 @@ impl Server {
                     ping = Instant::now();
                 }
                 let remaining = Duration::from_secs(5).saturating_sub(ping.elapsed());
-                drop(p.changed.wait_timeout_while(p.generation.lock().unwrap(), remaining, |g| *g == generation).unwrap());
+                drop(
+                    p.changed
+                        .wait_timeout_while(p.generation.lock().unwrap(), remaining, |g| *g == generation)
+                        .unwrap(),
+                );
             } else {
                 return conn.reply(r#"{"end":true}"#).map_err(|e| e.to_string());
             }
         }
     }
 
-    fn execute(&self, mut file: File, start: Start, controls: mpsc::Receiver<Delivery>, progress: &Progress, run: String) {
+    fn execute(
+        &self,
+        mut file: File,
+        start: Start,
+        controls: mpsc::Receiver<Delivery>,
+        progress: &Progress,
+        run: String,
+    ) {
         let mut generation = 0;
         let mut emit = |event: AgentEvent| -> bool {
             let Ok(mut bytes) = serde_json::to_vec(&json!({"event": event})) else {
                 return false;
             };
             bytes.push(b'\n');
-            if file.write_all(&bytes).is_err() { return false; }
+            if file.write_all(&bytes).is_err() {
+                return false;
+            }
             // A control receipt and a completed turn must survive host restart.
-            let durable = event.ends_remote_run() || matches!(event, AgentEvent::ApprovalAnswered { .. } | AgentEvent::FormAnswered { .. });
-            if durable && file.sync_data().is_err() { return false; }
+            let durable = event.ends_remote_run()
+                || matches!(event, AgentEvent::ApprovalAnswered { .. } | AgentEvent::FormAnswered { .. });
+            if durable && file.sync_data().is_err() {
+                return false;
+            }
             generation += 1;
             progress.publish(Some(generation));
             true
         };
         let cfg = SpawnConfig {
-            turn: TurnConfig {
-                plan: start.plan,
-                ..Default::default()
-            },
+            turn: TurnConfig { plan: start.plan, ..Default::default() },
             cwd: self.folder.clone(),
             resume: start.resume,
             copy: false,
@@ -313,12 +315,7 @@ impl Server {
             saved_controls: Vec::new(),
         };
         let (tx, events) = mpsc::sync_channel(crate::agent::EVENT_QUEUE);
-        let wiring = Wiring {
-            events: tx,
-            waker: None,
-            thread_id: 1,
-            generation: 1,
-        };
+        let wiring = Wiring { events: tx, waker: None, thread_id: 1, generation: 1 };
         let (mut cmd, driver) = agent::harness(self.provider, &self.bin, &cfg, 1, &[]);
         cmd.env_remove(CODE_ENV);
         let conn = match Conn::spawn(cmd, driver, wiring) {
@@ -330,11 +327,7 @@ impl Server {
                 return;
             }
         };
-        conn.send(Cmd::Prompt {
-            seq: 1,
-            prompt: Prompt::new(start.prompt, vec![]),
-            cfg: cfg.turn,
-        });
+        conn.send(Cmd::Prompt { seq: 1, prompt: Prompt::new(start.prompt, vec![]), cfg: cfg.turn });
         let mut stopping = None;
         let mut requests = Requests::new(run);
         loop {
@@ -347,7 +340,9 @@ impl Server {
                     let _ = receipt.send(false);
                     continue;
                 };
-                if matches!(cmd, Cmd::Cancel) { stopping = Some(Instant::now()); }
+                if matches!(cmd, Cmd::Cancel) {
+                    stopping = Some(Instant::now());
+                }
                 if !conn.send(cmd) || !answer.is_none_or(&mut emit) {
                     conn.terminate();
                     return;
@@ -356,10 +351,7 @@ impl Server {
             }
             if stopping.is_some_and(|at: Instant| at.elapsed() >= Duration::from_secs(8)) {
                 conn.kill();
-                emit(AgentEvent::TurnDone {
-                    error: None,
-                    stopped: true,
-                });
+                emit(AgentEvent::TurnDone { error: None, stopped: true });
                 emit(AgentEvent::Idle { through: 1 });
                 return;
             }
@@ -369,16 +361,21 @@ impl Server {
                 Err(_) => break,
             };
             let mut event = match msg.event {
-                AgentEvent::Models { .. } | AgentEvent::Commands(_) | AgentEvent::Controls(_) | AgentEvent::ModelSelected(_) | AgentEvent::Context(_) | AgentEvent::SignedIn => continue,
+                AgentEvent::Models { .. }
+                | AgentEvent::Commands(_)
+                | AgentEvent::Controls(_)
+                | AgentEvent::ModelSelected(_)
+                | AgentEvent::Context(_)
+                | AgentEvent::SignedIn => continue,
                 AgentEvent::SignIn(_) => AgentEvent::StartFailed {
                     why: format!("Sign in to {} on {}, then send again.", self.provider.name, self.id.name),
                 },
-                AgentEvent::ResumeLost { .. } => AgentEvent::StartFailed {
-                    why: SESSION_LOST.into(),
-                },
+                AgentEvent::ResumeLost { .. } => AgentEvent::StartFailed { why: SESSION_LOST.into() },
                 event => event,
             };
-            if !requests.observe(&mut event) { continue; }
+            if !requests.observe(&mut event) {
+                continue;
+            }
             let done = event.ends_remote_run();
             if !emit(event) || done {
                 break;
@@ -391,7 +388,9 @@ impl Server {
 // A concurrent write (or a crash) can leave EOF inside a UTF-8 scalar.
 fn read_record<'a>(reader: &mut impl BufRead, bytes: &'a mut Vec<u8>) -> Result<Option<&'a str>, String> {
     reader.read_until(b'\n', bytes).map_err(|e| e.to_string())?;
-    if !bytes.ends_with(b"\n") { return Ok(None); }
+    if !bytes.ends_with(b"\n") {
+        return Ok(None);
+    }
     std::str::from_utf8(bytes).map(Some).map_err(|_| "The host can’t read part of this turn.".into())
 }
 
@@ -443,7 +442,9 @@ pub fn serve(address: &Path, code: &str, provider: Option<&str>) -> Result<(), S
     }
     let listener = local_link::Listener::bind(address).map_err(|e| e.to_string())?;
     eprintln!("{} in {} · {}", server.provider.name, server.folder, address.display());
-    loop { server.accept(&listener)?; }
+    loop {
+        server.accept(&listener)?;
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -460,7 +461,9 @@ pub fn test_listener(dir: &Path, bin: PathBuf, requests: usize) -> PathBuf {
         live: Mutex::default(),
     });
     std::thread::spawn(move || {
-        for _ in 0..requests { server.accept(&listener).unwrap(); }
+        for _ in 0..requests {
+            server.accept(&listener).unwrap();
+        }
     });
     path
 }

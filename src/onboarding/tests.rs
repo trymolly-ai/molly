@@ -17,7 +17,9 @@ fn window(s: Molly, size: (f32, f32)) -> Runtime<Molly> {
 
 fn settle(rt: &mut Runtime<Molly>) {
     rt.invalidate();
-    for _ in 0..4 { rt.frame(0.016); }
+    for _ in 0..4 {
+        rt.frame(0.016);
+    }
     rt.settle_all();
     rt.frame(0.016);
 }
@@ -54,7 +56,9 @@ fn arrive(rt: &mut Runtime<Molly>, now: &mut f64, secs: f64) -> f64 {
         let t = *now;
         rt.update(|s, tx| {
             s.tick_onboarding(t, tx);
-            if let Some(key) = s.pending_focus.take() { tx.focus(key, false); }
+            if let Some(key) = s.pending_focus.take() {
+                tx.focus(key, false);
+            }
         });
         rt.frame(1.0 / 60.0);
     }
@@ -115,10 +119,18 @@ fn return_goes_from_welcome_to_a_new_chat() {
 /// Return on a row ticked with the mouse or with Space goes on, and never unticks it.
 #[test]
 fn return_goes_on_from_a_row_and_presses_the_other_keys() {
-    let enter = |rt: &mut Runtime<Molly>| { rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() }); settle(rt); };
+    let enter = |rt: &mut Runtime<Molly>| {
+        rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        settle(rt);
+    };
     for (step, next) in [(Step::Agents, Some(Step::Projects)), (Step::Projects, None)] {
         let mut rt = at(step, (1240.0, 780.0));
-        let rows: Vec<String> = rt.elements().into_iter().filter(|e| matches!(e.role, "radio" | "checkbox")).filter_map(|e| e.key).collect();
+        let rows: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| matches!(e.role, "radio" | "checkbox"))
+            .filter_map(|e| e.key)
+            .collect();
         assert!(!rows.is_empty(), "{step:?}");
         for row in rows {
             let mut rt = at(step, (1240.0, 780.0));
@@ -127,7 +139,9 @@ fn return_goes_on_from_a_row_and_presses_the_other_keys() {
             enter(&mut rt);
             assert_eq!(rt.state.onboarding.step(), next, "{row}");
         }
-        if step == Step::Agents { continue; }
+        if step == Step::Agents {
+            continue;
+        }
         rt.update(|_, tx| tx.focus("onboarding-back", true));
         settle(&mut rt);
         enter(&mut rt);
@@ -149,12 +163,17 @@ fn the_app_comes_in_after_the_words_and_nothing_stays_behind() {
     assert!((3.4..4.4).contains(&took), "it took {took} s");
     assert!(rt.state.onboarding.arrival.is_none() && !rt.state.onboarding.art.loaded());
     settle(&mut rt);
-    let landed = ["nav-new-chat", "launch-heading", "composer", "sidebar-settings", "sidebar-wordmark"].map(|key| drawn(&rt, key));
+    let landed = ["nav-new-chat", "launch-heading", "composer", "sidebar-settings", "sidebar-wordmark"]
+        .map(|key| drawn(&rt, key));
     let mut s = hermetic();
     scenes::at(&mut s, Step::Projects);
     s.close_onboarding();
     let plain = window(s, (1240.0, 780.0));
-    assert_eq!(landed, ["nav-new-chat", "launch-heading", "composer", "sidebar-settings", "sidebar-wordmark"].map(|key| drawn(&plain, key)));
+    assert_eq!(
+        landed,
+        ["nav-new-chat", "launch-heading", "composer", "sidebar-settings", "sidebar-wordmark"]
+            .map(|key| drawn(&plain, key))
+    );
     assert!(landed.iter().all(Option::is_some));
 }
 
@@ -209,8 +228,11 @@ fn a_drag_on_the_top_moves_the_window_and_a_click_there_asks_for_the_app() {
         }
         rt.pointer_up(712.0, 26.0);
         let rest = arrive(&mut rt, &mut now, 9.0);
-        if drags { assert!((3.4..4.4).contains(&(after + rest)), "it goes on as it was, for {} s", after + rest); }
-        else { assert!(rest < 1.6, "the rest of it took {rest} s"); }
+        if drags {
+            assert!((3.4..4.4).contains(&(after + rest)), "it goes on as it was, for {} s", after + rest);
+        } else {
+            assert!(rest < 1.6, "the rest of it took {rest} s");
+        }
         assert_eq!((&rt.state.route, rt.state.active_thread, rt.state.overlay), (&Route::Chat, None, None));
     }
 }
@@ -233,8 +255,13 @@ fn what_is_opened_meanwhile_is_whole_from_its_first_frame() {
         }
         assert!(drawn(&rt, "sidebar-wordmark").is_some());
         now += 1.0 / 60.0;
-        rt.update(|s, tx| { s.tick_onboarding(now, tx); });
-        assert!(rt.state.onboarding.arrival.is_none() && !rt.state.onboarding.art.loaded(), "and the next tick lets go of it");
+        rt.update(|s, tx| {
+            s.tick_onboarding(now, tx);
+        });
+        assert!(
+            rt.state.onboarding.arrival.is_none() && !rt.state.onboarding.art.loaded(),
+            "and the next tick lets go of it"
+        );
         assert_eq!(rt.state.route, Route::Settings(SettingsSection::Appearance));
     }
 }
@@ -262,7 +289,11 @@ fn back_from_setup_opened_again_gives_back_settings() {
         press(&mut rt, crate::pages::settings::SETUP_KEY);
         press(&mut rt, "onboarding-next");
         for step in [Some(Step::Agents), None] {
-            if by_key { escape(&mut rt) } else { press(&mut rt, "onboarding-back") }
+            if by_key {
+                escape(&mut rt)
+            } else {
+                press(&mut rt, "onboarding-back")
+            }
             assert_eq!(rt.state.onboarding.step(), step);
         }
         assert!(!rt.state.arriving());
@@ -285,10 +316,18 @@ fn someone_with_an_agent_goes_straight_on() {
     ] {
         let mut s = hermetic();
         scenes::at(&mut s, Step::Welcome);
-        for p in &mut s.providers { if p.id != "claude" || claude.is_none() { (p.path, p.installed) = (None, false); } }
-        if let Some(claude) = claude { s.agent_auth.insert("claude", claude); }
+        for p in &mut s.providers {
+            if p.id != "claude" || claude.is_none() {
+                (p.path, p.installed) = (None, false);
+            }
+        }
+        if let Some(claude) = claude {
+            s.agent_auth.insert("claude", claude);
+        }
         s.onboarding.worked_in = Some(Vec::new());
-        if !folders { s.onboarding.recents = Some(Vec::new()); }
+        if !folders {
+            s.onboarding.recents = Some(Vec::new());
+        }
         s.agent_watch.launching = true;
         let mut rt = window(s, (1240.0, 780.0));
         rt.poll = Some(crate::poll);
@@ -338,7 +377,9 @@ fn a_model_chosen_before_outlives_its_agents_sign_in() {
     s.agent_auth.insert("claude", crate::pages::welcome::AgentAuth { signed_in: Some(false), checking: false });
     let mut rt = window(s, (1240.0, 780.0));
     press(&mut rt, crate::pages::settings::SETUP_KEY);
-    while rt.state.onboarding.is_open() { press(&mut rt, "onboarding-next"); }
+    while rt.state.onboarding.is_open() {
+        press(&mut rt, "onboarding-next");
+    }
     arrive(&mut rt, &mut 1.0, 9.0);
     assert_eq!(rt.state.selected_model.as_deref(), Some("a-model-not-listed-yet"));
     assert_eq!(rt.state.selected_model_provider.as_deref(), Some("claude"));
@@ -348,12 +389,16 @@ fn a_model_chosen_before_outlives_its_agents_sign_in() {
 fn unticking_a_folder_leaves_another_open_and_its_own_row() {
     let root = std::env::temp_dir().join(format!("molly-folders-{}", std::process::id()));
     let folders = ["a", "b"].map(|name| root.join(name));
-    for folder in &folders { std::fs::create_dir_all(folder).unwrap(); }
+    for folder in &folders {
+        std::fs::create_dir_all(folder).unwrap();
+    }
     let paths = folders.map(|folder| folder.to_string_lossy().into_owned());
     let mut s = hermetic();
     scenes::at(&mut s, Step::Projects);
     s.onboarding.recents = Some(Vec::new());
-    for path in [&paths[0], &paths[1], &paths[1]] { s.toggle_step_folder(path); }
+    for path in [&paths[0], &paths[1], &paths[1]] {
+        s.toggle_step_folder(path);
+    }
     assert_eq!(s.projects.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(), [paths[0].as_str()]);
     assert_eq!(s.active_project, Some(s.projects[0].id));
     let rows = s.onboarding.recents.as_ref().unwrap();
@@ -365,12 +410,16 @@ fn unticking_a_folder_leaves_another_open_and_its_own_row() {
 fn a_project_whose_folder_is_gone_is_left_out_of_setup_and_kept_in_molly() {
     let root = std::env::temp_dir().join(format!("molly-gone-{}", std::process::id()));
     let folders = ["engine", "notes"].map(|name| root.join(name));
-    for folder in &folders { std::fs::create_dir_all(folder).unwrap(); }
+    for folder in &folders {
+        std::fs::create_dir_all(folder).unwrap();
+    }
     let paths = folders.clone().map(|folder| folder.to_string_lossy().into_owned());
     let mut s = hermetic();
     scenes::at(&mut s, Step::Projects);
     (s.onboarding.recents, s.onboarding.worked_in) = (Some(Vec::new()), Some(Vec::new()));
-    for path in &paths { s.toggle_step_folder(path); }
+    for path in &paths {
+        s.toggle_step_folder(path);
+    }
     std::fs::remove_dir_all(&folders[0]).unwrap();
     s.look_at_folders();
     assert_eq!(s.projects.len(), 2);
@@ -416,7 +465,9 @@ fn going_through_it_again_resets_nothing_and_ends_on_a_new_chat() {
     press(&mut rt, crate::pages::settings::SETUP_KEY);
     assert_eq!(rt.state.onboarding.step(), Some(Step::Agents));
     assert_eq!(rt.state.settings.onboarding, None, "quitting now must not bring it back");
-    while rt.state.onboarding.is_open() { press(&mut rt, "onboarding-next"); }
+    while rt.state.onboarding.is_open() {
+        press(&mut rt, "onboarding-next");
+    }
     assert_eq!((rt.state.profile_name.text.clone(), rt.state.permission, rt.state.projects.len()), before);
     assert!(rt.state.arriving(), "it ends as the first time does");
     assert_eq!((&rt.state.route, rt.state.active_thread), (&Route::Chat, None));
@@ -428,9 +479,14 @@ fn every_step_keeps_its_keys_in_reach() {
         for step in Step::ALL {
             let rt = at(step, size);
             for key in ["onboarding-next", "onboarding-back"] {
-                if key == "onboarding-back" && step != Step::Projects { continue; }
+                if key == "onboarding-back" && step != Step::Projects {
+                    continue;
+                }
                 let [x, y, w, h] = drawn(&rt, key).unwrap_or_else(|| panic!("{key} on {step:?} at {size:?}"));
-                assert!(x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1 && h >= 24.0, "{key} on {step:?} at {size:?}");
+                assert!(
+                    x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1 && h >= 24.0,
+                    "{key} on {step:?} at {size:?}"
+                );
             }
         }
     }
@@ -455,8 +511,12 @@ fn a_closed_first_run_holds_nothing() {
 /// Everything written inside `key`.
 fn words(rt: &Runtime<Molly>, key: &str) -> String {
     let [x, y, w, h] = drawn(rt, key).unwrap_or_else(|| panic!("{key} is on screen"));
-    rt.elements().into_iter().filter(|e| !e.exiting && e.rect[0] >= x && e.rect[1] >= y && e.rect[0] <= x + w && e.rect[1] <= y + h)
-        .filter_map(|e| e.text).collect::<Vec<_>>().join(" ")
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.rect[0] >= x && e.rect[1] >= y && e.rect[0] <= x + w && e.rect[1] <= y + h)
+        .filter_map(|e| e.text)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Someone with no agent reads what each one asks for, and installs one with one key. It says so
@@ -472,7 +532,8 @@ fn an_agent_is_installed_from_its_row() {
     assert!(top(&rt, "opencode") < top(&rt, "claude"), "the one that asks for nothing comes first");
 
     press(&mut rt, "onboarding-install-claude");
-    let install = |rt: &Runtime<Molly>| rt.state.onboarding.installs.iter().map(|i| (i.agent, i.stage)).collect::<Vec<_>>();
+    let install =
+        |rt: &Runtime<Molly>| rt.state.onboarding.installs.iter().map(|i| (i.agent, i.stage)).collect::<Vec<_>>();
     assert_eq!(install(&rt), [("claude", Stage::Running)]);
     assert!(words(&rt, "onboarding-claude-row").contains("Installing"));
     assert!(rt.find("onboarding-terminal").is_none(), "what it writes is there for whoever asks");
@@ -483,7 +544,10 @@ fn an_agent_is_installed_from_its_row() {
     let terminal = rt.state.onboarding.installs[0].terminal.unwrap();
     rt.update(|s, _| s.finish_account_login(terminal, true));
     settle(&mut rt);
-    assert!(matches!(install(&rt)[..], [("claude", Stage::Failed(_))]), "an installer that ends well may have left nothing");
+    assert!(
+        matches!(install(&rt)[..], [("claude", Stage::Failed(_))]),
+        "an installer that ends well may have left nothing"
+    );
     let place = words(&rt, "onboarding-place-claude");
     assert!(place.contains("Couldn’t install") && place.contains("Its installer stopped early."), "{place}");
     assert!(rt.find("onboarding-terminal").is_none(), "plain words first, and what it wrote for whoever asks");
@@ -511,7 +575,10 @@ fn an_installed_agent_takes_its_place_and_its_terminal_goes() {
     press(&mut rt, "onboarding-codex-terminal");
     let terminal = rt.state.onboarding.installs[0].terminal.unwrap();
     assert_eq!(rt.state.step_terminal(), Some(terminal));
-    rt.update(|s, tx| { s.tick_agent_watch(2.0, tx); s.look_for_agents(false); });
+    rt.update(|s, tx| {
+        s.tick_agent_watch(2.0, tx);
+        s.look_for_agents(false);
+    });
     settle(&mut rt);
     assert!(rt.state.providers.iter().any(|p| p.id == "codex" && p.path.is_some()));
     assert!(rt.find("onboarding-terminal").is_none() && rt.find("onboarding-codex-cancel").is_none());
@@ -546,15 +613,24 @@ fn an_install_goes_on_after_setup_is_closed_and_says_if_it_fails() {
 #[test]
 fn an_error_goes_with_what_it_was_about() {
     let mut rt = at(Step::Projects, (1240.0, 800.0));
-    let fail = |rt: &mut Runtime<Molly>| rt.update(|s, _| s.pick_folder_without_portal("Open folder", "no portal".into(), |_, _| {}));
+    let fail = |rt: &mut Runtime<Molly>| {
+        rt.update(|s, _| s.pick_folder_without_portal("Open folder", "no portal".into(), |_, _| {}))
+    };
     fail(&mut rt);
     assert!(rt.state.toast.is_some());
-    rt.update(|s, tx| { s.open_add_project(); s.ask_for_folder(tx); });
+    rt.update(|s, tx| {
+        s.open_add_project();
+        s.ask_for_folder(tx);
+    });
     assert!(rt.state.toast.is_none(), "asking again starts over");
     fail(&mut rt);
     rt.update(|s, _| s.go_to_step(Step::Agents));
     assert!(rt.state.toast.is_none());
-    rt.update(|s, _| { s.toast = Some(crate::state::Toast { message: "Removed notes".into(), undo: true, open_chat: None, offer: None }); s.go_to_step(Step::Projects); });
+    rt.update(|s, _| {
+        s.toast =
+            Some(crate::state::Toast { message: "Removed notes".into(), undo: true, open_chat: None, offer: None });
+        s.go_to_step(Step::Projects);
+    });
     assert!(rt.state.toast.is_some(), "a way back is still wanted");
 }
 
@@ -564,7 +640,9 @@ fn with_claude_chats(name: &str, again: bool) -> (Runtime<Molly>, std::path::Pat
     // Not in the temporary folder, whose chats belong to no project.
     let root = std::env::current_dir().unwrap().join("target").join(format!("setup-{name}-{}", std::process::id()));
     let folders = ["site", "notes"].map(|folder| root.join(folder));
-    for folder in &folders { std::fs::create_dir_all(folder).unwrap(); }
+    for folder in &folders {
+        std::fs::create_dir_all(folder).unwrap();
+    }
     let paths = folders.map(|folder| folder.to_string_lossy().into_owned());
     let chats = root.join("claude/projects/-p");
     std::fs::create_dir_all(&chats).unwrap();
@@ -575,7 +653,8 @@ fn with_claude_chats(name: &str, again: bool) -> (Runtime<Molly>, std::path::Pat
         std::fs::write(chats.join(format!("{id}.jsonl")), format!("{record}\n")).unwrap();
     }
     let mut s = hermetic();
-    s.bring_in.homes = Some(vec![crate::bring_in::Home { agent: "claude", account: String::new(), path: root.join("claude") }]);
+    s.bring_in.homes =
+        Some(vec![crate::bring_in::Home { agent: "claude", account: String::new(), path: root.join("claude") }]);
     scenes::at(&mut s, Step::Projects);
     if again {
         s.close_onboarding();
@@ -587,9 +666,15 @@ fn with_claude_chats(name: &str, again: bool) -> (Runtime<Molly>, std::path::Pat
     (window(s, (1240.0, 780.0)), root, paths)
 }
 
-fn titles(rt: &Runtime<Molly>) -> Vec<&str> { rt.state.threads.iter().map(|t| t.title.as_str()).collect() }
+fn titles(rt: &Runtime<Molly>) -> Vec<&str> {
+    rt.state.threads.iter().map(|t| t.title.as_str()).collect()
+}
 
-fn end(rt: &mut Runtime<Molly>) { while rt.state.onboarding.is_open() { press(rt, "onboarding-next"); } }
+fn end(rt: &mut Runtime<Molly>) {
+    while rt.state.onboarding.is_open() {
+        press(rt, "onboarding-next");
+    }
+}
 
 #[test]
 fn the_projects_chosen_bring_their_recent_chats_along() {
@@ -620,14 +705,20 @@ fn chats_stay_where_they_are_unless_their_folder_was_kept() {
     let _ = std::fs::remove_dir_all(&root);
 
     let (mut rt, root, _) = with_claude_chats("before", false);
-    rt.update(|s, _| { s.go_to_step(Step::Agents); s.close_onboarding(); });
+    rt.update(|s, _| {
+        s.go_to_step(Step::Agents);
+        s.close_onboarding();
+    });
     assert!(titles(&rt).is_empty(), "left before the step that asks");
     let _ = std::fs::remove_dir_all(&root);
 
     // A project from before setup opened again has the chats it has.
     let (mut rt, root, paths) = with_claude_chats("again", true);
     let id = rt.state.projects[0].id;
-    rt.update(|s, _| { s.onboarding.kept.push(id); s.onboarding.recents.as_mut().unwrap().retain(|r| r.path != paths[0]); });
+    rt.update(|s, _| {
+        s.onboarding.kept.push(id);
+        s.onboarding.recents.as_mut().unwrap().retain(|r| r.path != paths[0]);
+    });
     settle(&mut rt);
     assert!(rt.find(&format!("onboarding-folder-{}", paths[0])).is_none(), "nothing to ask about it");
     end(&mut rt);

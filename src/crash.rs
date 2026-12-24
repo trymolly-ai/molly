@@ -31,7 +31,9 @@ pub fn install() {
                 .or_else(|| info.payload().downcast_ref::<String>().cloned())
                 .unwrap_or_default();
             let place = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
-            if display_left(&place, &message) { return default(info); }
+            if display_left(&place, &message) {
+                return default(info);
+            }
             let report = format!(
                 "Molly {}\n{}\n\n{}\n\n{}\n",
                 env!("CARGO_PKG_VERSION"),
@@ -159,7 +161,8 @@ mod tests {
     #[test]
     fn logging_out_is_no_crash() {
         let x11 = "/winit/src/platform_impl/linux/x11/mod.rs:1002";
-        let left = "Failed to update device event filter: Connection(IoError(Custom { kind: Other, error: UnknownError }))";
+        let left =
+            "Failed to update device event filter: Connection(IoError(Custom { kind: Other, error: UnknownError }))";
         assert!(display_left(x11, left));
         assert!(!display_left(x11, "Failed to query XRandR extension"));
         assert!(!display_left("src/store.rs:12", left));
@@ -169,7 +172,10 @@ mod tests {
     fn leaves_quoted_text_out() {
         let m = "byte index 3 is not a char boundary; it is inside 'é' (bytes 2..4) of `my secret chat`";
         assert_eq!(redact(m), "byte index 3 is not a char boundary; it is inside 'é' (bytes 2..4) of `…`");
-        assert_eq!(redact(r#"called `Result::unwrap()` on an `Err` value: Parse("hello there")"#), r#"called `…` on an `…` value: Parse("…")"#);
+        assert_eq!(
+            redact(r#"called `Result::unwrap()` on an `Err` value: Parse("hello there")"#),
+            r#"called `…` on an `…` value: Parse("…")"#
+        );
         assert_eq!(redact(&"x".repeat(900)).chars().count(), 500);
     }
 }

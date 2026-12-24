@@ -5,8 +5,8 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::shell::view;
 use crate::state::{
-    ChipRef, ColorMode, ComposerMenuKind, EnvMode, InteractionMode, Molly, Overlay, Permission, RailTab,
-    Route, SettingsSection,
+    ChipRef, ColorMode, ComposerMenuKind, EnvMode, InteractionMode, Molly, Overlay, Permission, RailTab, Route,
+    SettingsSection,
 };
 
 /// Molly with no real harnesses attached, so no test can start an agent on this machine.
@@ -30,7 +30,9 @@ pub fn turn_on(p: &mut crate::state::ProviderInfo) {
 }
 
 /// Every agent is, so any chat's box can send.
-pub fn agents_on(s: &mut Molly) { s.providers.iter_mut().for_each(turn_on); }
+pub fn agents_on(s: &mut Molly) {
+    s.providers.iter_mut().for_each(turn_on);
+}
 
 fn runtime() -> Runtime<Molly> {
     let mut rt = Runtime::new(hermetic(), view, (1240.0, 780.0), Env::new(false, 1.0));
@@ -98,7 +100,10 @@ fn command_palette_and_help_popover_open_and_navigate() {
     let mut rt = runtime();
     click(&mut rt, "nav-search");
     assert_eq!(rt.state.overlay, Some(Overlay::CommandPalette));
-    assert!(rt.find("palette-search").is_some() && rt.find("palette-list").is_none(), "only the field before the first chat");
+    assert!(
+        rt.find("palette-search").is_some() && rt.find("palette-list").is_none(),
+        "only the field before the first chat"
+    );
     rt.update(|s, _| s.overlay = None);
     rt.frame(0.0);
     find_command(&mut rt, "pull");
@@ -184,7 +189,9 @@ fn chat_title_opens_actions_and_rename_starts_at_the_first_letter() {
         assert!(rt.find("rename-save").is_none());
         assert!(field[2] >= 120.0 && field[0] + field[2] <= tools[0], "{field:?} {tools:?}");
         // The words, and the key that has the agent write them.
-        if width == 900.0 { assert!(field[2] < 208.0); }
+        if width == 900.0 {
+            assert!(field[2] < 208.0);
+        }
         assert_eq!(rt.state.rename_input.selected(), title);
         assert_eq!(rt.state.rename_input.focus, 0);
         snap_window(&mut rt, &format!("rename-{width}"));
@@ -277,7 +284,9 @@ fn the_arrow_keys_move_through_a_menu() {
             s.active_thread = Some(1);
             // The box says it, and opens its menu, while an agent may act without asking.
             s.permission = Permission::FullAccess;
-            if trigger == "when-agents-ask" { s.open_settings(crate::state::SettingsSection::Chats); }
+            if trigger == "when-agents-ask" {
+                s.open_settings(crate::state::SettingsSection::Chats);
+            }
         });
         rt.frame(0.0);
         rt.update(|_, tx| tx.focus(trigger, true));
@@ -288,7 +297,10 @@ fn the_arrow_keys_move_through_a_menu() {
             press(&mut rt, key, Mods::default());
             rt.settle_all();
             let mut on = None;
-            rt.update(|_, tx| { assert!(tx.focus_within(panel), "{panel}: {:?}", tx.focused()); on = tx.focused().map(str::to_owned); });
+            rt.update(|_, tx| {
+                assert!(tx.focus_within(panel), "{panel}: {:?}", tx.focused());
+                on = tx.focused().map(str::to_owned);
+            });
             on.unwrap()
         };
         let first = step(Key::Up);
@@ -329,7 +341,10 @@ fn search_opens_over_the_middle_of_the_page_not_of_the_window() {
     let mut rt = keyed_runtime();
     rt.set_viewport((1440.0, 900.0), 1.0);
     rt.frame(0.0);
-    let middle = |rt: &Runtime<Molly>| { let [x, _, w, _] = rect_of(rt, "command-palette"); x + w / 2.0 };
+    let middle = |rt: &Runtime<Molly>| {
+        let [x, _, w, _] = rect_of(rt, "command-palette");
+        x + w / 2.0
+    };
     press(&mut rt, Key::Command('k'), cmd());
     rt.settle_all();
     assert!(rt.state.sidebar_visible() && middle(&rt) > 800.0, "beside the sidebar: {}", middle(&rt));
@@ -345,11 +360,20 @@ fn search_opens_over_the_middle_of_the_page_not_of_the_window() {
     assert!((middle(&rt) - 720.0).abs() < 1.0, "{}", middle(&rt));
 
     // The tools take their side of the window from the page.
-    rt.update(|s, _| { s.toggle_sidebar(); s.rail.toggle(); });
+    rt.update(|s, _| {
+        s.toggle_sidebar();
+        s.rail.toggle();
+    });
     rt.frame(1.0 / 60.0);
     rt.settle_all();
     assert!(rt.find("rail-edge").is_some(), "the tools are open");
-    assert!(search_off_the_page(&rt).abs() < 1.0, "{} off, {:?} on {:?}", search_off_the_page(&rt), rect_of(&rt, "command-palette"), rect_of(&rt, "main-sheet"));
+    assert!(
+        search_off_the_page(&rt).abs() < 1.0,
+        "{} off, {:?} on {:?}",
+        search_off_the_page(&rt),
+        rect_of(&rt, "command-palette"),
+        rect_of(&rt, "main-sheet")
+    );
 
     // A page narrower than search: it stays whole and in the window.
     for width in [1000.0, 840.0, 680.0, 480.0] {
@@ -357,31 +381,56 @@ fn search_opens_over_the_middle_of_the_page_not_of_the_window() {
         rt.frame(0.0);
         rt.settle_all();
         let [x, _, w, _] = rect_of(&rt, "command-palette");
-        assert!((w - 540.0_f32.min(width - 32.0)).abs() < 1.0 && x >= 15.9 && x + w <= width - 15.9, "{x} + {w} in {width}");
+        assert!(
+            (w - 540.0_f32.min(width - 32.0)).abs() < 1.0 && x >= 15.9 && x + w <= width - 15.9,
+            "{x} + {w} in {width}"
+        );
     }
 }
 
 #[test]
 fn dialogs_open_over_the_middle_of_the_page_too() {
     use Overlay::*;
-    for (overlay, key) in [(ConfirmDelete(1), "dialog-confirm-delete"), (CiLog, "ci-log-dialog"), (CloneRepo, "clone-repo-dialog"),
-        (CreatePr, "pr-create"), (GitHubSignIn, "github-sign-in"), (Update, "update-dialog"), (Agents { send: false }, "agents-sheet")] {
+    for (overlay, key) in [
+        (ConfirmDelete(1), "dialog-confirm-delete"),
+        (CiLog, "ci-log-dialog"),
+        (CloneRepo, "clone-repo-dialog"),
+        (CreatePr, "pr-create"),
+        (GitHubSignIn, "github-sign-in"),
+        (Update, "update-dialog"),
+        (Agents { send: false }, "agents-sheet"),
+    ] {
         let mut s = hermetic();
         s.threads.push(crate::thread::Thread::new(1, "Review changes".into(), None));
-        s.ci_log = Some(crate::pr_detail::CiLog { url: "https://github.com/o/r/actions/runs/42".into(), request: 1, result: Some(Ok("Check output\n".repeat(80))) });
+        s.ci_log = Some(crate::pr_detail::CiLog {
+            url: "https://github.com/o/r/actions/runs/42".into(),
+            request: 1,
+            result: Some(Ok("Check output\n".repeat(80))),
+        });
         s.overlay = Some(overlay);
         let mut rt = Runtime::new(s, view, (1440.0, 900.0), Env::new(false, 1.0));
         rt.set_system_reduced_motion(true);
         // In a small window the card goes over the sidebar before it goes over the window's edge.
-        for (size, sidebar) in [((1440.0, 900.0), true), ((1440.0, 900.0), false), ((900.0, 600.0), true), ((480.0, 600.0), true)] {
+        for (size, sidebar) in
+            [((1440.0, 900.0), true), ((1440.0, 900.0), false), ((900.0, 600.0), true), ((480.0, 600.0), true)]
+        {
             rt.set_viewport(size, 1.0);
-            rt.update(|s, _| if s.sidebar.is_open() != sidebar { s.sidebar.toggle(); });
+            rt.update(|s, _| {
+                if s.sidebar.is_open() != sidebar {
+                    s.sidebar.toggle();
+                }
+            });
             rt.frame(1.0 / 60.0);
             rt.settle_all();
             let [x, y, w, h] = rect_of(&rt, key);
             let [left, _, width, _] = rect_of(&rt, "main-sheet");
-            assert!(x >= 15.9 && x + w <= size.0 - 15.9 && y >= 15.9 && y + h <= size.1 - 15.9, "{key} {x} {y} {w} {h} in {size:?}");
-            if size.0 > 1000.0 { assert!((x + w / 2.0 - left - width / 2.0).abs() < 1.0, "{key} {x} {w} on {left} {width}"); }
+            assert!(
+                x >= 15.9 && x + w <= size.0 - 15.9 && y >= 15.9 && y + h <= size.1 - 15.9,
+                "{key} {x} {y} {w} {h} in {size:?}"
+            );
+            if size.0 > 1000.0 {
+                assert!((x + w / 2.0 - left - width / 2.0).abs() < 1.0, "{key} {x} {w} on {left} {width}");
+            }
         }
     }
 }
@@ -400,8 +449,12 @@ fn command_palette_finds_open_settings_by_its_displayed_label() {
 #[test]
 fn palette_opens_the_requested_tool_instead_of_toggling_the_previous_one() {
     let mut rt = keyed_runtime();
-    for (query, tool) in [("terminal", RailTab::Terminal), ("files", RailTab::Files),
-        ("diff", RailTab::Changes), ("browser", RailTab::Browser)] {
+    for (query, tool) in [
+        ("terminal", RailTab::Terminal),
+        ("files", RailTab::Files),
+        ("diff", RailTab::Changes),
+        ("browser", RailTab::Browser),
+    ] {
         press(&mut rt, Key::Command('k'), cmd());
         press(&mut rt, Key::Text(query.into()), Mods::default());
         press(&mut rt, Key::Enter, Mods::default());
@@ -414,10 +467,12 @@ fn palette_opens_the_requested_tool_instead_of_toggling_the_previous_one() {
 #[test]
 fn command_palette_arrows_move_the_highlight_and_wrap() {
     let mut rt = keyed_runtime();
-    rt.update(|s, _| for id in 1..=3 {
-        let mut chat = crate::thread::Thread::new(id, format!("Chat {id}"), None);
-        chat.updated_at = 100 - id as u64;
-        s.threads.push(chat);
+    rt.update(|s, _| {
+        for id in 1..=3 {
+            let mut chat = crate::thread::Thread::new(id, format!("Chat {id}"), None);
+            chat.updated_at = 100 - id as u64;
+            s.threads.push(chat);
+        }
     });
     press(&mut rt, Key::Command('k'), cmd());
     let [_, top, _, h] = rect_of(&rt, "cmd-thread-1");
@@ -466,7 +521,9 @@ fn dialogs_trap_focus_and_close_on_escape() {
 fn the_agents_a_box_asks_for_are_all_in_reach_in_a_small_window() {
     for (width, height, rail) in [(840.0, 600.0, false), (840.0, 600.0, true), (680.0, 420.0, false)] {
         let mut s = hermetic();
-        if rail { s.rail.toggle(); }
+        if rail {
+            s.rail.toggle();
+        }
         let mut rt = Runtime::new(s, view, (width, height), Env::new(false, 2.0));
         rt.frame(0.0);
         rt.try_click("composer-find-agent").unwrap();
@@ -474,8 +531,10 @@ fn the_agents_a_box_asks_for_are_all_in_reach_in_a_small_window() {
         let [left, top, w, h] = rect_of(&rt, "agents-sheet");
         for key in ["agents-sheet-install", "onboarding-others", "agents-sheet-close"] {
             let [x, y, bw, bh] = rect_of(&rt, key);
-            assert!(bw >= 24.0 && bh >= 24.0 && x >= left && y >= top && x + bw <= left + w && y + bh <= top + h,
-                "{key} at {width}, rail={rail}: {x},{y} {bw}x{bh}");
+            assert!(
+                bw >= 24.0 && bh >= 24.0 && x >= left && y >= top && x + bw <= left + w && y + bh <= top + h,
+                "{key} at {width}, rail={rail}: {x},{y} {bw}x{bh}"
+            );
         }
         rt.try_click("onboarding-others").unwrap();
         rt.settle_all();
@@ -509,8 +568,10 @@ fn short_windows_scroll_the_results_not_the_dialog_header() {
     rt.frame(0.016);
     let [_, y, _, h] = rect_of(&rt, "command-palette");
     let [_, top, _, height] = rect_of(&rt, "palette-list");
-    assert!(y >= 8.0 && y + h <= 412.0 && top >= y + 44.0 && height >= 120.0 && top + height <= y + h + 0.1,
-        "{y} + {h}, list {top} + {height}");
+    assert!(
+        y >= 8.0 && y + h <= 412.0 && top >= y + 44.0 && height >= 120.0 && top + height <= y + h + 0.1,
+        "{y} + {h}, list {top} + {height}"
+    );
 }
 
 /// The node an assistive client reads for `key`.
@@ -532,9 +593,16 @@ fn reasoning_is_a_menu_of_levels_beside_the_model() {
     let mut rt = Runtime::new(s, view, (840.0, 600.0), Env::new(false, 1.0));
     rt.frame(0.0);
     let chip = rect_of(&rt, "composer-effort");
-    assert!(chip[2] >= 28.0 && chip[3] >= 28.0 && chip[0] > rect_of(&rt, "composer-model")[0], "a full target beside the model");
+    assert!(
+        chip[2] >= 28.0 && chip[3] >= 28.0 && chip[0] > rect_of(&rt, "composer-model")[0],
+        "a full target beside the model"
+    );
     let current = rt.state.turn_effort();
-    let states = |node: &serde_json::Value| node["states"].as_array().map_or_else(Vec::new, |s| s.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<_>>());
+    let states = |node: &serde_json::Value| {
+        node["states"]
+            .as_array()
+            .map_or_else(Vec::new, |s| s.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<_>>())
+    };
     let chip_node = a11y_node(&rt, "composer-effort");
     assert_eq!(chip_node["name"], "Reasoning · High");
     assert!(states(&chip_node).contains(&"collapsed".to_owned()));
@@ -570,7 +638,11 @@ fn the_reasoning_menu_opens_on_the_current_level_and_the_arrows_move_from_it() {
     s.ultracode = true;
     let mut rt = Runtime::new(s, view, (840.0, 600.0), Env::new(false, 1.0));
     rt.frame(0.0);
-    assert_eq!(a11y_node(&rt, "composer-effort")["name"], "Reasoning · High, with Ultracode", "the icon's dot has words too");
+    assert_eq!(
+        a11y_node(&rt, "composer-effort")["name"],
+        "Reasoning · High, with Ultracode",
+        "the icon's dot has words too"
+    );
     click(&mut rt, "composer-effort");
     rt.frame(0.0);
     press(&mut rt, Key::Up, Mods::default());
@@ -584,10 +656,12 @@ fn the_reasoning_menu_opens_on_the_current_level_and_the_arrows_move_from_it() {
 #[test]
 fn selection_is_a_fill_never_an_accent_stripe() {
     let stripes = |rt: &Runtime<Molly>| -> Vec<String> {
-        rt.elements().into_iter()
+        rt.elements()
+            .into_iter()
             .filter(|e| !e.exiting && e.fill.a > 0.5 && e.rect[2] <= 4.0 && e.rect[3] >= 8.0)
             .filter(|e| (e.fill.r - e.fill.g).abs() > 0.04 || (e.fill.g - e.fill.b).abs() > 0.04)
-            .map(|e| e.path).collect()
+            .map(|e| e.path)
+            .collect()
     };
     for mode in [ColorMode::Light, ColorMode::Dark] {
         let mut s = hermetic();
@@ -616,7 +690,9 @@ fn model_menu_fits_short_lists_and_keeps_provider_settings_beside_search() {
         rt.frame(0.0);
         rt.try_click("composer-model").unwrap();
         // The list grows the last bit as it opens, so it's measured once it's still.
-        for _ in 0..60 { rt.frame(1.0 / 60.0); }
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
         let rect = |rt: &Runtime<Molly>, key: &str| {
             rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect
         };
@@ -644,7 +720,9 @@ fn model_menu_fits_short_lists_and_keeps_provider_settings_beside_search() {
         assert!(manage[0] >= search[0] + search[2] && manage[0] + manage[2] <= panel[0] + panel[2]);
         assert_eq!(manage[1] + manage[3] / 2.0, search[1] + search[3] / 2.0);
         rt.update(|_, tx| tx.scroll_into_view("model-pick-extra-29"));
-        for _ in 0..90 { rt.frame(1.0 / 60.0); }
+        for _ in 0..90 {
+            rt.frame(1.0 / 60.0);
+        }
         rt.try_click("model-pick-extra-29").unwrap();
         assert_eq!(rt.state.selected_model.as_deref(), Some("extra-29"));
         rt.try_click("composer-model").unwrap();
@@ -664,7 +742,8 @@ fn model_picker_edges_and_scroll_thumb_work_independently() {
     crate::scene_models(&mut s);
     for i in 0..30 {
         s.models.push(crate::agent::models::ModelOption {
-            provider: "claude", id: format!("extra-{i}"),
+            provider: "claude",
+            id: format!("extra-{i}"),
             name: format!("Account {i} for a long team name / Extended context model used by the development team {i}"),
             ..Default::default()
         });
@@ -693,7 +772,9 @@ fn model_picker_edges_and_scroll_thumb_work_independently() {
     assert_eq!(short, [before[0], before[1], before[2], before[3] - 64.0]);
     for (w, h) in [(560.0, 480.0), (680.0, 530.0), (960.0, 600.0), (1440.0, 1080.0)] {
         rt.set_viewport((w, h), 1.0);
-        for _ in 0..4 { rt.frame(0.016); }
+        for _ in 0..4 {
+            rt.frame(0.016);
+        }
         let [x, y, width, height] = rect_of(&rt, "popover-model");
         assert!(x >= 0.0 && y >= 0.0 && x + width <= w && y + height <= h, "{w}: {x} {y} {width} {height}");
         assert!(rect_of(&rt, "model-manage-providers")[0] < x + width);
@@ -722,7 +803,15 @@ fn open_long_picker() -> Runtime<Molly> {
     let mut s = hermetic();
     crate::scene_models(&mut s);
     for i in 0..30 {
-        s.models.insert(0, crate::agent::models::ModelOption { provider: "claude", id: format!("extra-{i}"), name: format!("Extra {i}"), ..Default::default() });
+        s.models.insert(
+            0,
+            crate::agent::models::ModelOption {
+                provider: "claude",
+                id: format!("extra-{i}"),
+                name: format!("Extra {i}"),
+                ..Default::default()
+            },
+        );
     }
     s.choose_model("claude-opus-5-5");
     let mut rt = Runtime::new(s, view, (1440.0, 900.0), Env::new(true, 1.0));
@@ -738,10 +827,17 @@ fn the_model_picker_opens_as_a_list_and_brings_out_the_rest_when_its_used() {
     let mut rt = open_long_picker();
     assert!(rt.find("model-rail").is_none() && rt.find("model-card").is_none(), "only the list to begin with");
     rt.update(|_, tx| tx.scroll_to_y("models", 200.0));
-    for _ in 0..4 { rt.frame(0.016); }
-    assert!(rt.find("model-provider-claude").is_some() && rt.find("model-provider-codex").is_some(), "scrolling brings out the providers");
+    for _ in 0..4 {
+        rt.frame(0.016);
+    }
+    assert!(
+        rt.find("model-provider-claude").is_some() && rt.find("model-provider-codex").is_some(),
+        "scrolling brings out the providers"
+    );
     click(&mut rt, "model-provider-codex");
-    for _ in 0..4 { rt.frame(0.016); }
+    for _ in 0..4 {
+        rt.frame(0.016);
+    }
     let [_, top, _, height] = rect_of(&rt, "models");
     let [_, y, _, _] = rect_of(&rt, "model-pick-gpt-6.2-sol");
     assert!(y >= top && y < top + height, "a provider jumps to its models");
@@ -763,7 +859,10 @@ fn a_setting_in_a_models_card_picks_that_model_too() {
     assert_eq!(rect_of(&rt, "popover-model"), before, "the menu stays open, where it was");
     click(&mut rt, "model-pin");
     assert_eq!(rt.state.settings.pinned_models, ["claude:claude-sonnet-5-5"]);
-    rt.update(|s, _| { s.close_composer_menu(); s.toggle_model_menu(false); });
+    rt.update(|s, _| {
+        s.close_composer_menu();
+        s.toggle_model_menu(false);
+    });
     rt.frame(0.016);
     assert!(rt.find("model-top-claude-sonnet-5-5").is_some(), "a pinned model is on top the next time");
 }
@@ -779,7 +878,9 @@ fn picker_side_and_send_clearance_follow_the_available_space() {
             rt.frame(0.016);
             let [px, py, pw, _] = rect_of(&rt, "composer-add");
             let [sx, sy, _, _] = rect_of(&rt, "composer-send");
-            if (py - sy).abs() < 12.0 { assert!(sx - px - pw >= crate::theme::GUTTER); }
+            if (py - sy).abs() < 12.0 {
+                assert!(sx - px - pw >= crate::theme::GUTTER);
+            }
             click(&mut rt, "composer-model");
             snap_window(&mut rt, &format!("picker-{w}-{dark}"));
             let [_, y, _, height] = rect_of(&rt, "popover-model");
@@ -789,16 +890,30 @@ fn picker_side_and_send_clearance_follow_the_available_space() {
             let second = 28.0 + 2.0 * crate::theme::PICKER_ROW_H;
             assert!(second <= list_height, "at {w}: the second row clips: {list_top} {list_height}");
             // Under the key where there's room for a few models, and over it otherwise.
-            if h - top - key >= 192.0 { assert!(y >= top + key, "at {w}: menu {y}, key {top}"); }
-            else { assert!(y >= top + key || y + height <= top, "at {w}: the menu {y}–{} covers its key {top}", y + height); }
-            rt.update(|s, _| { s.close_composer_menu(); s.toggle_model_menu(true); });
+            if h - top - key >= 192.0 {
+                assert!(y >= top + key, "at {w}: menu {y}, key {top}");
+            } else {
+                assert!(
+                    y >= top + key || y + height <= top,
+                    "at {w}: the menu {y}–{} covers its key {top}",
+                    y + height
+                );
+            }
+            rt.update(|s, _| {
+                s.close_composer_menu();
+                s.toggle_model_menu(true);
+            });
             rt.frame(0.016);
             rt.update(|_, tx| tx.scroll_into_view("context-limit-400000"));
-            for _ in 0..60 { rt.frame(0.016); }
+            for _ in 0..60 {
+                rt.frame(0.016);
+            }
             click(&mut rt, "context-limit-400000");
             assert_eq!(rt.state.settings.context_limits.get("claude:claude-opus-5-5"), Some(&400_000));
             assert!(rt.find("popover-model").is_some(), "picking a limit keeps the menu open");
-            if w == 990.0 { snap_window(&mut rt, &format!("context-limit-{dark}")); }
+            if w == 990.0 {
+                snap_window(&mut rt, &format!("context-limit-{dark}"));
+            }
             click(&mut rt, "context-limit-auto");
             assert!(rt.state.settings.context_limits.is_empty());
         }
@@ -821,18 +936,25 @@ fn permission_popover_hangs_from_the_same_place_across_modes() {
             rt.frame(0.016);
             // Asks first is behind the plus, which its choices then hang from.
             let quiet = perm == Permission::Supervised;
-            if quiet { click(&mut rt, "composer-add"); }
+            if quiet {
+                click(&mut rt, "composer-add");
+            }
             click(&mut rt, "permission");
             let [px, ..] = rect_of(&rt, if quiet { "composer-add" } else { "permission" });
             let [mx, my, mw, mh] = rect_of(&rt, "popover-permission");
-            assert!(mx >= 0.0 && mx + mw <= w && my >= 0.0 && my + mh <= h,
-                "at {w} ({perm:?}): popover [{mx}, {my}, {mw}, {mh}] outside window");
+            assert!(
+                mx >= 0.0 && mx + mw <= w && my >= 0.0 && my + mh <= h,
+                "at {w} ({perm:?}): popover [{mx}, {my}, {mw}, {mh}] outside window"
+            );
             assert!((mx - px).abs() <= 1.0, "at {w} ({perm:?}): popover left {mx} != trigger left {px}");
-            if quiet { continue; }
+            if quiet {
+                continue;
+            }
             match first_x {
                 None => first_x = Some(mx),
-                Some(prev) => assert!((mx - prev).abs() <= 1.0,
-                    "at {w} ({perm:?}): popover shifted from x={prev} to x={mx}"),
+                Some(prev) => {
+                    assert!((mx - prev).abs() <= 1.0, "at {w} ({perm:?}): popover shifted from x={prev} to x={mx}")
+                }
             }
         }
     }
@@ -882,15 +1004,28 @@ fn clone_from_github_dialog_opens_from_destination_menu_and_filters_repos() {
     rt.frame(0.016);
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("clone-repo-ChloeVPin/Wat")));
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("clone-repo-ChloeVPin/Secret")));
-    let dest = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("clone-repo-dest")).and_then(|e| e.text).unwrap_or_default();
+    let dest = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("clone-repo-dest"))
+        .and_then(|e| e.text)
+        .unwrap_or_default();
     assert!(std::path::Path::new(&dest).ends_with("Wat"), "expected destination preview to end with Wat, got {dest:?}");
 
     // Single-clicking another row selects it and updates the destination preview without cloning yet.
     click(&mut rt, "clone-repo-ChloeVPin/Secret");
     assert_eq!(rt.state.clone_repo.sel, 1);
     assert!(rt.state.clone_repo.cloning.is_none(), "single click must only select, not clone");
-    let dest_sel = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("clone-repo-dest")).and_then(|e| e.text).unwrap_or_default();
-    assert!(std::path::Path::new(&dest_sel).ends_with("Secret"), "expected destination preview to end with Secret, got {dest_sel:?}");
+    let dest_sel = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("clone-repo-dest"))
+        .and_then(|e| e.text)
+        .unwrap_or_default();
+    assert!(
+        std::path::Path::new(&dest_sel).ends_with("Secret"),
+        "expected destination preview to end with Secret, got {dest_sel:?}"
+    );
 
     // Typing a GitHub URL offers direct cloning and updates the target folder preview.
     rt.update(|s, _| {
@@ -899,8 +1034,16 @@ fn clone_from_github_dialog_opens_from_destination_menu_and_filters_repos() {
     });
     rt.frame(0.016);
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("clone-direct-anomalyco/rune")));
-    let dest2 = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("clone-repo-dest")).and_then(|e| e.text).unwrap_or_default();
-    assert!(std::path::Path::new(&dest2).ends_with("rune"), "expected destination preview to end with rune, got {dest2:?}");
+    let dest2 = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("clone-repo-dest"))
+        .and_then(|e| e.text)
+        .unwrap_or_default();
+    assert!(
+        std::path::Path::new(&dest2).ends_with("rune"),
+        "expected destination preview to end with rune, got {dest2:?}"
+    );
 
     // While cloning, the picker transitions to the focused live progress card with bar, percent, and cancel.
     rt.update(|s, _| {
@@ -917,7 +1060,12 @@ fn clone_from_github_dialog_opens_from_destination_menu_and_filters_repos() {
     rt.frame(0.016);
     assert!(rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some("clone-progress-bar")));
     assert!(!rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some("clone-repo-list")));
-    let pct = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("clone-progress-pct")).and_then(|e| e.text).unwrap_or_default();
+    let pct = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("clone-progress-pct"))
+        .and_then(|e| e.text)
+        .unwrap_or_default();
     assert_eq!(pct, "64%");
     click(&mut rt, "clone-repo-cancel");
     assert!(rt.state.clone_repo.cloning.is_none());
@@ -955,9 +1103,15 @@ fn selecting_a_shared_model_id_routes_to_the_provider_named_in_the_picker() {
     rt.update(|s, _| {
         for (provider, name) in [("claude", "Shared Claude"), ("codex", "Shared Codex")] {
             turn_on(s.providers.iter_mut().find(|p| p.id == provider).unwrap());
-            s.set_agent_models(provider, vec![crate::agent::models::ModelOption {
-                id: "shared-model".into(), name: name.into(), provider, ..Default::default()
-            }]);
+            s.set_agent_models(
+                provider,
+                vec![crate::agent::models::ModelOption {
+                    id: "shared-model".into(),
+                    name: name.into(),
+                    provider,
+                    ..Default::default()
+                }],
+            );
         }
     });
     rt.frame(0.016);
@@ -965,9 +1119,12 @@ fn selecting_a_shared_model_id_routes_to_the_provider_named_in_the_picker() {
         click(&mut rt, "composer-model");
         press(&mut rt, Key::Text("Shared Codex".into()), Mods::default());
         if mouse {
-            let key = rt.elements().into_iter()
+            let key = rt
+                .elements()
+                .into_iter()
                 .find(|e| e.label.as_deref() == Some("Codex Shared Codex") && !e.exiting)
-                .and_then(|e| e.key).expect("Codex model row");
+                .and_then(|e| e.key)
+                .expect("Codex model row");
             click(&mut rt, &key);
         } else {
             press(&mut rt, Key::Enter, Mods::default());
@@ -986,14 +1143,17 @@ fn model_menu_browses_by_provider_and_offers_each_models_own_reasoning_levels() 
     let levels = ["low", "medium", "high", "xhigh", "max", "ultra"].map(String::from).to_vec();
     rt.update(|s, _| {
         s.models.retain(|m| m.provider != "codex" || m.auto);
-        s.models.insert(0, crate::agent::models::ModelOption {
-            id: "gpt-six".into(),
-            name: "GPT Six".into(),
-            provider: "codex",
-            efforts: levels.clone(),
-            default_effort: Some("low".into()),
-            ..Default::default()
-        });
+        s.models.insert(
+            0,
+            crate::agent::models::ModelOption {
+                id: "gpt-six".into(),
+                name: "GPT Six".into(),
+                provider: "codex",
+                efforts: levels.clone(),
+                default_effort: Some("low".into()),
+                ..Default::default()
+            },
+        );
     });
     rt.frame(0.0);
     click(&mut rt, "composer-model");
@@ -1026,7 +1186,11 @@ fn model_menu_browses_by_provider_and_offers_each_models_own_reasoning_levels() 
     click(&mut rt, "model-ultracode");
     assert!(rt.state.ultracode);
     assert_eq!(rt.state.turn_effort(), "max", "the reasoning level stays as picked");
-    assert_eq!(rt.state.overlay, Some(Overlay::ComposerMenu(ComposerMenuKind::Model)), "the switch keeps the menu open");
+    assert_eq!(
+        rt.state.overlay,
+        Some(Overlay::ComposerMenu(ComposerMenuKind::Model)),
+        "the switch keeps the menu open"
+    );
     rt.update(|s, _| s.overlay = None);
     rt.frame(0.0);
     assert!(rt.find("composer-ultracode").is_some(), "a pill on the box shows Ultracode is on");
@@ -1138,14 +1302,20 @@ fn each_account_has_its_own_mark_on_the_model_menus_rail() {
         work_account(s);
         tx.scroll_to_y("models", 200.0);
     });
-    for _ in 0..4 { rt.frame(0.016); }
+    for _ in 0..4 {
+        rt.frame(0.016);
+    }
     assert!(rt.find("model-provider-claude").is_some(), "the agent's own sign-in is the first");
     click(&mut rt, "model-account-claude-2");
     rt.frame(0.016);
     assert!(rt.state.active_account("claude").is_none(), "looking at an account's models picks nothing");
     press(&mut rt, Key::Enter, Mods::default());
     rt.frame(0.016);
-    assert_eq!(rt.state.active_account("claude").map(|a| a.id.as_str()), Some("claude-work"), "a model there runs as that account");
+    assert_eq!(
+        rt.state.active_account("claude").map(|a| a.id.as_str()),
+        Some("claude-work"),
+        "a model there runs as that account"
+    );
     assert_eq!(rt.state.composer_number("claude"), Some(2));
     snap_window(&mut rt, "account-picker");
 }
@@ -1162,9 +1332,16 @@ fn a_chat_keeps_its_account_and_a_session_for_each() {
         s.choose_account_model("claude", Some("claude-work".into()), "claude-opus-5-5");
     });
     let t = &rt.state.threads[0];
-    assert_eq!((t.account.as_deref(), t.session_id.as_deref()), (Some("claude-work"), None), "its session is in the other account's folder");
+    assert_eq!(
+        (t.account.as_deref(), t.session_id.as_deref()),
+        (Some("claude-work"), None),
+        "its session is in the other account's folder"
+    );
     assert_eq!(t.sessions.get("claude").map(String::as_str), Some("own"));
-    assert!(crate::handoff::seed(t, t.handoff_from.as_deref().unwrap(), false).contains("after another Claude Code account"));
+    assert!(
+        crate::handoff::seed(t, t.handoff_from.as_deref().unwrap(), false)
+            .contains("after another Claude Code account")
+    );
     // New chats changing account leaves it alone.
     rt.update(|s, _| s.use_provider_account("claude", None));
     assert_eq!(rt.state.composer_number("claude"), Some(2));
@@ -1245,7 +1422,9 @@ fn right_click_menus_hold_what_archived_chats_and_own_copies_can_do() {
         let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
         rt.secondary_down(x, y);
         rt.secondary_up(x, y);
-        for _ in 0..4 { rt.frame(0.016); }
+        for _ in 0..4 {
+            rt.frame(0.016);
+        }
     };
     ask(&mut rt, "archived-row-1");
     assert!(rt.find("archived-menu-delete").is_some());
@@ -1266,15 +1445,24 @@ fn a_settings_pages_actions_stay_beside_its_title_in_a_small_window() {
     let mut rt = polled_runtime();
     for width in [480.0, 640.0, 760.0, 1240.0] {
         rt.set_viewport((width, 560.0), 1.0);
-        for (scene, first, last) in [(crate::scene_mcp as fn(&mut Molly), "mcp-add", "mcp-add"), (crate::bring_in::scenes::list, "bring-in", "bring-in"),
-            (crate::bring_in::scenes::running, "bring-in-progress", "bring-in-stop"), (crate::bring_in::scenes::ended, "bring-in-ended", "bring-in-open")]
-        {
+        for (scene, first, last) in [
+            (crate::scene_mcp as fn(&mut Molly), "mcp-add", "mcp-add"),
+            (crate::bring_in::scenes::list, "bring-in", "bring-in"),
+            (crate::bring_in::scenes::running, "bring-in-progress", "bring-in-stop"),
+            (crate::bring_in::scenes::ended, "bring-in-ended", "bring-in-open"),
+        ] {
             rt.update(|s, _| scene(s));
             rt.settle_all();
             rt.frame(0.0);
             let (head, from, to) = (rect_of(&rt, "settings-header"), rect_of(&rt, first), rect_of(&rt, last));
-            if width < 600.0 { assert!(to[2] < 160.0, "{last} at {width}: {to:?}"); continue; }
-            assert!(from[1] >= head[1] && from[1] + from[3] <= head[1] + head[3], "{first} at {width}: {from:?} in {head:?}");
+            if width < 600.0 {
+                assert!(to[2] < 160.0, "{last} at {width}: {to:?}");
+                continue;
+            }
+            assert!(
+                from[1] >= head[1] && from[1] + from[3] <= head[1] + head[3],
+                "{first} at {width}: {from:?} in {head:?}"
+            );
             assert!(to[0] + to[2] <= head[0] + head[2], "{last} at {width}");
         }
     }
@@ -1285,7 +1473,11 @@ fn a_settings_pages_actions_stay_beside_its_title_in_a_small_window() {
 #[test]
 fn a_row_says_what_was_just_done_to_it_and_offers_what_comes_next() {
     let mut rt = polled_runtime();
-    let server = |name: &str| crate::mcp::McpServer { name: name.into(), enabled: true, transport: crate::mcp::McpTransport::Http { url: format!("https://{name}.example.com"), headers: Vec::new() } };
+    let server = |name: &str| crate::mcp::McpServer {
+        name: name.into(),
+        enabled: true,
+        transport: crate::mcp::McpTransport::Http { url: format!("https://{name}.example.com"), headers: Vec::new() },
+    };
     rt.update(|s, _| {
         s.mcp_servers = ["one", "two", "three"].map(server).to_vec();
         s.open_settings(SettingsSection::Mcp);
@@ -1303,10 +1495,14 @@ fn a_row_says_what_was_just_done_to_it_and_offers_what_comes_next() {
     press(&mut rt, Key::Enter, Mods::default());
     rt.settle_all();
     rt.frame(0.0);
-    assert_eq!((names(&rt), rt.presented_focus_key()), (["one", "two", "three"].map(String::from).to_vec(), Some("mcp-remove-one")));
+    assert_eq!(
+        (names(&rt), rt.presented_focus_key()),
+        (["one", "two", "three"].map(String::from).to_vec(), Some("mcp-remove-one"))
+    );
     click(&mut rt, "mcp-remove-one");
     click(&mut rt, "mcp-remove-two");
-    let (one, two, three) = (rt.find("mcp-undo-one").unwrap().1, rt.find("mcp-undo-two").unwrap().1, rt.find("mcp-on-three").unwrap().1);
+    let (one, two, three) =
+        (rt.find("mcp-undo-one").unwrap().1, rt.find("mcp-undo-two").unwrap().1, rt.find("mcp-on-three").unwrap().1);
     assert!(one < two && two < three, "each says so in its old place");
     click(&mut rt, "mcp-undo-one");
     click(&mut rt, "mcp-undo-two");
@@ -1315,13 +1511,22 @@ fn a_row_says_what_was_just_done_to_it_and_offers_what_comes_next() {
 
     let twice = |rt: &mut Runtime<Molly>, key: &str| {
         let (x, y) = rt.find(key).unwrap();
-        for _ in 0..2 { rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(0.0); }
+        for _ in 0..2 {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.0);
+        }
     };
     twice(&mut rt, "mcp-remove-three");
     assert_eq!(names(&rt), ["one", "two"], "a double press removes it, and doesn't undo that");
     rt.update(|s, _| {
-        s.threads = vec![crate::thread::Thread::new(1, "Fix the login".into(), None), crate::thread::Thread::new(2, "Add a dark theme".into(), None)];
-        for t in &mut s.threads { t.archived = true; }
+        s.threads = vec![
+            crate::thread::Thread::new(1, "Fix the login".into(), None),
+            crate::thread::Thread::new(2, "Add a dark theme".into(), None),
+        ];
+        for t in &mut s.threads {
+            t.archived = true;
+        }
         s.open_settings(SettingsSection::Archived);
     });
     rt.settle_all();
@@ -1344,16 +1549,30 @@ fn a_row_says_what_was_just_done_to_it_and_offers_what_comes_next() {
 fn unlinked_accounts_removed_variables_and_forgotten_machines_can_come_back() {
     use crate::hosts::{HostAccess, PairedHost};
     let mut rt = polled_runtime();
-    let account = |name: &str| crate::state::Account { id: format!("claude-{name}"), label: name.into(), dir: format!("/accounts/{name}") };
-    let machine = |name: &str| PairedHost { id: name.into(), name: name.into(), address: format!("/{name}.sock"), access: HostAccess::Approval, endpoint: None };
+    let account = |name: &str| crate::state::Account {
+        id: format!("claude-{name}"),
+        label: name.into(),
+        dir: format!("/accounts/{name}"),
+    };
+    let machine = |name: &str| PairedHost {
+        id: name.into(),
+        name: name.into(),
+        address: format!("/{name}.sock"),
+        access: HostAccess::Approval,
+        endpoint: None,
+    };
     rt.update(|s, _| {
         s.settings.provider_accounts.insert("claude".into(), ["one", "two", "three"].map(account).to_vec());
         s.settings.active_account.insert("claude".into(), "claude-two".into());
-        s.settings.provider_env.insert("claude".into(), ["A", "B", "C"].map(|name| (name.to_owned(), format!("secret {name}"))).to_vec());
+        s.settings
+            .provider_env
+            .insert("claude".into(), ["A", "B", "C"].map(|name| (name.to_owned(), format!("secret {name}"))).to_vec());
         s.hosts = ["attic", "cellar"].map(machine).to_vec();
         // One chat runs as the account, one ran as it before, and the third never did.
         s.threads = (1..=3).map(|id| crate::thread::Thread::new(id, "Fix the login".into(), None)).collect();
-        for t in &mut s.threads { t.provider = "claude".into(); }
+        for t in &mut s.threads {
+            t.provider = "claude".into();
+        }
         (s.threads[0].account, s.threads[0].session_id) = (Some("claude-two".into()), Some("as two".into()));
         s.threads[0].sessions.insert("claude".into(), "own".into());
         (s.threads[1].account, s.threads[1].session_id) = (Some(String::new()), Some("own".into()));
@@ -1365,12 +1584,23 @@ fn unlinked_accounts_removed_variables_and_forgotten_machines_can_come_back() {
     rt.frame(0.0);
     let kept = |rt: &Runtime<Molly>| {
         let s = &rt.state;
-        (s.settings.provider_accounts.clone(), s.settings.active_account.clone(), s.settings.provider_env.clone(), s.hosts.clone(),
-            s.threads.iter().map(|t| (t.account.clone(), t.session_id.clone(), t.sessions.clone(), t.handoff_from.clone())).collect::<Vec<_>>())
+        (
+            s.settings.provider_accounts.clone(),
+            s.settings.active_account.clone(),
+            s.settings.provider_env.clone(),
+            s.hosts.clone(),
+            s.threads
+                .iter()
+                .map(|t| (t.account.clone(), t.session_id.clone(), t.sessions.clone(), t.handoff_from.clone()))
+                .collect::<Vec<_>>(),
+        )
     };
     let before = kept(&rt);
     let mut go = |key: &str| {
-        rt.update({ let key = key.to_owned(); move |_, tx| tx.focus(key, true) });
+        rt.update({
+            let key = key.to_owned();
+            move |_, tx| tx.focus(key, true)
+        });
         rt.frame(0.0);
         press(&mut rt, Key::Enter, Mods::default());
         rt.settle_all();
@@ -1378,12 +1608,24 @@ fn unlinked_accounts_removed_variables_and_forgotten_machines_can_come_back() {
         assert!(rt.state.toast.is_none(), "{key} says it on its row");
         rt.presented_focus_key().map(str::to_owned)
     };
-    for (gone, undo) in [("account-remove-claude-1", "account-undo-claude-1"), ("account-remove-claude-0", "account-undo-claude-0"),
-        ("env-remove-claude-1", "env-undo-claude-1"), ("env-remove-claude-2", "env-undo-claude-2"), ("host-forget-0", "host-undo-0"), ("host-forget-1", "host-undo-1")] {
+    for (gone, undo) in [
+        ("account-remove-claude-1", "account-undo-claude-1"),
+        ("account-remove-claude-0", "account-undo-claude-0"),
+        ("env-remove-claude-1", "env-undo-claude-1"),
+        ("env-remove-claude-2", "env-undo-claude-2"),
+        ("host-forget-0", "host-undo-0"),
+        ("host-forget-1", "host-undo-1"),
+    ] {
         assert_eq!(go(gone).as_deref(), Some(undo), "the keyboard is on what brings it back");
     }
-    for (undo, gone) in [("host-undo-0", "host-forget-0"), ("host-undo-1", "host-forget-1"), ("env-undo-claude-2", "env-remove-claude-2"), ("env-undo-claude-1", "env-remove-claude-1"),
-        ("account-undo-claude-0", "account-remove-claude-0"), ("account-undo-claude-1", "account-remove-claude-1")] {
+    for (undo, gone) in [
+        ("host-undo-0", "host-forget-0"),
+        ("host-undo-1", "host-forget-1"),
+        ("env-undo-claude-2", "env-remove-claude-2"),
+        ("env-undo-claude-1", "env-remove-claude-1"),
+        ("account-undo-claude-0", "account-remove-claude-0"),
+        ("account-undo-claude-1", "account-remove-claude-1"),
+    ] {
         assert_eq!(go(undo).as_deref(), Some(gone));
     }
     assert!(kept(&rt) == before, "everything is where it was, and each chat goes on as it did");
@@ -1395,7 +1637,10 @@ fn unlinked_accounts_removed_variables_and_forgotten_machines_can_come_back() {
         s.undo_remove_account("claude", "claude-two");
     });
     let t = &rt.state.threads[0];
-    assert_eq!((t.account.as_deref(), t.session_id.as_deref(), t.sessions.get("claude@claude-two").map(String::as_str)), (Some(""), Some("later"), Some("as two")));
+    assert_eq!(
+        (t.account.as_deref(), t.session_id.as_deref(), t.sessions.get("claude@claude-two").map(String::as_str)),
+        (Some(""), Some("later"), Some("as two"))
+    );
 
     // The same name typed anew takes the removed one's place, so nothing old comes back over it.
     rt.update(|s, _| {
@@ -1404,7 +1649,10 @@ fn unlinked_accounts_removed_variables_and_forgotten_machines_can_come_back() {
         s.add_provider_env("claude");
         s.undo_remove_env("claude", "A");
     });
-    assert_eq!(rt.state.settings.provider_env["claude"].iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(), [("B", "secret B"), ("C", "secret C"), ("A", "new")]);
+    assert_eq!(
+        rt.state.settings.provider_env["claude"].iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(),
+        [("B", "secret B"), ("C", "secret C"), ("A", "new")]
+    );
 }
 
 /// What went wrong is said where it was asked for, and what was typed is still there.
@@ -1429,9 +1677,16 @@ fn settings_says_what_went_wrong_beside_what_was_pressed() {
 
     // A machine whose chat is working stays, and its button isn't one to press.
     rt.update(|s, _| {
-        s.hosts = vec![crate::hosts::PairedHost { id: "attic".into(), name: "attic".into(), address: "/attic.sock".into(), access: crate::hosts::HostAccess::Approval, endpoint: None }];
+        s.hosts = vec![crate::hosts::PairedHost {
+            id: "attic".into(),
+            name: "attic".into(),
+            address: "/attic.sock".into(),
+            access: crate::hosts::HostAccess::Approval,
+            endpoint: None,
+        }];
         let mut t = crate::thread::Thread::new(1, "Fix the login".into(), None);
-        (t.host, t.remote) = (Some("attic".into()), serde_json::from_value(serde_json::json!({ "id": "run", "boundary": 0 })).unwrap());
+        (t.host, t.remote) =
+            (Some("attic".into()), serde_json::from_value(serde_json::json!({ "id": "run", "boundary": 0 })).unwrap());
         s.threads = vec![t];
     });
     rt.frame(0.0);
@@ -1453,8 +1708,20 @@ fn an_archived_chat_opens_to_be_read_before_its_restored() {
         s.threads = (1..=40).map(|id| Thread::new(id, format!("Chat {id}"), None)).collect();
         for t in &mut s.threads {
             t.archived = true;
-            t.items = vec![Item::User { text: "Which port does it use?".into(), checkpoint: None, attachments: Vec::new(), context: Vec::new() }, Item::Assistant { text: "It listens on port 4000.".into() },
-                Item::Notice { text: "Couldn’t reach the agent.".into(), error: true, action: Some(crate::thread::NoticeAction::Reconnect) }];
+            t.items = vec![
+                Item::User {
+                    text: "Which port does it use?".into(),
+                    checkpoint: None,
+                    attachments: Vec::new(),
+                    context: Vec::new(),
+                },
+                Item::Assistant { text: "It listens on port 4000.".into() },
+                Item::Notice {
+                    text: "Couldn’t reach the agent.".into(),
+                    error: true,
+                    action: Some(crate::thread::NoticeAction::Reconnect),
+                },
+            ];
         }
         s.open_settings(SettingsSection::Archived);
     });
@@ -1465,10 +1732,16 @@ fn an_archived_chat_opens_to_be_read_before_its_restored() {
     press(&mut rt, Key::Enter, Mods::default());
     rt.settle_all();
     rt.frame(0.0);
-    assert!(rt.state.threads[37].archived && rt.state.route == Route::Settings(SettingsSection::Archived), "reading changes nothing");
+    assert!(
+        rt.state.threads[37].archived && rt.state.route == Route::Settings(SettingsSection::Archived),
+        "reading changes nothing"
+    );
     let said = texts_in(&rt, "settings-page-archived-chat");
     assert!(said.iter().any(|t| t == "Chat 38") && said.iter().any(|t| t.contains("port 4000")), "{said:?}");
-    assert!(rt.find("msg-1-copy").is_some() && rt.find("msg-1-fork").is_none() && rt.find("notice-reconnect-2").is_none(), "nothing here goes on with it");
+    assert!(
+        rt.find("msg-1-copy").is_some() && rt.find("msg-1-fork").is_none() && rt.find("notice-reconnect-2").is_none(),
+        "nothing here goes on with it"
+    );
     assert_eq!(rt.presented_focus_key(), Some("archived-restore"));
 
     press(&mut rt, Key::Escape, Mods::default());
@@ -1501,7 +1774,9 @@ fn bringing_in_chats_says_how_it_went_where_its_button_was() {
     rt.update(|s, _| crate::bring_in::scenes::running(s));
     rt.settle_all();
     rt.frame(0.0);
-    assert!(rt.find("bring-in-progress").is_some() && rt.find("bring-in-stop").is_some() && rt.find("bring-in").is_none());
+    assert!(
+        rt.find("bring-in-progress").is_some() && rt.find("bring-in-stop").is_some() && rt.find("bring-in").is_none()
+    );
     assert!(rt.find("bring-in-every").is_none(), "nothing to choose while they come in");
     rt.update(|s, _| crate::bring_in::scenes::ended(s));
     rt.settle_all();
@@ -1523,11 +1798,18 @@ fn bringing_in_chats_says_how_it_went_where_its_button_was() {
     rt.frame(0.0);
     let said = texts_in(&rt, "bring-in-places");
     assert!(["Developer", "Work"].iter().all(|at| said.iter().any(|t| t.contains(at))), "{said:?}");
-    rt.update(|s, _| for place in &mut s.bring_in.found.as_mut().unwrap().places[..2] { place.there = false; });
+    rt.update(|s, _| {
+        for place in &mut s.bring_in.found.as_mut().unwrap().places[..2] {
+            place.there = false;
+        }
+    });
     rt.settle_all();
     rt.frame(0.0);
     let said = texts_in(&rt, "bring-in-places");
-    assert!(["Developer", "Work"].iter().all(|at| said.iter().any(|t| t.contains(at) && t.contains("not found"))), "{said:?}");
+    assert!(
+        ["Developer", "Work"].iter().all(|at| said.iter().any(|t| t.contains(at) && t.contains("not found"))),
+        "{said:?}"
+    );
 }
 
 /// An agent that isn't here is one row: pressing it opens its guide, and saying where its program is
@@ -1586,7 +1868,11 @@ fn an_agent_can_have_several_labelled_accounts() {
     assert_eq!(accounts.len(), 1);
     assert_eq!(accounts[0].label, "claude-api", "named from its folder");
     assert_eq!(accounts[0].dir, "/tmp/claude-api");
-    assert_eq!(rt.state.active_account("claude").map(|a| a.label.as_str()), Some("claude-api"), "it switches to the new one");
+    assert_eq!(
+        rt.state.active_account("claude").map(|a| a.label.as_str()),
+        Some("claude-api"),
+        "it switches to the new one"
+    );
     // Rename it, then go back to the agent's own account.
     let id = accounts[0].id.clone();
     rt.update(move |s, _| {
@@ -1620,7 +1906,9 @@ fn a_provider_with_no_models_says_so_instead_of_a_blank_list() {
     });
     rt.frame(0.0);
     rt.update(|_, tx| tx.scroll_into_view("model-empty-opencode"));
-    for _ in 0..60 { rt.frame(0.016); }
+    for _ in 0..60 {
+        rt.frame(0.016);
+    }
     assert!(rt.find("model-empty-opencode").is_some(), "the empty list is explained");
     click(&mut rt, "model-action-opencode");
     assert_eq!(rt.state.active_thread, Some(1));
@@ -1757,11 +2045,20 @@ fn provider_modes_and_extra_controls_replace_generic_choices() {
         let mut t = crate::thread::Thread::new(1, "Custom modes".into(), None);
         t.provider = "copilot".into();
         let control = |kind, id: &str, values: &[&str]| Control {
-            id: id.into(), kind, name: id.into(), boolean: false, current: values[0].into(),
-            choices: values.iter().map(|v| Choice { value: v.to_string(), name: v.to_string(), description: String::new() }).collect(),
+            id: id.into(),
+            kind,
+            name: id.into(),
+            boolean: false,
+            current: values[0].into(),
+            choices: values
+                .iter()
+                .map(|v| Choice { value: v.to_string(), name: v.to_string(), description: String::new() })
+                .collect(),
         };
-        t.controls = vec![control(ControlKind::Mode, "modes", &["build", "plan", "research"]),
-            control(ControlKind::Other, "speed", &["economy", "burst"])];
+        t.controls = vec![
+            control(ControlKind::Mode, "modes", &["build", "plan", "research"]),
+            control(ControlKind::Other, "speed", &["economy", "burst"]),
+        ];
         s.threads.push(t);
         s.active_thread = Some(1);
         turn_on(s.providers.iter_mut().find(|p| p.id == "copilot").unwrap());
@@ -1777,9 +2074,12 @@ fn provider_modes_and_extra_controls_replace_generic_choices() {
     assert_eq!(rt.state.threads[0].controls[0].current, "build", "⇧Tab steps through the agent's modes and wraps");
     click(&mut rt, "composer-model");
     // They're on the card beside its models.
-    let (x, y) = rt.find("model-pick-model").or_else(|| rt.find("model-pick-example/model")).expect("the agent's model");
+    let (x, y) =
+        rt.find("model-pick-model").or_else(|| rt.find("model-pick-example/model")).expect("the agent's model");
     rt.pointer_move(x, y);
-    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
     snap_window(&mut rt, "agent-options");
     click(&mut rt, "control-speed-burst");
     assert_eq!(rt.state.threads[0].controls[1].current, "burst");
@@ -1795,11 +2095,17 @@ fn provider_modes_and_extra_controls_replace_generic_choices() {
     click(&mut rt, "composer-add");
     click(&mut rt, "add-plan");
     click(&mut rt, "composer-mode");
-    assert!(rt.find("mode-plan").is_some() && rt.find("control-modes-research").is_none(), "Molly's Chat and Plan, not the agent's modes");
+    assert!(
+        rt.find("mode-plan").is_some() && rt.find("control-modes-research").is_none(),
+        "Molly's Chat and Plan, not the agent's modes"
+    );
     press(&mut rt, Key::Escape, Mods::default());
     click(&mut rt, "composer-add");
     click(&mut rt, "permission");
-    assert!(rt.find("perm-supervised").is_some() && rt.find("control-modes-research").is_none(), "Molly's permission levels, not the agent's modes");
+    assert!(
+        rt.find("perm-supervised").is_some() && rt.find("control-modes-research").is_none(),
+        "Molly's permission levels, not the agent's modes"
+    );
 }
 
 #[test]
@@ -1824,7 +2130,12 @@ fn acp_reasoning_is_a_menu_and_sends_the_picked_level() {
                 name: "Thinking Level".into(),
                 kind: ControlKind::Effort,
                 current: "high".into(),
-                choices: vec![choice("low", "Low"), choice("medium", "Medium"), choice("high", "High"), choice("extra", "Extra")],
+                choices: vec![
+                    choice("low", "Low"),
+                    choice("medium", "Medium"),
+                    choice("high", "High"),
+                    choice("extra", "Extra"),
+                ],
                 boolean: false,
             },
         ];
@@ -1843,7 +2154,10 @@ fn acp_reasoning_is_a_menu_and_sends_the_picked_level() {
         s.overlay = Some(Overlay::ComposerMenu(ComposerMenuKind::Model));
     });
     rt.frame(0.0);
-    assert!(rt.find("effort-high").is_none() && rt.find("control-thought_level-high").is_none(), "reasoning has its own menu");
+    assert!(
+        rt.find("effort-high").is_none() && rt.find("control-thought_level-high").is_none(),
+        "reasoning has its own menu"
+    );
     assert!(rt.find("model-group-antigravity-").is_some(), "an agent's chat gets the one picker");
     assert!(rt.find("model-pick-m1").is_some(), "its models are rows in the list");
     assert!(rt.find("switch-agent-claude").is_none(), "no second way to switch agents");
@@ -1854,7 +2168,10 @@ fn acp_reasoning_is_a_menu_and_sends_the_picked_level() {
     click(&mut rt, "composer-effort");
     assert!(texts_in(&rt, "popover-reasoning").contains(&"Extra".to_owned()));
     click(&mut rt, "effort-medium");
-    assert_eq!(rt.state.threads[0].control(crate::thread::ControlKind::Effort).map(|c| c.current.as_str()), Some("medium"));
+    assert_eq!(
+        rt.state.threads[0].control(crate::thread::ControlKind::Effort).map(|c| c.current.as_str()),
+        Some("medium")
+    );
     assert_eq!(rt.state.overlay, None);
 }
 
@@ -1864,7 +2181,11 @@ fn a_running_agents_chat_picks_its_model_in_the_one_picker() {
     let mut rt = runtime();
     rt.update(|s, _| {
         let choice = |v: &str, n: &str| Choice { value: v.into(), name: n.into(), description: String::new() };
-        let names = [("a", "OpenCode / Muse Ember 1.1 Free"), ("b", "OpenCode / Nemotron 3.5 Super VL Free"), ("c", "SubQ / SubQ Savant 1.4")];
+        let names = [
+            ("a", "OpenCode / Muse Ember 1.1 Free"),
+            ("b", "OpenCode / Nemotron 3.5 Super VL Free"),
+            ("c", "SubQ / SubQ Savant 1.4"),
+        ];
         let mut t = crate::thread::Thread::new(1, "OpenCode chat".into(), None);
         t.provider = "opencode".into();
         t.controls = vec![
@@ -1895,13 +2216,22 @@ fn a_running_agents_chat_picks_its_model_in_the_one_picker() {
         }
         s.models.retain(|m| m.provider != "opencode");
         for (v, n) in names {
-            s.models.push(crate::agent::models::ModelOption { id: v.into(), name: n.into(), provider: "opencode", ..Default::default() });
+            s.models.push(crate::agent::models::ModelOption {
+                id: v.into(),
+                name: n.into(),
+                provider: "opencode",
+                ..Default::default()
+            });
         }
         s.overlay = Some(Overlay::ComposerMenu(ComposerMenuKind::Model));
     });
     rt.frame(0.0);
     snap_window(&mut rt, "agent-model-picker");
-    assert_eq!(rt.state.composer_model().map(|m| m.id.as_str()), Some("a"), "the picker marks the model the session runs");
+    assert_eq!(
+        rt.state.composer_model().map(|m| m.id.as_str()),
+        Some("a"),
+        "the picker marks the model the session runs"
+    );
     assert!(rt.find("models").is_some() && rt.find("composer-effort").is_some());
     assert_eq!(crate::agent::models::short_name("opencode", "OpenCode / Muse Ember"), "Muse Ember");
     assert_eq!(crate::agent::models::short_name("opencode", "SubQ / SubQ Savant 1.4"), "SubQ / SubQ Savant 1.4");
@@ -1916,10 +2246,14 @@ fn a_running_agents_chat_picks_its_model_in_the_one_picker() {
         "picking a model draws nothing: the divider waits for a message sent with it"
     );
     let dividers = |rt: &Runtime<Molly>| {
-        rt.state.threads[0].items.iter().filter_map(|i| match i {
-            crate::thread::Item::Switch { from, to, handoff } => Some((from.clone(), to.clone(), *handoff)),
-            _ => None,
-        }).collect::<Vec<_>>()
+        rt.state.threads[0]
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                crate::thread::Item::Switch { from, to, handoff } => Some((from.clone(), to.clone(), *handoff)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
     };
     rt.update(|s, _| s.send_to_chat(1, "go on".into(), Vec::new(), Vec::new()));
     rt.frame(0.0);
@@ -1929,12 +2263,16 @@ fn a_running_agents_chat_picks_its_model_in_the_one_picker() {
         "the message starts under where the model changed"
     );
     let items = &rt.state.threads[0].items;
-    assert!(matches!((&items[1], &items[2]), (crate::thread::Item::Switch { .. }, crate::thread::Item::User { .. })), "the divider sits above the message");
+    assert!(
+        matches!((&items[1], &items[2]), (crate::thread::Item::Switch { .. }, crate::thread::Item::User { .. })),
+        "the divider sits above the message"
+    );
     rt.update(|s, _| s.send_to_chat(1, "and more".into(), Vec::new(), Vec::new()));
     assert_eq!(dividers(&rt).len(), 1, "the same model again adds none");
     // Reopened, the agent's list hasn't named its models yet, so the same model reads as its id:
     // that's no switch, and neither is its name coming back.
-    let named = |s: &mut Molly, name: &str| s.models.iter_mut().filter(|m| m.id == "b").for_each(|m| m.name = name.into());
+    let named =
+        |s: &mut Molly, name: &str| s.models.iter_mut().filter(|m| m.id == "b").for_each(|m| m.name = name.into());
     let friendly = rt.state.find_model("b").unwrap().name.clone();
     rt.update(|s, _| named(s, "nemotron-3.5-super-vl-free"));
     rt.update(|s, _| s.send_to_chat(1, "after a restart".into(), Vec::new(), Vec::new()));
@@ -1960,9 +2298,13 @@ fn composer_pickers_leave_pending_decisions_visible_and_keep_the_caret_still() {
         for query in ["/", "Compare @net", "Compare @missing"] {
             let mut s = hermetic();
             crate::scene_mentions(&mut s, "");
-            s.threads[0].commands = (0..10).map(|n| crate::thread::SlashCommand {
-                name: format!("review-{n}"), description: String::new(), hint: String::new(),
-            }).collect();
+            s.threads[0].commands = (0..10)
+                .map(|n| crate::thread::SlashCommand {
+                    name: format!("review-{n}"),
+                    description: String::new(),
+                    hint: String::new(),
+                })
+                .collect();
             let mut rt = Runtime::new(s, view, size, Env::new(false, 1.0));
             rt.frame(0.0);
             rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, true));
@@ -1978,8 +2320,11 @@ fn composer_pickers_leave_pending_decisions_visible_and_keep_the_caret_still() {
                     let [_, y, _, height] = rect_of(&rt, key);
                     // The list opens over what's asked, which stays on the box.
                     let clear = y + height <= top || y >= top + h;
-                    assert!(y >= crate::theme::PANE_HEADER_H && clear && y + height <= rect_of(&rt, "composer-surface")[1],
-                        "{size:?} {query} frame {frame}: {key} at {y}–{} vs picker at {top}", y + height);
+                    assert!(
+                        y >= crate::theme::PANE_HEADER_H && clear && y + height <= rect_of(&rt, "composer-surface")[1],
+                        "{size:?} {query} frame {frame}: {key} at {y}–{} vs picker at {top}",
+                        y + height
+                    );
                 }
             }
             press(&mut rt, Key::Escape, Mods::default());
@@ -2000,9 +2345,14 @@ fn a_request_shows_both_what_it_asks_for_and_its_details() {
     let mut s = hermetic();
     crate::scene_mentions(&mut s, "");
     let ask = |id: &str, tool: &str, summary: &str, detail: &str| Item::Approval {
-        request_id: id.into(), tool: tool.into(), summary: summary.into(), detail: detail.into(),
-        state: ApprovalState::Pending, options: vec![ApprovalOption::new("allow", "Allow once", OptionKind::AllowOnce)],
-        diffs: Vec::new(), choice: None,
+        request_id: id.into(),
+        tool: tool.into(),
+        summary: summary.into(),
+        detail: detail.into(),
+        state: ApprovalState::Pending,
+        options: vec![ApprovalOption::new("allow", "Allow once", OptionKind::AllowOnce)],
+        diffs: Vec::new(),
+        choice: None,
     };
     let long = "x".repeat(200);
     s.threads[0].items = vec![
@@ -2021,7 +2371,10 @@ fn a_request_shows_both_what_it_asks_for_and_its_details() {
     assert!(shown.contains(&long) && !shown.contains('…'), "a command isn't shown twice: {shown}");
     let card = rect_of(&rt, "approval-b");
     let line = rt.elements().into_iter().find(|e| e.text.as_deref() == Some(long.as_str())).unwrap().rect;
-    assert!(line[3] > 30.0 && line[0] + line[2] <= card[0] + card[2], "a command without spaces wraps instead of running out of sight: {line:?}");
+    assert!(
+        line[3] > 30.0 && line[0] + line[2] <= card[0] + card[2],
+        "a command without spaces wraps instead of running out of sight: {line:?}"
+    );
     snap_window(&mut rt, "request-details");
 }
 
@@ -2033,7 +2386,11 @@ fn shift_tab_goes_back_except_while_writing() {
     let mut rt = Runtime::new(s, view, (1024.0, 640.0), Env::new(false, 1.0));
     rt.frame(0.0);
     let focus = |rt: &mut Runtime<Molly>, key: &'static str| rt.update(|_, tx| tx.focus(key, true));
-    let on = |rt: &mut Runtime<Molly>, key: &'static str| { let mut is = false; rt.update(|_, tx| is = tx.focus_within(key)); is };
+    let on = |rt: &mut Runtime<Molly>, key: &'static str| {
+        let mut is = false;
+        rt.update(|_, tx| is = tx.focus_within(key));
+        is
+    };
 
     // The agent waits: from an empty message back to its answers, and on to the message again.
     focus(&mut rt, crate::browser::COMPOSER_KEY);
@@ -2041,7 +2398,9 @@ fn shift_tab_goes_back_except_while_writing() {
     assert!(on(&mut rt, "approval-r1-allow"), "the main answer is the nearest");
     press(&mut rt, Key::Tab, back);
     assert!(on(&mut rt, "ask-more"), "and the ones that last are behind it");
-    for _ in 0..2 { press(&mut rt, Key::Tab, Mods::default()); }
+    for _ in 0..2 {
+        press(&mut rt, Key::Tab, Mods::default());
+    }
     assert!(on(&mut rt, crate::browser::COMPOSER_KEY));
 
     // Return is that answer's press.
@@ -2106,9 +2465,14 @@ fn typing_keeps_every_way_to_answer_in_view() {
             let [top, foot] = [crate::theme::PANE_HEADER_H, rect_of(&rt, "composer-surface")[1]];
             for key in ["ask-more", "approval-r1-deny", "approval-r1-allow"] {
                 let [_, y, _, h] = rect_of(&rt, key);
-                assert!(y >= top && y + h <= foot,
+                assert!(
+                    y >= top && y + h <= foot,
                     "{input} frame {frame}: {key} at {y}–{} vs {top}–{foot}, offset {:?}/{:?}, pinned {:?}",
-                    y + h, rt.scroll_offset_f64(&timeline), rt.scroll_max_f64(&timeline), rt.scroll_pinned(&timeline));
+                    y + h,
+                    rt.scroll_offset_f64(&timeline),
+                    rt.scroll_max_f64(&timeline),
+                    rt.scroll_pinned(&timeline)
+                );
             }
         }
     }
@@ -2121,9 +2485,13 @@ fn launch_picker_keeps_the_folder_visible_and_covered_resume_actions_inert() {
     for size in [(560.0, 480.0), (1024.0, 640.0), (1440.0, 900.0)] {
         let mut s = hermetic();
         crate::scene_new_chat(&mut s, false);
-        s.skills.commands = (0..10).map(|n| crate::skills::Command {
-            name: format!("review-{n}"), description: String::new(), body: format!("Review change {n}"),
-        }).collect();
+        s.skills.commands = (0..10)
+            .map(|n| crate::skills::Command {
+                name: format!("review-{n}"),
+                description: String::new(),
+                body: format!("Review change {n}"),
+            })
+            .collect();
         // With the sidebar closed the chats to go back to are all listed here.
         s.sidebar.set_open(false);
         let mut rt = Runtime::new(s, view, size, Env::new(false, 1.0));
@@ -2131,8 +2499,11 @@ fn launch_picker_keeps_the_folder_visible_and_covered_resume_actions_inert() {
         rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, true));
         rt.settle_all();
         let editor = rect_of(&rt, crate::browser::COMPOSER_KEY);
-        let resume = |rt: &Runtime<Molly>| rt.elements().into_iter()
-            .any(|e| e.key.as_deref().is_some_and(|k| k.starts_with("resume-")) && e.focusable && !e.inert);
+        let resume = |rt: &Runtime<Molly>| {
+            rt.elements()
+                .into_iter()
+                .any(|e| e.key.as_deref().is_some_and(|k| k.starts_with("resume-")) && e.focusable && !e.inert)
+        };
         assert!(resume(&rt));
         press(&mut rt, Key::Text("/".into()), Mods::default());
         rt.settle_all();
@@ -2160,9 +2531,13 @@ fn a_tiny_window_rests_the_box_at_the_bottom_and_has_room_for_its_suggestions() 
 
         let mut s = hermetic();
         crate::scene_new_chat(&mut s, false);
-        s.skills.commands = (0..10).map(|n| crate::skills::Command {
-            name: format!("review-{n}"), description: String::new(), body: format!("Review change {n}"),
-        }).collect();
+        s.skills.commands = (0..10)
+            .map(|n| crate::skills::Command {
+                name: format!("review-{n}"),
+                description: String::new(),
+                body: format!("Review change {n}"),
+            })
+            .collect();
         let mut rt = Runtime::new(s, view, size, Env::new(false, 1.0));
         rt.frame(0.0);
         rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, true));
@@ -2216,7 +2591,9 @@ fn empty_command_status_tracks_discovery_and_escape_keeps_the_turn_running() {
     rt.update(|s, _| {
         s.command_probes.clear();
         s.threads[0].commands.push(crate::thread::SlashCommand {
-            name: "review".into(), description: "Review changes".into(), hint: String::new(),
+            name: "review".into(),
+            description: "Review changes".into(),
+            hint: String::new(),
         });
     });
     rt.frame(0.0);
@@ -2234,9 +2611,13 @@ fn empty_command_status_tracks_discovery_and_escape_keeps_the_turn_running() {
 #[test]
 fn picker_highlight_follows_each_keystroke_without_leaving_a_second_selection() {
     let mut s = hermetic();
-    s.skills.commands = (0..8).map(|n| crate::skills::Command {
-        name: format!("review-{n}"), description: String::new(), body: format!("Review {n}"),
-    }).collect();
+    s.skills.commands = (0..8)
+        .map(|n| crate::skills::Command {
+            name: format!("review-{n}"),
+            description: String::new(),
+            body: format!("Review {n}"),
+        })
+        .collect();
     let mut rt = Runtime::new(s, view, (1024.0, 640.0), Env::new(false, 1.0));
     rt.frame(0.0);
     rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, true));
@@ -2248,8 +2629,13 @@ fn picker_highlight_follows_each_keystroke_without_leaving_a_second_selection() 
         }
         // The accessibility tree can already have one selection while the old highlight fades out.
         rt.frame(1.0 / 60.0);
-        let lit: Vec<String> = rt.elements().into_iter().filter(|e| e.fill.a > 0.0).filter_map(|e| e.key)
-            .filter(|key| key.starts_with("slash-option-")).collect();
+        let lit: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.fill.a > 0.0)
+            .filter_map(|e| e.key)
+            .filter(|key| key.starts_with("slash-option-"))
+            .collect();
         assert_eq!(lit, [format!("slash-option-{selected}")]);
     }
 }
@@ -2257,9 +2643,13 @@ fn picker_highlight_follows_each_keystroke_without_leaving_a_second_selection() 
 #[test]
 fn first_chat_picker_is_clickable_even_without_resume_rows() {
     let mut s = hermetic();
-    s.skills.commands = (0..8).map(|n| crate::skills::Command {
-        name: format!("task-{n}"), description: String::new(), body: format!("Task {n}"),
-    }).collect();
+    s.skills.commands = (0..8)
+        .map(|n| crate::skills::Command {
+            name: format!("task-{n}"),
+            description: String::new(),
+            body: format!("Task {n}"),
+        })
+        .collect();
     let mut rt = minimum_window(s);
     rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, true));
     press(&mut rt, Key::Text("/".into()), Mods::default());
@@ -2303,8 +2693,16 @@ fn at_mentions_files_and_slash_commands_take_the_keyboard() {
     rt.update(|s, _| {
         let mut t = crate::thread::Thread::new(1, "Chat".into(), None);
         t.commands = vec![
-            crate::thread::SlashCommand { name: "review".into(), description: "Review a PR".into(), hint: "<pr>".into() },
-            crate::thread::SlashCommand { name: "compact".into(), description: "Compact the chat".into(), hint: String::new() },
+            crate::thread::SlashCommand {
+                name: "review".into(),
+                description: "Review a PR".into(),
+                hint: "<pr>".into(),
+            },
+            crate::thread::SlashCommand {
+                name: "compact".into(),
+                description: "Compact the chat".into(),
+                hint: String::new(),
+            },
         ];
         s.threads.push(t);
         s.active_thread = Some(1);
@@ -2317,21 +2715,31 @@ fn at_mentions_files_and_slash_commands_take_the_keyboard() {
     press(&mut rt, Key::Enter, Mods::default());
     assert_eq!(rt.state.composer.text, "/review ");
     rt.update(|s, _| {
-        s.skills.commands = (0..80).map(|i| crate::skills::Command {
-            name: format!("check-{i}"), description: "Review changes".into(), body: format!("Run check {i}"),
-        }).collect();
+        s.skills.commands = (0..80)
+            .map(|i| crate::skills::Command {
+                name: format!("check-{i}"),
+                description: "Review changes".into(),
+                body: format!("Run check {i}"),
+            })
+            .collect();
         s.composer = rune::TextEdit::new("/check");
         s.composer.focused = true;
     });
     rt.frame(0.016);
-    for _ in 0..10 { press(&mut rt, Key::Down, Mods::default()); }
-    for _ in 0..30 { rt.frame(0.016); }
+    for _ in 0..10 {
+        press(&mut rt, Key::Down, Mods::default());
+    }
+    for _ in 0..30 {
+        rt.frame(0.016);
+    }
     assert!(rt.scroll_offset_f64("slash-commands").unwrap().1 > 0.0);
     press(&mut rt, Key::Text("-".into()), Mods::default());
     rt.frame(0.016);
     assert_eq!(rt.state.command_sel, 0);
     assert_eq!(rt.scroll_offset_f64("slash-commands").unwrap().1, 0.0);
-    for _ in 0..10 { press(&mut rt, Key::Down, Mods::default()); }
+    for _ in 0..10 {
+        press(&mut rt, Key::Down, Mods::default());
+    }
     press(&mut rt, Key::Enter, Mods::default());
     assert_eq!(rt.state.composer.text, "Run check 10");
 }
@@ -2391,7 +2799,10 @@ fn pairing_a_machine_lists_it_in_settings() {
         let mut conn = listener.accept().expect("Molly connects");
         let line = conn.read_line().unwrap();
         assert!(line.contains("\"code\":\"123456\""), "{line}");
-        conn.reply(&serde_json::json!({ "paired": { "id": "host-1", "name": "VPS", "access": "approval" } }).to_string()).unwrap();
+        conn.reply(
+            &serde_json::json!({ "paired": { "id": "host-1", "name": "VPS", "access": "approval" } }).to_string(),
+        )
+        .unwrap();
     });
     let mut rt = runtime();
     rt.update(|s, _| {
@@ -2428,9 +2839,16 @@ fn paired_chat_keeps_the_draft_when_offline_and_never_uses_a_local_folder() {
                 conn.reply("{}").unwrap();
             });
             s.hosts.push(PairedHost {
-                id: "host-1".into(), name: "Build Mac".into(), address: path.to_string_lossy().into_owned(), access: HostAccess::Approval,
-                endpoint: Some(Endpoint { key: "fixture".into(), provider: "claude".into(),
-                    folder: "/Users/developer/Projects/interactive-editor/worktrees/feature/a-very-long-checkout-name".into() }),
+                id: "host-1".into(),
+                name: "Build Mac".into(),
+                address: path.to_string_lossy().into_owned(),
+                access: HostAccess::Approval,
+                endpoint: Some(Endpoint {
+                    key: "fixture".into(),
+                    provider: "claude".into(),
+                    folder: "/Users/developer/Projects/interactive-editor/worktrees/feature/a-very-long-checkout-name"
+                        .into(),
+                }),
             });
             s.open_settings(SettingsSection::Providers);
             let mut rt = Runtime::new(s, view, (width, 720.), Env::new(false, 1.0));
@@ -2462,7 +2880,10 @@ fn paired_chat_keeps_the_draft_when_offline_and_never_uses_a_local_folder() {
                 s.submit_composer();
             });
             assert_eq!(rt.state.composer.text, "keep my draft");
-            assert_eq!(rt.state.threads[0].items.iter().filter(|i| matches!(i, crate::thread::Item::User { .. })).count(), 1);
+            assert_eq!(
+                rt.state.threads[0].items.iter().filter(|i| matches!(i, crate::thread::Item::User { .. })).count(),
+                1
+            );
         }
     }
 }
@@ -2522,7 +2943,12 @@ fn a_chat_opens_in_its_own_window() {
     let mut rt = runtime();
     rt.update(|s, _| {
         let mut t = Thread::new(1, "Windowed".into(), None);
-        t.push(Item::User { text: "hello there".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.push(Item::User {
+            text: "hello there".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         s.threads.push(t);
         agents_on(s);
         s.detached.insert("chat-1".into(), 1);
@@ -2537,13 +2963,19 @@ fn a_chat_opens_in_its_own_window() {
     assert_eq!(title[0], 2.0 * crate::theme::GUTTER);
     #[cfg(target_os = "macos")]
     assert!(title[0] >= 76.0, "the title starts clear of the window controls");
-    assert!((title[1] + title[3] / 2.0 - 32.0).abs() < 1.5, "the title sits on the lights' line, as in the main window");
+    assert!(
+        (title[1] + title[3] / 2.0 - 32.0).abs() < 1.5,
+        "the title sits on the lights' line, as in the main window"
+    );
     assert!(rt.find("detached-composer-input").is_some(), "it has its own composer");
     assert!(rt.find("detached-composer-send").is_some());
-    let can_send = |rt: &Runtime<Molly>| rt.elements().into_iter()
-        .find(|e| e.key.as_deref() == Some("detached-composer-send")).unwrap().focusable;
+    let can_send = |rt: &Runtime<Molly>| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("detached-composer-send")).unwrap().focusable
+    };
     assert!(can_send(&rt));
-    rt.update(|s, _| { s.window_text.insert("chat-1".into(), rune::TextEdit::new("   ")); });
+    rt.update(|s, _| {
+        s.window_text.insert("chat-1".into(), rune::TextEdit::new("   "));
+    });
     rt.frame(0.016);
     assert!(!can_send(&rt));
     click(&mut rt, "detached-composer-send");
@@ -2593,7 +3025,11 @@ fn media_in_a_reply_or_an_attachment_plays_in_the_browser() {
         t.push(Item::Assistant { text: "Watch [the demo](https://example.com/demo.mp4) now.".into() });
         t.push(Item::User {
             text: String::new(),
-            attachments: vec![Attachment { path: std::env::temp_dir().join("take.mp3").to_string_lossy().into_owned(), name: "take.mp3".into(), image: None }],
+            attachments: vec![Attachment {
+                path: std::env::temp_dir().join("take.mp3").to_string_lossy().into_owned(),
+                name: "take.mp3".into(),
+                image: None,
+            }],
             context: Vec::new(),
             checkpoint: None,
         });
@@ -2635,7 +3071,10 @@ fn local_media_names_with_url_delimiters_get_playable_cards() {
     assert!(rt.find("msg-0-media-0").is_some(), "a hash in a local filename isn't a URL fragment");
     click(&mut rt, "msg-0-media-0");
     // With no browser set up it plays in the computer's own app.
-    assert_eq!(rt.take_path_requests().into_iter().map(|r| r.path).collect::<Vec<_>>(), [std::path::PathBuf::from(&path)]);
+    assert_eq!(
+        rt.take_path_requests().into_iter().map(|r| r.path).collect::<Vec<_>>(),
+        [std::path::PathBuf::from(&path)]
+    );
     let _ = std::fs::remove_file(&path);
 }
 
@@ -2677,7 +3116,10 @@ fn a_linked_pull_request_shows_above_the_composer() {
     // Unlinking removes it.
     click(&mut rt, "chat-link-remove-0");
     assert_eq!(rt.state.threads[0].links.len(), 1);
-    rt.update(|s, _| { s.defer_jobs(); s.refresh_links(); });
+    rt.update(|s, _| {
+        s.defer_jobs();
+        s.refresh_links();
+    });
     rt.frame(0.016);
     assert!(rt.find("chat-link-rerun-0").is_none());
     rt.update(|s, _| s.finish_jobs());
@@ -2693,9 +3135,8 @@ fn resolved_chat_link_body_opens_the_url_but_unlink_does_not() {
         rt.update(|s, _| {
             s.settings.color_mode = mode;
             s.settings.open_links_in_molly = true;
-            let mut link = crate::links::placeholder(
-                crate::thread::LinkKind::Issue, "o/r", 3, "https://github.com/o/r/issues/3",
-            );
+            let mut link =
+                crate::links::placeholder(crate::thread::LinkKind::Issue, "o/r", 3, "https://github.com/o/r/issues/3");
             link.refresh = crate::links::Refresh::Current;
             s.threads[0].links.push(link);
         });
@@ -2718,21 +3159,36 @@ fn a_linked_pull_request_shows_how_it_ended() {
             let mut rt = chats_open(1);
             rt.update(|s, _| {
                 s.settings.color_mode = mode;
-                let mut link = crate::links::placeholder(crate::thread::LinkKind::PullRequest, "o/r", 3, "https://github.com/o/r/pull/3");
+                let mut link = crate::links::placeholder(
+                    crate::thread::LinkKind::PullRequest,
+                    "o/r",
+                    3,
+                    "https://github.com/o/r/pull/3",
+                );
                 (link.title, link.state, link.checks) = ("Cap the wait".into(), state.into(), Some("fail".into()));
                 link.refresh = crate::links::Refresh::Current;
                 s.threads[0].links.push(link);
             });
             rt.frame(0.0);
             snap_window(&mut rt, &format!("linked-pr-{state}-{theme}"));
-            let label = rt.elements().iter().find(|e| e.key.as_deref() == Some("chat-link-body-0")).and_then(|e| e.label.clone()).unwrap();
+            let label = rt
+                .elements()
+                .iter()
+                .find(|e| e.key.as_deref() == Some("chat-link-body-0"))
+                .and_then(|e| e.label.clone())
+                .unwrap();
             assert_eq!(label, format!("pull request o/r#3 · Cap the wait · {says}"));
             assert_eq!(rt.find("chat-link-rerun-0").is_some(), state == "OPEN");
             // The chat's own: its repository and its title are on screen already.
             let says = if state == "OPEN" { "Checks failed" } else { says };
-            let shown = |rt: &Runtime<Molly>, words: &str| rt.elements().iter().any(|e| e.path.contains("chat-link-body-0") && e.text.as_deref() == Some(words));
+            let shown = |rt: &Runtime<Molly>, words: &str| {
+                rt.elements().iter().any(|e| e.path.contains("chat-link-body-0") && e.text.as_deref() == Some(words))
+            };
             assert!(shown(&rt, "o/r#3") && !shown(&rt, "#3"));
-            rt.update(|s, _| { s.threads[0].links[0].own = true; s.threads[0].title = "Cap the wait".into(); });
+            rt.update(|s, _| {
+                s.threads[0].links[0].own = true;
+                s.threads[0].title = "Cap the wait".into();
+            });
             rt.frame(0.0);
             snap_window(&mut rt, &format!("own-pr-{state}-{theme}"));
             assert!(shown(&rt, "#3") && shown(&rt, says) && !shown(&rt, "o/r#3"), "{state}");
@@ -2800,12 +3256,25 @@ fn forking_in_a_split_opens_beside_the_source_or_replaces_it_when_full() {
 fn a_chat_with_no_session_still_lists_its_agents_own_commands() {
     let mut rt = runtime();
     rt.update(|s, _| {
-        let cmd = |name: &str| crate::thread::SlashCommand { name: name.into(), description: format!("{name} desc"), hint: String::new() };
+        let cmd = |name: &str| crate::thread::SlashCommand {
+            name: name.into(),
+            description: format!("{name} desc"),
+            hint: String::new(),
+        };
         // What the agent said last time (saved, or read without a chat): built-ins, a skill
         // Molly also knows, and Grok Build's id-stamped copy of it.
-        s.agent_commands.insert("claude", vec![cmd("review-skill"), cmd("goal"), cmd("loop"), cmd("synced-a1_b2-review-skill")]);
-        s.skills.skills.push(crate::skills::Skill { name: "review-skill".into(), description: "Molly's copy".into(), path: "/s/review-skill/SKILL.md".into() });
-        s.skills.skills.push(crate::skills::Skill { name: "only-molly".into(), description: "Not the agent's".into(), path: "/s/only-molly/SKILL.md".into() });
+        s.agent_commands
+            .insert("claude", vec![cmd("review-skill"), cmd("goal"), cmd("loop"), cmd("synced-a1_b2-review-skill")]);
+        s.skills.skills.push(crate::skills::Skill {
+            name: "review-skill".into(),
+            description: "Molly's copy".into(),
+            path: "/s/review-skill/SKILL.md".into(),
+        });
+        s.skills.skills.push(crate::skills::Skill {
+            name: "only-molly".into(),
+            description: "Not the agent's".into(),
+            path: "/s/only-molly/SKILL.md".into(),
+        });
         let mut t = crate::thread::Thread::new(1, "Chat".into(), None);
         t.provider = "claude".into();
         s.threads.push(t);
@@ -2814,7 +3283,11 @@ fn a_chat_with_no_session_still_lists_its_agents_own_commands() {
     });
     rt.frame(0.0);
     let rows: Vec<String> = texts_in(&rt, "slash-commands").into_iter().filter(|t| t.starts_with('/')).collect();
-    assert_eq!(rows, ["/goal", "/loop", "/review-skill", "/only-molly"], "its own commands first, its skills next, then Molly's own: {rows:?}");
+    assert_eq!(
+        rows,
+        ["/goal", "/loop", "/review-skill", "/only-molly"],
+        "its own commands first, its skills next, then Molly's own: {rows:?}"
+    );
     rt.update(|s, _| {
         s.composer = rune::TextEdit::new("/go");
         s.composer.focused = true;
@@ -2829,7 +3302,11 @@ fn design_is_offered_before_it_is_added_where_the_name_is_free() {
     let mut s = hermetic();
     let mut thread = crate::thread::Thread::new(1, "Checkout".into(), None);
     thread.provider = "claude".into();
-    thread.commands.push(crate::thread::SlashCommand { name: "describe".into(), description: String::new(), hint: String::new() });
+    thread.commands.push(crate::thread::SlashCommand {
+        name: "describe".into(),
+        description: String::new(),
+        hint: String::new(),
+    });
     s.threads.push(thread);
     s.active_thread = Some(1);
     s.composer = rune::TextEdit::new("/des");
@@ -2846,10 +3323,18 @@ fn design_is_listed_once_it_is_added_and_is_mollys() {
     let mut s = hermetic();
     let mut thread = crate::thread::Thread::new(1, "Checkout".into(), None);
     thread.provider = "claude".into();
-    thread.commands.push(crate::thread::SlashCommand { name: "design".into(), description: "Theirs".into(), hint: String::new() });
+    thread.commands.push(crate::thread::SlashCommand {
+        name: "design".into(),
+        description: "Theirs".into(),
+        hint: String::new(),
+    });
     s.threads.push(thread);
     s.active_thread = Some(1);
-    s.skills.commands.push(crate::skills::Command { name: "design".into(), description: "Mine".into(), body: "Draw it.".into() });
+    s.skills.commands.push(crate::skills::Command {
+        name: "design".into(),
+        description: "Mine".into(),
+        body: "Draw it.".into(),
+    });
     s.composer = rune::TextEdit::new("/design");
     let mut rt = minimum_window(s);
     let listed = |rt: &Runtime<Molly>| texts_in(rt, "slash-commands");
@@ -2868,10 +3353,14 @@ fn an_agent_skill_and_its_local_copy_share_one_suggestion() {
     let mut thread = crate::thread::Thread::new(1, "Review".into(), None);
     thread.provider = "pi".into();
     thread.commands.push(crate::thread::SlashCommand {
-        name: "skill:review".into(), description: "Review changes".into(), hint: String::new(),
+        name: "skill:review".into(),
+        description: "Review changes".into(),
+        hint: String::new(),
     });
     s.skills.skills.push(crate::skills::Skill {
-        name: "review".into(), description: "Local review".into(), path: "/s/review/SKILL.md".into(),
+        name: "review".into(),
+        description: "Local review".into(),
+        path: "/s/review/SKILL.md".into(),
     });
     s.threads.push(thread);
     s.active_thread = Some(1);
@@ -2903,7 +3392,10 @@ fn skills_and_custom_commands_fill_the_composer() {
         s.composer.focused = true;
     });
     rt.frame(0.0);
-    assert!(texts_in(&rt, "slash-commands").iter().any(|t| t == "/review"), "a skill is offered beside the agent's commands");
+    assert!(
+        texts_in(&rt, "slash-commands").iter().any(|t| t == "/review"),
+        "a skill is offered beside the agent's commands"
+    );
     press(&mut rt, Key::Enter, Mods::default());
     assert_eq!(rt.state.composer.text, "/review ", "picking a skill puts its name in, never its text");
     // A typed command with arguments expands when sent, instead of sending.
@@ -2998,7 +3490,11 @@ fn composer_popovers_and_thread_actions_work_end_to_end() {
     rt.update(|s, _| s.pressed = Default::default());
     rt.frame(0.0);
     click(&mut rt, "perm-accept-edits");
-    assert_eq!((rt.state.asks(None), rt.state.permission), (Permission::AcceptEdits, Permission::Supervised), "for this chat, not for all");
+    assert_eq!(
+        (rt.state.asks(None), rt.state.permission),
+        (Permission::AcceptEdits, Permission::Supervised),
+        "for this chat, not for all"
+    );
 
     // Type & send a live thread
     let (x, y) = rt.find("input").expect("composer input");
@@ -3078,7 +3574,11 @@ fn each_pane_owns_its_header() {
         rt.frame(1.0 / 60.0);
     }
     let rect = |rt: &Runtime<Molly>, key: &str| {
-        rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap_or_else(|| panic!("{key} shows"))
+        rt.elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .map(|e| e.rect)
+            .unwrap_or_else(|| panic!("{key} shows"))
     };
     let mid = |r: [f32; 4]| r[1] + r[3] / 2.0;
     let sheet = rect(&rt, "main-sheet");
@@ -3112,9 +3612,8 @@ fn linux_chrome_does_not_reserve_traffic_light_space() {
         s.active_thread = Some(93);
     });
     rt.frame(0.0);
-    let rect = |rt: &Runtime<Molly>, key: &str| {
-        rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect
-    };
+    let rect =
+        |rt: &Runtime<Molly>, key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect;
     let wordmark = rect(&rt, "sidebar-wordmark");
     assert_eq!(wordmark[0], 2.0 * crate::theme::GUTTER);
     // A window this narrow starts with the sidebar away, so the title is beside the toggle.
@@ -3138,7 +3637,11 @@ fn sidebar_toggle_leaves_the_chrome_still_and_glides_the_title() {
         s.active_thread = Some(93);
     });
     let rect = |rt: &Runtime<Molly>, key: &str| {
-        rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap_or_else(|| panic!("{key} shows"))
+        rt.elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .map(|e| e.rect)
+            .unwrap_or_else(|| panic!("{key} shows"))
     };
     let settle = |rt: &mut Runtime<Molly>| {
         for _ in 0..90 {
@@ -3146,7 +3649,8 @@ fn sidebar_toggle_leaves_the_chrome_still_and_glides_the_title() {
         }
     };
     settle(&mut rt);
-    let (word, toggle, open_title) = (rect(&rt, "sidebar-wordmark"), rect(&rt, "sidebar-toggle"), rect(&rt, "thread-menu-trigger"));
+    let (word, toggle, open_title) =
+        (rect(&rt, "sidebar-wordmark"), rect(&rt, "sidebar-toggle"), rect(&rt, "thread-menu-trigger"));
     click(&mut rt, "sidebar-toggle");
     let mut seen = Vec::new();
     for _ in 0..90 {
@@ -3172,7 +3676,11 @@ fn panes_start_at_the_top_gutter_with_no_tray_bar() {
         rt.frame(1.0 / 60.0);
     }
     let rect = |rt: &Runtime<Molly>, key: &str| {
-        rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap_or_else(|| panic!("{key} shows"))
+        rt.elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .map(|e| e.rect)
+            .unwrap_or_else(|| panic!("{key} shows"))
     };
     let mid = |r: [f32; 4]| r[1] + r[3] / 2.0;
     for key in ["main-sheet", "rail-sheet"] {
@@ -3195,7 +3703,12 @@ fn prompt_keeps_wrapped_text_and_attachments_inside_its_surface() {
         rt.frame(0.0);
         let prompt = texts_in(&rt, "msg-0-prompt");
         assert!(prompt.iter().any(|v| v.contains("Add a retry with backoff")), "{width}: {prompt:?}");
-        let file = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("msg-0-file-0")).and_then(|e| e.label).unwrap_or_default();
+        let file = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("msg-0-file-0"))
+            .and_then(|e| e.label)
+            .unwrap_or_default();
         assert!(file.contains("trace.png"), "{width}: a picture's tile is named for who can't see it: {file:?}");
         let [left, _, pane, _] = rect_of(&rt, "main-sheet");
         for part in ["msg-0-prompt", "msg-0-files"] {
@@ -3213,7 +3726,12 @@ fn a_tool_run_folds_to_one_line_that_opens() {
     let mut rt = runtime();
     rt.update(|s, _| {
         let mut t = Thread::new(92, "Read the helper".into(), None);
-        t.push(Item::User { text: "Read the helper".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.push(Item::User {
+            text: "Read the helper".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         for (id, name) in [("a", "Read"), ("b", "Edit"), ("c", "Read")] {
             t.push(Item::Tool {
                 id: id.into(),
@@ -3267,9 +3785,15 @@ pub(crate) fn live_page() -> String {
             std::thread::spawn(move || {
                 let mut ask = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
-                while ask.read_line(&mut line).is_ok_and(|n| n > 2) { line.clear(); }
-                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\
-                    Content-Security-Policy: default-src 'none'; style-src 'nonce-page'; require-trusted-types-for 'script'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{PAGE}", PAGE.len());
+                while ask.read_line(&mut line).is_ok_and(|n| n > 2) {
+                    line.clear();
+                }
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\
+                    Content-Security-Policy: default-src 'none'; style-src 'nonce-page'; require-trusted-types-for 'script'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{PAGE}",
+                    PAGE.len()
+                );
             });
         }
     });
@@ -3287,11 +3811,14 @@ fn real_browser(width: f32, mode: ColorMode) -> (Runtime<Molly>, std::path::Path
     }
     click(&mut rt, "rail-tab-browser");
     rt.state.browser.setup(std::sync::Arc::new(|| {}));
-    let profile = std::env::temp_dir().join(format!("molly-pick-test-{}-{:?}", std::process::id(), std::thread::current().id()));
+    let profile =
+        std::env::temp_dir().join(format!("molly-pick-test-{}-{:?}", std::process::id(), std::thread::current().id()));
     rt.state.browser.host.set_profile_dir(profile.clone());
     let site = live_page();
     rt.state.browser.go(&site);
-    wait_for_page(&mut rt, "the page", |s| s.browser.active_tab().is_some_and(|t| t.title == "Example Domain" && !t.loading && t.load_error.is_none()));
+    wait_for_page(&mut rt, "the page", |s| {
+        s.browser.active_tab().is_some_and(|t| t.title == "Example Domain" && !t.loading && t.load_error.is_none())
+    });
     (rt, profile, site)
 }
 
@@ -3323,7 +3850,9 @@ fn real_page_markup_captures_the_selected_region() {
     let snapshot = loop {
         rt.state.browser.step(true);
         rt.state.poll_browser_agent();
-        if let Ok(result) = answer.try_recv() { break result.unwrap(); }
+        if let Ok(result) = answer.try_recv() {
+            break result.unwrap();
+        }
         assert!(std::time::Instant::now() < deadline, "no page snapshot");
         std::thread::sleep(std::time::Duration::from_millis(10));
     };
@@ -3345,7 +3874,9 @@ fn real_page_markup_captures_the_selected_region() {
         wait_for_page(&mut rt, "the region", |s| s.browser.notes_here().is_some_and(|set| set.open.is_some()));
         snap_page(&mut rt, name);
         rt.update(|s, tx| s.save_page_note(tx));
-        wait_for_page(&mut rt, "the screenshot", |s| s.browser.notes_here().is_some_and(|set| set.notes.iter().any(|n| n.picture.is_some())));
+        wait_for_page(&mut rt, "the screenshot", |s| {
+            s.browser.notes_here().is_some_and(|set| set.notes.iter().any(|n| n.picture.is_some()))
+        });
         rt.update(|s, tx| s.add_page_notes(tx));
         assert!(!rt.state.browser.commenting(), "nothing is left to add");
         assert_eq!(rt.state.composer_context.last().unwrap().title, "Marked region");
@@ -3392,7 +3923,9 @@ fn check_page_comment(width: f32, mode: ColorMode, name: &str) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.016);
-    wait_for_page(&mut rt, "the element", |s| s.browser.notes_here().is_some_and(|set| set.open.as_ref().is_some_and(|o| o.at.is_some())));
+    wait_for_page(&mut rt, "the element", |s| {
+        s.browser.notes_here().is_some_and(|set| set.open.as_ref().is_some_and(|o| o.at.is_some()))
+    });
     eprintln!("commented on {:?}", rt.state.browser.notes_here().unwrap().opened().unwrap().mark);
     assert!(rt.find("browser-note-card").is_some(), "the card shows");
 
@@ -3403,7 +3936,11 @@ fn check_page_comment(width: f32, mode: ColorMode, name: &str) {
     assert_eq!(rt.state.composer_context[0].note, "make this friendlier");
     let chip = &rt.state.composer_context[0];
     assert_eq!(chip.source, site);
-    assert!(chip.body.starts_with(&format!("Browser page: Example Domain (http://{site}/)\nElement: ")), "{}", chip.body);
+    assert!(
+        chip.body.starts_with(&format!("Browser page: Example Domain (http://{site}/)\nElement: ")),
+        "{}",
+        chip.body
+    );
     rt.frame(0.016);
     assert!(rt.find("composer-context-0").is_some(), "the element shows as a chip");
     assert!(!rt.state.browser.commenting());
@@ -3415,15 +3952,23 @@ fn check_page_comment(width: f32, mode: ColorMode, name: &str) {
 fn snap_page(rt: &mut Runtime<Molly>, name: &str) {
     let Ok(dir) = std::env::var("MOLLY_SNAP_DIR") else { return };
     let tab = rt.state.browser.active.unwrap();
-    let req = rt.state.browser.host.send_typed_cdp(tab, "Page.captureScreenshot", serde_json::json!({"format":"png"}), None).unwrap();
+    let req = rt
+        .state
+        .browser
+        .host
+        .send_typed_cdp(tab, "Page.captureScreenshot", serde_json::json!({"format":"png"}), None)
+        .unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let shot = loop {
         rt.state.browser.step(true);
-        if let Some(reply) = rt.state.browser.host.take_cdp_response(req) { break reply.unwrap(); }
+        if let Some(reply) = rt.state.browser.host.take_cdp_response(req) {
+            break reply.unwrap();
+        }
         assert!(std::time::Instant::now() < deadline, "no painted frame");
         std::thread::sleep(std::time::Duration::from_millis(10));
     };
-    let png = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, shot["data"].as_str().unwrap()).unwrap();
+    let png =
+        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, shot["data"].as_str().unwrap()).unwrap();
     std::fs::write(std::path::Path::new(&dir).join(format!("{name}-page.png")), png).unwrap();
     snap(rt, name);
 }
@@ -3444,11 +3989,17 @@ fn a_real_page_keeps_its_comments_through_a_reload() {
         rt.pointer_move(x, y);
         rt.frame(0.016);
         rt.pointer_down(x, y);
-        for p in points { let (x, y) = at(*p); rt.pointer_move(x, y); rt.frame(0.016); }
+        for p in points {
+            let (x, y) = at(*p);
+            rt.pointer_move(x, y);
+            rt.frame(0.016);
+        }
         let (x, y) = at(points[points.len() - 1]);
         rt.pointer_up(x, y);
         rt.frame(0.016);
-        wait_for_page(rt, "the mark", |s| s.browser.notes_here().is_some_and(|set| set.open.as_ref().is_some_and(|o| o.at.is_some())));
+        wait_for_page(rt, "the mark", |s| {
+            s.browser.notes_here().is_some_and(|set| set.open.as_ref().is_some_and(|o| o.at.is_some()))
+        });
     };
     let save = |rt: &mut Runtime<Molly>, words: &str| {
         rt.update(|s, _| *s.browser.note_edit() = rune::TextEdit::new(words));
@@ -3457,10 +4008,15 @@ fn a_real_page_keeps_its_comments_through_a_reload() {
         click(rt, "browser-note-save");
     };
     // The page hears about a new tool a moment after its button, long before a hand gets there.
-    let settle = |rt: &mut Runtime<Molly>| for _ in 0..30 {
-        rt.update(|s, tx| { let (_, _, notes) = s.browser.poll(true, tx); s.land_notes(notes, tx); });
-        rt.frame(0.016);
-        std::thread::sleep(std::time::Duration::from_millis(10));
+    let settle = |rt: &mut Runtime<Molly>| {
+        for _ in 0..30 {
+            rt.update(|s, tx| {
+                let (_, _, notes) = s.browser.poll(true, tx);
+                s.land_notes(notes, tx);
+            });
+            rt.frame(0.016);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     };
     click(&mut rt, "browser-comment");
     wait_for_page(&mut rt, "comment mode", |s| s.browser.notes.ready());
@@ -3487,16 +4043,25 @@ fn a_real_page_keeps_its_comments_through_a_reload() {
     settle(&mut rt);
     snap_page(&mut rt, "notes-reloaded");
     let set = rt.state.browser.notes_here().unwrap();
-    assert!(set.notes.iter().all(|n| n.place == crate::browser_notes::Place::Here), "{:?}", set.notes.iter().map(|n| n.place).collect::<Vec<_>>());
+    assert!(
+        set.notes.iter().all(|n| n.place == crate::browser_notes::Place::Here),
+        "{:?}",
+        set.notes.iter().map(|n| n.place).collect::<Vec<_>>()
+    );
 
     click(&mut rt, "browser-notes-pill");
     snap_page(&mut rt, "notes-list");
     click(&mut rt, "browser-notes-add");
     let told = &rt.state.composer_context;
-    assert_eq!(told.iter().map(|c| c.note.as_str()).collect::<Vec<_>>(), ["Bigger, and say what it buys", "Title is too loud", "Cut this sentence", "Overall it feels empty"]);
+    assert_eq!(
+        told.iter().map(|c| c.note.as_str()).collect::<Vec<_>>(),
+        ["Bigger, and say what it buys", "Title is too loud", "Cut this sentence", "Overall it feels empty"]
+    );
     assert!(told[0].body.contains("button#buy") && told[1].body.contains("Example Domain"), "{told:?}");
     assert_eq!(rt.state.composer_files.len(), 3);
-    for file in &rt.state.composer_files { std::fs::remove_file(&file.path).unwrap(); }
+    for file in &rt.state.composer_files {
+        std::fs::remove_file(&file.path).unwrap();
+    }
     rt.state.browser.host.shutdown_sidecar();
     let _ = std::fs::remove_dir_all(profile);
 }
@@ -3545,7 +4110,11 @@ fn a_notice_on_a_new_chat_moves_the_words_above_the_box_and_not_the_box() {
     let mut chat = crate::thread::Thread::new(900, "Tidy".into(), None);
     chat.notice("History", false);
     rt.update(|s, _| s.threads.push(chat));
-    let settle = |rt: &mut Runtime<Molly>| for _ in 0..60 { rt.frame(1.0 / 60.0); };
+    let settle = |rt: &mut Runtime<Molly>| {
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+    };
     settle(&mut rt);
     let (box_, words) = (rect_of(&rt, "composer-surface"), rect_of(&rt, "launch-heading"));
     for notice in ["Archived “Tidy”".into(), "The project could not be opened. ".repeat(8)] {
@@ -3629,7 +4198,11 @@ fn a_notice_is_on_the_chat_box_else_at_the_foot_of_the_page_and_leaves_at_the_ri
     assert!(rt.state.toast.is_some(), "an error stays");
 
     // A limited chat's news asks for nothing, so it leaves like a confirmation. Other chats' stay.
-    for (title, what, stays) in [("Fix the error page", crate::limits::WILL_RESUME, false), ("hello", "resumed", false), ("hello", "needs your approval", true)] {
+    for (title, what, stays) in [
+        ("Fix the error page", crate::limits::WILL_RESUME, false),
+        ("hello", "resumed", false),
+        ("hello", "needs your approval", true),
+    ] {
         rt.update(|s, tx| {
             s.toast = Some(Toast { open_chat: Some(78), ..plain(&format!("“{title}” {what}")) });
             s.sync_toast(61.0, tx);
@@ -3649,7 +4222,6 @@ fn a_notice_is_on_the_chat_box_else_at_the_foot_of_the_page_and_leaves_at_the_ri
     assert!(rt.state.toast.is_none(), "the chat on screen clears its toast");
 }
 
-
 #[test]
 fn choosing_the_terminal_is_to_type_in_it() {
     let mut rt = Runtime::new(hermetic(), view, (1240.0, 780.0), Env::new(false, 1.0));
@@ -3659,7 +4231,9 @@ fn choosing_the_terminal_is_to_type_in_it() {
     rt.update(|s, _| s.new_terminal());
     rt.settle_all();
     click(&mut rt, "rail-tab-terminal");
-    for _ in 0..12 { rt.frame(0.05); }
+    for _ in 0..12 {
+        rt.frame(0.05);
+    }
     assert!(rt.state.term_focused);
 }
 
@@ -3799,16 +4373,27 @@ fn a_usage_limit_sits_on_the_chat_box_and_not_in_the_conversation() {
         let mut s = hermetic();
         crate::limits::scene(&mut s, false, false);
         // An hour of two digits takes the most room, so it doesn't matter when this runs.
-        if let Some(crate::thread::Item::Notice { text, .. }) = s.threads[0].items.last_mut() { *text = "Usage limit reached. Resets at 10:00 AM.".into(); }
+        if let Some(crate::thread::Item::Notice { text, .. }) = s.threads[0].items.last_mut() {
+            *text = "Usage limit reached. Resets at 10:00 AM.".into();
+        }
         set(&mut s);
         let mut rt = Runtime::new(s, view, (w, 780.0), Env::new(false, 1.0));
-        for i in 0..30 { rt.frame(f64::from(i) * 0.05); }
+        for i in 0..30 {
+            rt.frame(f64::from(i) * 0.05);
+        }
         rt
     };
-    let said = |rt: &Runtime<Molly>| rt.elements().iter().filter(|e| e.text.as_deref().is_some_and(|n| n.contains("Resets "))).count();
-    let place = |rt: &Runtime<Molly>, key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect)
-        .map(|[x, y, w, h]| (x, y, x + w, y + h))
-        .unwrap_or_else(|| panic!("{key} should be on screen"));
+    let said = |rt: &Runtime<Molly>| {
+        rt.elements().iter().filter(|e| e.text.as_deref().is_some_and(|n| n.contains("Resets "))).count()
+    };
+    let place = |rt: &Runtime<Molly>, key: &str| {
+        rt.elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .map(|e| e.rect)
+            .map(|[x, y, w, h]| (x, y, x + w, y + h))
+            .unwrap_or_else(|| panic!("{key} should be on screen"))
+    };
 
     // One line over the box, wherever the chat's box is.
     let board: fn(&mut Molly) = |s| s.threads[0].board.open = true;
@@ -3817,13 +4402,20 @@ fn a_usage_limit_sits_on_the_chat_box_and_not_in_the_conversation() {
         s.panes.tree = Some(Node::Split(Axis::Row, vec![Node::Pane(1), Node::Pane(2)], Vec::new()));
         s.active_thread = Some(2);
     };
-    for (name, set, field) in [("a chat", (|_| {}) as fn(&mut Molly), "composer-input"), ("a board", board, "composer-input"), ("a pane", pane, "pane-1-composer-input")] {
+    for (name, set, field) in [
+        ("a chat", (|_| {}) as fn(&mut Molly), "composer-input"),
+        ("a board", board, "composer-input"),
+        ("a pane", pane, "pane-1-composer-input"),
+    ] {
         let rt = run(set, 1240.0);
         assert_eq!(said(&rt), 1, "{name} says it once");
         assert!(place(&rt, "limit-1").3 <= place(&rt, field).1, "{name} says it over the box");
         for key in ["limit-resume-1", "limit-model-1"] {
             let (key, line) = (place(&rt, key), place(&rt, "limit-1"));
-            assert!(key.0 >= line.0 && key.1 >= line.1 && key.2 <= line.2 && key.3 <= line.3, "{name}: {key:?} in {line:?}");
+            assert!(
+                key.0 >= line.0 && key.1 >= line.1 && key.2 <= line.2 && key.3 <= line.3,
+                "{name}: {key:?} in {line:?}"
+            );
         }
     }
 
@@ -3833,12 +4425,33 @@ fn a_usage_limit_sits_on_the_chat_box_and_not_in_the_conversation() {
     // Whatever the time is: the shortest, one digit more, tomorrow, and the longest day.
     fn at(s: &mut Molly, when: &str) {
         for item in &mut s.threads[0].items {
-            if let crate::thread::Item::Notice { text, .. } = item { *text = format!("Usage limit reached. Resets {when}."); }
+            if let crate::thread::Item::Notice { text, .. } = item {
+                *text = format!("Usage limit reached. Resets {when}.");
+            }
         }
     }
-    let times: [fn(&mut Molly); 5] = [|s| at(s, "at 3:40 PM"), |s| at(s, "at 10:00 AM"), |s| at(s, "tomorrow at 10:00 AM"), |s| at(s, "Wednesday at 10:00 AM"), |s| at(s, "on Mar 30 at 10:00 AM")];
+    let times: [fn(&mut Molly); 5] = [
+        |s| at(s, "at 3:40 PM"),
+        |s| at(s, "at 10:00 AM"),
+        |s| at(s, "tomorrow at 10:00 AM"),
+        |s| at(s, "Wednesday at 10:00 AM"),
+        |s| at(s, "on Mar 30 at 10:00 AM"),
+    ];
     for (n, time) in times.into_iter().enumerate() {
-        for (split, w) in [(true, 1240.0), (true, 1000.0), (false, 970.0), (false, 940.0), (false, 700.0), (false, 680.0), (false, 650.0), (false, 560.0), (false, 490.0), (false, 480.0), (false, 474.0), (false, 360.0)] {
+        for (split, w) in [
+            (true, 1240.0),
+            (true, 1000.0),
+            (false, 970.0),
+            (false, 940.0),
+            (false, 700.0),
+            (false, 680.0),
+            (false, 650.0),
+            (false, 560.0),
+            (false, 490.0),
+            (false, 480.0),
+            (false, 474.0),
+            (false, 360.0),
+        ] {
             let mut s = hermetic();
             crate::limits::scene(&mut s, false, false);
             time(&mut s);
@@ -3847,7 +4460,9 @@ fn a_usage_limit_sits_on_the_chat_box_and_not_in_the_conversation() {
                 s.panes.tree = Some(Node::Split(Axis::Row, vec![Node::Pane(1), Node::Pane(2)], Vec::new()));
             }
             let mut rt = Runtime::new(s, view, (w, 780.0), Env::new(false, 1.0));
-            for i in 0..30 { rt.frame(f64::from(i) * 0.05); }
+            for i in 0..30 {
+                rt.frame(f64::from(i) * 0.05);
+            }
             assert_eq!(tall(&rt), wide, "one line at {w}, time {n}");
             for key in ["limit-resume-1", "limit-model-1"] {
                 let Some(_) = rt.find(key) else { continue };
@@ -3864,11 +4479,17 @@ fn a_usage_limit_sits_on_the_chat_box_and_not_in_the_conversation() {
         assert!(rt.find("limit-resume-1").is_none() && rt.find("limit-model-1").is_none(), "{w}");
         assert!(place(&rt, "limit-now-1").2 <= place(&rt, "limit-1").2 && tall(&rt) == wide, "{w}");
         assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Resume with this model?")), "{w}");
-        let waiting = run(|s| { s.resume_at_reset(1, 2);
-            // Late in the evening the reset is tomorrow, which takes more room.
-            if let crate::thread::Item::Notice { text, .. } = &mut s.threads[0].items[2] {
-                *text = "Usage limit reached. Resumes at 10:00 AM.".into();
-            } s.threads[0].model = Some("another".into()); }, w);
+        let waiting = run(
+            |s| {
+                s.resume_at_reset(1, 2);
+                // Late in the evening the reset is tomorrow, which takes more room.
+                if let crate::thread::Item::Notice { text, .. } = &mut s.threads[0].items[2] {
+                    *text = "Usage limit reached. Resumes at 10:00 AM.".into();
+                }
+                s.threads[0].model = Some("another".into());
+            },
+            w,
+        );
         assert!(waiting.find("limit-now-1").is_some() && waiting.find("limit-model-1").is_none(), "{w}");
         assert_eq!(waiting.find("limit-cancel-1").is_some(), w > 400.0);
     }
@@ -3877,15 +4498,25 @@ fn a_usage_limit_sits_on_the_chat_box_and_not_in_the_conversation() {
     assert!(named.elements().iter().any(|e| e.text.as_deref() == Some(&format!("Resume with {name}?"))));
 
     // It goes once the chat goes on, and the conversation doesn't bring it back.
-    let on = run(|s| s.threads[0].push(crate::thread::Item::User { text: "Go on".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None }), 1240.0);
+    let on = run(
+        |s| {
+            s.threads[0].push(crate::thread::Item::User {
+                text: "Go on".into(),
+                attachments: Vec::new(),
+                context: Vec::new(),
+                checkpoint: None,
+            })
+        },
+        1240.0,
+    );
     assert!(said(&on) == 0 && on.find("limit-1").is_none());
 }
 
 #[test]
 #[cfg(unix)]
 fn resume_at_reset_sends_the_follow_up_once_the_limit_resets() {
-    use crate::limits::FOLLOW_UP;
     use crate::clock::Local;
+    use crate::limits::FOLLOW_UP;
     use crate::thread::{Item, Thread};
     use std::os::unix::fs::PermissionsExt;
 
@@ -3894,7 +4525,8 @@ fn resume_at_reset_sends_the_follow_up_once_the_limit_resets() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let bin = dir.join("claude");
-    std::fs::write(&bin, "#!/bin/bash\nwhile read -r line; do echo \"$line\" >> \"$(dirname \"$0\")/in.log\"; done\n").unwrap();
+    std::fs::write(&bin, "#!/bin/bash\nwhile read -r line; do echo \"$line\" >> \"$(dirname \"$0\")/in.log\"; done\n")
+        .unwrap();
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let mut s = hermetic();
@@ -3904,7 +4536,12 @@ fn resume_at_reset_sends_the_follow_up_once_the_limit_resets() {
     let mut t = Thread::new(1, "Port settings".into(), None);
     t.provider = "claude".into();
     t.cwd = Some(dir.to_string_lossy().into_owned());
-    t.push(Item::User { text: "Split the settings page".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+    t.push(Item::User {
+        text: "Split the settings page".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
     t.push(Item::Assistant { text: "General is out. Next is Appearance.".into() });
     crate::limits::on_limit(&mut t, Some((now + 3600) as u64), None, false, now, false, &Local);
     s.threads.push(t);
@@ -3984,9 +4621,8 @@ fn the_turn_switch_makes_room_for_the_git_button() {
     let mut rt = Runtime::new(s, view, (1600.0, 780.0), Env::new(false, 1.0));
     rt.on_key = Some(crate::shell::on_key);
     rt.frame(0.0);
-    let rect = |rt: &Runtime<Molly>, key: &str| {
-        rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect)
-    };
+    let rect =
+        |rt: &Runtime<Molly>, key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect);
     let head = rect(&rt, "changes-head").expect("the head shows");
     let seg = rect(&rt, "changes-scope").expect("the switch shows");
     let first = rect_of(&rt, "changes-diff")[1];
@@ -4037,8 +4673,14 @@ fn the_turn_switch_makes_room_for_the_git_button() {
         let summary = rect_of(&rt, "changes-summary");
         let git = rect_of(&rt, "git-action");
         let last = rect_of(&rt, "rail-tab-terminal");
-        assert!(last[0] + last[2] <= rect_of(&rt, "rail-close")[0], "{window}: tabs cover the key that hides the panel");
-        assert!(scope[0] + scope[2] <= summary[0] && summary[0] + summary[2] <= git[0], "{window}: {scope:?} {summary:?} {git:?}");
+        assert!(
+            last[0] + last[2] <= rect_of(&rt, "rail-close")[0],
+            "{window}: tabs cover the key that hides the panel"
+        );
+        assert!(
+            scope[0] + scope[2] <= summary[0] && summary[0] + summary[2] <= git[0],
+            "{window}: {scope:?} {summary:?} {git:?}"
+        );
         assert!(git[0] + git[2] <= head[0] + head[2] + 0.5, "{window}: {git:?} {head:?}");
         assert_eq!(rect_of(&rt, "changes-diff")[1], first);
     }
@@ -4054,9 +4696,8 @@ fn rail_tool_bars_share_one_height_and_edge() {
     for _ in 0..30 {
         rt.frame(1.0 / 60.0);
     }
-    let rect = |rt: &Runtime<Molly>, key: &str| {
-        rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect)
-    };
+    let rect =
+        |rt: &Runtime<Molly>, key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect);
     let viewer = rect(&rt, "files-viewer-head").expect("the open file's head shows");
     let filter = rect(&rt, "files-filter-bar").expect("the filter shows beside it");
     assert_eq!((viewer[1], viewer[3]), (filter[1], crate::rail::BAR_H), "one bar line across the split");
@@ -4098,7 +4739,15 @@ fn sidebar_rows_open_right_click_menus_with_their_actions() {
     let delete = rect_of(&rt, "chat-menu-delete");
     assert!(delete[1] + delete[3] <= menu[1] + menu[3] - 3.0, "{delete:?} clipped by {menu:?}");
     snap_window(&mut rt, "chat-dropdown");
-    for key in ["chat-menu-rename", "chat-menu-pin", "chat-menu-unread", "chat-menu-copy", "chat-menu-snooze", "chat-menu-archive", "chat-menu-delete"] {
+    for key in [
+        "chat-menu-rename",
+        "chat-menu-pin",
+        "chat-menu-unread",
+        "chat-menu-copy",
+        "chat-menu-snooze",
+        "chat-menu-archive",
+        "chat-menu-delete",
+    ] {
         assert!(rt.find(key).is_some(), "{key} is in the chat menu");
     }
     // The project's menu opens its folder. A chat with a folder of its own opens that.
@@ -4106,15 +4755,21 @@ fn sidebar_rows_open_right_click_menus_with_their_actions() {
     assert!(folder.iter().all(|key| rt.find(key).is_none()), "said once, on the project");
     rt.update(|s, _| s.threads[0].cwd = Some(format!("{dir}/src")));
     rt.frame(0.0);
-    for key in folder { assert!(rt.find(key).is_some(), "{key} is in the menu of a chat in its own folder"); }
+    for key in folder {
+        assert!(rt.find(key).is_some(), "{key} is in the menu of a chat in its own folder");
+    }
     rt.update(|s, _| s.threads[0].cwd = Some(dir.into()));
     rt.frame(0.0);
     click(&mut rt, "chat-menu-unread");
     assert!(rt.state.threads[0].unread);
-    rt.update(|s, _| { s.collapsed_projects.insert(1); });
+    rt.update(|s, _| {
+        s.collapsed_projects.insert(1);
+    });
     rt.frame(0.016);
     assert_eq!(texts_in(&rt, "project-unread-1"), ["1 unread"]);
-    rt.update(|s, _| { s.collapsed_projects.remove(&1); });
+    rt.update(|s, _| {
+        s.collapsed_projects.remove(&1);
+    });
     rt.frame(0.016);
     right_click(&mut rt, "thread-1");
     click(&mut rt, "chat-menu-copy");
@@ -4122,7 +4777,11 @@ fn sidebar_rows_open_right_click_menus_with_their_actions() {
     assert!(rt.state.overlay.is_some(), "the menu stays to show it");
     rt.update(|s, _| s.overlay = None);
     rt.frame(1.0);
-    assert!(rt.state.pending_copy.as_deref().is_some_and(|md| md.starts_with("# Fix the login\n\n## You\n\nfix it\n")), "{:?}", rt.state.pending_copy);
+    assert!(
+        rt.state.pending_copy.as_deref().is_some_and(|md| md.starts_with("# Fix the login\n\n## You\n\nfix it\n")),
+        "{:?}",
+        rt.state.pending_copy
+    );
 
     // Rename from the menu opens the chat with its title in a field.
     right_click(&mut rt, "thread-1");
@@ -4143,7 +4802,9 @@ fn sidebar_rows_open_right_click_menus_with_their_actions() {
     }
     right_click(&mut rt, "project-1");
     assert_eq!(rt.state.overlay, Some(Overlay::RowMenu(RowTarget::Project(1))));
-    for key in ["project-menu-terminal", "project-menu-finder"] { assert!(rt.find(key).is_some(), "{key} is in the project's menu"); }
+    for key in ["project-menu-terminal", "project-menu-finder"] {
+        assert!(rt.find(key).is_some(), "{key} is in the project's menu");
+    }
     click(&mut rt, "project-menu-rename");
     rt.frame(0.0);
     assert!(rt.find(crate::row_actions::PROJECT_RENAME_FIELD).is_some(), "the row turns into a field");
@@ -4167,7 +4828,10 @@ fn a_long_paste_is_a_tile_that_can_be_read_again_or_put_in_the_message() {
     let clipboard = rune::clipboard::memory();
     let mut rt = runtime();
     rt.use_clipboard(&clipboard);
-    rt.update(|s, _| { agents_on(s); s.composer.focused = true; });
+    rt.update(|s, _| {
+        agents_on(s);
+        s.composer.focused = true;
+    });
     rt.frame(0.0);
     let paste = |rt: &mut Runtime<Molly>, words: &str| {
         clipboard.set_content(rune::ClipboardContent::new(words));
@@ -4181,7 +4845,12 @@ fn a_long_paste_is_a_tile_that_can_be_read_again_or_put_in_the_message() {
     assert_eq!(rt.state.composer.text, "Two\nlines");
     paste(&mut rt, &log);
     assert_eq!(rt.state.composer.text, "Two\nlines");
-    let kept = |s: &Molly| s.composer_context.iter().map(|c| (c.kind, c.title.clone(), c.source.clone(), c.body.clone())).collect::<Vec<_>>();
+    let kept = |s: &Molly| {
+        s.composer_context
+            .iter()
+            .map(|c| (c.kind, c.title.clone(), c.source.clone(), c.body.clone()))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(kept(&rt.state), [(ContextKind::Pasted, "retry 1".into(), "80 lines".into(), log.clone())]);
     paste(&mut rt, &"word ".repeat(1000));
     assert_eq!(rt.state.composer_context[1].source, "5000 characters");
@@ -4196,7 +4865,10 @@ fn a_long_paste_is_a_tile_that_can_be_read_again_or_put_in_the_message() {
 
     // What a command is given stays with it.
     let empty = |rt: &mut Runtime<Molly>| {
-        rt.update(|s, _| { s.composer.replace_text(""); s.composer.focused = true; });
+        rt.update(|s, _| {
+            s.composer.replace_text("");
+            s.composer.focused = true;
+        });
         rt.frame(0.0);
     };
     empty(&mut rt);
@@ -4212,7 +4884,10 @@ fn a_long_paste_is_a_tile_that_can_be_read_again_or_put_in_the_message() {
     assert_eq!(rt.state.threads[0].title, "retry 1");
     rt.frame(0.0);
     click(&mut rt, "msg-1-0-context-0");
-    assert!(rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains("retry 80"))), "all of it can be read");
+    assert!(
+        rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains("retry 80"))),
+        "all of it can be read"
+    );
     click(&mut rt, "chip-done");
     assert_eq!(rt.state.overlay, None);
 }
@@ -4223,13 +4898,20 @@ fn page_context_goes_out_ahead_of_the_message_and_shows_as_chips() {
     let mut rt = runtime();
     rt.update(|s, _| {
         agents_on(s);
-        s.composer_context.push(ContextRef::new(ContextKind::Page, "Docs", "example.com", "Browser page: Docs (https://example.com/)"));
+        s.composer_context.push(ContextRef::new(
+            ContextKind::Page,
+            "Docs",
+            "example.com",
+            "Browser page: Docs (https://example.com/)",
+        ));
     });
     rt.frame(0.0);
     assert!(rt.find("composer-context-0").is_some());
     click(&mut rt, "composer-send");
     assert!(rt.state.composer_context.is_empty());
-    let Some(Item::User { text, context, .. }) = rt.state.threads[0].items.first() else { panic!("the message was sent") };
+    let Some(Item::User { text, context, .. }) = rt.state.threads[0].items.first() else {
+        panic!("the message was sent")
+    };
     assert!(text.is_empty(), "the chip isn't pasted into the message");
     assert_eq!(context.len(), 1);
     assert_eq!(rt.state.threads[0].title, "Docs");
@@ -4364,7 +5046,9 @@ fn several_chats_are_snoozed_and_archived_together_and_cmd_z_brings_them_back() 
     assert_eq!(rt.state.threads.iter().filter(|t| t.archived).count(), 2);
     rt.update(|s, tx| assert!(crate::shell::on_key_capture(s, &undo, tx)));
     assert_eq!(rt.state.threads.iter().filter(|t| t.archived).count(), 0, "undo brings archived chats back");
-    rt.update(|s, tx| assert!(!crate::shell::on_key_capture(s, &undo, tx), "nothing left: the key goes on to the field"));
+    rt.update(|s, tx| {
+        assert!(!crate::shell::on_key_capture(s, &undo, tx), "nothing left: the key goes on to the field")
+    });
 }
 
 #[test]
@@ -4391,7 +5075,9 @@ fn the_pull_request_header_keeps_its_actions_in_one_menu() {
         let [x, _, w, _] = rect_of(&rt, "pr-back");
         assert!(w > 60.0 && x + w <= menu[0], "the way back says where to at {size:?}: {w}");
         click(&mut rt, "pr-actions");
-        for key in ["pr-menu-ask", "pr-checkout", "pr-menu-github", "pr-to-draft", "pr-close"] { assert!(rt.find(key).is_some(), "{key} at {size:?}"); }
+        for key in ["pr-menu-ask", "pr-checkout", "pr-menu-github", "pr-to-draft", "pr-close"] {
+            assert!(rt.find(key).is_some(), "{key} at {size:?}");
+        }
     }
 }
 
@@ -4401,7 +5087,9 @@ fn a_rail_over_the_whole_chat_starts_under_the_window_line() {
     for (size, under) in [((1240.0, 780.0), false), ((280.0, 480.0), true)] {
         let mut rt = Runtime::new(hermetic(), view, size, Env::new(false, 1.0));
         rt.update(|s, _| s.rail.toggle());
-        for _ in 0..4 { rt.frame(0.25); }
+        for _ in 0..4 {
+            rt.frame(0.25);
+        }
         rt.settle_all();
         rt.frame(0.016);
         let rail = rect_of(&rt, "back-right-page");
@@ -4442,7 +5130,10 @@ fn a_pull_request_opens_in_full_on_the_page() {
     }
 
     // Merge and review from the page: merging asks twice.
-    assert!(rect_of(&rt, "pr-merge-status")[1] < rect_of(&rt, "pr-description")[1], "where it stands is in view however long the description");
+    assert!(
+        rect_of(&rt, "pr-merge-status")[1] < rect_of(&rt, "pr-description")[1],
+        "where it stands is in view however long the description"
+    );
     assert!(rt.find("pr-checkout").is_none());
     click(&mut rt, "pr-actions");
     for key in ["pr-copy-link", "pr-checkout", "pr-menu-github", "pr-close"] {
@@ -4461,10 +5152,17 @@ fn a_pull_request_opens_in_full_on_the_page() {
     click(&mut rt, "pr-merge-method");
     click(&mut rt, "pr-method-rebase");
     assert_eq!((rt.state.overlay, rt.state.pr_detail.merge_method), (None, crate::pr_detail::MergeMethod::Rebase));
-    rt.update(|s, _| { s.pr_detail.merge_method = Default::default(); s.pr_detail.armed = None; });
+    rt.update(|s, _| {
+        s.pr_detail.merge_method = Default::default();
+        s.pr_detail.armed = None;
+    });
     rt.frame(1.0);
     click(&mut rt, "pr-merge");
-    assert_eq!(rt.state.pr_detail.armed, Some(crate::pr_detail::PrAction::Merge(crate::pr_detail::MergeMethod::Squash)), "the first press arms it");
+    assert_eq!(
+        rt.state.pr_detail.armed,
+        Some(crate::pr_detail::PrAction::Merge(crate::pr_detail::MergeMethod::Squash)),
+        "the first press arms it"
+    );
     // The two buttons slide apart first.
     rt.frame(1.0);
     click(&mut rt, "pr-not-now");
@@ -4474,7 +5172,10 @@ fn a_pull_request_opens_in_full_on_the_page() {
     click(&mut rt, "pr-about");
     assert!(rt.find("pr-facts").is_none());
     for key in ["cmd-refresh-pr", "cmd-link-pr", "cmd-browse-pr"] {
-        rt.update(|s, _| { s.open_palette(); s.palette_query = rune::TextEdit::new("this pull request"); });
+        rt.update(|s, _| {
+            s.open_palette();
+            s.palette_query = rune::TextEdit::new("this pull request");
+        });
         rt.frame(0.0);
         assert!(rt.find(key).is_some(), "{key} is in search");
     }
@@ -4514,13 +5215,22 @@ fn a_double_press_neither_merges_nor_closes_a_pull_request() {
     use crate::pr_detail::{MergeMethod, PrAction};
     for (key, action) in [("pr-merge", PrAction::Merge(MergeMethod::Squash)), ("pr-close", PrAction::Close)] {
         let mut rt = runtime();
-        rt.update(|s, _| { crate::pr_detail::scene(s); s.defer_jobs(); });
+        rt.update(|s, _| {
+            crate::pr_detail::scene(s);
+            s.defer_jobs();
+        });
         rt.frame(0.0);
-        if key == "pr-close" { click(&mut rt, "pr-actions"); }
+        if key == "pr-close" {
+            click(&mut rt, "pr-actions");
+        }
         for _ in 0..4 {
             click(&mut rt, key);
             rt.frame(0.2);
-            assert_eq!((rt.state.pr_detail.armed, rt.state.pr_detail.busy.is_none()), (Some(action), true), "{key} still asks");
+            assert_eq!(
+                (rt.state.pr_detail.armed, rt.state.pr_detail.busy.is_none()),
+                (Some(action), true),
+                "{key} still asks"
+            );
         }
         assert_eq!(rt.state.overlay.is_some(), key == "pr-close", "the menu stays while it asks");
         rt.frame(0.6);
@@ -4544,7 +5254,9 @@ fn asking_about_a_pull_request_keeps_its_context_in_the_new_chat_draft() {
     rt.frame(0.0);
     click(&mut rt, "pr-actions");
     click(&mut rt, "pr-menu-ask");
-    rt.update(|s, _| { s.sync_draft(); });
+    rt.update(|s, _| {
+        s.sync_draft();
+    });
     rt.frame(0.0);
     assert!(rt.find("composer-context-0").is_some(), "the PR chip belongs to the new chat");
     assert_eq!(rt.state.composer_context[0].title, "#412 Retry fetch with exponential backoff");
@@ -4565,10 +5277,15 @@ fn every_setting_says_what_it_does_in_its_row() {
         rt.update(|s, _| s.open_settings(section));
         rt.frame(0.0);
         let on_page: Vec<_> = rt.elements().into_iter().filter(|e| e.path.contains("/main-sheet/")).collect();
-        for row in on_page.iter().filter(|e| ["switch", "radiogroup"].contains(&e.role) || e.role == "button" && e.label.as_deref().is_some_and(|said| said.contains(": "))) {
+        for row in on_page.iter().filter(|e| {
+            ["switch", "radiogroup"].contains(&e.role)
+                || e.role == "button" && e.label.as_deref().is_some_and(|said| said.contains(": "))
+        }) {
             let key = row.key.as_deref().unwrap_or_default();
             // The pictures say what they are.
-            if ["seg-color-mode", "backdrop-sources"].contains(&key) { continue; }
+            if ["seg-color-mode", "backdrop-sources"].contains(&key) {
+                continue;
+            }
             let about = row.description.as_deref().unwrap_or_else(|| panic!("{key} doesn't say what it does"));
             assert!(on_page.iter().any(|e| e.text.as_deref() == Some(about)), "{key} doesn't show {about:?}");
             seen += 1;
@@ -4593,9 +5310,14 @@ fn switches_on(rt: &mut Runtime<Molly>, section: SettingsSection) -> Vec<String>
 fn every_general_appearance_and_chats_switch_changes_something_outside_settings() {
     use crate::thread::{Item, NoticeAction, Thread};
     let mut rt = runtime();
-    assert_eq!(switches_on(&mut rt, SettingsSection::General), ["open-links", "notif-toasts", "streamer-mode", "time-24h", "auto-download"]);
+    assert_eq!(
+        switches_on(&mut rt, SettingsSection::General),
+        ["open-links", "notif-toasts", "streamer-mode", "time-24h", "auto-download"]
+    );
     // Automatic downloads: `updates.rs` tests what they do.
-    for gone in ["sync-claude", "sync-codex", "sync-opencode", "env-open", "env-repo", "env-pr", "env-pinned", "env-markers"] {
+    for gone in
+        ["sync-claude", "sync-codex", "sync-opencode", "env-open", "env-repo", "env-pr", "env-pinned", "env-markers"]
+    {
         assert!(rt.find(gone).is_none(), "{gone} did nothing and is gone");
     }
     // Open links in Molly: a web link opens a Browser tab instead of the system browser.
@@ -4622,7 +5344,17 @@ fn every_general_appearance_and_chats_switch_changes_something_outside_settings(
         s.threads.clear();
         s.active_thread = None;
     });
-    assert_eq!(switches_on(&mut rt, SettingsSection::Chats), ["rich-text-composer", "resize-image-attachments", "resume-after-limit", "chats-design", "chats-del", "chats-arch"]);
+    assert_eq!(
+        switches_on(&mut rt, SettingsSection::Chats),
+        [
+            "rich-text-composer",
+            "resize-image-attachments",
+            "resume-after-limit",
+            "chats-design",
+            "chats-del",
+            "chats-arch"
+        ]
+    );
     // Designs on the board: agents have /design to make them with.
     let designs = |s: &Molly| crate::skills::leading("/design a page", s.skills.offered(s.settings.design)).is_some();
     assert!(!designs(&rt.state));
@@ -4633,8 +5365,13 @@ fn every_general_appearance_and_chats_switch_changes_something_outside_settings(
     click(&mut rt, "resize-image-attachments");
     assert!(!rt.state.settings.resize_image_attachments);
 
-    let appearance: &[&str] = if crate::window_buttons::AVAILABLE { &["glass", "window-buttons", "chats-wrap"] }
-        else if crate::glass::available() { &["glass", "chats-wrap"] } else { &["chats-wrap"] };
+    let appearance: &[&str] = if crate::window_buttons::AVAILABLE {
+        &["glass", "window-buttons", "chats-wrap"]
+    } else if crate::glass::available() {
+        &["glass", "chats-wrap"]
+    } else {
+        &["chats-wrap"]
+    };
     assert_eq!(switches_on(&mut rt, SettingsSection::Appearance), appearance);
     for gone in ["glass-backdrop", "seg-density", "density-compact"] {
         assert!(rt.find(gone).is_none(), "{gone} did nothing and is gone");
@@ -4644,7 +5381,11 @@ fn every_general_appearance_and_chats_switch_changes_something_outside_settings(
     let at = crate::clock::now() + 3600;
     rt.update(move |s, _| {
         let mut t = Thread::new(1, "Limited".into(), None);
-        t.push(Item::Notice { text: "Usage limit reached.".into(), error: true, action: Some(NoticeAction::ResumeAtReset { at }) });
+        t.push(Item::Notice {
+            text: "Usage limit reached.".into(),
+            error: true,
+            action: Some(NoticeAction::ResumeAtReset { at }),
+        });
         s.threads.push(t);
         s.resume_at_reset(1, 0);
     });
@@ -4666,7 +5407,9 @@ fn every_general_appearance_and_chats_switch_changes_something_outside_settings(
     click(&mut rt, "chats-wrap");
     assert!(rt.state.rail_diffs.wrap());
     // Changed lines take the colours chosen for them, on screen at once.
-    let line = |rt: &Runtime<Molly>| crate::theme::with_appearance(&rt.state, || crate::theme::changed(true, &crate::theme::colors(false)).line);
+    let line = |rt: &Runtime<Molly>| {
+        crate::theme::with_appearance(&rt.state, || crate::theme::changed(true, &crate::theme::colors(false)).line)
+    };
     let green = line(&rt);
     click(&mut rt, "changed-lines");
     rt.settle_all();
@@ -4691,9 +5434,16 @@ fn every_general_appearance_and_chats_switch_changes_something_outside_settings(
 #[test]
 fn diff_wrapping_comes_back_from_the_saved_settings() {
     let mut s = hermetic();
-    let mut ws: crate::store::Workspace = serde_json::from_str(r#"{"version":1,"settings":{"diff_line_wrap":true}}"#).unwrap();
+    let mut ws: crate::store::Workspace =
+        serde_json::from_str(r#"{"version":1,"settings":{"diff_line_wrap":true}}"#).unwrap();
     ws.threads.clear();
-    s.apply_workspace(crate::store::Loaded { workspace: ws, timelines: Default::default(), backfilled: false, recovery: Default::default(), themes: Ok(Vec::new()) });
+    s.apply_workspace(crate::store::Loaded {
+        workspace: ws,
+        timelines: Default::default(),
+        backfilled: false,
+        recovery: Default::default(),
+        themes: Ok(Vec::new()),
+    });
     assert!(s.rail_diffs.wrap());
 }
 
@@ -4962,7 +5712,9 @@ fn stop_cancels_a_turn_still_waiting_for_its_checkpoint() {
     let _ = std::fs::remove_dir_all(&root);
     let repo = root.join("repo");
     std::fs::create_dir_all(&repo).unwrap();
-    let git = |args: &[&str]| assert!(Command::new("git").args(args).current_dir(&repo).output().unwrap().status.success(), "git {args:?}");
+    let git = |args: &[&str]| {
+        assert!(Command::new("git").args(args).current_dir(&repo).output().unwrap().status.success(), "git {args:?}")
+    };
     git(&["init", "-q", "-b", "main"]);
     git(&["config", "user.email", "molly@example.invalid"]);
     git(&["config", "user.name", "Molly"]);
@@ -4972,7 +5724,8 @@ fn stop_cancels_a_turn_still_waiting_for_its_checkpoint() {
     git(&["commit", "-q", "-m", "start"]);
     // A Claude Code stand-in that records anything Molly writes to it.
     let bin = root.join("claude");
-    std::fs::write(&bin, "#!/bin/bash\nwhile read -r line; do echo \"$line\" >> \"$(dirname \"$0\")/in.log\"; done\n").unwrap();
+    std::fs::write(&bin, "#!/bin/bash\nwhile read -r line; do echo \"$line\" >> \"$(dirname \"$0\")/in.log\"; done\n")
+        .unwrap();
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let mut s = hermetic();
@@ -5050,7 +5803,11 @@ fn a_chat_whose_folder_is_gone_offers_a_folder_its_project_or_cancel() {
         false
     });
     rt.update(|s, _| {
-        s.projects.push(crate::state::Project { id: 1, name: "acme".into(), path: project.to_string_lossy().into_owned() });
+        s.projects.push(crate::state::Project {
+            id: 1,
+            name: "acme".into(),
+            path: project.to_string_lossy().into_owned(),
+        });
         let mut t = Thread::new(1, "Fix the build".into(), Some(1));
         t.cwd = Some(root.join("deleted").to_string_lossy().into_owned());
         s.threads.push(t);
@@ -5060,7 +5817,11 @@ fn a_chat_whose_folder_is_gone_offers_a_folder_its_project_or_cancel() {
         s.send_composer();
     });
     rt.frame(0.0);
-    let notice = rt.state.threads[0].items.iter().rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::FolderMissing), .. })).expect("the chat asks");
+    let notice = rt.state.threads[0]
+        .items
+        .iter()
+        .rposition(|i| matches!(i, Item::Notice { action: Some(NoticeAction::FolderMissing), .. }))
+        .expect("the chat asks");
     assert_eq!(rt.state.threads[0].held.len(), 1);
     assert!(rt.find(&format!("notice-folder-choose-{notice}")).is_some(), "the best way on is there at once");
     assert!(rt.find(&format!("notice-folder-cancel-{notice}")).is_none(), "the rest waits under the arrow");
@@ -5090,9 +5851,18 @@ fn an_agent_retrying_shows_beside_the_working_indicator() {
     rt.update(|s, _| {
         let mut t = Thread::new(1, "Fix the build".into(), None);
         t.provider = "claude".into();
-        t.push(Item::User { text: "Fix the build".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.push(Item::User {
+            text: "Fix the build".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         t.status = ThreadStatus::Working;
-        crate::trouble::status(&mut t, "Claude Code", Some("Claude Code is retrying (attempt 3 of 10): the API is overloaded".into()));
+        crate::trouble::status(
+            &mut t,
+            "Claude Code",
+            Some("Claude Code is retrying (attempt 3 of 10): the API is overloaded".into()),
+        );
         s.threads.push(t);
         s.next_thread_id = 2;
         s.active_thread = Some(1);
@@ -5103,14 +5873,20 @@ fn an_agent_retrying_shows_beside_the_working_indicator() {
         rt.elements().iter().any(|e| e.text.as_deref() == Some("Claude Code is busy. Trying again")),
         "the retry line shows"
     );
-    let own = |rt: &Runtime<Molly>| rt.elements().iter().any(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.contains("attempt 3 of 10")));
+    let own = |rt: &Runtime<Molly>| {
+        rt.elements().iter().any(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.contains("attempt 3 of 10")))
+    };
     assert!(!own(&rt));
     click(&mut rt, "run-1");
-    for _ in 0..30 { rt.frame(0.016); }
+    for _ in 0..30 {
+        rt.frame(0.016);
+    }
     assert!(own(&rt), "why is one press away");
     // It got through, or says something else now.
     rt.update(|s, _| crate::trouble::status(&mut s.threads[0], "Claude Code", None));
-    for _ in 0..60 { rt.frame(0.016); }
+    for _ in 0..60 {
+        rt.frame(0.016);
+    }
     assert!(!own(&rt));
     rt.update(|s, _| assert!(s.threads[0].agent_status.is_none()));
     // Gone once the turn is over.
@@ -5139,7 +5915,12 @@ pub(crate) fn texts_in(rt: &Runtime<Molly>, key: &str) -> Vec<String> {
     let els: Vec<_> = rt.elements().into_iter().filter(|e| !e.exiting).collect();
     let r = els.iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap_or_else(|| panic!("{key} shows"));
     els.iter()
-        .filter(|e| e.rect[0] >= r[0] - 0.5 && e.rect[1] >= r[1] - 0.5 && e.rect[0] + e.rect[2] <= r[0] + r[2] + 0.5 && e.rect[1] + e.rect[3] <= r[1] + r[3] + 0.5)
+        .filter(|e| {
+            e.rect[0] >= r[0] - 0.5
+                && e.rect[1] >= r[1] - 0.5
+                && e.rect[0] + e.rect[2] <= r[0] + r[2] + 0.5
+                && e.rect[1] + e.rect[3] <= r[1] + r[3] + 0.5
+        })
         .filter_map(|e| e.text.clone())
         .collect()
 }
@@ -5192,7 +5973,11 @@ fn stop_stays_beside_send_while_typing_and_esc_or_cmd_dot_stop_the_turn() {
 
     // Esc with the slash-command list showing leaves the turn alone.
     rt.update(|s, _| {
-        s.threads[0].commands.push(crate::thread::SlashCommand { name: "review".into(), description: String::new(), hint: String::new() });
+        s.threads[0].commands.push(crate::thread::SlashCommand {
+            name: "review".into(),
+            description: String::new(),
+            hint: String::new(),
+        });
         s.composer = rune::TextEdit::new("/re");
     });
     make_busy(&mut rt, 1);
@@ -5277,7 +6062,8 @@ fn a_chats_environment_says_where_it_works_and_cannot_be_changed() {
     rt.frame(0.0);
     let texts = texts_in(&rt, "composer-env");
     assert!(texts.iter().any(|t| t == "Own copy"), "{texts:?}");
-    let said = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("composer-env")).and_then(|e| e.label.clone());
+    let said =
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("composer-env")).and_then(|e| e.label.clone());
     assert!(said.as_deref().is_some_and(|said| said.contains("molly/x-1")), "its branch is one point away: {said:?}");
     rt.settle_all();
     click(&mut rt, "composer-env");
@@ -5409,7 +6195,12 @@ fn a_sign_in_under_way_shows_the_wait_and_can_be_cancelled() {
     let mut t = Thread::new(1, "hello".into(), None);
     t.provider = "antigravity".into();
     t.push(Item::User { text: "hello".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
-    let method = |id: &str, name: &str| AuthMethod { id: id.into(), name: name.into(), description: String::new(), terminal: None };
+    let method = |id: &str, name: &str| AuthMethod {
+        id: id.into(),
+        name: name.into(),
+        description: String::new(),
+        terminal: None,
+    };
     t.push(Item::SignIn {
         provider: "antigravity".into(),
         methods: vec![method("oauth-personal", "Log in with Google"), method("gemini-api-key", "Gemini API key")],
@@ -5446,7 +6237,11 @@ fn code_blocks_and_messages_copy_what_they_show() {
     click(&mut rt, "msg-2-code-0-copy");
     assert_eq!(rt.state.pending_copy.as_deref().map(str::trim_end), Some("let body = retry(3, || get(url))?;"));
     let chat = rt.state.active_thread.unwrap();
-    assert!(rt.state.morphs.answered(&format!("{chat}/msg-2-code-0-copy")) && !rt.state.morphs.answered(&format!("{chat}/msg-2-copy")), "only the key that was pressed answers");
+    assert!(
+        rt.state.morphs.answered(&format!("{chat}/msg-2-code-0-copy"))
+            && !rt.state.morphs.answered(&format!("{chat}/msg-2-copy")),
+        "only the key that was pressed answers"
+    );
     assert!(rt.state.toast.is_none());
     // The first message is above the fold.
     rt.update(|_, tx| tx.scroll_to(crate::pages::chat::timeline_key(1), 0.0, 0.0));
@@ -5456,7 +6251,12 @@ fn code_blocks_and_messages_copy_what_they_show() {
     click(&mut rt, "msg-0-copy");
     assert_eq!(rt.state.pending_copy.as_deref(), Some("Add a retry with backoff to `fetch_json` and run the tests."));
     click(&mut rt, "msg-2-copy");
-    assert!(rt.state.pending_copy.as_deref().is_some_and(|c| c.starts_with("I'll read the helper first") && c.ends_with("```")));
+    assert!(
+        rt.state
+            .pending_copy
+            .as_deref()
+            .is_some_and(|c| c.starts_with("I'll read the helper first") && c.ends_with("```"))
+    );
 }
 
 /// A reply spread over several Assistant items copies as one, from under its last item; a turn
@@ -5468,7 +6268,15 @@ fn copy_message_sits_under_a_finished_reply() {
     let mut t = Thread::new(1, "hi".into(), None);
     t.push(Item::User { text: "hi".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
     t.push(Item::Assistant { text: "First part.".into() });
-    t.push(Item::Tool { id: "a".into(), name: "Read".into(), summary: "a.rs".into(), state: ToolState::Done, output: String::new(), diffs: Vec::new(), steps: Vec::new() });
+    t.push(Item::Tool {
+        id: "a".into(),
+        name: "Read".into(),
+        summary: "a.rs".into(),
+        state: ToolState::Done,
+        output: String::new(),
+        diffs: Vec::new(),
+        steps: Vec::new(),
+    });
     t.push(Item::Assistant { text: "Second part.".into() });
     t.push(Item::User { text: "more".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
     t.push(Item::Assistant { text: "Working on it".into() });
@@ -5481,8 +6289,14 @@ fn copy_message_sits_under_a_finished_reply() {
     assert!(rt.find("msg-5-copy").is_none(), "the running turn has none yet");
     let item = rect_of(&rt, "item-1-3");
     let copy = rect_of(&rt, "msg-3-copy");
-    assert!(copy[0] >= item[0] - 10.0 && copy[0] + copy[2] < item[0] + item[2] * 0.5, "actions stay left-aligned under the reply even on wide windows (item={item:?}, copy={copy:?})");
-    assert!(copy[1] + copy[3] >= item[1] + item[3] - 1.0, "actions sit at the bottom under the reply (item={item:?}, copy={copy:?})");
+    assert!(
+        copy[0] >= item[0] - 10.0 && copy[0] + copy[2] < item[0] + item[2] * 0.5,
+        "actions stay left-aligned under the reply even on wide windows (item={item:?}, copy={copy:?})"
+    );
+    assert!(
+        copy[1] + copy[3] >= item[1] + item[3] - 1.0,
+        "actions sit at the bottom under the reply (item={item:?}, copy={copy:?})"
+    );
     click(&mut rt, "msg-3-copy");
     assert_eq!(rt.state.pending_copy.as_deref(), Some("First part.\n\nSecond part."));
 }
@@ -5492,8 +6306,13 @@ fn copy_message_sits_under_a_finished_reply() {
 #[test]
 fn an_answer_finished_out_of_view_is_said_and_opens_at_its_start() {
     use crate::thread::{Item, Thread, ThreadStatus};
-    let user = |text: &str| Item::User { text: text.into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None };
-    let settle = |rt: &mut Runtime<Molly>| for _ in 0..60 { rt.frame(1.0 / 60.0); };
+    let user =
+        |text: &str| Item::User { text: text.into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None };
+    let settle = |rt: &mut Runtime<Molly>| {
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+    };
     let key = crate::pages::chat::timeline_key(1);
     let working = || {
         let mut s = hermetic();
@@ -5511,7 +6330,10 @@ fn an_answer_finished_out_of_view_is_said_and_opens_at_its_start() {
         settle(&mut rt);
         rt.update(|_, tx| tx.scroll_to(&key, 0.0, 0.0));
         settle(&mut rt);
-        assert!(rt.find("jump-to-latest").is_some() && rt.find("jump-to-answer").is_none(), "nothing is new while it works");
+        assert!(
+            rt.find("jump-to-latest").is_some() && rt.find("jump-to-answer").is_none(),
+            "nothing is new while it works"
+        );
         rt
     };
     let finish = |rt: &mut Runtime<Molly>, last: Item| {
@@ -5537,7 +6359,12 @@ fn an_answer_finished_out_of_view_is_said_and_opens_at_its_start() {
     // A double press goes no further: the second finds no arrow in the key's place.
     let (x, y) = rt.find("jump-to-answer").unwrap();
     click(&mut rt, "jump-to-answer");
-    for _ in 0..12 { rt.frame(1.0 / 60.0); rt.update(|s, tx| { crate::second_press::tick(s, tx); }); }
+    for _ in 0..12 {
+        rt.frame(1.0 / 60.0);
+        rt.update(|s, tx| {
+            crate::second_press::tick(s, tx);
+        });
+    }
     assert!(rt.find("jump-to-latest").is_some());
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -5582,7 +6409,12 @@ fn jump_to_latest_shows_while_scrolled_up_and_sending_scrolls_down() {
     agents_on(&mut s);
     let mut t = Thread::new(1, "long".into(), None);
     for n in 0..100 {
-        t.push(Item::User { text: format!("question {n}"), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.push(Item::User {
+            text: format!("question {n}"),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         t.push(Item::Assistant { text: format!("answer {n}") });
     }
     s.threads.push(t);
@@ -5668,7 +6500,12 @@ fn file_links_in_replies_open_in_the_files_tab() {
         rt.update(|s, tx| s.reveal_rail_line(tx));
         rt.frame(1.0 / 60.0);
     }
-    let lit = rt.elements().iter().find(|e| e.key.as_deref().is_some_and(|k| k.starts_with("df0.") && k.ends_with("250"))).map(|e| e.rect).expect("the linked line is on screen");
+    let lit = rt
+        .elements()
+        .iter()
+        .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with("df0.") && k.ends_with("250")))
+        .map(|e| e.rect)
+        .expect("the linked line is on screen");
     assert!(lit[1] > 0.0 && lit[1] + lit[3] < 780.0, "the linked line is scrolled into view: {lit:?}");
 
     click(&mut rt, "gone.rs");
@@ -5680,12 +6517,22 @@ fn file_links_in_replies_open_in_the_files_tab() {
 #[test]
 fn shortcuts_open_in_settings_and_go_back_to_where_they_were_asked_for() {
     use crate::shortcuts::SHORTCUTS;
-    let row_of = |keys: &str, group: &str| SHORTCUTS.iter().position(|s| s.group == group && s.keys.contains(&keys)).unwrap();
-    let shows = |rt: &Runtime<Molly>, keys: &str, group: &str| rt.find(&format!("settings-shortcut-{}", row_of(keys, group))).is_some();
+    let row_of =
+        |keys: &str, group: &str| SHORTCUTS.iter().position(|s| s.group == group && s.keys.contains(&keys)).unwrap();
+    let shows = |rt: &Runtime<Molly>, keys: &str, group: &str| {
+        rt.find(&format!("settings-shortcut-{}", row_of(keys, group))).is_some()
+    };
     let page = Route::Settings(SettingsSection::Shortcuts);
     let mut rt = polled_runtime();
-    let ask = |rt: &mut Runtime<Molly>| { press(rt, Key::Command('/'), cmd()); rt.frame(0.0); rt.frame(0.0); };
-    rt.update(|s, _| { s.sidebar.toggle(); s.focus_composer_soon(); });
+    let ask = |rt: &mut Runtime<Molly>| {
+        press(rt, Key::Command('/'), cmd());
+        rt.frame(0.0);
+        rt.frame(0.0);
+    };
+    rt.update(|s, _| {
+        s.sidebar.toggle();
+        s.focus_composer_soon();
+    });
     rt.frame(0.0);
     assert!(composer_focused(&mut rt) && !rt.state.sidebar.is_open());
     ask(&mut rt);
@@ -5703,7 +6550,10 @@ fn shortcuts_open_in_settings_and_go_back_to_where_they_were_asked_for() {
         press(&mut rt, back.clone(), mods);
         rt.frame(0.0);
         assert_eq!(rt.state.route, Route::Chat, "{back:?}");
-        assert!(composer_focused(&mut rt) && !rt.state.sidebar.is_open(), "{back:?} gives back the message box and the sidebar as it was");
+        assert!(
+            composer_focused(&mut rt) && !rt.state.sidebar.is_open(),
+            "{back:?} gives back the message box and the sidebar as it was"
+        );
         ask(&mut rt);
     }
     // Asked for from another page of Settings, it goes back to that one.
@@ -5721,7 +6571,11 @@ fn shortcuts_open_in_settings_and_go_back_to_where_they_were_asked_for() {
 
 /// Where `key` is drawn this frame, `[x, y, w, h]`.
 pub(crate) fn rect_of(rt: &Runtime<Molly>, key: &str) -> [f32; 4] {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key} is drawn")).rect
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+        .unwrap_or_else(|| panic!("{key} is drawn"))
+        .rect
 }
 
 fn minimum_window(s: Molly) -> Runtime<Molly> {
@@ -5764,7 +6618,11 @@ fn minimum_window_chat_menu_keeps_clear_of_window_controls() {
     rt.update(|s, _| s.menu_at = (s.menu_at.0, 0.0));
     rt.frame(0.0);
     let [x, y, _, _] = rect_of(&rt, "chat-menu-rename");
-    assert!(y >= crate::theme::GUTTER + crate::theme::PANE_HEADER_H, "Rename at {x}, {y}; anchor {:?}", rt.state.menu_at);
+    assert!(
+        y >= crate::theme::GUTTER + crate::theme::PANE_HEADER_H,
+        "Rename at {x}, {y}; anchor {:?}",
+        rt.state.menu_at
+    );
 }
 
 #[test]
@@ -5798,8 +6656,16 @@ fn minimum_window_advanced_workspace_path_does_not_overflow_its_column() {
     // The row says where it is under its name, and to a screen reader on its button.
     let reveal = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("advanced-reveal-storage")).unwrap();
     assert_eq!(reveal.description.as_deref(), Some(displayed_path.as_str()));
-    let path = rt.elements().into_iter().find(|e| e.text.as_deref() == Some(displayed_path.as_str())).expect("the path is in view").rect;
-    assert!(path[0] >= reveal.rect[0] && path[0] + path[2] <= reveal.rect[0] + reveal.rect[2], "the unbroken path stays in its row: {path:?}");
+    let path = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some(displayed_path.as_str()))
+        .expect("the path is in view")
+        .rect;
+    assert!(
+        path[0] >= reveal.rect[0] && path[0] + path[2] <= reveal.rect[0] + reveal.rect[2],
+        "the unbroken path stays in its row: {path:?}"
+    );
     assert!(path[3] > 30.0, "the unbroken path must wrap: {path:?}");
     snap_window(&mut rt, "workspace-path");
 }
@@ -5811,7 +6677,9 @@ fn minimum_window_paired_host_path_keeps_clear_of_its_actions() {
     let mut s = hermetic();
     let folder = format!("/scratch/{}/Répo space", "q".repeat(100));
     s.hosts.push(PairedHost {
-        id: "fixture".into(), name: "Scratch host".into(), address: "/scratch/host.sock".into(),
+        id: "fixture".into(),
+        name: "Scratch host".into(),
+        address: "/scratch/host.sock".into(),
         access: HostAccess::Approval,
         endpoint: Some(Endpoint { key: "fixture".into(), provider: "claude".into(), folder: folder.clone() }),
     });
@@ -5819,13 +6687,20 @@ fn minimum_window_paired_host_path_keeps_clear_of_its_actions() {
     let mut rt = minimum_window(s);
     rt.update(|_, tx| tx.scroll_into_view("host-forget-0"));
     rt.frame(0.0);
-    let detail = rt.elements().into_iter()
-        .find(|e| e.text.as_deref().is_some_and(|text| text.contains(&folder))).expect("host details").rect;
+    let detail = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref().is_some_and(|text| text.contains(&folder)))
+        .expect("host details")
+        .rect;
     assert!(detail[3] > 50.0, "the unbroken path must wrap: {detail:?}");
     snap_window(&mut rt, "paired-host-path");
     for key in ["host-chat-0", "host-forget-0"] {
         let [x, y, _, _] = rect_of(&rt, key);
-        assert!(detail[0] + detail[2] <= x || detail[1] + detail[3] <= y, "{key} at {x}, {y} overlaps the host details {detail:?}");
+        assert!(
+            detail[0] + detail[2] <= x || detail[1] + detail[3] <= y,
+            "{key} at {x}, {y} overlaps the host details {detail:?}"
+        );
     }
 }
 
@@ -5845,7 +6720,10 @@ fn provider_account_rename_fits_in_minimum_settings() {
     let column = rect_of(&rt, "settings-scroll-Agents");
     assert!(label[2] > 0.0 && label[1] + label[3] <= field[1], "label {label:?}, field {field:?}");
     assert!(field[2] >= save[2] && field[0] + field[2] <= save[0], "field {field:?}, Save {save:?}");
-    assert!(save[0] + save[2] <= column[0] + column[2] - crate::theme::SETTINGS_GAP, "Save {save:?}, column {column:?}");
+    assert!(
+        save[0] + save[2] <= column[0] + column[2] - crate::theme::SETTINGS_GAP,
+        "Save {save:?}, column {column:?}"
+    );
 }
 
 #[test]
@@ -5883,7 +6761,8 @@ fn minimum_window_folded_changes_can_be_opened_with_tab_and_space() {
 fn minimum_window_merge_when_ready_stays_inside_the_pr() {
     let mut s = hermetic();
     crate::pr_detail::scene(&mut s);
-    s.pr_detail.cache.get_mut(&("/fixture/rocket".into(), 412)).unwrap().as_mut().unwrap().mergeable = crate::pr_detail::Mergeable::Unknown;
+    s.pr_detail.cache.get_mut(&("/fixture/rocket".into(), 412)).unwrap().as_mut().unwrap().mergeable =
+        crate::pr_detail::Mergeable::Unknown;
     let rt = minimum_window(s);
     let [x, _, w, _] = rect_of(&rt, "pr-merge-status");
     let [bx, _, bw, bh] = rect_of(&rt, "pr-merge");
@@ -5975,11 +6854,19 @@ fn choosing_a_theme_moves_a_tick_and_no_name() {
     rt.update(|s, _| s.open_settings(SettingsSection::Appearance));
     rt.settle_all();
     rt.frame(0.0);
-    let names = |rt: &Runtime<Molly>| ["System", "Light", "Dark"].map(|name| {
-        rt.elements().into_iter().find(|e| e.text.as_deref() == Some(name) && e.path.contains("seg-color-mode")).unwrap_or_else(|| panic!("{name}")).rect
-    });
+    let names = |rt: &Runtime<Molly>| {
+        ["System", "Light", "Dark"].map(|name| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.text.as_deref() == Some(name) && e.path.contains("seg-color-mode"))
+                .unwrap_or_else(|| panic!("{name}"))
+                .rect
+        })
+    };
     let before = names(&rt);
-    for (key, mode) in [("theme-light", ColorMode::Light), ("theme-dark", ColorMode::Dark), ("theme-system", ColorMode::System)] {
+    for (key, mode) in
+        [("theme-light", ColorMode::Light), ("theme-dark", ColorMode::Dark), ("theme-system", ColorMode::System)]
+    {
         click(&mut rt, key);
         assert_eq!(rt.state.settings.color_mode, mode);
         rt.settle_all();
@@ -5993,8 +6880,14 @@ fn choosing_a_theme_moves_a_tick_and_no_name() {
 #[test]
 fn every_button_in_a_window_over_molly_has_a_name() {
     fn nameless(n: &serde_json::Value, found: &mut Vec<String>) {
-        if matches!(n["role"].as_str(), Some("button" | "default-button")) && n["name"].as_str().is_none_or(|name| name.trim().is_empty()) { found.push(n["key"].to_string()); }
-        for c in n["children"].as_array().into_iter().flatten() { nameless(c, found); }
+        if matches!(n["role"].as_str(), Some("button" | "default-button"))
+            && n["name"].as_str().is_none_or(|name| name.trim().is_empty())
+        {
+            found.push(n["key"].to_string());
+        }
+        for c in n["children"].as_array().into_iter().flatten() {
+            nameless(c, found);
+        }
     }
     let mut rt = runtime();
     rt.set_system_reduced_motion(true);
@@ -6018,15 +6911,30 @@ fn switches_choices_and_dialogs_have_human_names() {
         s.settings.confirm_delete = true;
     });
     let check = |rt: &Runtime<Molly>, screen: &str, want: usize| {
-        let named: Vec<_> = rt.elements().into_iter().filter(|e| !e.exiting && matches!(e.role, "switch" | "radiogroup" | "dialog" | "alertdialog")).collect();
+        let named: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting && matches!(e.role, "switch" | "radiogroup" | "dialog" | "alertdialog"))
+            .collect();
         assert!(named.len() >= want, "{screen}: {} controls", named.len());
         for e in named {
             let label = e.label.clone().unwrap_or_default();
-            let keyish = label.contains('_') || label.as_bytes().windows(3).any(|w| w[1] == b'-' && w[0].is_ascii_lowercase() && w[2].is_ascii_lowercase());
-            assert!(!label.trim().is_empty() && !keyish && e.key.as_deref() != Some(label.as_str()), "{screen}: {} {:?} is named {label:?}", e.role, e.key);
+            let keyish = label.contains('_')
+                || label
+                    .as_bytes()
+                    .windows(3)
+                    .any(|w| w[1] == b'-' && w[0].is_ascii_lowercase() && w[2].is_ascii_lowercase());
+            assert!(
+                !label.trim().is_empty() && !keyish && e.key.as_deref() != Some(label.as_str()),
+                "{screen}: {} {:?} is named {label:?}",
+                e.role,
+                e.key
+            );
         }
     };
-    for (section, want) in [(SettingsSection::General, 3), (SettingsSection::Appearance, 2), (SettingsSection::Chats, 3)] {
+    for (section, want) in
+        [(SettingsSection::General, 3), (SettingsSection::Appearance, 2), (SettingsSection::Chats, 3)]
+    {
         rt.update(|s, _| s.open_settings(section));
         rt.frame(0.0);
         check(&rt, section.label(), want);
@@ -6065,20 +6973,34 @@ fn a_question_shows_a_long_name_whole() {
 fn a_question_keeps_its_answers_in_sight() {
     for open in [Overlay::ConfirmQuit, Overlay::ConfirmDelete(1)] {
         let mut s = hermetic();
-        s.threads = vec![crate::thread::Thread::new(1, "Find out why the login redirect loses the address".into(), None)];
+        s.threads =
+            vec![crate::thread::Thread::new(1, "Find out why the login redirect loses the address".into(), None)];
         s.settings.interface_scale = Some(200);
         s.overlay = Some(open);
         let mut rt = Runtime::new(s, view, (560.0, 480.0), Env::new(true, 1.0));
         rt.settle_all();
         rt.frame(0.0);
         let all = rt.elements();
-        let of = |keys: [&str; 2]| all.iter().find(|e| e.key.as_deref().is_some_and(|key| keys.contains(&key))).unwrap();
+        let of =
+            |keys: [&str; 2]| all.iter().find(|e| e.key.as_deref().is_some_and(|key| keys.contains(&key))).unwrap();
         let card = of(["dialog-confirm-quit", "dialog-confirm-delete"]).rect;
-        let words = all.iter().find(|e| e.text.as_deref().is_some_and(|text| text.starts_with("Molly can’t write") || text.starts_with("Its messages"))).unwrap().visible;
+        let words = all
+            .iter()
+            .find(|e| {
+                e.text
+                    .as_deref()
+                    .is_some_and(|text| text.starts_with("Molly can’t write") || text.starts_with("Its messages"))
+            })
+            .unwrap()
+            .visible;
         for keys in [["confirm-quit-cancel", "confirm-del-cancel"], ["confirm-quit-ok", "confirm-del-ok"]] {
             let answer = of(keys);
             assert_eq!(answer.visible, answer.rect, "{keys:?} is whole");
-            assert!(answer.rect[0] >= card[0] + 16.0 && answer.rect[1] + answer.rect[3] <= card[1] + card[3] - 16.0, "{keys:?} {:?} in {card:?}", answer.rect);
+            assert!(
+                answer.rect[0] >= card[0] + 16.0 && answer.rect[1] + answer.rect[3] <= card[1] + card[3] - 16.0,
+                "{keys:?} {:?} in {card:?}",
+                answer.rect
+            );
             assert!(words[3] > 10.0 && words[1] + words[3] <= answer.rect[1], "{words:?} above {:?}", answer.rect);
         }
     }
@@ -6107,8 +7029,16 @@ fn a_models_name_is_whole_at_every_window_width() {
         let mut rt = Runtime::new(s, view, (width as f32, 720.0), Env::new(false, 1.0));
         rt.settle_all();
         rt.frame(0.0);
-        let names: Vec<_> = rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|key| key.starts_with("settings-model-name-"))).collect();
-        assert!(names.len() > 2 && names.iter().all(|e| !e.text_cut), "{width}: {:?}", names.iter().map(|e| (&e.text, e.rect[2])).collect::<Vec<_>>());
+        let names: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.key.as_deref().is_some_and(|key| key.starts_with("settings-model-name-")))
+            .collect();
+        assert!(
+            names.len() > 2 && names.iter().all(|e| !e.text_cut),
+            "{width}: {:?}",
+            names.iter().map(|e| (&e.text, e.rect[2])).collect::<Vec<_>>()
+        );
     }
 }
 
@@ -6123,7 +7053,9 @@ fn a_models_row_chooses_it_for_new_chats_or_for_titles() {
         s.open_settings(SettingsSection::Models);
     });
     rt.frame(0.0);
-    let info = |rt: &Runtime<Molly>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap();
+    let info = |rt: &Runtime<Molly>, key: &str| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap()
+    };
     click(&mut rt, "settings-models-claude");
     rt.frame(1.0);
     assert!(rt.find("settings-model-pick-claude-opus-5-5").is_none());
@@ -6143,7 +7075,9 @@ fn a_models_row_chooses_it_for_new_chats_or_for_titles() {
     let rest = info(&rt, &key);
     assert!(!ticked(&rt, &key));
     assert_eq!(rest.fill.a, 0.0, "transparent at rest");
-    let px = |rt: &mut Runtime<Molly>| rt.capture_subtree_pixels(&key).expect("the button draws").to_rgba().expect("pixels").2;
+    let px = |rt: &mut Runtime<Molly>| {
+        rt.capture_subtree_pixels(&key).expect("the button draws").to_rgba().expect("pixels").2
+    };
     let at_rest = px(&mut rt);
     let (x, y) = rt.find(&key).unwrap();
     rt.pointer_move(x, y);
@@ -6279,9 +7213,9 @@ fn menus_and_dialogs_fit_a_short_window_in_both_themes() {
         (ComposerMenu(ComposerMenuKind::Permission), "popover-permission"),
         (ComposerMenu(ComposerMenuKind::Model), "popover-model"),
     ];
-    for (width, theme, mode) in [840.0, 1100.0, 1440.0].into_iter().flat_map(|w| {
-        [(w, "light", ColorMode::Light), (w, "dark", ColorMode::Dark)]
-    }) {
+    for (width, theme, mode) in
+        [840.0, 1100.0, 1440.0].into_iter().flat_map(|w| [(w, "light", ColorMode::Light), (w, "dark", ColorMode::Dark)])
+    {
         for (i, (overlay, key)) in cases.into_iter().enumerate() {
             let mut s = hermetic();
             agents_on(&mut s);
@@ -6296,7 +7230,11 @@ fn menus_and_dialogs_fit_a_short_window_in_both_themes() {
             }
             s.threads[0].worktree_branch = Some("review".into());
             s.archive_pending = vec![1];
-            s.ci_log = Some(crate::pr_detail::CiLog { url: "https://github.com/o/r/actions/runs/42".into(), request: 1, result: Some(Ok("Check output\n".repeat(80))) });
+            s.ci_log = Some(crate::pr_detail::CiLog {
+                url: "https://github.com/o/r/actions/runs/42".into(),
+                request: 1,
+                result: Some(Ok("Check output\n".repeat(80))),
+            });
             s.palette_query = rune::TextEdit::new("no-matches-xyz");
             s.overlay = Some(overlay);
             let mut rt = Runtime::new(s, view, (width, 600.0), Env::new(false, 1.0));
@@ -6305,7 +7243,10 @@ fn menus_and_dialogs_fit_a_short_window_in_both_themes() {
             rt.settle_all();
             rt.frame(0.016);
             let [x, y, w, h] = rect_of(&rt, key);
-            assert!(x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= width + 0.1 && y + h <= 600.1, "{key} {x} {y} {w} {h}");
+            assert!(
+                x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= width + 0.1 && y + h <= 600.1,
+                "{key} {x} {y} {w} {h}"
+            );
             snap_window(&mut rt, &format!("small-{width}-{i}-{key}-{theme}"));
             match overlay {
                 CommandPalette => {
@@ -6348,10 +7289,19 @@ fn settings_sections_and_search_recovery_fit_the_window() {
                 let [x, y, w, h] = rect_of(&rt, &format!("settings-scroll-{}", section.label()));
                 assert!(x >= 0.0 && y >= 0.0 && x + w <= width + 0.1 && y + h <= height + 0.1);
                 snap_window(&mut rt, &format!("prefs-{width}-{i}-{theme}"));
-                if matches!(section, SettingsSection::Worktrees | SettingsSection::Archived | SettingsSection::Mcp | SettingsSection::Models) {
+                if matches!(
+                    section,
+                    SettingsSection::Worktrees
+                        | SettingsSection::Archived
+                        | SettingsSection::Mcp
+                        | SettingsSection::Models
+                ) {
                     let [left, top, ew, eh] = rect_of(&rt, "page-empty");
                     assert!((left + ew / 2.0 - x - w / 2.0).abs() < 1.0);
-                    assert!((top + eh / 2.0 - y - h / 2.0).abs() < 1.0, "{section:?} at {width}: {top} {eh} in {y} {h}");
+                    assert!(
+                        (top + eh / 2.0 - y - h / 2.0).abs() < 1.0,
+                        "{section:?} at {width}: {top} {eh} in {y} {h}"
+                    );
                 }
                 if section == SettingsSection::Appearance {
                     let [left, _, tile, _] = rect_of(&rt, "theme-dark");
@@ -6361,7 +7311,10 @@ fn settings_sections_and_search_recovery_fit_the_window() {
                     click(&mut rt, "provider-chip-codex");
                     for key in ["env-name-codex", "env-value-codex"] {
                         let [left, _, field, h] = rect_of(&rt, key);
-                        assert!(field >= 100.0 && h >= 28.0 && left >= x && left + field <= x + w, "{width} {key} {field}x{h}");
+                        assert!(
+                            field >= 100.0 && h >= 28.0 && left >= x && left + field <= x + w,
+                            "{width} {key} {field}x{h}"
+                        );
                     }
                     snap_window(&mut rt, &format!("prefs-{width}-codex-{theme}"));
                 }
@@ -6398,7 +7351,10 @@ fn esc_empties_a_search_in_settings_and_then_goes_back() {
     press(&mut rt, Key::Text("theme".into()), Mods::default());
     assert_eq!(rt.state.settings_search.text, "theme");
     esc(&mut rt);
-    assert_eq!((rt.state.settings_search.text.as_str(), rt.state.route), ("", Route::Settings(SettingsSection::General)));
+    assert_eq!(
+        (rt.state.settings_search.text.as_str(), rt.state.route),
+        ("", Route::Settings(SettingsSection::General))
+    );
     rt.update(|_, tx| assert!(tx.focus_within("settings-search"), "another search can follow"));
     esc(&mut rt);
     assert_eq!(rt.state.route, Route::Chat);
@@ -6424,7 +7380,10 @@ fn esc_empties_a_search_in_settings_and_then_goes_back() {
     assert_eq!(rt.state.route, Route::Chat);
 
     // Another field lets go of the keyboard first.
-    rt.update(|s, tx| { s.open_settings(SettingsSection::General); tx.focus("settings-name", true); });
+    rt.update(|s, tx| {
+        s.open_settings(SettingsSection::General);
+        tx.focus("settings-name", true);
+    });
     rt.frame(0.0);
     esc(&mut rt);
     assert_eq!(rt.state.route, Route::Settings(SettingsSection::General));
@@ -6432,7 +7391,11 @@ fn esc_empties_a_search_in_settings_and_then_goes_back() {
     assert_eq!(rt.state.route, Route::Chat);
 
     // A form being filled in isn't lost to it.
-    rt.update(|s, tx| { s.open_settings(SettingsSection::Mcp); s.mcp_adding = true; tx.blur(); });
+    rt.update(|s, tx| {
+        s.open_settings(SettingsSection::Mcp);
+        s.mcp_adding = true;
+        tx.blur();
+    });
     rt.frame(0.0);
     esc(&mut rt);
     assert_eq!((rt.state.mcp_adding, rt.state.route), (true, Route::Settings(SettingsSection::Mcp)));
@@ -6473,7 +7436,10 @@ fn settings_keep_five_pages_and_the_way_back_from_the_lists_inside_them() {
         assert_eq!(rt.state.route, Route::Chat, "{list:?}");
     }
     // What sits below General's first screen comes into view.
-    rt.update(|s, _| { s.open_settings(General); s.settings_search = rune::TextEdit::new("check for update"); });
+    rt.update(|s, _| {
+        s.open_settings(General);
+        s.settings_search = rune::TextEdit::new("check for update");
+    });
     rt.frame(0.016);
     click(&mut rt, "settings-nav-general");
     rt.frame(0.016);
@@ -6558,7 +7524,10 @@ fn followups_can_be_reordered_edited_and_removed() {
         let mut s = hermetic();
         crate::scene_timeline(&mut s);
         s.settings.color_mode = mode;
-        for text in ["Run the integration tests", "Review the changes and explain how the retry limit affects the other clients"] {
+        for text in [
+            "Run the integration tests",
+            "Review the changes and explain how the retry limit affects the other clients",
+        ] {
             s.threads[0].followups.push(crate::drafts::Draft { text: text.into(), ..Default::default() });
         }
         let mut rt = Runtime::new(s, view, (840.0, 600.0), Env::new(false, 1.0));
@@ -6599,7 +7568,14 @@ fn terminal_right_click_opens_actions_unless_the_program_tracks_mouse() {
             s.rail_tab = RailTab::Terminal;
             let cwd = s.terminal_cwd().unwrap();
             let fit = crate::terminal::Fit::new(420.0, 480.0, 1.0);
-            s.shells.push(crate::terminal::Shell::fixture(1, &cwd, b"terminal history\r\n", &fit, mode == ColorMode::Dark, s.jobs.sender()));
+            s.shells.push(crate::terminal::Shell::fixture(
+                1,
+                &cwd,
+                b"terminal history\r\n",
+                &fit,
+                mode == ColorMode::Dark,
+                s.jobs.sender(),
+            ));
             s.term_active.insert(cwd.clone(), 1);
             s.term_started.insert(cwd);
         });
@@ -6616,7 +7592,14 @@ fn terminal_right_click_opens_actions_unless_the_program_tracks_mouse() {
         rt.update(|s, _| {
             let cwd = s.terminal_cwd().unwrap();
             let fit = s.term_fit.get().unwrap();
-            s.shells[0] = crate::terminal::Shell::fixture(1, &cwd, b"\x1b[?1000h\x1b[?1006h", &fit, mode == ColorMode::Dark, s.jobs.sender());
+            s.shells[0] = crate::terminal::Shell::fixture(
+                1,
+                &cwd,
+                b"\x1b[?1000h\x1b[?1006h",
+                &fit,
+                mode == ColorMode::Dark,
+                s.jobs.sender(),
+            );
         });
         rt.frame(0.016);
         rt.secondary_down(x, y);
@@ -6664,7 +7647,12 @@ fn terminal_header_find_opens_the_existing_search() {
             let cwd = s.terminal_cwd().unwrap();
             let fit = crate::terminal::Fit::new(420.0, 480.0, 1.0);
             let shell = crate::terminal::Shell::fixture(
-                1, &cwd, b"molly audit\r\n", &fit, mode == ColorMode::Dark, s.jobs.sender(),
+                1,
+                &cwd,
+                b"molly audit\r\n",
+                &fit,
+                mode == ColorMode::Dark,
+                s.jobs.sender(),
             );
             s.shells.push(shell);
             s.term_active.insert(cwd.clone(), 1);
@@ -6777,7 +7765,7 @@ fn diff_context_preserves_side_range_and_text_across_refresh() {
 
 #[test]
 fn transcript_search_opens_the_message_and_cycles_across_chats() {
-    use crate::thread::{Thread, Item};
+    use crate::thread::{Item, Thread};
     for (theme, mode) in [("light", ColorMode::Light), ("dark", ColorMode::Dark)] {
         let mut rt = keyed_runtime();
         rt.update(|s, _| {
@@ -6794,10 +7782,12 @@ fn transcript_search_opens_the_message_and_cycles_across_chats() {
         snap_window(&mut rt, &format!("matches-{theme}"));
         press(&mut rt, Key::Down, Mods::default());
         press(&mut rt, Key::Enter, Mods::default());
-        for _ in 0..60 { rt.frame(0.016); }
+        for _ in 0..60 {
+            rt.frame(0.016);
+        }
         assert_eq!(rt.state.message_match().unwrap().item, 0);
-        let (x,y) = rt.find("item-1-0").unwrap();
-        assert!(y > 72.0 && !rt.elements_at(x,y).is_empty(), "message at {x},{y}");
+        let (x, y) = rt.find("item-1-0").unwrap();
+        assert!(y > 72.0 && !rt.elements_at(x, y).is_empty(), "message at {x},{y}");
         snap_window(&mut rt, &format!("match-{theme}"));
         let (_, y) = rt.find("matched-message").unwrap();
         assert!((90.0..550.0).contains(&y), "after settling {y}");
@@ -6821,9 +7811,7 @@ fn transcript_search_opens_rendered_and_raw_markdown_matches() {
         t.push(Item::Assistant {
             text: "Review **bold** `inline code` and [the guide](https://example.invalid/guide).".into(),
         });
-        t.push(Item::Assistant {
-            text: format!("{}Find **this** note.", "Earlier words. ".repeat(12)),
-        });
+        t.push(Item::Assistant { text: format!("{}Find **this** note.", "Earlier words. ".repeat(12)) });
         s.threads.push(t);
     });
 
@@ -6870,9 +7858,11 @@ fn workflows_can_be_created_reviewed_and_removed_from_search() {
         click(&mut rt, "workflow-add");
         click(&mut rt, "workflow-step-0");
         press(&mut rt, Key::Text("Review the retry logic for edge cases".into()), Mods::default());
-        for _ in 0..20 { rt.frame(0.016); }
+        for _ in 0..20 {
+            rt.frame(0.016);
+        }
         click(&mut rt, "workflow-step-1");
-        rt.update(|_,tx| assert!(tx.focus_within("workflow-step-1"), "{:?}", tx.focused()));
+        rt.update(|_, tx| assert!(tx.focus_within("workflow-step-1"), "{:?}", tx.focused()));
         press(&mut rt, Key::Text("Add a regression test for each case".into()), Mods::default());
         click(&mut rt, "wf-day");
         snap_window(&mut rt, &format!("editor-{theme}"));
@@ -6884,7 +7874,9 @@ fn workflows_can_be_created_reviewed_and_removed_from_search() {
         assert!(rt.find("wf-Remove-1").is_none());
         click(&mut rt, "wf-summary-1");
         assert!(rt.find("wf-steps-1").is_some());
-        for _ in 0..20 { rt.frame(0.016); }
+        for _ in 0..20 {
+            rt.frame(0.016);
+        }
         snap_window(&mut rt, &format!("workflows-open-{theme}"));
         click(&mut rt, "wf-Remove-1");
         click(&mut rt, "wf-delete");
@@ -6899,8 +7891,17 @@ fn large_workspace(mode: ColorMode, width: f32, height: f32) -> Runtime<Molly> {
     s.settings.color_mode = mode;
     let mut t = Thread::new(1, "Network resilience".into(), None);
     for n in 0..1500 {
-        t.push(Item::User { text: format!("Review the timeout for request {n}"), attachments: vec![], context: vec![], checkpoint: None });
-        t.push(Item::Assistant { text: format!("Request **{n}** uses `Duration::from_secs(30)`. Check the cancellation path before retrying.") });
+        t.push(Item::User {
+            text: format!("Review the timeout for request {n}"),
+            attachments: vec![],
+            context: vec![],
+            checkpoint: None,
+        });
+        t.push(Item::Assistant {
+            text: format!(
+                "Request **{n}** uses `Duration::from_secs(30)`. Check the cancellation path before retrying."
+            ),
+        });
     }
     s.threads.push(t);
     s.active_thread = Some(1);
@@ -6917,7 +7918,7 @@ fn long_transcripts_mount_a_window_and_reveal_remote_matches() {
     rt.frame(0.016);
     eprintln!("3000 messages, first frame {:?}, {} elements", start.elapsed(), rt.elements().len());
     let start = std::time::Instant::now();
-    rt.update(|s,_| s.threads[0].streaming.push_str("More details"));
+    rt.update(|s, _| s.threads[0].streaming.push_str("More details"));
     rt.frame(0.016);
     eprintln!("streaming frame {:?}", start.elapsed());
     assert!(rt.elements().len() < 4000);
@@ -6925,15 +7926,19 @@ fn long_transcripts_mount_a_window_and_reveal_remote_matches() {
     let key = crate::pages::chat::timeline_key(1);
     let bottom = rt.scroll_offset_f64(&key).unwrap().1;
     press(&mut rt, Key::PageUp, Mods::default());
-    for _ in 0..6 { rt.frame(0.016); }
+    for _ in 0..6 {
+        rt.frame(0.016);
+    }
     assert!(rt.scroll_offset_f64(&key).unwrap().1 < bottom - 100.0);
     press(&mut rt, Key::PageDown, Mods::default());
-    rt.update(|s,tx| {
+    rt.update(|s, tx| {
         s.palette_query = rune::TextEdit::new("request 726");
         s.search_messages();
         s.jump_match(0, tx);
     });
-    for _ in 0..8 { rt.frame(0.016); }
+    for _ in 0..8 {
+        rt.frame(0.016);
+    }
     let (_, y) = rt.find("matched-message").expect("virtual result mounts");
     assert!((86.0..530.0).contains(&y), "match at {y}");
     press(&mut rt, Key::Escape, Mods::default());
@@ -6949,16 +7954,20 @@ fn narrow_transcripts_restore_the_same_reading_position() {
 
 fn check_transcript_return(rt: &mut Runtime<Molly>) {
     let key = crate::pages::chat::timeline_key(1);
-    rt.update(|_,tx| tx.scroll_to_instant(&key, 0.0, 4000.0));
-    for _ in 0..8 { rt.frame(0.016); }
+    rt.update(|_, tx| tx.scroll_to_instant(&key, 0.0, 4000.0));
+    for _ in 0..8 {
+        rt.frame(0.016);
+    }
     let before = rt.scroll_offset_f64(&key).unwrap().1;
-    rt.update(|s,_| {
+    rt.update(|s, _| {
         s.threads.push(crate::thread::Thread::new(2, "Other".into(), None));
         s.open_chat(2);
     });
     rt.frame(0.016);
-    rt.update(|s,_| s.open_chat(1));
-    for _ in 0..8 { rt.frame(0.016); }
+    rt.update(|s, _| s.open_chat(1));
+    for _ in 0..8 {
+        rt.frame(0.016);
+    }
     let after = rt.scroll_offset_f64(&key).unwrap().1;
     assert!((before - after).abs() < 1.0, "offset {before} became {after}");
 }
@@ -6967,22 +7976,31 @@ fn check_transcript_return(rt: &mut Runtime<Molly>) {
 fn workspace_stress_matrix_keeps_scrolling_content_inside_the_panes() {
     use crate::state::{RailTab, TreeNode};
     use rune_kit::diff::FileDiff;
-    for (width, height) in [(840.0,600.0),(1100.0,720.0),(1440.0,900.0)] {
+    for (width, height) in [(840.0, 600.0), (1100.0, 720.0), (1440.0, 900.0)] {
         for (theme, mode) in [("light", ColorMode::Light), ("dark", ColorMode::Dark)] {
             let mut rt = large_workspace(mode, width, height);
             let capture = |rt: &mut Runtime<Molly>, name: &str| {
-                for _ in 0..4 { rt.frame(0.016); }
+                for _ in 0..4 {
+                    rt.frame(0.016);
+                }
                 snap_window(rt, &format!("stress-{width}-{theme}-{name}"));
             };
             capture(&mut rt, "chat");
-            rt.update(|s,_| {
+            rt.update(|s, _| {
                 crate::scene_changes(s);
                 s.rail_req += 1;
                 s.rail_tab = RailTab::Files;
-                s.rail_tree = (0..2000).map(|i| TreeNode {
-                    name: format!("network_timeout_{i}.rs"), path: format!("src/network_timeout_{i}.rs"),
-                    depth: 1, following: 0, is_dir:false, expanded:false, note: None,
-                }).collect();
+                s.rail_tree = (0..2000)
+                    .map(|i| TreeNode {
+                        name: format!("network_timeout_{i}.rs"),
+                        path: format!("src/network_timeout_{i}.rs"),
+                        depth: 1,
+                        following: 0,
+                        is_dir: false,
+                        expanded: false,
+                        note: None,
+                    })
+                    .collect();
             });
             capture(&mut rt, "files");
             let minimum = (width - crate::theme::SIDEBAR_MIN_W - crate::theme::RAIL_MIN_W - crate::theme::GUTTER)
@@ -6990,30 +8008,43 @@ fn workspace_stress_matrix_keeps_scrolling_content_inside_the_panes() {
             assert!(rect_of(&rt, "main-sheet")[2] >= minimum);
             assert_eq!(rt.state.sidebar.width(), 240.0);
             let before = rect_of(&rt, "files-filter-bar");
-            rt.update(|_,tx| tx.scroll_to_bottom_instant("files-list"));
-            for _ in 0..5 { rt.frame(0.016); }
-            assert_eq!(rect_of(&rt,"files-filter-bar"), before);
+            rt.update(|_, tx| tx.scroll_to_bottom_instant("files-list"));
+            for _ in 0..5 {
+                rt.frame(0.016);
+            }
+            assert_eq!(rect_of(&rt, "files-filter-bar"), before);
             assert!(rt.find("tree-node-1999").is_some());
             assert!(rt.find("tree-node-0").is_none());
-            rt.update(|s,_| {
+            rt.update(|s, _| {
                 s.rail_tab = RailTab::Changes;
                 let lines = "let _ = client.send(request).await?;\n".repeat(40);
-                let files = (0..400).map(|i| FileDiff::from_texts(format!("src/client/reconnect_{i}.rs"), "", &lines)).collect();
-                s.land_changes(s.rail_req, &s.workspace_root().unwrap(), "feature/reconnect".into(), files, 431, Vec::new());
+                let files = (0..400)
+                    .map(|i| FileDiff::from_texts(format!("src/client/reconnect_{i}.rs"), "", &lines))
+                    .collect();
+                s.land_changes(
+                    s.rail_req,
+                    &s.workspace_root().unwrap(),
+                    "feature/reconnect".into(),
+                    files,
+                    431,
+                    Vec::new(),
+                );
             });
-            capture(&mut rt,"changes");
-            assert!(texts_in(&rt,"changes-head").iter().any(|t| t.contains("400 of 431")));
-            rt.update(|s,tx| {
+            capture(&mut rt, "changes");
+            assert!(texts_in(&rt, "changes-head").iter().any(|t| t.contains("400 of 431")));
+            rt.update(|s, tx| {
                 s.rail_tab = RailTab::Terminal;
-                for _ in 0..crate::terminal::MAX_FOLDER_SHELLS { s.new_terminal(); }
+                for _ in 0..crate::terminal::MAX_FOLDER_SHELLS {
+                    s.new_terminal();
+                }
                 s.term_find_open = true;
                 s.term_find = rune::TextEdit::new("molly");
                 s.reveal_active_tab(tx);
             });
-            capture(&mut rt,"terminal");
+            capture(&mut rt, "terminal");
             for key in ["terminal-find-bar", "terminal-screen", "terminal-tab-add"] {
-                let [x,y,w,h] = rect_of(&rt,key);
-                assert!(x >= 0.0 && x + w <= width && y >= 0.0 && y+h <= height, "{width} {key}: {x} {y} {w} {h}");
+                let [x, y, w, h] = rect_of(&rt, key);
+                assert!(x >= 0.0 && x + w <= width && y >= 0.0 && y + h <= height, "{width} {key}: {x} {y} {w} {h}");
             }
         }
     }
@@ -7042,8 +8073,13 @@ fn form_defaults_and_expired_edits_survive_without_disclosing_secrets() {
     let mut s = hermetic();
     let mut t = Thread::new(1, "Chat".into(), None);
     t.push(Item::Form {
-        request_id: "input".into(), source: "Tool".into(), fields, message: "Details".into(),
-        url: None, state: FormState::Pending, answers: Vec::new(),
+        request_id: "input".into(),
+        source: "Tool".into(),
+        fields,
+        message: "Details".into(),
+        url: None,
+        state: FormState::Pending,
+        answers: Vec::new(),
     });
     s.threads.push(t);
     s.form_text(1, "input", "name").unwrap().replace_text("work in progress");
@@ -7077,7 +8113,10 @@ fn form_defaults_and_expired_edits_survive_without_disclosing_secrets() {
 /// The line of work is over what the agent said, so a long answer would leave its end above the page.
 #[test]
 fn trouble_is_said_where_the_reading_stopped() {
-    for (scene, under) in [(crate::pages::trail_scenes::trouble_long as fn(&mut Molly), true), (|s| crate::scene_trouble(s, false, 2), false)] {
+    for (scene, under) in [
+        (crate::pages::trail_scenes::trouble_long as fn(&mut Molly), true),
+        (|s| crate::scene_trouble(s, false, 2), false),
+    ] {
         let mut s = hermetic();
         scene(&mut s);
         let mut rt = Runtime::new(s, view, (1240.0, 780.0), Env::new(false, 1.0));
@@ -7099,16 +8138,26 @@ fn an_answer_that_was_cut_off_is_read_whole_once_it_goes_on() {
     let says = |text: &str| Item::Assistant { text: text.into() };
     t.push(Item::User { text: "tides".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
     t.push(says("The tide turns at noon, and"));
-    t.push(Item::Notice { text: "API Error: Connection refused (ECONNREFUSED)".into(), error: true, action: Some(NoticeAction::SendAgain) });
+    t.push(Item::Notice {
+        text: "API Error: Connection refused (ECONNREFUSED)".into(),
+        error: true,
+        action: Some(NoticeAction::SendAgain),
+    });
     s.threads.push(t);
     s.active_thread = Some(1);
     let mut rt = Runtime::new(s, view, (1100.0, 780.0), Env::new(false, 1.0));
-    let shown = |rt: &mut Runtime<Molly>| { rt.settle_all(); rt.frame(0.0); rt.accessibility_json().to_string() };
+    let shown = |rt: &mut Runtime<Molly>| {
+        rt.settle_all();
+        rt.frame(0.0);
+        rt.accessibility_json().to_string()
+    };
     let page = shown(&mut rt);
     assert!(page.contains("The tide turns at noon, and") && page.contains("connect"));
     rt.update(|s, _| {
         let t = &mut s.threads[0];
-        if let Some(Item::Notice { action, .. }) = t.items.last_mut() { *action = None; }
+        if let Some(Item::Notice { action, .. }) = t.items.last_mut() {
+            *action = None;
+        }
         t.push(says("the boats go out with it."));
     });
     let page = shown(&mut rt);
@@ -7121,8 +8170,12 @@ fn interrupted_chats_keep_their_recovery_actions_at_each_width() {
     for (width, height) in [(840.0, 600.0), (1100.0, 720.0), (1440.0, 900.0)] {
         for (theme, mode) in [("light", ColorMode::Light), ("dark", ColorMode::Dark)] {
             for (name, action) in [
-                ("missing", "Choose a folder"), ("silent", "Continue"), ("signin", "Finish signing in"),
-                ("retry", "Trying again"), ("form", "Decline"), ("draft", "Unsent draft"),
+                ("missing", "Choose a folder"),
+                ("silent", "Continue"),
+                ("signin", "Finish signing in"),
+                ("retry", "Trying again"),
+                ("form", "Decline"),
+                ("draft", "Unsent draft"),
             ] {
                 let mut s = hermetic();
                 match name {
@@ -7144,9 +8197,13 @@ fn interrupted_chats_keep_their_recovery_actions_at_each_width() {
                 s.settings.color_mode = mode;
                 let mut rt = Runtime::new(s, view, (width, height), Env::new(false, 1.0));
                 rt.set_system_reduced_motion(true);
-                for _ in 0..4 { rt.frame(0.016); }
+                for _ in 0..4 {
+                    rt.frame(0.016);
+                }
                 snap_window(&mut rt, &format!("recovery-{width}-{theme}-{name}"));
-                if name == "retry" { assert!(rt.find("composer-stop").is_some()); }
+                if name == "retry" {
+                    assert!(rt.find("composer-stop").is_some());
+                }
                 let words = texts_in(&rt, "main-sheet");
                 assert!(words.iter().any(|t| t.contains(action)), "{name} {width} {words:?}");
             }
@@ -7160,7 +8217,11 @@ fn folded_projects_stay_out_of_ranges_and_keyboard_switching() {
     let mut rt = keyed_runtime();
     rt.update(|s, _| {
         for id in [3, 2, 1] {
-            s.projects.push(crate::state::Project { id, name: format!("Project {id}"), path: format!("/missing-{id}") });
+            s.projects.push(crate::state::Project {
+                id,
+                name: format!("Project {id}"),
+                path: format!("/missing-{id}"),
+            });
             s.threads.push(Thread::new(id, format!("Review {id}"), Some(id)));
         }
         s.threads.push(Thread::new(4, "Notes".into(), None));
@@ -7212,8 +8273,14 @@ fn work_in_flight() -> Molly {
     request.provider = "claude".into();
     request.status = ThreadStatus::Waiting;
     request.push(Item::Approval {
-        request_id: "1".into(), tool: "Bash".into(), summary: "Run tests".into(), detail: String::new(),
-        state: crate::thread::ApprovalState::Pending, options: vec![], diffs: vec![], choice: None,
+        request_id: "1".into(),
+        tool: "Bash".into(),
+        summary: "Run tests".into(),
+        detail: String::new(),
+        state: crate::thread::ApprovalState::Pending,
+        options: vec![],
+        diffs: vec![],
+        choice: None,
     });
     let mut busy = Thread::new(2, "Check keyboard navigation".into(), Some(1));
     busy.status = ThreadStatus::Working;
@@ -7308,7 +8375,9 @@ fn workspace_and_setup_adapt_to_the_available_space() {
             let mut rt = Runtime::new(s, view, (width, height), Env::new(false, 1.0));
             rt.set_system_reduced_motion(true);
             let capture = |rt: &mut Runtime<Molly>, name: &str| {
-                for _ in 0..3 { rt.frame(0.016); }
+                for _ in 0..3 {
+                    rt.frame(0.016);
+                }
                 snap_window(rt, &format!("desk-{width}-{theme}-{name}"));
             };
             capture(&mut rt, "home");
@@ -7368,7 +8437,11 @@ fn worktree_turns_never_fall_back_to_home_or_the_project_without_consent() {
     s.worktree_ready(id, 0, Err("Checkout failed.".into()));
     let t = &s.threads[0];
     assert!(t.waiting_for_folder() && t.held.len() == 1 && !s.agents.is_running(id));
-    let notice = t.items.iter().position(|i| matches!(i, Item::Notice { action: Some(NoticeAction::WorktreeFailed), .. })).unwrap();
+    let notice = t
+        .items
+        .iter()
+        .position(|i| matches!(i, Item::Notice { action: Some(NoticeAction::WorktreeFailed), .. }))
+        .unwrap();
     assert_eq!(s.workspace_root(), None);
     assert_eq!(s.terminal_cwd(), None);
     s.new_terminal();
@@ -7397,7 +8470,9 @@ fn worktree_mode_is_disabled_for_a_known_non_git_project() {
             agents_on(s);
             s.settings.color_mode = mode;
             s.projects.push(crate::state::Project {
-                id: 1, name: "Plain folder".into(), path: root.to_string_lossy().into_owned(),
+                id: 1,
+                name: "Plain folder".into(),
+                path: root.to_string_lossy().into_owned(),
             });
             s.select_project(Some(1));
         });
@@ -7426,16 +8501,22 @@ fn destination_filter_appears_above_eight_projects_and_resets_on_reopen() {
             agents_on(s);
             s.settings.color_mode = mode;
             s.projects.extend((1..=8).map(|id| crate::state::Project {
-                id, name: format!("Project {id}"), path: format!("/scratch/project-{id}"),
+                id,
+                name: format!("Project {id}"),
+                path: format!("/scratch/project-{id}"),
             }));
         });
         rt.frame(0.0);
         click(&mut rt, "launch-project");
         assert!(rt.find("env-project-filter").is_none());
         press(&mut rt, Key::Escape, Mods::default());
-        rt.update(|s, _| s.projects.push(crate::state::Project {
-            id: 9, name: "Release Tools".into(), path: "/scratch/release-tools".into(),
-        }));
+        rt.update(|s, _| {
+            s.projects.push(crate::state::Project {
+                id: 9,
+                name: "Release Tools".into(),
+                path: "/scratch/release-tools".into(),
+            })
+        });
         rt.frame(0.0);
         click(&mut rt, "launch-project");
         assert!(rt.find("env-project-filter").is_some());
@@ -7459,7 +8540,11 @@ fn launch_switches_projects_without_losing_the_draft_or_showing_hidden_chats() {
         s.defer_jobs();
         s.composer.text = "Review these files".into();
         for id in 2..=40 {
-            s.projects.push(Project { id, name: format!("Long folder name {id} {}", "x".repeat(80)), path: format!("/missing-{id}") });
+            s.projects.push(Project {
+                id,
+                name: format!("Long folder name {id} {}", "x".repeat(80)),
+                path: format!("/missing-{id}"),
+            });
         }
         let mut chat = crate::thread::Thread::new(9, "Archive".into(), Some(40));
         chat.archived = true;
@@ -7492,11 +8577,16 @@ fn reviews_surface_failed_checks_and_change_requests_once_and_recover_from_long_
             s.settings.color_mode = mode;
             let mut rt = Runtime::new(s, view, (width, height), Env::new(false, 1.0));
             rt.set_system_reduced_motion(true);
-            for _ in 0..3 { rt.frame(0.016); }
+            for _ in 0..3 {
+                rt.frame(0.016);
+            }
             snap_window(&mut rt, &format!("desk-{width}-{theme}-prs"));
             let normal = rect_of(&rt, "pr-row-401")[1];
             for id in [412, 409, 388] {
-                assert!(rect_of(&rt, &format!("pr-row-{id}"))[1] < normal, "a draft of someone else's waits below what needs you");
+                assert!(
+                    rect_of(&rt, &format!("pr-row-{id}"))[1] < normal,
+                    "a draft of someone else's waits below what needs you"
+                );
             }
             rt.update(|s, _| s.pr_search = rune::TextEdit::new("字".repeat(8000)));
             rt.frame(0.016);
@@ -7523,13 +8613,20 @@ fn file_mentions_scroll_with_the_keyboard_and_follow_the_checkout_with_files_clo
             rt.frame(0.016);
             rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, false));
             rt.frame(0.016);
-            for _ in 0..7 { press(&mut rt, Key::Down, Mods::default()); }
-            for _ in 0..12 { rt.frame(0.016); }
+            for _ in 0..7 {
+                press(&mut rt, Key::Down, Mods::default());
+            }
+            for _ in 0..12 {
+                rt.frame(0.016);
+            }
             snap_window(&mut rt, &format!("desk-{width}-{theme}-mentions"));
             assert_eq!(rt.state.mention_sel, 7);
             let [_, top, _, h] = rect_of(&rt, "file-mentions");
             let [_, y, _, row_h] = rect_of(&rt, "mention-src/feature_0007.rs");
-            assert!(top > 0.0 && h <= crate::theme::SUGGESTIONS_H && y >= top && y + row_h <= top + h + 1.0, "{top} {h} {y} {row_h}");
+            assert!(
+                top > 0.0 && h <= crate::theme::SUGGESTIONS_H && y >= top && y + row_h <= top + h + 1.0,
+                "{top} {h} {y} {row_h}"
+            );
             press(&mut rt, Key::Enter, Mods::default());
             assert_eq!(rt.state.composer.text, "@src/feature_0007.rs ");
             assert!(!rt.state.rail.is_open());
@@ -7554,7 +8651,9 @@ fn broad_search_keeps_previews_bounded_and_reaches_the_last_result() {
         s.step_match(true, tx);
         assert_eq!(s.message_match().unwrap().item, 0);
     });
-    for _ in 0..10 { rt.frame(0.016); }
+    for _ in 0..10 {
+        rt.frame(0.016);
+    }
     let (_, y) = rt.find("matched-message").expect("the last match is mounted");
     assert!((0.0..600.0).contains(&y));
     rt.update(|s, _| {
@@ -7573,10 +8672,16 @@ fn file_states_keep_the_latest_request_and_recover_from_a_missing_folder() {
     for (theme, mode) in [("light", ColorMode::Light), ("dark", ColorMode::Dark)] {
         let mut s = hermetic();
         s.settings.color_mode = mode;
-        s.projects.push(crate::state::Project { id: 1, name: "Reports".into(), path: root.to_string_lossy().into_owned() });
+        s.projects.push(crate::state::Project {
+            id: 1,
+            name: "Reports".into(),
+            path: root.to_string_lossy().into_owned(),
+        });
         s.select_project(Some(1));
         s.rail_tab = RailTab::Files;
-        if !s.rail.is_open() { s.rail.toggle(); }
+        if !s.rail.is_open() {
+            s.rail.toggle();
+        }
         let mut rt = Runtime::new(s, view, (840.0, 600.0), Env::new(false, 1.0));
         rt.frame(0.016);
         assert!(rt.state.tree_issue.is_some());
@@ -7621,15 +8726,25 @@ fn pull_request_refresh_distinguishes_previous_results_from_an_empty_answer() {
             s.prs.pending.insert(key.clone());
             let mut rt = Runtime::new(s, view, (width as f32, 640.0), Env::new(false, 1.0));
             rt.frame(0.016);
-            assert!(rt.find("pr-cached").is_none() && rt.find("pr-row-412").is_some(), "the rows stay, and nothing pushes them down");
-            rt.update(|s, _| s.prs.finish(key.clone(), Err(PrError::Failed("Can’t reach GitHub. Check your connection or VPN and try again.".into()))));
+            assert!(
+                rt.find("pr-cached").is_none() && rt.find("pr-row-412").is_some(),
+                "the rows stay, and nothing pushes them down"
+            );
+            rt.update(|s, _| {
+                s.prs.finish(
+                    key.clone(),
+                    Err(PrError::Failed("Can’t reach GitHub. Check your connection or VPN and try again.".into())),
+                )
+            });
             rt.frame(0.016);
             assert!(rt.find("pr-row-412").is_some() && rt.find("pr-cached").is_some());
             snap_window(&mut rt, &format!("stale-{width}-{theme}"));
             rt.update(|s, _| s.prs.finish(key.clone(), Ok(vec![])));
             rt.frame(0.016);
             assert!(rt.find("pr-cached").is_none() && rt.find("pr-empty").is_some());
-            rt.update(|s, _| { s.prs.pending.insert(key.clone()); });
+            rt.update(|s, _| {
+                s.prs.pending.insert(key.clone());
+            });
             rt.frame(0.016);
             assert!(rt.find("pr-loading").is_some() && rt.find("pr-empty").is_none());
             rt.update(|s, _| s.prs.finish(key.clone(), Err(PrError::SignedOut)));
@@ -7661,8 +8776,10 @@ fn keyboard_pairing_reveals_failure_at_minimum_size() {
     }
     let error = rect_of(&rt, "host-error");
     let pane = rect_of(&rt, "settings-scroll-Agents");
-    assert!(error[1] >= pane[1] && error[1] + error[3] <= pane[1] + pane[3] + 0.5,
-        "pairing failure {error:?} must be visible inside Agents {pane:?}");
+    assert!(
+        error[1] >= pane[1] && error[1] + error[3] <= pane[1] + pane[3] + 0.5,
+        "pairing failure {error:?} must be visible inside Agents {pane:?}"
+    );
 }
 
 #[test]
@@ -7725,7 +8842,12 @@ fn recovery_toasts_clear_the_alert_on_every_frame() {
             rt.frame(1.0 / 60.0);
             let [_, y, _, h] = rect_of(&rt, "chat-news");
             let [_, top, _, tall] = rect_of(&rt, "workspace-save-error");
-            assert!(y + h <= top || y >= top + tall, "toast at {y} to {} covers the alert at {top} to {} on frame {frame}", y + h, top + tall);
+            assert!(
+                y + h <= top || y >= top + tall,
+                "toast at {y} to {} covers the alert at {top} to {} on frame {frame}",
+                y + h,
+                top + tall
+            );
         }
     }
 }
@@ -7759,11 +8881,13 @@ fn read_only_workspaces_offer_draft_copy_and_an_update_without_agent_setup() {
     for width in [560.0, 1024.0, 1440.0] {
         let mut s = hermetic();
         crate::scene_newer_workspace(&mut s);
-        s.update_fetch = || Ok(Some(crate::updates::Update {
-            version: "9.0.0".into(),
-            url: "https://github.com/trymolly-ai/molly/releases/tag/v9.0.0".into(),
-            installer: None,
-        }));
+        s.update_fetch = || {
+            Ok(Some(crate::updates::Update {
+                version: "9.0.0".into(),
+                url: "https://github.com/trymolly-ai/molly/releases/tag/v9.0.0".into(),
+                installer: None,
+            }))
+        };
         let mut rt = Runtime::new(s, view, (width, 640.0), Env::new(false, 1.0));
         rt.frame(0.0);
         rt.settle_all();
@@ -7778,15 +8902,23 @@ fn read_only_workspaces_offer_draft_copy_and_an_update_without_agent_setup() {
         assert_eq!(rt.state.pending_copy.as_deref(), Some(draft));
         assert_eq!(rt.state.composer.text, draft);
         // Text typed in other chats is just as unsaved.
-        rt.state.drafts.insert(Some(99), crate::drafts::Draft { thread: Some(99), text: "No such chat".into(), ..Default::default() });
+        rt.state.drafts.insert(
+            Some(99),
+            crate::drafts::Draft { thread: Some(99), text: "No such chat".into(), ..Default::default() },
+        );
         let mut other = crate::thread::Thread::new(41, "Other chat".into(), None);
         other.notice("History", false);
         rt.state.threads.push(other);
-        rt.state.drafts.insert(Some(41), crate::drafts::Draft { thread: Some(41), text: "And this".into(), ..Default::default() });
+        rt.state
+            .drafts
+            .insert(Some(41), crate::drafts::Draft { thread: Some(41), text: "And this".into(), ..Default::default() });
         rt.frame(0.0);
         click(&mut rt, "copy-draft");
         let copied = rt.state.pending_copy.clone().unwrap();
-        assert!(copied.contains(draft) && copied.contains("Other chat\nAnd this") && !copied.contains("No such chat"), "{copied}");
+        assert!(
+            copied.contains(draft) && copied.contains("Other chat\nAnd this") && !copied.contains("No such chat"),
+            "{copied}"
+        );
         rt.state.threads.retain(|t| t.id != 41);
         rt.state.drafts.clear();
         rt.frame(0.0);
@@ -7816,7 +8948,7 @@ fn unsaved_changes_remain_visible_alongside_undo() {
             rt.state.notify_undo("Chat archived");
             rt.frame(0.0);
             snap_window(&mut rt, &format!("save-{width}-{theme}"));
-            let [x,y,w,h] = rect_of(&rt, "workspace-save-error");
+            let [x, y, w, h] = rect_of(&rt, "workspace-save-error");
             assert!(x >= 0.0 && x + w <= width as f32 && y >= 0.0 && h >= 24.0);
             let [_, top, _, height] = rect_of(&rt, "chat-news");
             assert!(top + height <= y || top >= y + h, "one under the other");
@@ -7834,7 +8966,12 @@ fn measure_streaming_frames() {
         let mut rt = large_workspace(ColorMode::Dark, 1100.0, 720.0);
         let t = &mut rt.state.threads[0];
         for i in 1500..pairs {
-            t.push(crate::thread::Item::User { text: format!("Question {i}"), attachments: vec![], context: vec![], checkpoint: None });
+            t.push(crate::thread::Item::User {
+                text: format!("Question {i}"),
+                attachments: vec![],
+                context: vec![],
+                checkpoint: None,
+            });
             t.push(crate::thread::Item::Assistant { text: format!("Answer {i} with some text.") });
         }
         t.status = crate::thread::ThreadStatus::Working;
@@ -7844,7 +8981,9 @@ fn measure_streaming_frames() {
             let start = Instant::now();
             rt.update(|s, _| s.threads[0].streaming.push_str(" word"));
             rt.frame(0.016);
-            if i >= 10 { samples.push(start.elapsed().as_micros()); }
+            if i >= 10 {
+                samples.push(start.elapsed().as_micros());
+            }
         }
         assert!(rt.find(&format!("msg-{}", rt.state.threads[0].items.len())).is_some());
         samples.sort_unstable();
@@ -7870,11 +9009,15 @@ fn measure_split_streaming_frames() {
     for i in 0..120 {
         let start = std::time::Instant::now();
         rt.update(|s, _| {
-            for t in s.threads.iter_mut().take(4) { t.streaming.push_str(" word"); }
+            for t in s.threads.iter_mut().take(4) {
+                t.streaming.push_str(" word");
+            }
             s.composer.replace_text(format!("Draft {i}"));
         });
         rt.frame(1.0 / 60.0);
-        if i >= 20 { samples.push(start.elapsed().as_micros()); }
+        if i >= 20 {
+            samples.push(start.elapsed().as_micros());
+        }
     }
     samples.sort_unstable();
     eprintln!("Four streaming panes with typing, frame us median {} p95 {}", samples[49], samples[94]);
@@ -7919,22 +9062,36 @@ fn file_tree_arrows_follow_the_hierarchy_and_enter_opens_the_focused_file() {
     rt.frame(0.016);
     rt.update(|_, tx| tx.focus("files-filter", true));
     rt.frame(0.016);
-    for key in [Key::Down, Key::Right, Key::Right, Key::Left, Key::Left] { press(&mut rt, key, Mods::default()); }
+    for key in [Key::Down, Key::Right, Key::Right, Key::Left, Key::Left] {
+        press(&mut rt, key, Mods::default());
+    }
     assert!(!rt.state.rail_tree[0].expanded);
     rt.update(|_, tx| assert_eq!(tx.focused(), Some("tree-node-0"), "focus after collapsing"));
-    for key in [Key::Right, Key::End] { press(&mut rt, key, Mods::default()); }
-    for _ in 0..3 { rt.frame(0.016); }
+    for key in [Key::Right, Key::End] {
+        press(&mut rt, key, Mods::default());
+    }
+    for _ in 0..3 {
+        rt.frame(0.016);
+    }
     assert!(rt.find("tree-node-76").is_some(), "the last row was mounted");
     rt.update(|_, tx| assert_eq!(tx.focused(), Some("tree-node-76")));
     press(&mut rt, Key::Home, Mods::default());
-    for _ in 0..3 { rt.frame(0.016); }
+    for _ in 0..3 {
+        rt.frame(0.016);
+    }
     rt.update(|_, tx| assert_eq!(tx.focused(), Some("tree-node-0")));
     press(&mut rt, Key::End, Mods::default());
-    for _ in 0..3 { rt.frame(0.016); }
+    for _ in 0..3 {
+        rt.frame(0.016);
+    }
     press(&mut rt, Key::Left, Mods::default());
-    for _ in 0..3 { rt.frame(0.016); }
+    for _ in 0..3 {
+        rt.frame(0.016);
+    }
     rt.update(|_, tx| assert_eq!(tx.focused(), Some("tree-node-0")));
-    for key in [Key::Down, Key::Up, Key::Right, Key::Enter] { press(&mut rt, key, Mods::default()); }
+    for key in [Key::Down, Key::Up, Key::Right, Key::Enter] {
+        press(&mut rt, key, Mods::default());
+    }
     assert_eq!(rt.state.rail_preview.as_ref().unwrap().name, "view.rs");
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -7950,13 +9107,17 @@ fn file_search_opens_the_first_or_keyboard_focused_result() {
     rt.update(|_, tx| tx.focus("files-filter", true));
     rt.frame(0.016);
     assert!(rt.find("files-match-0").is_some());
-    for key in [Key::Down, Key::Up, Key::Enter] { press(&mut rt, key, Mods::default()); }
+    for key in [Key::Down, Key::Up, Key::Enter] {
+        press(&mut rt, key, Mods::default());
+    }
     assert_eq!(rt.state.rail_preview.as_ref().unwrap().name, "files.rs");
     // The rail has no room for both, so the file took the list's place.
     click(&mut rt, "files-tree-toggle");
     rt.update(|_, tx| tx.focus("files-filter", true));
     rt.frame(0.016);
-    for key in [Key::Down, Key::Down, Key::Down, Key::Enter] { press(&mut rt, key, Mods::default()); }
+    for key in [Key::Down, Key::Down, Key::Down, Key::Enter] {
+        press(&mut rt, key, Mods::default());
+    }
     assert_eq!(rt.state.rail_preview.as_ref().unwrap().name, "files_note.rs");
     assert_eq!(rt.state.files_filter.text, "files");
     click(&mut rt, "files-tree-toggle");
@@ -8026,8 +9187,12 @@ fn measure_files_surface() {
     let dir = std::env::temp_dir().join(format!("molly-files-{}", uuid::Uuid::now_v7()));
     let child = dir.join("src");
     std::fs::create_dir_all(&child).unwrap();
-    for i in 0..1800 { std::fs::write(dir.join(format!("file{i}")), "").unwrap(); }
-    for i in 0..40 { std::fs::write(child.join(format!("mod{i}")), "").unwrap(); }
+    for i in 0..1800 {
+        std::fs::write(dir.join(format!("file{i}")), "").unwrap();
+    }
+    for i in 0..40 {
+        std::fs::write(child.join(format!("mod{i}")), "").unwrap();
+    }
     let mut s = hermetic();
     s.projects.push(crate::state::Project { id: 1, name: "Workspace".into(), path: dir.to_string_lossy().into() });
     s.active_project = Some(1);
@@ -8047,7 +9212,9 @@ fn measure_files_surface() {
                 let (page, count) = s.files_index.search_page(q);
                 assert_eq!((page.len(), count), (200, 50_000));
             }
-            if i >= 2 { times.push(start.elapsed().as_nanos()); }
+            if i >= 2 {
+                times.push(start.elapsed().as_nanos());
+            }
         }
         times.sort_unstable();
         eprintln!("{name} ns median {} p95 {}", times[10], times[19]);
@@ -8064,7 +9231,9 @@ fn measure_launch_init() {
         let mut s = Molly::default();
         let init = start.elapsed();
         s.rescan_agents(crate::agent::tool_finder());
-        if i >= 2 { times.push((init.as_micros(), start.elapsed().as_micros())); }
+        if i >= 2 {
+            times.push((init.as_micros(), start.elapsed().as_micros()));
+        }
     }
     times.sort_unstable();
     eprintln!("launch state us median {} p95 {}", times[10].0, times[19].0);
@@ -8184,7 +9353,11 @@ fn dropping_on_an_edge_splits_that_chat_and_the_outline_is_where_it_lands() {
         drag_over(&mut rt, layer, fx, fy, false);
         let preview = rect_of(&rt, "dock-cell-1-0");
         // The outline is half of the chat, on the side the pointer is.
-        assert!((preview[2] - layer[2] / 2.0).abs() < layer[2] * 0.1 || (preview[3] - layer[3] / 2.0).abs() < layer[3] * 0.1, "half of the chat: {preview:?} in {layer:?}");
+        assert!(
+            (preview[2] - layer[2] / 2.0).abs() < layer[2] * 0.1
+                || (preview[3] - layer[3] / 2.0).abs() < layer[3] * 0.1,
+            "half of the chat: {preview:?} in {layer:?}"
+        );
         rt.pointer_up(layer[0] + layer[2] * fx, layer[1] + layer[3] * fy);
         rt.frame(1.0 / 60.0);
         assert_eq!(tree(&rt), Some(want), "dropped at {fx},{fy}");
@@ -8192,7 +9365,10 @@ fn dropping_on_an_edge_splits_that_chat_and_the_outline_is_where_it_lands() {
         assert!(rt.find("dock-layer-1").is_none() && rt.state.panes.drag.is_none(), "the outline goes away");
         // After the drop, the new pane sits where the outline was.
         let after = rect_of(&rt, "pane-2");
-        assert!((after[0] - preview[0]).abs() < 12.0 && (after[2] - preview[2]).abs() < 24.0, "pane at {after:?}, outline was {preview:?}");
+        assert!(
+            (after[0] - preview[0]).abs() < 12.0 && (after[2] - preview[2]).abs() < 24.0,
+            "pane at {after:?}, outline was {preview:?}"
+        );
     }
 }
 
@@ -8209,7 +9385,10 @@ fn the_outline_divides_by_how_many_chats_are_dragged() {
     assert!(a[0] > layer[0] + layer[2] / 2.0 - 1.0, "and sit in the right half");
     rt.pointer_up(layer[0] + layer[2] * 0.9, layer[1] + layer[3] * 0.5);
     rt.frame(1.0 / 60.0);
-    assert_eq!(tree(&rt), Some(Split(Row, vec![Pane(1), Split(Column, vec![Pane(2), Pane(3)], Vec::new())], Vec::new())));
+    assert_eq!(
+        tree(&rt),
+        Some(Split(Row, vec![Pane(1), Split(Column, vec![Pane(2), Pane(3)], Vec::new())], Vec::new()))
+    );
     // Above the chat the two sit side by side instead.
     let mut rt = chats_open(5);
     rt.update(|s, _| s.selected_chats.extend([2, 3]));
@@ -8229,7 +9408,10 @@ fn a_drop_on_one_pane_of_a_split_splits_only_that_pane() {
     rt.frame(0.0);
     let layer = start_drag(&mut rt, "thread-3", 2);
     drag_over(&mut rt, layer, 0.5, 0.9, true);
-    assert_eq!(tree(&rt), Some(Split(Row, vec![Pane(1), Split(Column, vec![Pane(2), Pane(3)], Vec::new())], Vec::new())));
+    assert_eq!(
+        tree(&rt),
+        Some(Split(Row, vec![Pane(1), Split(Column, vec![Pane(2), Pane(3)], Vec::new())], Vec::new()))
+    );
     // Every pane offers the drop while dragging.
     let mut rt = chats_open(5);
     rt.update(|s, _| s.dock_chats(&[2], crate::panes::Edge::Right));
@@ -8379,7 +9561,10 @@ fn a_docked_pane_sends_its_own_message_and_keeps_its_draft_when_focus_moves() {
         s.focus_pane(1);
         s.sync_draft();
     });
-    assert_eq!(rt.state.window_text.get(&crate::panes::text_key(2)).map(|e| e.text.clone()).as_deref(), Some("half a thought"));
+    assert_eq!(
+        rt.state.window_text.get(&crate::panes::text_key(2)).map(|e| e.text.clone()).as_deref(),
+        Some("half a thought")
+    );
 }
 
 #[test]
@@ -8389,17 +9574,27 @@ fn a_docked_pane_sends_the_files_its_draft_holds() {
     let a = crate::thread::Attachment::from_path(&file).unwrap();
     let mut rt = chats_open(3);
     rt.update(|s, _| {
-        s.drafts.insert(Some(2), crate::drafts::Draft { thread: Some(2), text: "read these".into(), attachments: vec![a.clone()], ..Default::default() });
+        s.drafts.insert(
+            Some(2),
+            crate::drafts::Draft {
+                thread: Some(2),
+                text: "read these".into(),
+                attachments: vec![a.clone()],
+                ..Default::default()
+            },
+        );
         s.dock_chats(&[2], crate::panes::Edge::Right);
     });
     rt.frame(0.0);
     assert_eq!(rt.state.window_text[&crate::panes::text_key(2)].text, "read these");
     assert!(rt.find("pane-2-tile-0").is_some(), "the pane shows the file that goes along");
     snap_window(&mut rt, "pane-files");
-    let sent = |s: &Molly| s.threads.iter().find(|t| t.id == 2).unwrap().items.iter().find_map(|i| match i {
-        crate::thread::Item::User { text, attachments, .. } if text == "read these" => Some(attachments.clone()),
-        _ => None,
-    });
+    let sent = |s: &Molly| {
+        s.threads.iter().find(|t| t.id == 2).unwrap().items.iter().find_map(|i| match i {
+            crate::thread::Item::User { text, attachments, .. } if text == "read these" => Some(attachments.clone()),
+            _ => None,
+        })
+    };
     // While the file can't be found, nothing goes and nothing is lost.
     std::fs::remove_file(&file).unwrap();
     rt.update(|s, _| s.send_pane_message(2));
@@ -8416,12 +9611,23 @@ fn a_docked_pane_sends_the_files_its_draft_holds() {
 fn queued_messages_show_their_files_and_name_their_buttons() {
     let mut rt = chats_open(1);
     rt.update(|s, _| {
-        let file = |name: &str| crate::thread::Attachment { path: format!("/tmp/{name}"), name: name.into(), image: None };
+        let file =
+            |name: &str| crate::thread::Attachment { path: format!("/tmp/{name}"), name: name.into(), image: None };
         let t = &mut s.threads[0];
         t.followups = vec![
-            crate::drafts::Draft { thread: Some(1), text: "First".into(), attachments: vec![file("a.md"), file("b.md")], ..Default::default() },
+            crate::drafts::Draft {
+                thread: Some(1),
+                text: "First".into(),
+                attachments: vec![file("a.md"), file("b.md")],
+                ..Default::default()
+            },
             crate::drafts::Draft { thread: Some(1), text: "Second".into(), ..Default::default() },
-            crate::drafts::Draft { thread: Some(1), text: "Third".into(), attachments: ["c", "d", "e", "f", "g"].map(file).to_vec(), ..Default::default() },
+            crate::drafts::Draft {
+                thread: Some(1),
+                text: "Third".into(),
+                attachments: ["c", "d", "e", "f", "g"].map(file).to_vec(),
+                ..Default::default()
+            },
         ];
         t.touch();
     });
@@ -8455,7 +9661,12 @@ fn queued_messages_show_their_files_and_name_their_buttons() {
     rt.update(|s, _| {
         let t = &mut s.threads[0];
         let draft = t.followups.remove(0);
-        t.push(crate::thread::Item::User { text: draft.text, attachments: draft.attachments, context: draft.context, checkpoint: None });
+        t.push(crate::thread::Item::User {
+            text: draft.text,
+            attachments: draft.attachments,
+            context: draft.context,
+            checkpoint: None,
+        });
         t.waited = Some(t.items.len() - 1);
     });
     rt.frame(0.016);
@@ -8524,7 +9735,11 @@ fn the_workspace_rail_never_squeezes_the_panes_below_their_minimum() {
     use crate::panes::{Axis::*, Node::*};
     let row_of_two = Split(Row, vec![Pane(1), Pane(2)], Vec::new());
     assert!(row_of_two.min_width() >= 2.0 * min);
-    assert_eq!(Split(Column, vec![Pane(1), Pane(2)], Vec::new()).min_width(), min, "stacked panes need one pane's width");
+    assert_eq!(
+        Split(Column, vec![Pane(1), Pane(2)], Vec::new()).min_width(),
+        min,
+        "stacked panes need one pane's width"
+    );
 }
 
 #[test]
@@ -8589,15 +9804,24 @@ fn a_wide_table_keeps_every_column_in_a_small_window() {
         let mut s = hermetic();
         crate::pages::reading_scenes::wide_tables(&mut s);
         let mut rt = Runtime::new(s, view, (width, 900.0), Env::new(false, 1.0));
-        for _ in 0..3 { rt.frame(0.016); }
-        let cell = |rt: &Runtime<Molly>, words: &str| rt.elements().into_iter()
-            .find(|e| e.text.as_deref().is_some_and(|t| t.contains(words))).unwrap_or_else(|| panic!("{words} is drawn at {width}")).rect;
+        for _ in 0..3 {
+            rt.frame(0.016);
+        }
+        let cell = |rt: &Runtime<Molly>, words: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.text.as_deref().is_some_and(|t| t.contains(words)))
+                .unwrap_or_else(|| panic!("{words} is drawn at {width}"))
+                .rect
+        };
         assert!(cell(&rt, "Sends a reminder")[2] >= 140.0, "the words keep room beside the path at {width}");
         let last = cell(&rt, "99.99%");
         assert_eq!(last[3], 24.0, "the last column's words stay whole at {width}");
         if last[0] + last[2] > width {
             rt.wheel_xy(width / 2.0, last[1] + 8.0, -600.0, 0.0);
-            for _ in 0..60 { rt.frame(0.016); }
+            for _ in 0..60 {
+                rt.frame(0.016);
+            }
             let last = cell(&rt, "99.99%");
             assert!(last[0] + last[2] <= width, "the last column can be scrolled to: {last:?}");
         }
@@ -8658,8 +9882,12 @@ fn reply_images_show_in_place_and_external_images_wait_for_a_click() {
             t.push(crate::thread::Item::Assistant { text: "Before.\n\n![Local diagram](local.svg)\n\nAfter.".into() });
             s.defer_jobs();
         });
-        for _ in 0..4 { rt.frame(0.016); }
-        let rect = |rt: &Runtime<Molly>, name| rt.elements().into_iter().find(|e| e.label.as_deref() == Some(name)).unwrap().rect;
+        for _ in 0..4 {
+            rt.frame(0.016);
+        }
+        let rect = |rt: &Runtime<Molly>, name| {
+            rt.elements().into_iter().find(|e| e.label.as_deref() == Some(name)).unwrap().rect
+        };
         let frame = rect(&rt, "Local diagram");
         assert!(frame[2] <= 360.0 && frame[3] <= 280.0);
         rt.update(|s, _| {
@@ -8668,15 +9896,23 @@ fn reply_images_show_in_place_and_external_images_wait_for_a_click() {
             s.sync_pictures();
         });
         rt.frame(0.016);
-        assert!(rt.find("reply-image-open").is_some(), "{:?}", rt.elements().into_iter()
-            .filter(|e| e.path.contains("reply-image") || e.label.as_deref() == Some("Local diagram"))
-            .map(|e| (e.path, e.label, e.rect)).collect::<Vec<_>>());
+        assert!(
+            rt.find("reply-image-open").is_some(),
+            "{:?}",
+            rt.elements()
+                .into_iter()
+                .filter(|e| e.path.contains("reply-image") || e.label.as_deref() == Some("Local diagram"))
+                .map(|e| (e.path, e.label, e.rect))
+                .collect::<Vec<_>>()
+        );
         assert_eq!(rect(&rt, "Local diagram")[2..], frame[2..]);
         snap_window(&mut rt, &format!("reply-image-local-{theme}"));
         rt.update(|s, _| {
             let t = s.threads.iter_mut().find(|t| t.id == 1).unwrap();
             t.items.clear();
-            t.push(crate::thread::Item::Assistant { text: "![Remote diagram](https://example.invalid/diagram.png)".into() });
+            t.push(crate::thread::Item::Assistant {
+                text: "![Remote diagram](https://example.invalid/diagram.png)".into(),
+            });
         });
         rt.frame(0.016);
         assert!(rt.find("reply-image-load").is_some());
@@ -8717,7 +9953,8 @@ fn pressing_a_section_link_scrolls_to_its_heading() {
     for _ in 0..30 {
         rt.frame(1.0 / 60.0);
     }
-    let link = rt.elements().into_iter().find(|e| e.text.as_deref() == Some("Tables") && e.role != "heading").expect("link");
+    let link =
+        rt.elements().into_iter().find(|e| e.text.as_deref() == Some("Tables") && e.role != "heading").expect("link");
     let (x, y) = (link.rect[0] + link.rect[2] / 2.0, link.rect[1] + link.rect[3] / 2.0);
     rt.pointer_move(x, y);
     rt.frame(1.0 / 60.0);
@@ -8746,7 +9983,8 @@ fn glass_puts_a_system_material_under_the_whole_window_and_gives_way() {
     let all = rt.elements();
     let root = rect_of(&rt, "molly-root");
     let size = (root[2], root[3]);
-    let glass = all.iter().find(|e| e.key.as_deref() == Some("glass-material")).expect("the material is under the ground");
+    let glass =
+        all.iter().find(|e| e.key.as_deref() == Some("glass-material")).expect("the material is under the ground");
     assert_eq!(glass.rect, [0.0, 0.0, size.0, size.1], "the material covers the window");
     // The chat card stays solid on top of it.
     let sheet = all.iter().find(|e| e.key.as_deref() == Some("main-sheet")).expect("the chat card");
@@ -8830,11 +10068,21 @@ fn attachments_are_equal_squares_with_a_clear_all() {
     let els = rt.elements();
     let chips: Vec<_> = els
         .iter()
-        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("composer-context-") && !k.contains("remove") || k.starts_with("file-") && !k.contains("remove")))
+        .filter(|e| {
+            e.key.as_deref().is_some_and(|k| {
+                k.starts_with("composer-context-") && !k.contains("remove")
+                    || k.starts_with("file-") && !k.contains("remove")
+            })
+        })
         .collect();
     assert_eq!(chips.len(), 7, "four pieces of context and three files");
     for c in &chips {
-        assert_eq!((c.rect[1], c.rect[2], c.rect[3]), (chips[0].rect[1], 80.0, 80.0), "{:?} is a square in the one row", c.key);
+        assert_eq!(
+            (c.rect[1], c.rect[2], c.rect[3]),
+            (chips[0].rect[1], 80.0, 80.0),
+            "{:?} is a square in the one row",
+            c.key
+        );
     }
     let (strip, writing) = (rect_of(&rt, "attachment-strip"), rect_of(&rt, "composer-writing"));
     assert!(strip[0] >= writing[0] && strip[0] + strip[2] <= writing[0] + writing[2], "the row scrolls inside the box");
@@ -8946,7 +10194,10 @@ fn the_agent_strip_sits_above_the_page_not_over_it() {
     let _engine = BROWSER_ENGINE.lock().unwrap_or_else(|e| e.into_inner());
     let (mut rt, profile, _) = real_browser(1100.0, ColorMode::Dark);
     let page = rect_of(&rt, "browser-surface");
-    rt.update(|s, _| s.browser_agent.controlling = Some(crate::browser_agent::Controlling { thread: 1, since: std::time::Instant::now() }));
+    rt.update(|s, _| {
+        s.browser_agent.controlling =
+            Some(crate::browser_agent::Controlling { thread: 1, since: std::time::Instant::now() })
+    });
     rt.frame(0.016);
     let (strip, moved) = (rect_of(&rt, "browser-agent-control"), rect_of(&rt, "browser-surface"));
     assert!(strip[1] + strip[3] <= moved[1], "the strip ends above the page: {strip:?} vs {moved:?}");
@@ -8993,7 +10244,8 @@ fn a_chat_with_agents_has_one_mark_and_room_for_its_name() {
     rt.frame(0.0);
     let marks = |rt: &Runtime<Molly>| texts_in(rt, "thread-1").join("|");
     assert!(marks(&rt).contains("Launch the pricing page") && marks(&rt).contains("2 chats"), "{}", marks(&rt));
-    let count = |rt: &Runtime<Molly>, what: &str| rt.elements().iter().filter(|e| e.key.as_deref() == Some(what)).count();
+    let count =
+        |rt: &Runtime<Molly>, what: &str| rt.elements().iter().filter(|e| e.key.as_deref() == Some(what)).count();
     assert_eq!(count(&rt, "status-working"), 1, "the chat and its agents share one mark");
     // Its agents' work is its own, also while it only waits for them.
     rt.update(|s, _| s.threads[0].status = crate::thread::ThreadStatus::Idle);
@@ -9027,7 +10279,8 @@ fn an_agents_question_unfolds_the_sidebar_only_away_from_its_chat() {
     crate::pages::trail_scenes::team_asks(&mut s);
     let mut rt = Runtime::new(s, view, (1240.0, 780.0), Env::new(false, 1.0));
     rt.frame(0.0);
-    let count = |rt: &Runtime<Molly>, what: &str| rt.elements().iter().filter(|e| e.key.as_deref() == Some(what)).count();
+    let count =
+        |rt: &Runtime<Molly>, what: &str| rt.elements().iter().filter(|e| e.key.as_deref() == Some(what)).count();
     assert!(!rt.state.subagents_open(1));
     assert_eq!((count(&rt, "status-waiting"), count(&rt, "status-working")), (1, 0), "the chat's one mark says it");
     // Someone who wants to see them still can, and shut them again.
@@ -9039,7 +10292,11 @@ fn an_agents_question_unfolds_the_sidebar_only_away_from_its_chat() {
     rt.settle_all();
     rt.frame(1.0);
     assert!(rt.state.subagents_open(1));
-    assert_eq!((count(&rt, "status-waiting"), count(&rt, "status-working")), (1, 2), "each row has its own: the chat, and its two agents");
+    assert_eq!(
+        (count(&rt, "status-waiting"), count(&rt, "status-working")),
+        (1, 2),
+        "each row has its own: the chat, and its two agents"
+    );
 }
 
 #[test]
@@ -9079,10 +10336,16 @@ fn chat_rows_always_show_their_provider_logo() {
     assert!(rt.find("thread-1").is_some());
     let top_logo = rect_of(&rt, "chat-agent-1");
     let nested_logo = rect_of(&rt, "chat-agent-2");
-    assert!((top_logo[0] - nested_logo[0]).abs() < 0.5, "nested chat logos line up on the same vertical rail ({top_logo:?} vs {nested_logo:?})");
+    assert!(
+        (top_logo[0] - nested_logo[0]).abs() < 0.5,
+        "nested chat logos line up on the same vertical rail ({top_logo:?} vs {nested_logo:?})"
+    );
     rt.update(|s, _| s.threads[1].provider = "codex".into());
     rt.frame(0.0);
-    assert!(rt.find("chat-agent-1").is_some() && rt.find("chat-agent-2").is_some(), "two agents: each row still carries its logo");
+    assert!(
+        rt.find("chat-agent-1").is_some() && rt.find("chat-agent-2").is_some(),
+        "two agents: each row still carries its logo"
+    );
 }
 
 #[test]
@@ -9097,7 +10360,12 @@ fn work_group_unifies_turn_steps_live_and_folds_cleanly_without_thought_duplicat
         t.status = ThreadStatus::Working;
         t.turn_since = Some(crate::clock::now() - 20);
         t.thinking = live_thought.into();
-        t.push(Item::User { text: "Analyze repo".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.push(Item::User {
+            text: "Analyze repo".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         t.push(Item::Thought { text: thought_1.into() });
         t.push(Item::Tool {
             id: "a".into(),
@@ -9127,7 +10395,10 @@ fn work_group_unifies_turn_steps_live_and_folds_cleanly_without_thought_duplicat
     assert_eq!(texts_in(&rt, "run-1").first().map(String::as_str), Some("Thinking"));
     assert!(rt.find("thought-1").is_none() && rt.find("tool-2-a").is_none());
     click(&mut rt, "run-1");
-    assert!(rt.find("thought-1").is_some() && rt.find("tool-2-a").is_some() && rt.find("thought-3").is_some(), "the steps so far show in order");
+    assert!(
+        rt.find("thought-1").is_some() && rt.find("tool-2-a").is_some() && rt.find("thought-3").is_some(),
+        "the steps so far show in order"
+    );
     assert!(rt.find("tool-4-b").is_none(), "a quick call joins the steps once it is done");
     assert!(rt.find("thought-5").is_some(), "the thought still arriving is the last step");
 
@@ -9151,7 +10422,10 @@ fn work_group_unifies_turn_steps_live_and_folds_cleanly_without_thought_duplicat
     assert!(rt.find("tool-2-a").is_none(), "settled work group starts collapsed");
 
     click(&mut rt, "run-1");
-    assert!(rt.find("thought-1").is_some() && rt.find("tool-2-a").is_some() && rt.find("tool-4-b").is_some(), "clicking the summary opens the full chronological trace");
+    assert!(
+        rt.find("thought-1").is_some() && rt.find("tool-2-a").is_some() && rt.find("tool-4-b").is_some(),
+        "clicking the summary opens the full chronological trace"
+    );
 }
 
 #[test]
@@ -9163,7 +10437,12 @@ fn expanding_a_tool_call_keeps_its_header_in_place_instead_of_jumping_to_the_end
         let mut t = Thread::new(95, "Long live trace".into(), None);
         t.status = ThreadStatus::Working;
         t.turn_since = Some(crate::clock::now() - 12);
-        t.push(Item::User { text: "Run checks".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.push(Item::User {
+            text: "Run checks".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         for idx in 0..12 {
             t.push(Item::Tool {
                 id: format!("c{idx}"),
@@ -9190,7 +10469,10 @@ fn expanding_a_tool_call_keeps_its_header_in_place_instead_of_jumping_to_the_end
     let feed = rect_of(&rt, "run-feed-1");
     let target = "tool-8-c7";
     let before = rect_of(&rt, target);
-    assert!(before[1] >= feed[1] - 1.0 && before[1] + before[3] <= feed[1] + feed[3] + 1.0, "target starts visible: {before:?} in {feed:?}");
+    assert!(
+        before[1] >= feed[1] - 1.0 && before[1] + before[3] <= feed[1] + feed[3] + 1.0,
+        "target starts visible: {before:?} in {feed:?}"
+    );
 
     click(&mut rt, target);
     rt.frame(0.1);
@@ -9217,7 +10499,11 @@ fn live_thinking_stays_calm_on_header_and_expands_on_click() {
     });
     rt.frame(0.0);
     let key = "thought-1";
-    assert_eq!(texts_in(&rt, "run-1").first().map(String::as_str), Some("Thinking"), "the line never follows the raw reasoning");
+    assert_eq!(
+        texts_in(&rt, "run-1").first().map(String::as_str),
+        Some("Thinking"),
+        "the line never follows the raw reasoning"
+    );
     assert!(rt.find(key).is_none(), "the reasoning waits behind the line");
     click(&mut rt, "run-1");
     assert!(rt.find("thought-body-1").is_none(), "a thought starts as its title and a short preview");
@@ -9232,7 +10518,9 @@ fn the_rail_is_resized_from_its_edge_without_crowding_the_chat() {
     let mut rt = runtime();
     rt.update(|s, _| {
         s.route = crate::state::Route::Chat;
-        if !s.rail.is_open() { s.rail.toggle(); }
+        if !s.rail.is_open() {
+            s.rail.toggle();
+        }
         s.rail.reset_width();
     });
     rt.frame(0.0);
@@ -9306,10 +10594,7 @@ fn sidebar_resize_clamps_without_losing_its_preference_on_relaunch() {
     let saved = serde_json::to_vec(&crate::store::ui_prefs(&rt.state)).unwrap();
     let mut recovered = hermetic();
     recovered.apply_workspace(crate::store::Loaded {
-        workspace: crate::store::Workspace {
-            ui: serde_json::from_slice(&saved).unwrap(),
-            ..Default::default()
-        },
+        workspace: crate::store::Workspace { ui: serde_json::from_slice(&saved).unwrap(), ..Default::default() },
         timelines: Default::default(),
         backfilled: false,
         recovery: Default::default(),
@@ -9345,17 +10630,18 @@ fn split_dividers_resize_both_axes_and_restore_after_compacting() {
         s.dock_at(2, &[3], Edge::Bottom);
     });
     rt.frame(0.0);
-    for (handle, pane, axis, dx, dy) in [
-        ("split-divider-[]-0", "pane-1", 2, 60.0_f32, 0.0_f32),
-        ("split-divider-[1]-0", "pane-2", 3, 0.0, 44.0),
-    ] {
+    for (handle, pane, axis, dx, dy) in
+        [("split-divider-[]-0", "pane-1", 2, 60.0_f32, 0.0_f32), ("split-divider-[1]-0", "pane-2", 3, 0.0, 44.0)]
+    {
         let start = rect_of(&rt, pane)[axis];
         let edge = rect_of(&rt, handle);
         assert_eq!(edge[axis], crate::shell::RESIZE_TARGET);
         assert_eq!(rect_of(&rt, &format!("{handle}-bar"))[axis], 2.0);
         // Grab off-centre inside the hit target, not just on the one-point visible divider.
-        let (x, y) = (edge[0] + if dx != 0.0 { edge[2] / 2.0 + 3.0 } else { edge[2] / 4.0 },
-            edge[1] + if dy != 0.0 { edge[3] / 2.0 + 3.0 } else { edge[3] / 4.0 });
+        let (x, y) = (
+            edge[0] + if dx != 0.0 { edge[2] / 2.0 + 3.0 } else { edge[2] / 4.0 },
+            edge[1] + if dy != 0.0 { edge[3] / 2.0 + 3.0 } else { edge[3] / 4.0 },
+        );
         rt.pointer_down(x, y);
         rt.pointer_move(x + dx / 2.0, y + dy / 2.0);
         rt.frame(0.0);
@@ -9431,7 +10717,9 @@ fn the_rail_and_sidebar_give_way_in_order_as_the_window_narrows() {
         }
         let left = window - GUTTER - e.sidebar - e.rail;
         assert!(e.rail >= RAIL_FLOOR_W && e.sidebar >= SIDEBAR_MIN_W.min(260.0));
-        if e.rail > RAIL_FLOOR_W { assert!(left >= chat - 0.5, "{window}: chat has {left}"); }
+        if e.rail > RAIL_FLOOR_W {
+            assert!(left >= chat - 0.5, "{window}: chat has {left}");
+        }
         assert!(e.rail_max >= RAIL_MIN_W && e.rail_max <= RAIL_MAX_W);
     }
     // The saved width is only a preference: a roomy window draws all of it again.
@@ -9451,7 +10739,10 @@ fn the_rail_and_sidebar_give_way_in_order_as_the_window_narrows() {
     assert!(roomier.rail_floats && roomier.rail == RAIL_MIN_W, "{roomier:?}");
     let closed_sidebar = Extents::fit(700.0, None, 240.0, Some(520.0), chat);
     assert!(!closed_sidebar.rail_floats && 700.0 - GUTTER - closed_sidebar.rail >= chat - 0.5, "{closed_sidebar:?}");
-    assert!(!Extents::fit(1240.0, Some(240.0), 240.0, Some(520.0), 3.0 * chat).rail_floats, "a split gives way as before");
+    assert!(
+        !Extents::fit(1240.0, Some(240.0), 240.0, Some(520.0), 3.0 * chat).rail_floats,
+        "a split gives way as before"
+    );
 }
 
 #[test]
@@ -9492,7 +10783,11 @@ fn changes_refresh_keeps_unfinished_comments_visible_and_unsent() {
         removed.new_path = None;
         for (case, new, line) in [
             ("edited", vec![FileDiff::from_texts("a.rs", "first\nold\nlast\n", "first\nedited\nlast\n")], None),
-            ("moved", vec![FileDiff::from_texts("a.rs", "first\nold\nlast\n", "first\ninserted\nselected\nlast\n")], Some(3)),
+            (
+                "moved",
+                vec![FileDiff::from_texts("a.rs", "first\nold\nlast\n", "first\ninserted\nselected\nlast\n")],
+                Some(3),
+            ),
             ("deleted", vec![FileDiff::from_texts("a.rs", "first\nold\nlast\n", "first\nlast\n")], None),
             ("removed", vec![removed.clone()], None),
             ("reverted", Vec::new(), None),
@@ -9583,8 +10878,16 @@ fn consecutive_switches_read_as_one_centred_divider() {
     s.auto_refresh.total_files = s.rail_diffs.files().len();
     s.rail.set_width(556.0);
     s.settings.color_mode = ColorMode::Light;
-    s.threads[0].push(Item::Switch { from: "OpenCode · Muse Ember".into(), to: "Claude Code · Opus".into(), handoff: true });
-    s.threads[0].push(Item::Switch { from: "Claude Code · Opus".into(), to: "Claude Code · Haiku 5.5".into(), handoff: false });
+    s.threads[0].push(Item::Switch {
+        from: "OpenCode · Muse Ember".into(),
+        to: "Claude Code · Opus".into(),
+        handoff: true,
+    });
+    s.threads[0].push(Item::Switch {
+        from: "Claude Code · Opus".into(),
+        to: "Claude Code · Haiku 5.5".into(),
+        handoff: false,
+    });
     let checkpoint = s.threads[0].items.iter().find_map(|it| match it {
         Item::User { checkpoint, .. } => checkpoint.clone(),
         _ => None,
@@ -9602,11 +10905,16 @@ fn consecutive_switches_read_as_one_centred_divider() {
     }
     snap_window(&mut rt, "review-thread");
     // A divider, not a disclosure: hairlines either side of the centred destination.
-    let divider = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("switches-1-2")).expect("the divider shows");
+    let divider =
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("switches-1-2")).expect("the divider shows");
     assert!(!divider.focusable && divider.role != "button", "nothing to open");
     let [x, _, w, _] = divider.rect;
-    let label = rt.elements().into_iter()
-        .find(|e| e.text.as_deref() == Some("Handed off to Claude Code · Haiku 5.5")).expect("the destination").rect;
+    let label = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some("Handed off to Claude Code · Haiku 5.5"))
+        .expect("the destination")
+        .rect;
     assert!((label[0] + label[2] / 2.0 - (x + w / 2.0)).abs() < 1.0, "centred: {label:?} in {x} + {w}");
     assert!(collapsed.iter().any(|v| v == "Check the tests"));
 }
@@ -9625,7 +10933,9 @@ fn only_expanded_files_contribute_to_horizontal_diff_scroll() {
         let mut rt = Runtime::new(s, view, (width, 780.0), Env::new(false, 1.0));
         rt.set_system_reduced_motion(true);
         let extent = |rt: &mut Runtime<Molly>| {
-            for _ in 0..3 { rt.frame(0.016); }
+            for _ in 0..3 {
+                rt.frame(0.016);
+            }
             rt.scroll_max_f64("changes-diff/scroll-scroll-area/scroll").unwrap().0
         };
         assert!(extent(&mut rt) > 0.0);
@@ -9635,7 +10945,12 @@ fn only_expanded_files_contribute_to_horizontal_diff_scroll() {
         click(&mut rt, "changes-fold-all");
         assert_eq!(extent(&mut rt), 0.0);
         assert!((0..2).all(|i| rt.state.rail_diffs.collapsed(i)), "both files folded at {width}");
-        assert!(!rt.elements().iter().any(|e| !e.exiting && e.path.ends_with("changes-diff/scroll-scroll-area/scroll-bar-x")), "horizontal bar at {width}");
+        assert!(
+            !rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.path.ends_with("changes-diff/scroll-scroll-area/scroll-bar-x")),
+            "horizontal bar at {width}"
+        );
         click(&mut rt, "changes-summary");
         click(&mut rt, "changes-fold-all");
         assert!(extent(&mut rt) > 0.0);
@@ -9652,7 +10967,8 @@ fn narrow_changes_scrolls_code_without_moving_the_numbers() {
     rt.frame(0.016);
     let first = rect_of(&rt, "gutter");
     let code = rect_of(&rt, "code");
-    let gutters: Vec<_> = rt.elements().into_iter().filter(|e| e.key.as_deref() == Some("gutter")).take(7).map(|e| e.rect).collect();
+    let gutters: Vec<_> =
+        rt.elements().into_iter().filter(|e| e.key.as_deref() == Some("gutter")).take(7).map(|e| e.rect).collect();
     assert_eq!(gutters.len(), 7);
     for (i, r) in gutters.iter().enumerate() {
         assert_eq!(r[1], first[1] + i as f32 * 20.0, "one 20pt row per source line");
@@ -9691,18 +11007,32 @@ fn changes_does_not_call_an_unavailable_preview_empty() {
 fn unified_diff_has_one_address_per_row_and_comments_on_the_displayed_side() {
     let mut s = hermetic();
     crate::scene_changes(&mut s);
-    s.rail_diffs.set_files(vec![rune_kit::diff::FileDiff::from_texts("a.rs", "first\nremoved\nlast\n", "first\nlast\n")]);
+    s.rail_diffs.set_files(vec![rune_kit::diff::FileDiff::from_texts(
+        "a.rs",
+        "first\nremoved\nlast\n",
+        "first\nlast\n",
+    )]);
     let mut rt = Runtime::new(s, view, (1240.0, 780.0), Env::new(false, 1.0));
     rt.on_key = Some(crate::shell::on_key);
     rt.frame(0.016);
     let numbers: Vec<_> = texts_in(&rt, "changes-diff").iter().filter_map(|t| t.parse::<u32>().ok()).collect();
     assert_eq!(numbers, [1, 2, 2], "context follows the new file; removed lines use the old one");
     for (line, source) in [("removed", "Before · L2"), ("last", "After · L2")] {
-        let y = rt.elements().iter().find(|e| e.text.as_deref() == Some(line)).map(|e| e.rect[1] + e.rect[3] / 2.0).unwrap();
+        let y = rt
+            .elements()
+            .iter()
+            .find(|e| e.text.as_deref() == Some(line))
+            .map(|e| e.rect[1] + e.rect[3] / 2.0)
+            .unwrap();
         let x = rect_of(&rt, "gutter")[0];
         rt.pointer_move(x + 72.0, y);
         rt.frame(0.016);
-        let plus = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("plus") && (e.rect[1] + e.rect[3] / 2.0 - y).abs() < 1.0).unwrap().rect;
+        let plus = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("plus") && (e.rect[1] + e.rect[3] / 2.0 - y).abs() < 1.0)
+            .unwrap()
+            .rect;
         assert!(plus[0] >= x && plus[0] + plus[2] <= x + rect_of(&rt, "gutter")[2]);
         let px = plus[0] + plus[2] / 2.0;
         rt.pointer_move(px, y);
@@ -9723,7 +11053,9 @@ fn the_comment_plus_takes_the_place_of_the_line_number_it_comments_on() {
     rt.frame(0.016);
     // Over the code of the added `format!` line (the fixture's line 4), its gutter shows a +.
     rt.pointer_move(1000.0, 310.0);
-    for _ in 0..30 { rt.frame(1.0 / 60.0); }
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
     assert!(rt.find("plus").is_some(), "hovering a line shows its +");
     snap_window(&mut rt, "diff-plus");
 }
@@ -9734,16 +11066,22 @@ fn a_file_line_takes_a_comment_from_the_same_plus_as_a_diff_line() {
     crate::scene_files(&mut s, true);
     let mut rt = Runtime::new(s, view, (1240.0, 780.0), Env::new(false, 1.0));
     rt.on_key = Some(crate::shell::on_key);
-    for _ in 0..40 { rt.frame(1.0 / 60.0); }
+    for _ in 0..40 {
+        rt.frame(1.0 / 60.0);
+    }
     // Line 6 of the file, 20pt lines from 100.
     let (x, y) = (900.0, 210.0);
     rt.pointer_move(x, y);
-    for _ in 0..30 { rt.frame(1.0 / 60.0); }
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
     snap_window(&mut rt, "file-plus");
     let (px, py) = (rt.find("plus").expect("hovering a line shows its +").0 + 4.0, y);
     rt.pointer_down(px, py);
     rt.pointer_up(px, py);
-    for _ in 0..8 { rt.frame(1.0 / 60.0); }
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
     let (_, card) = rt.find("file-note").expect("the box opens under the line");
     assert!(card > y && card < y + 80.0, "right under the line: {card} vs {y}");
     snap_window(&mut rt, "file-note");
@@ -9752,7 +11090,10 @@ fn a_file_line_takes_a_comment_from_the_same_plus_as_a_diff_line() {
     press(&mut rt, Key::Enter, Mods::default());
     assert!(rt.find("file-note").is_none() && rt.state.file_note.is_none());
     let chip = rt.state.composer_context.last().expect("the line is on the composer");
-    assert_eq!((chip.kind, chip.source.as_str(), chip.note.as_str()), (crate::thread::ContextKind::File, "L6", "why is this here"));
+    assert_eq!(
+        (chip.kind, chip.source.as_str(), chip.note.as_str()),
+        (crate::thread::ContextKind::File, "L6", "why is this here")
+    );
     assert!(chip.body.contains("src/files.rs"));
 }
 
@@ -9762,27 +11103,42 @@ fn a_file_comment_opens_in_place_in_a_scrolled_file_and_closes_back() {
     crate::scene_files(&mut s, true);
     let mut rt = Runtime::new(s, view, (1240.0, 780.0), Env::new(false, 1.0));
     rt.on_key = Some(crate::shell::on_key);
-    for _ in 0..40 { rt.frame(1.0 / 60.0); }
+    for _ in 0..40 {
+        rt.frame(1.0 / 60.0);
+    }
     rt.update(|_, tx| tx.scroll_to_instant("files-code/scroll-scroll-area/scroll", 0.0, 400.0));
-    for _ in 0..10 { rt.frame(1.0 / 60.0); }
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
     let py = 310.0;
     rt.pointer_move(900.0, py);
-    for _ in 0..30 { rt.frame(1.0 / 60.0); }
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
     let px = rt.find("plus").expect("hovering a line shows its +").0 + 4.0;
     rt.pointer_move(px, py);
     rt.pointer_down(px, py);
     rt.pointer_up(px, py);
-    for _ in 0..8 { rt.frame(1.0 / 60.0); }
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
     let (_, card) = rt.find("file-note").expect("the box is open");
-    assert!(card > py && card < py + 80.0, "the box opened by its line, not at the top of the file: box {card}, line {py}");
+    assert!(
+        card > py && card < py + 80.0,
+        "the box opened by its line, not at the top of the file: box {card}, line {py}"
+    );
     rt.update(|s, _| s.close_file_note());
-    for _ in 0..8 { rt.frame(1.0 / 60.0); }
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
     assert!(rt.find("file-note").is_none());
     // The lines are back where they were: the same one is under the pointer, so its + opens the same box.
     rt.pointer_move(px, py);
     rt.pointer_down(px, py);
     rt.pointer_up(px, py);
-    for _ in 0..8 { rt.frame(1.0 / 60.0); }
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
     let (_, again) = rt.find("file-note").expect("the same line opens again");
     assert!((again - card).abs() < 2.0, "scrolled back: {again} vs {card}");
 }
@@ -9803,7 +11159,9 @@ fn the_files_header_toggles_line_wrapping() {
     let mut s = hermetic();
     crate::scene_files(&mut s, true);
     let mut rt = Runtime::new(s, view, (1240.0, 780.0), Env::new(false, 1.0));
-    for _ in 0..30 { rt.frame(1.0 / 60.0); }
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
     assert!(!rt.state.files_diff.wrap());
     click(&mut rt, "files-wrap-toggle");
     assert!(rt.state.files_diff.wrap());
@@ -9817,7 +11175,10 @@ fn a_rail_dragged_wide_gives_back_as_the_window_narrows_and_regrows() {
     let wide = Extents::fit(1800.0, Some(260.0), 260.0, Some(960.0), 288.0);
     assert_eq!(wide.rail, 960.0);
     let narrow = Extents::fit(1100.0, Some(260.0), 260.0, Some(960.0), 288.0);
-    assert!(narrow.rail < 960.0 && 1100.0 - 8.0 - narrow.sidebar - narrow.rail >= crate::theme::CHAT_COMFORT_W - 0.5, "{narrow:?}");
+    assert!(
+        narrow.rail < 960.0 && 1100.0 - 8.0 - narrow.sidebar - narrow.rail >= crate::theme::CHAT_COMFORT_W - 0.5,
+        "{narrow:?}"
+    );
     assert_eq!(Extents::fit(1800.0, Some(260.0), 260.0, Some(960.0), 288.0).rail, 960.0, "the preference comes back");
 }
 
@@ -9862,8 +11223,14 @@ fn a_new_chat_names_its_folder_on_the_box_and_picks_it_there() {
         assert_eq!(texts_in(&rt, "launch-project"), ["Client"]);
         // Its own copy is a switch beside it, and the folder keeps its name.
         click(&mut rt, "launch-own-copy");
-        assert_eq!((rt.state.env_mode, texts_in(&rt, "launch-project")), (EnvMode::Worktree, vec!["Client".to_owned()]));
-        rt.update(|s, _| { s.env_mode = EnvMode::Local; s.select_project(None); });
+        assert_eq!(
+            (rt.state.env_mode, texts_in(&rt, "launch-project")),
+            (EnvMode::Worktree, vec!["Client".to_owned()])
+        );
+        rt.update(|s, _| {
+            s.env_mode = EnvMode::Local;
+            s.select_project(None);
+        });
         rt.frame(0.0);
         assert_eq!(texts_in(&rt, "launch-project"), ["Home folder"]);
     }
@@ -9873,7 +11240,11 @@ fn a_new_chat_names_its_folder_on_the_box_and_picks_it_there() {
 fn a_permission_has_two_answers_and_an_arrow_to_the_ones_that_last() {
     use crate::thread::{ApprovalOption, Item, OptionKind};
     let keys = ["approval-r1-deny", "approval-r1-allow", "ask-more"];
-    let long = ["Yes, and don't ask again for npm commands in this project", "Yes, just this once", "No, and tell it what to do instead"];
+    let long = [
+        "Yes, and don't ask again for npm commands in this project",
+        "Yes, just this once",
+        "No, and tell it what to do instead",
+    ];
     for (size, text) in [((1240.0, 780.0), 1.0), ((560.0, 480.0), 1.0), ((560.0, 700.0), 1.5)] {
         for labels in [None, Some(long)] {
             let mut s = hermetic();
@@ -9895,20 +11266,28 @@ fn a_permission_has_two_answers_and_an_arrow_to_the_ones_that_last() {
             let what = format!("{size:?} at {text}, {labels:?}");
             let card = rect_of(&rt, "approval-r1");
             let rects = keys.map(|key| rect_of(&rt, key));
-            let beside = |[x, y, w, h]: [f32; 4], [next, top, _, tall]: [f32; 4]| x + w < next && y < top + tall && top < y + h;
+            let beside =
+                |[x, y, w, h]: [f32; 4], [next, top, _, tall]: [f32; 4]| x + w < next && y < top + tall && top < y + h;
             let [no, yes, arrow] = rects;
             assert!(beside(yes, arrow), "one line, not touching: {what} {rects:?}");
             // Words that would break give each answer the whole width instead.
             let under = no[1] + no[3] < yes[1] && no[0] == yes[0] && (no[0] + no[2] - arrow[0] - arrow[2]).abs() < 0.5;
             assert!(if labels.is_some() && text > 1.0 { under } else { beside(no, yes) }, "{what} {rects:?}");
-            assert!(rects[0][0] >= card[0] && rects[2][0] + rects[2][2] <= card[0] + card[2], "inside the card: {what} {rects:?}");
+            assert!(
+                rects[0][0] >= card[0] && rects[2][0] + rects[2][2] <= card[0] + card[2],
+                "inside the card: {what} {rects:?}"
+            );
             assert!(rects.iter().all(|r| r[2] >= 28.0 && r[3] >= 28.0), "{what} {rects:?}");
             snap_window(&mut rt, &format!("permission-{}-{text}-{}", size.0, labels.is_some()));
             // What lasts says what it covers where it's picked, inside the window.
             click(&mut rt, "ask-more");
             rt.settle_all();
             let said = texts_in(&rt, "answers-menu").join("\n");
-            assert!(said.contains(labels.map_or("Always allow", |l| l[0])) && said.to_lowercase().contains(&covers.to_lowercase()), "{what}: {said}");
+            assert!(
+                said.contains(labels.map_or("Always allow", |l| l[0]))
+                    && said.to_lowercase().contains(&covers.to_lowercase()),
+                "{what}: {said}"
+            );
             let [x, y, w, h] = rect_of(&rt, "answers-menu");
             assert!(x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1, "{what}: {:?}", [x, y, w, h]);
             snap_window(&mut rt, &format!("permission-menu-{}-{text}-{}", size.0, labels.is_some()));
@@ -9945,9 +11324,17 @@ fn letting_an_agent_use_molly_is_one_press() {
     rt.frame(0.0);
     rt.settle_all();
     let shown = texts_in(&rt, "approval-browser-1").join("\n");
-    assert!(shown.contains("Let this agent use Molly?") && shown.contains("Don't allow") && shown.contains("Allow in this chat"), "{shown}");
+    assert!(
+        shown.contains("Let this agent use Molly?")
+            && shown.contains("Don't allow")
+            && shown.contains("Allow in this chat"),
+        "{shown}"
+    );
     click(&mut rt, "approval-browser-1-allow");
-    assert!(matches!(rt.state.threads[0].items.last(), Some(crate::thread::Item::Approval { state: crate::thread::ApprovalState::Allowed, .. })));
+    assert!(matches!(
+        rt.state.threads[0].items.last(),
+        Some(crate::thread::Item::Approval { state: crate::thread::ApprovalState::Allowed, .. })
+    ));
 }
 
 #[test]
@@ -9989,23 +11376,49 @@ fn what_an_agent_made_opens_from_the_chat() {
     std::fs::write(at("tides.html"), "<h1>Tides</h1>").unwrap();
     std::fs::write(at("times.txt"), "Low water 14:40").unwrap();
     let wrote = |id: &str, patch: &str| Item::Tool {
-        id: id.into(), name: "Edit".into(), summary: "tides.html".into(), state: ToolState::Done, output: String::new(),
-        diffs: vec![FileDiff { path: "tides.html".into(), patch: patch.into() }], steps: Vec::new(),
+        id: id.into(),
+        name: "Edit".into(),
+        summary: "tides.html".into(),
+        state: ToolState::Done,
+        output: String::new(),
+        diffs: vec![FileDiff { path: "tides.html".into(), patch: patch.into() }],
+        steps: Vec::new(),
     };
-    let user = |text: &str| Item::User { text: text.into(), context: Vec::new(), attachments: Vec::new(), checkpoint: None };
-    let shown = |name: &str| Item::Shown { what: ShownKind::File, target: at(name), name: name.into(), caption: String::new(), detail: String::new(), size: None };
+    let user =
+        |text: &str| Item::User { text: text.into(), context: Vec::new(), attachments: Vec::new(), checkpoint: None };
+    let shown = |name: &str| Item::Shown {
+        what: ShownKind::File,
+        target: at(name),
+        name: name.into(),
+        caption: String::new(),
+        detail: String::new(),
+        size: None,
+    };
     let mut rt = runtime();
     let mut t = Thread::new(1, "Tide table".into(), None);
     t.cwd = Some(dir.to_string_lossy().into_owned());
     for item in [
-        user("Make a page for the tide table"), wrote("new", "+<h1>Tides</h1>"), Item::Assistant { text: "Done.".into() },
-        user("Make the heading blue"), wrote("edit", "-<h1>Tides</h1>\n+<h1 class=blue>Tides</h1>"), Item::Assistant { text: "Done.".into() },
-        shown("tides.html"), shown("times.txt"),
-    ] { t.push(item); }
-    rt.update(|s, _| { s.threads.push(t); s.active_thread = Some(1); s.route = Route::Chat; });
+        user("Make a page for the tide table"),
+        wrote("new", "+<h1>Tides</h1>"),
+        Item::Assistant { text: "Done.".into() },
+        user("Make the heading blue"),
+        wrote("edit", "-<h1>Tides</h1>\n+<h1 class=blue>Tides</h1>"),
+        Item::Assistant { text: "Done.".into() },
+        shown("tides.html"),
+        shown("times.txt"),
+    ] {
+        t.push(item);
+    }
+    rt.update(|s, _| {
+        s.threads.push(t);
+        s.active_thread = Some(1);
+        s.route = Route::Chat;
+    });
     rt.frame(0.016);
     // Both turns lead to the page; only the one that made it offers it to the board.
-    let keys = |rt: &Runtime<Molly>, what: &str| rt.elements().into_iter().filter_map(|e| e.key.clone()).filter(|k| k.starts_with(what)).collect::<Vec<_>>();
+    let keys = |rt: &Runtime<Molly>, what: &str| {
+        rt.elements().into_iter().filter_map(|e| e.key.clone()).filter(|k| k.starts_with(what)).collect::<Vec<_>>()
+    };
     let open: Vec<String> = [2, 5].map(|i| format!("msg-{i}-file-0")).into();
     let boards: Vec<_> = keys(&rt, "msg-").into_iter().filter(|k| k.ends_with("-board")).collect();
     assert_eq!(boards, ["msg-2-file-0-board"]);
@@ -10038,7 +11451,8 @@ fn what_an_agent_made_opens_from_the_chat() {
 #[test]
 fn more_contrast_asked_for_by_the_computer_is_drawn_and_said() {
     use crate::state::Contrast;
-    let edge = |rt: &Runtime<Molly>| crate::theme::with_appearance(&rt.state, || crate::theme::colors(false).card_edge.a);
+    let edge =
+        |rt: &Runtime<Molly>| crate::theme::with_appearance(&rt.state, || crate::theme::colors(false).card_edge.a);
     let mut s = hermetic();
     s.open_settings(SettingsSection::Appearance);
     let mut rt = Runtime::new(s, view, (1240.0, 780.0), Env::new(false, 1.0));
@@ -10065,19 +11479,31 @@ fn nothing_molly_says_trails_off() {
     fn read(dir: &std::path::Path, found: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
             let path = entry.path();
-            if path.is_dir() { read(&path, found); continue; }
+            if path.is_dir() {
+                read(&path, found);
+                continue;
+            }
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            if !name.ends_with(".rs") || name.ends_with("tests.rs") { continue; }
+            if !name.ends_with(".rs") || name.ends_with("tests.rs") {
+                continue;
+            }
             let code = std::fs::read_to_string(&path).unwrap();
             let code = code.split("#[cfg(test)]\nmod tests {").next().unwrap();
             for (n, line) in code.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with("//")) {
                 let trails = |said: &str| {
                     let said = said.replace("\\n", "");
-                    let Some(words) = said.strip_suffix('…').or_else(|| said.strip_suffix("...")) else { return false };
-                    let own = words.split('{').enumerate().map(|(i, part)| if i == 0 { part } else { part.split_once('}').map_or("", |(_, after)| after) });
-                    words.ends_with(|c: char| c.is_alphanumeric() || c == '}') && own.flat_map(str::chars).any(char::is_alphabetic)
+                    let Some(words) = said.strip_suffix('…').or_else(|| said.strip_suffix("...")) else {
+                        return false;
+                    };
+                    let own = words.split('{').enumerate().map(|(i, part)| {
+                        if i == 0 { part } else { part.split_once('}').map_or("", |(_, after)| after) }
+                    });
+                    words.ends_with(|c: char| c.is_alphanumeric() || c == '}')
+                        && own.flat_map(str::chars).any(char::is_alphabetic)
                 };
-                if line.split('"').skip(1).step_by(2).any(trails) { found.push(format!("{name}:{}: {}", n + 1, line.trim())); }
+                if line.split('"').skip(1).step_by(2).any(trails) {
+                    found.push(format!("{name}:{}: {}", n + 1, line.trim()));
+                }
             }
         }
     }
@@ -10092,8 +11518,13 @@ fn every_timer_has_its_own_number() {
     fn read(dir: &std::path::Path, found: &mut Vec<(String, String)>) {
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
             let path = entry.path();
-            if path.is_dir() { read(&path, found); continue; }
-            if path.extension().is_none_or(|e| e != "rs") { continue; }
+            if path.is_dir() {
+                read(&path, found);
+                continue;
+            }
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
             let code = std::fs::read_to_string(&path).unwrap();
             for part in code.split("WakeKey::new(0x").skip(1) {
                 let number = part.chars().take_while(|c| *c != ')').filter(|c| *c != '_').collect();
@@ -10137,7 +11568,9 @@ fn storage_messages_sit_on_the_chat_box() {
     rt.frame(0.0);
     assert!(rt.find("workspace-save-error").is_some() && rt.find("storage-close").is_none());
     // Pages without a box say it at their top.
-    for route in [crate::state::Route::PullRequests, crate::state::Route::Settings(crate::state::SettingsSection::General)] {
+    for route in
+        [crate::state::Route::PullRequests, crate::state::Route::Settings(crate::state::SettingsSection::General)]
+    {
         rt.update(|s, _| s.route = route);
         rt.frame(0.0);
         rt.settle_all();
@@ -10150,7 +11583,10 @@ fn storage_messages_sit_on_the_chat_box() {
 #[test]
 fn typing_goes_on_after_the_palette_switches_the_theme() {
     let dir = std::env::temp_dir().join(format!("molly-theme-focus-{}", std::process::id()));
-    let backdrop = crate::backdrop::Settings { source: crate::backdrop::Source::Preset(crate::backdrop::Preset::Shore), ..Default::default() };
+    let backdrop = crate::backdrop::Settings {
+        source: crate::backdrop::Source::Preset(crate::backdrop::Preset::Shore),
+        ..Default::default()
+    };
     let prepared = crate::backdrop::prepare(&backdrop, true, &dir).unwrap();
     let mut rt = polled_runtime();
     rt.update(|s, _| {
@@ -10208,12 +11644,19 @@ fn a_menu_leaves_room_for_the_ring_around_the_row_the_keyboard_is_on() {
         rt.settle_all();
         let all = rt.elements();
         let around = all.iter().find(|e| e.key.as_deref() == Some(edge)).unwrap_or_else(|| panic!("{edge}"));
-        let rows: Vec<_> = all.iter().filter(|e| e.role.starts_with("menuitem") && e.path.starts_with(&around.path)).collect();
+        let rows: Vec<_> =
+            all.iter().filter(|e| e.role.starts_with("menuitem") && e.path.starts_with(&around.path)).collect();
         assert!(!rows.is_empty(), "{edge}");
         let ([x, y, w, h], ring) = (around.rect, 2.0);
         for r in rows {
             let [a, b, c, d] = r.rect;
-            assert!(a - ring >= x && b - ring >= y && a + c + ring <= x + w && b + d + ring <= y + h, "{:?} {:?} {:?}", r.key, r.rect, around.rect);
+            assert!(
+                a - ring >= x && b - ring >= y && a + c + ring <= x + w && b + d + ring <= y + h,
+                "{:?} {:?} {:?}",
+                r.key,
+                r.rect,
+                around.rect
+            );
         }
     }
 }

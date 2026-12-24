@@ -39,10 +39,14 @@ static GUARD: Mutex<Guard> = Guard::new();
 /// A process group that ends with Molly, until this is dropped.
 pub(crate) struct Held(u32, &'static Mutex<Guard>);
 
-pub(crate) fn hold(group: u32) -> Held { Guard::hold(&GUARD, group) }
+pub(crate) fn hold(group: u32) -> Held {
+    Guard::hold(&GUARD, group)
+}
 
 impl Guard {
-    const fn new() -> Mutex<Self> { Mutex::new(Self { pipe: None, held: Vec::new() }) }
+    const fn new() -> Mutex<Self> {
+        Mutex::new(Self { pipe: None, held: Vec::new() })
+    }
 
     fn hold(guard: &'static Mutex<Self>, group: u32) -> Held {
         let mut g = guard.lock().unwrap_or_else(|e| e.into_inner());
@@ -53,17 +57,27 @@ impl Guard {
 
     /// Tells the shell, or starts one that hears of every group.
     fn tell(&mut self, line: &str) {
-        if self.pipe.as_mut().is_some_and(|pipe| pipe.write_all(line.as_bytes()).is_ok()) || self.held.is_empty() { return; }
+        if self.pipe.as_mut().is_some_and(|pipe| pipe.write_all(line.as_bytes()).is_ok()) || self.held.is_empty() {
+            return;
+        }
         self.pipe = start().ok();
         let all: String = self.held.iter().map(|group| format!("+ {group}\n")).collect();
-        if let Some(pipe) = &mut self.pipe { let _ = pipe.write_all(all.as_bytes()); }
+        if let Some(pipe) = &mut self.pipe {
+            let _ = pipe.write_all(all.as_bytes());
+        }
     }
 }
 
 fn start() -> std::io::Result<ChildStdin> {
     use std::os::unix::process::CommandExt;
-    let mut child = crate::desktop::command("/bin/sh").args(["-c", WATCH, "molly-guard"]).current_dir("/").process_group(0)
-        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let mut child = crate::desktop::command("/bin/sh")
+        .args(["-c", WATCH, "molly-guard"])
+        .current_dir("/")
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
     let pipe = child.stdin.take().expect("piped stdin");
     // It ends after Molly, or when another takes over: then nobody else waits for it.
     std::thread::Builder::new().name("molly-guard".into()).stack_size(64 * 1024).spawn(move || child.wait())?;
@@ -73,7 +87,9 @@ fn start() -> std::io::Result<ChildStdin> {
 impl Drop for Held {
     fn drop(&mut self) {
         let mut g = self.1.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(at) = g.held.iter().position(|&group| group == self.0) { g.held.swap_remove(at); }
+        if let Some(at) = g.held.iter().position(|&group| group == self.0) {
+            g.held.swap_remove(at);
+        }
         g.tell(&format!("- {}\n", self.0));
     }
 }
@@ -85,12 +101,16 @@ mod tests {
     use std::process::{Child, Command};
     use std::time::{Duration, Instant};
 
-    fn at_work(script: &str) -> Child { Command::new("/bin/sh").args(["-c", script]).process_group(0).spawn().unwrap() }
+    fn at_work(script: &str) -> Child {
+        Command::new("/bin/sh").args(["-c", script]).process_group(0).spawn().unwrap()
+    }
 
     fn ends(child: &mut Child, within: u64) -> bool {
         let deadline = Instant::now() + Duration::from_secs(within);
         while Instant::now() < deadline {
-            if child.try_wait().unwrap().is_some() { return true; }
+            if child.try_wait().unwrap().is_some() {
+                return true;
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
         false
@@ -99,7 +119,8 @@ mod tests {
     #[test]
     fn what_still_works_when_molly_is_gone_ends_and_nothing_else() {
         static ONE: Mutex<Guard> = Guard::new();
-        let (mut agent, mut stubborn) = (at_work("sleep 60 & wait"), at_work("trap '' TERM; while :; do sleep 1; done"));
+        let (mut agent, mut stubborn) =
+            (at_work("sleep 60 & wait"), at_work("trap '' TERM; while :; do sleep 1; done"));
         let (mut done, mut first) = (at_work("sleep 60"), at_work("sleep 60"));
         let kept = [Guard::hold(&ONE, first.id()), Guard::hold(&ONE, agent.id())];
         drop(Guard::hold(&ONE, done.id()));
@@ -125,7 +146,9 @@ mod tests {
         let mut gone = Command::new("/bin/sh").args(["-c", "exit"]).stdin(Stdio::piped()).spawn().unwrap();
         let mut pipe = gone.stdin.take().unwrap();
         gone.wait().unwrap();
-        while pipe.write_all(b"\n").is_ok() { std::thread::sleep(Duration::from_millis(5)); }
+        while pipe.write_all(b"\n").is_ok() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let old = ONE.lock().unwrap().pipe.replace(pipe);
         let second = Guard::hold(&ONE, b.id());
         ONE.lock().unwrap().pipe = None;

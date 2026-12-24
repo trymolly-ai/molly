@@ -1,23 +1,23 @@
 //! Modal overlays, natively anchored popovers (rune_kit::popover::anchored),
 //! dialogs, and toast notifications.
 
-mod command_palette;
 mod add_account;
 mod board_design;
 mod board_menus;
 mod clone_repo;
-mod github_sign_in;
-mod pr_create;
-mod put_on_github;
-mod workflows;
+mod command_palette;
 pub(crate) mod composer_menus;
-pub mod model_picker;
 pub(crate) mod context_menus;
-pub(crate) mod profile_picture;
 pub(crate) mod dialogs;
+mod github_sign_in;
+pub mod model_picker;
+mod pr_create;
+pub(crate) mod profile_picture;
+mod put_on_github;
 mod row_menus;
-mod update;
 pub mod toast;
+mod update;
+mod workflows;
 
 use rune::El;
 use rune_kit::Kit;
@@ -39,7 +39,8 @@ pub fn native_popup(s: &Molly, k: &Kit, window: Option<&str>) -> Vec<El> {
         rune_kit::Menu::from_popup_menu("native-popup", req, |s: &mut Molly, picked, tx: &mut rune::Tx| {
             s.native_popup = None;
             tx.resolve_popup_menu(picked);
-        }).build_overlay(k, &mut layer);
+        })
+        .build_overlay(k, &mut layer);
     }
     layer
 }
@@ -110,18 +111,32 @@ fn ci_log(s: &Molly, k: &Kit, dark: bool) -> El {
     let (message, output) = match &log.result {
         None => ("Reading the log from GitHub", false),
         Some(Err(why)) => (why.as_str(), false),
-        Some(Ok(out)) if out.trim().is_empty() => ("GitHub returned no output for this check. Open it to see the full run.", false),
+        Some(Ok(out)) if out.trim().is_empty() => {
+            ("GitHub returned no output for this check. Open it to see the full run.", false)
+        }
         Some(Ok(out)) => (out.as_str(), true),
     };
-    let body = rune::col().key(format!("ci-output-{}", log.request))
-        .w_full().max_h(460.0).shrink().min_h(0.0)
-        .child(crate::streamer::prose(rune::text(message.to_owned()).font(if output { k.ty.mono } else { k.ty.ui })
-            .color(k.c.text_base).selectable(true).wrap(), "ci-log", message))
+    let body = rune::col()
+        .key(format!("ci-output-{}", log.request))
+        .w_full()
+        .max_h(460.0)
+        .shrink()
+        .min_h(0.0)
+        .child(crate::streamer::prose(
+            rune::text(message.to_owned())
+                .font(if output { k.ty.mono } else { k.ty.ui })
+                .color(k.c.text_base)
+                .selectable(true)
+                .wrap(),
+            "ci-log",
+            message,
+        ))
         .scroll(rune::ScrollSpec::default());
     let mut footer = rune::row().gap(crate::theme::GUTTER);
     if matches!(log.result, Some(Err(_))) {
         let url = log.url.clone();
-        footer = footer.child(dialogs::secondary_btn("ci-log-retry", "Retry log", k, &mc, move |s| s.show_check_log(&url)));
+        footer =
+            footer.child(dialogs::secondary_btn("ci-log-retry", "Retry log", k, &mc, move |s| s.show_check_log(&url)));
     }
     let url = log.url.clone();
     footer = footer.child(dialogs::secondary_btn("ci-open", "Open check", k, &mc, move |s| {

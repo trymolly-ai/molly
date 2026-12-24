@@ -35,9 +35,7 @@ fn rising(by: f32) -> Transition {
 
 /// A page, or part of one, that takes the place of another: a chat, the board, a settings section.
 pub(crate) fn page(e: El) -> El {
-    e.transition(rising(RISE))
-        .transition_motion(REST, OUT)
-        .transition_opacity_motion(IN, OUT)
+    e.transition(rising(RISE)).transition_motion(REST, OUT).transition_opacity_motion(IN, OUT)
 }
 
 /// Words on the strip behind the chat box, which grows and folds as they change. The last ones go
@@ -71,35 +69,52 @@ pub(crate) fn follows(e: El) -> El {
 
 /// Something put on the board, where it stays: it comes forward the last bit.
 pub(crate) fn placed(e: El) -> El {
-    e.transition(Transition { springs: SpringPair::new(REST, REST), ..Transition::scale(0.94).combined(Transition::opacity()) })
-        .transition_motion(REST, OUT)
-        .transition_opacity_motion(SHADE, OUT)
+    e.transition(Transition {
+        springs: SpringPair::new(REST, REST),
+        ..Transition::scale(0.94).combined(Transition::opacity())
+    })
+    .transition_motion(REST, OUT)
+    .transition_opacity_motion(SHADE, OUT)
 }
 
 /// A line between things on the board, with its words: as they move it's drawn anew, all of it at
 /// once.
-pub(crate) fn line(e: El) -> El { e.instant_changes().transition(Transition::opacity()).transition_motion(SHADE, OUT) }
+pub(crate) fn line(e: El) -> El {
+    e.instant_changes().transition(Transition::opacity()).transition_motion(SHADE, OUT)
+}
 
 /// Something whose own parts say how they arrive. It leaves as one, out of the way of what follows.
 pub(crate) fn leaves(e: El) -> El {
-    e.transition(Transition { insertion: Effect::IDENTITY, ..Transition::opacity() }).transition_motion(Anim::INSTANT, OUT)
+    e.transition(Transition { insertion: Effect::IDENTITY, ..Transition::opacity() })
+        .transition_motion(Anim::INSTANT, OUT)
 }
 
 /// Holds what opens under a row. It stays when that has gone, so the rows below uncover and cover it
 /// as they pass, and two lines of words never cross.
-pub(crate) fn fold(key: String) -> El { rune::col().key(key).w_full().clip_y() }
+pub(crate) fn fold(key: String) -> El {
+    rune::col().key(key).w_full().clip_y()
+}
 
 /// A dialog over the window: `place` lays `card` out, over a shade of `ink`. The card is solid
 /// almost at once and comes forward the last bit as the shade falls; they leave together.
 pub(crate) fn dialog(place: El, ink: Color, card: El) -> El {
-    let shade = el().key("shade").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(ink).a11y_hidden()
-        .transition(Transition::opacity()).transition_motion(SHADE, Anim::INSTANT);
-    let card = card.transition(Transition { springs: SpringPair::new(REST, REST), ..Transition::scale(0.97) })
+    let shade = el()
+        .key("shade")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(ink)
+        .a11y_hidden()
+        .transition(Transition::opacity())
+        .transition_motion(SHADE, Anim::INSTANT);
+    let card = card
+        .transition(Transition { springs: SpringPair::new(REST, REST), ..Transition::scale(0.97) })
         .transition_opacity_motion(SOLID, PANEL_OUT);
     // A press beside the card closes it, as Escape does, but the window around it is no button to read out.
-    place.role("group").transition(Transition { insertion: Effect::IDENTITY, ..Transition::opacity() })
+    place
+        .role("group")
+        .transition(Transition { insertion: Effect::IDENTITY, ..Transition::opacity() })
         .transition_motion(Anim::INSTANT, PANEL_OUT)
-        .child(shade).child(card)
+        .child(shade)
+        .child(card)
 }
 
 /// Something that turns into another as one page gives way to the next: whatever has the same

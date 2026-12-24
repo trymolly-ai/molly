@@ -39,14 +39,23 @@ impl Source {
 
     /// Everything known about it, a line each.
     pub fn help(&self) -> String {
-        [&self.title, &self.host, &self.said].into_iter().filter(|line| !line.is_empty()).cloned().collect::<Vec<_>>().join("\n")
+        [&self.title, &self.host, &self.said]
+            .into_iter()
+            .filter(|line| !line.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 }
 
 /// A page's title without its site's name at the end ("Retry - docs.rs"), which is said beside it.
 fn unsigned<'a>(title: &'a str, host: &str) -> &'a str {
     let bare = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
-    let Some((at, mark)) = [" - ", " | ", " · ", " – ", " — "].iter().filter_map(|m| title.rfind(m).map(|at| (at, m))).max() else { return title };
+    let Some((at, mark)) =
+        [" - ", " | ", " · ", " – ", " — "].iter().filter_map(|m| title.rfind(m).map(|at| (at, m))).max()
+    else {
+        return title;
+    };
     let site = bare(&title[at + mark.len()..]);
     // `stackoverflow` out of `stackoverflow.com`, and `docs.rs` as it is.
     let name = host.rsplit('.').nth(1).unwrap_or(host);
@@ -72,16 +81,25 @@ pub struct Pages {
 impl Pages {
     pub fn of(turn: &[Item]) -> Self {
         let mut out = Pages::default();
-        for c in turn.iter().enumerate().filter_map(|(at, item)| Call::of(at, item)).filter(|c| c.kind() == Kind::Web && c.state == ToolState::Done) {
+        for c in turn
+            .iter()
+            .enumerate()
+            .filter_map(|(at, item)| Call::of(at, item))
+            .filter(|c| c.kind() == Kind::Web && c.state == ToolState::Done)
+        {
             out.web = true;
             if let Some(page) = Source::new(c.summary.trim(), "") {
-                if !out.opened.iter().any(|p| same(&p.url) == same(&page.url)) { out.opened.push(Source { said: opening(c.output), ..page }); }
+                if !out.opened.iter().any(|p| same(&p.url) == same(&page.url)) {
+                    out.opened.push(Source { said: opening(c.output), ..page });
+                }
             } else {
                 out.found.extend(trail::links(c.output).iter().filter_map(|(title, url)| Source::new(url, title)));
             }
         }
         for page in &mut out.opened {
-            if let Some(hit) = out.found.iter().find(|p| same(&p.url) == same(&page.url)) { page.title.clone_from(&hit.title); }
+            if let Some(hit) = out.found.iter().find(|p| same(&p.url) == same(&page.url)) {
+                page.title.clone_from(&hit.title);
+            }
         }
         out
     }
@@ -95,18 +113,27 @@ impl Pages {
     /// None when its own links lead to all of them: a list would only say them again.
     pub fn sources(&self, answer: &str) -> Vec<Source> {
         let mut out: Vec<Source> = Vec::new();
-        if !self.web { return out; }
+        if !self.web {
+            return out;
+        }
         for link in links(answer) {
-            if out.iter().any(|p| same(&p.url) == same(&link.url)) { continue; }
+            if out.iter().any(|p| same(&p.url) == same(&link.url)) {
+                continue;
+            }
             let named = link.named().unwrap_or_default();
             out.extend(match self.known(&link.url) {
-                Some(page) => Some(Source { title: if page.title.is_empty() { plain_line(named) } else { page.title.clone() }, ..page.clone() }),
+                Some(page) => Some(Source {
+                    title: if page.title.is_empty() { plain_line(named) } else { page.title.clone() },
+                    ..page.clone()
+                }),
                 None => Source::new(&link.url, named),
             });
         }
         let linked = out.len();
         for page in &self.opened {
-            if !out.iter().any(|p| same(&p.url) == same(&page.url)) { out.push(page.clone()); }
+            if !out.iter().any(|p| same(&p.url) == same(&page.url)) {
+                out.push(page.clone());
+            }
         }
         if out.len() == linked { Vec::new() } else { out }
     }
@@ -116,12 +143,17 @@ impl Pages {
 fn opening(output: &str) -> String {
     let head: String = output.chars().take(4 * SAID_CHARS).collect();
     let words = plain(&head);
-    if words.chars().count() <= SAID_CHARS { return words; }
+    if words.chars().count() <= SAID_CHARS {
+        return words;
+    }
     let cut: String = words.chars().take(SAID_CHARS).collect();
     format!("{}…", cut.rsplit_once(' ').map_or(cut.as_str(), |(start, _)| start).trim_end_matches([',', '.', ':', ';']))
 }
 
-struct Linked { url: String, label: String }
+struct Linked {
+    url: String,
+    label: String,
+}
 
 impl Linked {
     /// Its words, unless they are only the address again.
@@ -134,14 +166,22 @@ impl Linked {
 /// The web links written in `src`, with the words they're on.
 fn links(src: &str) -> Vec<Linked> {
     let mut out = Vec::new();
-    if !src.contains("](http") && !src.contains("<http") && !src.contains("]: http") && !src.contains("](<http") { return out; }
+    if !src.contains("](http") && !src.contains("<http") && !src.contains("]: http") && !src.contains("](<http") {
+        return out;
+    }
     let mut open: Option<Linked> = None;
     for (event, _) in streamer::parsed(src) {
         match event {
-            Event::Start(Tag::Link { dest_url, link_type, .. }) if !matches!(link_type, LinkType::Email) && trail::host(&dest_url).is_some() => {
+            Event::Start(Tag::Link { dest_url, link_type, .. })
+                if !matches!(link_type, LinkType::Email) && trail::host(&dest_url).is_some() =>
+            {
                 open = Some(Linked { url: dest_url.into_string(), label: String::new() });
             }
-            Event::Text(t) | Event::Code(t) => if let Some(link) = &mut open { link.label.push_str(&t) },
+            Event::Text(t) | Event::Code(t) => {
+                if let Some(link) = &mut open {
+                    link.label.push_str(&t)
+                }
+            }
             Event::End(TagEnd::Link) => out.extend(open.take()),
             _ => {}
         }
@@ -157,15 +197,24 @@ impl Files {
     pub fn of(items: &[Item], cwd: Option<&str>) -> Self {
         let cwd = cwd.map(slashes);
         let mut out = Files::default();
-        for c in items.iter().enumerate().filter_map(|(at, item)| Call::of(at, item)).filter(|c| c.state == ToolState::Done && !c.name.eq_ignore_ascii_case("delete")) {
+        for c in items
+            .iter()
+            .enumerate()
+            .filter_map(|(at, item)| Call::of(at, item))
+            .filter(|c| c.state == ToolState::Done && !c.name.eq_ignore_ascii_case("delete"))
+        {
             let paths = if c.kind() == Kind::Edit { trail::files(&c) } else { c.reads().into_iter().collect() };
             for path in paths {
                 let path = slashes(path);
                 let path = trail::trim_cwd(&path, cwd.as_deref());
                 let name = trail::file_name(path);
-                if name.is_empty() || path.contains('\n') { continue; }
+                if name.is_empty() || path.contains('\n') {
+                    continue;
+                }
                 let all = out.0.entry(name.to_owned()).or_default();
-                if !all.iter().any(|p| p == path) { all.push(path.to_owned()); }
+                if !all.iter().any(|p| p == path) {
+                    all.push(path.to_owned());
+                }
             }
         }
         out
@@ -177,14 +226,20 @@ impl Files {
     }
 }
 
-fn slashes(path: &str) -> String { path.replace('\\', "/") }
+fn slashes(path: &str) -> String {
+    path.replace('\\', "/")
+}
 
 /// The one of `all` that is `path` or ends in it.
 pub fn only<'a>(all: impl Iterator<Item = &'a str>, path: &str) -> Option<&'a str> {
     let mut hit = None;
     for full in all {
-        if full == path { return Some(full); }
-        if full.strip_suffix(path).is_some_and(|head| head.ends_with('/')) && hit.replace(full).is_some() { return None; }
+        if full == path {
+            return Some(full);
+        }
+        if full.strip_suffix(path).is_some_and(|head| head.ends_with('/')) && hit.replace(full).is_some() {
+            return None;
+        }
     }
     hit
 }
@@ -192,15 +247,25 @@ pub fn only<'a>(all: impl Iterator<Item = &'a str>, path: &str) -> Option<&'a st
 /// The file inline code names, as a link to it. `fetch.rs:42` keeps its line.
 fn file_link(code: &str, files: &Files, index: Option<&FileIndex>) -> Option<String> {
     let code = code.trim();
-    if !(3..=240).contains(&code.len()) || code.contains(char::is_whitespace) || !code.contains(['.', '/', '\\']) || code.contains("://") { return None; }
+    if !(3..=240).contains(&code.len())
+        || code.contains(char::is_whitespace)
+        || !code.contains(['.', '/', '\\'])
+        || code.contains("://")
+    {
+        return None;
+    }
     let (path, line, col) = crate::files::split_position(code);
     let path = slashes(path);
     let path = path.strip_prefix("./").unwrap_or(&path);
-    if path.ends_with(['/', '.']) { return None; }
+    if path.ends_with(['/', '.']) {
+        return None;
+    }
     let full = files.find(path).or_else(|| index?.named(path))?;
     // The link is read as a web address is, so what means something there is spelled out.
     let mut url = full.replace('%', "%25").replace('#', "%23").replace('?', "%3F");
-    for n in [line, col].into_iter().flatten() { url.push_str(&format!(":{n}")); }
+    for n in [line, col].into_iter().flatten() {
+        url.push_str(&format!(":{n}"));
+    }
     Some(url)
 }
 
@@ -239,26 +304,37 @@ impl Links {
     }
 
     /// The link behind inline code that names a file.
-    pub fn code(&self, words: &str) -> Option<String> { self.0.as_ref()?.files.get(words.trim()).cloned() }
+    pub fn code(&self, words: &str) -> Option<String> {
+        self.0.as_ref()?.files.get(words.trim()).cloned()
+    }
 
     pub fn help(&self, url: &str) -> Option<String> {
         let look = self.0.as_ref()?;
-        if let Some(help) = look.web.get(url) { return (!help.is_empty()).then(|| streamer::plain(help).into_owned()); }
-        look.files.values().any(|link| link == url).then(|| streamer::plain(&format!("Open {}", crate::files::percent_decode(url))).into_owned())
+        if let Some(help) = look.web.get(url) {
+            return (!help.is_empty()).then(|| streamer::plain(help).into_owned());
+        }
+        look.files
+            .values()
+            .any(|link| link == url)
+            .then(|| streamer::plain(&format!("Open {}", crate::files::percent_decode(url))).into_owned())
     }
 
     /// The code in `src` that opens a file keeps its chip, which Rune drops from code that is a link.
     pub fn chips(&self, src: &str) -> Vec<(Vec<Range<usize>>, Highlight)> {
         let Some(look) = self.0.as_ref().filter(|look| !look.files.is_empty()) else { return Vec::new() };
-        streamer::code_ranges(src, |words| look.files.contains_key(words.trim())).into_iter()
-            .map(|code| (vec![code], streamer::code_chip(look.colors.code_chip))).collect()
+        streamer::code_ranges(src, |words| look.files.contains_key(words.trim()))
+            .into_iter()
+            .map(|code| (vec![code], streamer::code_chip(look.colors.code_chip)))
+            .collect()
     }
 
     /// `words` with all of it on. `src` is what they are made of.
     pub fn on(&self, words: Markdown, src: &str) -> Markdown {
         let Some(look) = &self.0 else { return words };
         let (code, help) = (self.clone(), self.clone());
-        words.highlights(self.chips(src)).code_link(look.colors.link, move |words| code.code(words))
+        words
+            .highlights(self.chips(src))
+            .code_link(look.colors.link, move |words| code.code(words))
             .link_help(move |url| help.help(url))
     }
 }
@@ -268,12 +344,24 @@ mod tests {
     use super::*;
 
     fn call(name: &str, summary: &str, output: &str) -> Item {
-        Item::Tool { id: summary.into(), name: name.into(), summary: summary.into(), state: ToolState::Done, output: output.into(), diffs: Vec::new(), steps: Vec::new() }
+        Item::Tool {
+            id: summary.into(),
+            name: name.into(),
+            summary: summary.into(),
+            state: ToolState::Done,
+            output: output.into(),
+            diffs: Vec::new(),
+            steps: Vec::new(),
+        }
     }
 
     fn web() -> Vec<Item> {
         vec![
-            call("WebSearch", "retry jitter", r#"Links: [{"title":"Backoff And Jitter","url":"https://aws.amazon.com/jitter/"},{"title":"backoff","url":"https://crates.io/crates/backoff"}]"#),
+            call(
+                "WebSearch",
+                "retry jitter",
+                r#"Links: [{"title":"Backoff And Jitter","url":"https://aws.amazon.com/jitter/"},{"title":"backoff","url":"https://crates.io/crates/backoff"}]"#,
+            ),
             call("WebFetch", "https://aws.amazon.com/jitter", "**Full jitter** finishes with the least work."),
             call("WebFetch", "https://docs.rs/tokio-retry", ""),
         ]
@@ -291,20 +379,41 @@ mod tests {
     fn an_answers_sources_are_what_it_links_and_what_was_opened() {
         let pages = Pages::of(&web());
         let all = pages.sources("As [AWS](https://aws.amazon.com/jitter/#full) found. See [the guide](https://example.com/guide), or [AWS](https://aws.amazon.com/jitter/) again.");
-        assert_eq!(all.iter().map(|p| (p.host.as_str(), p.title.as_str())).collect::<Vec<_>>(),
-            [("aws.amazon.com", "Backoff And Jitter"), ("example.com", "the guide"), ("docs.rs", "")]);
+        assert_eq!(
+            all.iter().map(|p| (p.host.as_str(), p.title.as_str())).collect::<Vec<_>>(),
+            [("aws.amazon.com", "Backoff And Jitter"), ("example.com", "the guide"), ("docs.rs", "")]
+        );
         assert_eq!(all[0].help(), "Backoff And Jitter\naws.amazon.com\nFull jitter finishes with the least work.");
         assert!(all.iter().all(|p| p.host != "crates.io"), "a result nobody opened or linked isn't one");
-        assert!(Pages::of(&[call("Read", "a.rs", "")]).sources("[AWS](https://aws.amazon.com/)").is_empty(), "without the web a link is just a link");
-        let failed = Item::Tool { id: "x".into(), name: "WebFetch".into(), summary: "https://a.com".into(), state: ToolState::Failed, output: String::new(), diffs: Vec::new(), steps: Vec::new() };
+        assert!(
+            Pages::of(&[call("Read", "a.rs", "")]).sources("[AWS](https://aws.amazon.com/)").is_empty(),
+            "without the web a link is just a link"
+        );
+        let failed = Item::Tool {
+            id: "x".into(),
+            name: "WebFetch".into(),
+            summary: "https://a.com".into(),
+            state: ToolState::Failed,
+            output: String::new(),
+            diffs: Vec::new(),
+            steps: Vec::new(),
+        };
         assert!(Pages::of(&[failed]).sources("").is_empty());
     }
 
     #[test]
     fn an_answer_that_links_every_page_needs_no_list() {
         let pages = Pages::of(&web());
-        assert!(pages.sources("[AWS](https://aws.amazon.com/jitter) and [tokio-retry](https://docs.rs/tokio-retry/) agree.").is_empty());
-        assert_eq!(pages.sources("[AWS](https://aws.amazon.com/jitter) says so.").len(), 2, "one it opened isn't linked");
+        assert!(
+            pages
+                .sources("[AWS](https://aws.amazon.com/jitter) and [tokio-retry](https://docs.rs/tokio-retry/) agree.")
+                .is_empty()
+        );
+        assert_eq!(
+            pages.sources("[AWS](https://aws.amazon.com/jitter) says so.").len(),
+            2,
+            "one it opened isn't linked"
+        );
     }
 
     #[test]
@@ -315,12 +424,24 @@ mod tests {
 
     #[test]
     fn code_that_names_a_file_opens_it() {
-        let items = [call("Read", "/w/src/net/fetch.rs", ""), call("Edit", "src/net/fetch.rs", ""), call("Read", "/w/src/a/mod.rs", ""), call("Read", "/w/src/b/mod.rs", ""),
-            call("Read", "/etc/100% sure#1.txt", ""), call("Delete", "/w/src/old.rs", ""), call("Grep", "todo.rs", "")];
+        let items = [
+            call("Read", "/w/src/net/fetch.rs", ""),
+            call("Edit", "src/net/fetch.rs", ""),
+            call("Read", "/w/src/a/mod.rs", ""),
+            call("Read", "/w/src/b/mod.rs", ""),
+            call("Read", "/etc/100% sure#1.txt", ""),
+            call("Delete", "/w/src/old.rs", ""),
+            call("Grep", "todo.rs", ""),
+        ];
         let files = Files::of(&items, Some("/w"));
-        let index: FileIndex = ["src/lib.rs", "src/net/client.rs", "tests/client.rs"].map(str::to_owned).into_iter().collect();
+        let index: FileIndex =
+            ["src/lib.rs", "src/net/client.rs", "tests/client.rs"].map(str::to_owned).into_iter().collect();
         let open = |code: &str| file_link(code, &files, Some(&index));
-        assert_eq!(open("fetch.rs").as_deref(), Some("src/net/fetch.rs"), "read by one path, changed by another, still one file");
+        assert_eq!(
+            open("fetch.rs").as_deref(),
+            Some("src/net/fetch.rs"),
+            "read by one path, changed by another, still one file"
+        );
         assert_eq!(open("./src/net/fetch.rs:42:7").as_deref(), Some("src/net/fetch.rs:42:7"));
         assert_eq!(open("net/fetch.rs").as_deref(), Some("src/net/fetch.rs"));
         assert_eq!(open("mod.rs"), None, "either could be meant");
@@ -328,10 +449,27 @@ mod tests {
         assert_eq!(open("lib.rs").as_deref(), Some("src/lib.rs"), "from the project's own list");
         assert_eq!(open("client.rs"), None);
         assert_eq!(open("tests/client.rs").as_deref(), Some("tests/client.rs"));
-        for none in ["etch.rs", "old.rs", "todo.rs", "self.fetch()", "Result<Value>", "cargo test src/lib.rs", "https://a.com/lib.rs", "src/", "..", ""] { assert_eq!(open(none), None, "{none}"); }
+        for none in [
+            "etch.rs",
+            "old.rs",
+            "todo.rs",
+            "self.fetch()",
+            "Result<Value>",
+            "cargo test src/lib.rs",
+            "https://a.com/lib.rs",
+            "src/",
+            "..",
+            "",
+        ] {
+            assert_eq!(open(none), None, "{none}");
+        }
         let odd = only(files.0["100% sure#1.txt"].iter().map(String::as_str), "/etc/100% sure#1.txt");
         assert_eq!(odd, Some("/etc/100% sure#1.txt"));
-        assert_eq!(Files::of(&[call("Read", r"C:\w\src\app.rs", "")], Some(r"C:\w")).find("src/app.rs"), Some("src/app.rs"), "Windows paths too");
+        assert_eq!(
+            Files::of(&[call("Read", r"C:\w\src\app.rs", "")], Some(r"C:\w")).find("src/app.rs"),
+            Some("src/app.rs"),
+            "Windows paths too"
+        );
     }
 
     #[test]
@@ -346,8 +484,12 @@ mod tests {
     fn a_link_says_where_it_leads() {
         let mc = crate::theme::colors(true);
         let src = "[AWS](https://aws.amazon.com/jitter/) says so. [A whole sentence that carries on for a while](https://docs.rs/tokio-retry) does too, and `fetch.rs`.";
-        let links = Links::of(src, &Pages::of(&web()), &Files::of(&[call("Read", "/w/fetch.rs", "")], Some("/w")), None, &mc);
-        assert_eq!(links.help("https://aws.amazon.com/jitter/").as_deref(), Some("Backoff And Jitter\naws.amazon.com\nFull jitter finishes with the least work."));
+        let links =
+            Links::of(src, &Pages::of(&web()), &Files::of(&[call("Read", "/w/fetch.rs", "")], Some("/w")), None, &mc);
+        assert_eq!(
+            links.help("https://aws.amazon.com/jitter/").as_deref(),
+            Some("Backoff And Jitter\naws.amazon.com\nFull jitter finishes with the least work.")
+        );
         assert_eq!(links.help("fetch.rs").as_deref(), Some("Open fetch.rs"));
         assert_eq!(links.chips(src).len(), 1);
         assert!(Links::of("Plain words and `code`.", &Pages::default(), &Files::default(), None, &mc).0.is_none());
@@ -364,7 +506,9 @@ mod tests {
     }
 
     fn rest(rt: &mut rune::Runtime<crate::state::Molly>) {
-        for _ in 0..4 { rt.frame(0.05); }
+        for _ in 0..4 {
+            rt.frame(0.05);
+        }
     }
 
     fn click(rt: &mut rune::Runtime<crate::state::Molly>, key: &str) {

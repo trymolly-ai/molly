@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use crate::agent::{self, models::ModelOption};
 pub use crate::just_now::{Gone, JustNow};
 use crate::store::Store;
-pub use crate::thread::{Thread, ThreadStatus};
 use crate::thread::{Item, NoticeAction};
+pub use crate::thread::{Thread, ThreadStatus};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -158,7 +158,8 @@ impl Molly {
     /// The next mode: the agent's own, in its order, when the chat has them; else Chat ↔ Plan.
     pub fn next_mode(&mut self) {
         let mut name = self.mode.toggle().label().to_owned();
-        let own = self.current_thread()
+        let own = self
+            .current_thread()
             .filter(|t| !crate::agent::composer_drives_mode(&t.provider))
             .and_then(|t| t.control(crate::thread::ControlKind::Mode).map(|m| (t.id, m)))
             .and_then(|(tid, m)| {
@@ -187,12 +188,8 @@ pub enum Permission {
 }
 
 impl Permission {
-    pub const ALL: &'static [Permission] = &[
-        Permission::Supervised,
-        Permission::AcceptEdits,
-        Permission::Auto,
-        Permission::FullAccess,
-    ];
+    pub const ALL: &'static [Permission] =
+        &[Permission::Supervised, Permission::AcceptEdits, Permission::Auto, Permission::FullAccess];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -278,7 +275,10 @@ pub enum ChipRef {
     Context(usize),
     File(usize),
     /// Context that went with the open chat's message at `item`, to look at.
-    Sent { item: usize, n: usize },
+    Sent {
+        item: usize,
+        n: usize,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,7 +286,9 @@ pub enum Overlay {
     AddAccount(&'static str),
     /// Setting up an agent from a chat box with nobody to send to (`onboarding/sheet.rs`), and
     /// whether that box's message goes with its last key.
-    Agents { send: bool },
+    Agents {
+        send: bool,
+    },
     CommandPalette,
     Workflows,
     EditWorkflow(usize),
@@ -470,7 +472,11 @@ impl Contrast {
     pub(crate) const OPTIONS: [Self; 3] = [Self::Standard, Self::High, Self::Maximum];
 
     pub(crate) fn label(self) -> &'static str {
-        match self { Self::Standard => "Standard", Self::High => "High", Self::Maximum => "Maximum" }
+        match self {
+            Self::Standard => "Standard",
+            Self::High => "High",
+            Self::Maximum => "Maximum",
+        }
     }
 }
 
@@ -487,7 +493,12 @@ impl GlassOpacity {
     pub(crate) const OPTIONS: [Self; 4] = [Self::Low, Self::Standard, Self::High, Self::Opaque];
 
     pub(crate) fn label(self) -> &'static str {
-        match self { Self::Low => "Low", Self::Standard => "Standard", Self::High => "High", Self::Opaque => "Opaque" }
+        match self {
+            Self::Low => "Low",
+            Self::Standard => "Standard",
+            Self::High => "High",
+            Self::Opaque => "Opaque",
+        }
     }
 }
 
@@ -687,15 +698,29 @@ pub fn hidden_from_tree(name: &str) -> bool {
 /// Most rows the tree holds (a huge expanded folder stops here).
 pub const TREE_LIMIT: usize = 2000;
 
-fn collect_tree(dir: &Path, depth: usize, expanded: &HashSet<String>, out: &mut Vec<TreeNode>, issue: &mut Option<&'static str>) {
+fn collect_tree(
+    dir: &Path,
+    depth: usize,
+    expanded: &HashSet<String>,
+    out: &mut Vec<TreeNode>,
+    issue: &mut Option<&'static str>,
+) {
     if depth > 12 {
         *issue = Some("This folder goes deeper than Molly shows. Search to find the rest.");
         return;
     }
     // An open folder that shows nothing says so under it, instead of looking like it didn't open.
-    let note = |out: &mut Vec<TreeNode>, why: &'static str| out.push(TreeNode {
-        following: 0, name: why.to_owned(), path: format!("{}\0{why}", dir.display()), depth, is_dir: false, expanded: false, note: Some(why),
-    });
+    let note = |out: &mut Vec<TreeNode>, why: &'static str| {
+        out.push(TreeNode {
+            following: 0,
+            name: why.to_owned(),
+            path: format!("{}\0{why}", dir.display()),
+            depth,
+            is_dir: false,
+            expanded: false,
+            note: Some(why),
+        })
+    };
     let Ok(rd) = std::fs::read_dir(dir) else {
         if depth == 0 {
             *issue = Some("Can’t read this folder. Check its location and permissions.");
@@ -726,15 +751,7 @@ fn collect_tree(dir: &Path, depth: usize, expanded: &HashSet<String>, out: &mut 
         }
         let path_str = p.to_string_lossy().into_owned();
         let is_exp = is_dir && expanded.contains(&path_str);
-        out.push(TreeNode {
-            following: 0,
-            name,
-            path: path_str.clone(),
-            depth,
-            is_dir,
-            expanded: is_exp,
-            note: None,
-        });
+        out.push(TreeNode { following: 0, name, path: path_str.clone(), depth, is_dir, expanded: is_exp, note: None });
         if is_exp {
             collect_tree(&p, depth + 1, expanded, out, issue);
         }
@@ -1362,7 +1379,11 @@ impl Default for Molly {
             command_off: false,
             mention_off: false,
             // Tests read no real home; their own skills are set on the state.
-            skills: if cfg!(test) { Default::default() } else { crate::skills::Book::load(rune::dirs::home().as_deref()) },
+            skills: if cfg!(test) {
+                Default::default()
+            } else {
+                crate::skills::Book::load(rune::dirs::home().as_deref())
+            },
             composer_files: Vec::new(),
             preparing_attachments: Vec::new(),
             missing_attachments: HashSet::new(),
@@ -1590,7 +1611,9 @@ impl Molly {
         let backfilled = loaded.backfilled;
         let fresh = loaded.is_fresh();
         self.apply_workspace(loaded);
-        if fresh { self.settings.onboarding = Some(crate::onboarding::Step::Welcome); }
+        if fresh {
+            self.settings.onboarding = Some(crate::onboarding::Step::Welcome);
+        }
         store.mark_loaded(self, backfilled);
         for t in &mut self.threads {
             if t.settle_live_items() {
@@ -1599,11 +1622,15 @@ impl Molly {
         }
         let protected = store.write_protected();
         self.store = Some(store);
-        if !protected { self.resume_onboarding(); }
+        if !protected {
+            self.resume_onboarding();
+        }
     }
 
     #[cfg(all(test, unix))]
-    pub(crate) fn restore_for_test(&mut self, store: Store, loaded: crate::store::Loaded) { self.restore_workspace(store, loaded); }
+    pub(crate) fn restore_for_test(&mut self, store: Store, loaded: crate::store::Loaded) {
+        self.restore_workspace(store, loaded);
+    }
 
     pub(crate) fn apply_workspace(&mut self, loaded: crate::store::Loaded) {
         let unreadable = loaded.unreadable_timelines().clone();
@@ -1624,7 +1651,8 @@ impl Molly {
         }
         self.projects = ws.projects;
         self.removed_projects = ws.removed_projects;
-        self.project_folders = crate::project_folders::ProjectFolders::opened(ws.left_projects, ws.project_drives, &self.projects);
+        self.project_folders =
+            crate::project_folders::ProjectFolders::opened(ws.left_projects, ws.project_drives, &self.projects);
         self.threads = ws.threads;
         self.next_project_id = self.free_project_id(ws.next_project_id);
         for t in &mut self.threads {
@@ -1647,29 +1675,45 @@ impl Molly {
                 self.window_text.insert(format!("chat-{}", t.id), TextEdit::new(text));
             }
             if let Some((len, partial)) = ws.interrupted.remove(&t.id).filter(|_| t.host.is_none())
-                && len == t.items.len() {
-                    t.streaming = partial;
-                    t.settle_turn();
-                    let project = self.projects.iter().find(|p| Some(p.id) == t.project);
-                    let path = t.cwd.as_deref().or(project.map(|p| p.path.as_str()));
-                    let folder = match (path, project) {
-                        (Some(f), _) if rune::dirs::home().is_some_and(|home| home == Path::new(f)) => "your home folder".to_owned(),
-                        (_, Some(p)) if t.worktree_branch.is_some() => format!("this chat’s own copy of {}", p.name),
-                        (Some(f), Some(p)) if p.path == f => p.name.clone(),
-                        (Some(f), _) => Path::new(f).file_name().map_or_else(|| f.to_owned(), |name| name.to_string_lossy().into_owned()),
-                        _ => "this chat’s folder".to_owned(),
-                    };
-                    t.push(Item::Notice {
-                        text: format!("{} Part of it may already be done, so look in {folder} before you send it again.", crate::trouble::CLOSED),
-                        error: true, action: Some(NoticeAction::SendAgain),
-                    });
-                }
+                && len == t.items.len()
+            {
+                t.streaming = partial;
+                t.settle_turn();
+                let project = self.projects.iter().find(|p| Some(p.id) == t.project);
+                let path = t.cwd.as_deref().or(project.map(|p| p.path.as_str()));
+                let folder = match (path, project) {
+                    (Some(f), _) if rune::dirs::home().is_some_and(|home| home == Path::new(f)) => {
+                        "your home folder".to_owned()
+                    }
+                    (_, Some(p)) if t.worktree_branch.is_some() => format!("this chat’s own copy of {}", p.name),
+                    (Some(f), Some(p)) if p.path == f => p.name.clone(),
+                    (Some(f), _) => Path::new(f)
+                        .file_name()
+                        .map_or_else(|| f.to_owned(), |name| name.to_string_lossy().into_owned()),
+                    _ => "this chat’s folder".to_owned(),
+                };
+                t.push(Item::Notice {
+                    text: format!(
+                        "{} Part of it may already be done, so look in {folder} before you send it again.",
+                        crate::trouble::CLOSED
+                    ),
+                    error: true,
+                    action: Some(NoticeAction::SendAgain),
+                });
+            }
             if mended.contains(&t.id) {
                 // A message on its way when Molly stopped may be among those the damage took.
                 let going: Vec<_> = t.held.iter().chain(&t.queued).filter(|p| !p.workflow).cloned().collect();
                 for p in going {
                     let there = t.items.iter().any(|i| matches!(i, Item::User { text, .. } if !text.trim().is_empty() && p.text.contains(text.trim())));
-                    if !there { t.push(Item::User { text: p.text, attachments: p.files, context: Vec::new(), checkpoint: None }); }
+                    if !there {
+                        t.push(Item::User {
+                            text: p.text,
+                            attachments: p.files,
+                            context: Vec::new(),
+                            checkpoint: None,
+                        });
+                    }
                 }
                 t.push(Item::Notice {
                     text: format!("Part of this chat was damaged on disk, so some messages are missing. The damaged file is kept as threads/{}.json.bad.", t.id),
@@ -1679,19 +1723,22 @@ impl Molly {
             }
             t.interrupt_workflow();
             // A message that may have run stays as it is while the history can't say so.
-            if t.archived && !unreadable.contains(&t.id) { t.pause_queue(); }
+            if t.archived && !unreadable.contains(&t.id) {
+                t.pause_queue();
+            }
             t.held.retain(|p| !p.workflow);
             t.queued.retain(|p| !p.workflow);
-            if t.held.is_empty() { t.clear_checkpoint_failure(); }
+            if t.held.is_empty() {
+                t.clear_checkpoint_failure();
+            }
         }
-        self.next_thread_id = crate::store::available_ids(ws.next_thread_id, crate::store::chat_ids(&self.threads)).next().unwrap();
+        self.next_thread_id =
+            crate::store::available_ids(ws.next_thread_id, crate::store::chat_ids(&self.threads)).next().unwrap();
         self.saved_tasks = ws.tasks;
         self.worktrees.leftovers = ws.leftover_worktrees;
         self.mcp_servers = ws.mcp_servers;
         self.next_task_id = ws.next_task_id;
-        self.active_thread = ws
-            .active_thread
-            .filter(|id| self.threads.iter().any(|t| t.id == *id && !t.archived));
+        self.active_thread = ws.active_thread.filter(|id| self.threads.iter().any(|t| t.id == *id && !t.archived));
 
         let ui = ws.ui;
         self.sidebar = PaneState::new(240.0)
@@ -1700,7 +1747,8 @@ impl Molly {
         if !ui.sidebar_open {
             self.sidebar = self.sidebar.collapsed();
         }
-        self.rail = PaneState::new(520.0).range(crate::theme::RAIL_MIN_W, crate::theme::RAIL_MAX_W).with_width(ui.rail_width);
+        self.rail =
+            PaneState::new(520.0).range(crate::theme::RAIL_MIN_W, crate::theme::RAIL_MAX_W).with_width(ui.rail_width);
         self.model_list_height = ui.model_menu_height.filter(|h| h.is_finite() && *h > 0.0);
         if !ui.rail_open {
             self.rail = self.rail.collapsed();
@@ -1741,24 +1789,23 @@ impl Molly {
         for (agent, limit) in [("claude", ui.auto_compact), ("codex", self.settings.codex_auto_compact.take())] {
             let Some(limit) = limit else { continue };
             let keys: Vec<_> = self.models.iter().filter(|m| m.provider == agent).map(Self::context_key).collect();
-            for key in keys { self.settings.context_limits.entry(key).or_insert(limit); }
+            for key in keys {
+                self.settings.context_limits.entry(key).or_insert(limit);
+            }
         }
         self.selected_model_provider = ui.selected_model_provider;
-        self.selected_model = ui.selected_model
-            .filter(|id| self.find_model_for(self.selected_model_provider.as_deref(), id).is_some());
+        self.selected_model =
+            ui.selected_model.filter(|id| self.find_model_for(self.selected_model_provider.as_deref(), id).is_some());
         self.title_model_provider = ui.title_model_provider;
-        self.title_model = ui.title_model
-            .filter(|id| self.find_model_for(self.title_model_provider.as_deref(), id).is_some());
+        self.title_model =
+            ui.title_model.filter(|id| self.find_model_for(self.title_model_provider.as_deref(), id).is_some());
         for p in &mut self.providers {
             if ui.disabled_providers.iter().any(|d| d == p.id) {
                 p.enabled = false;
                 p.off_when_found = !p.installed;
             }
         }
-        if let Some(pid) = ws
-            .active_project
-            .filter(|id| self.projects.iter().any(|p| p.id == *id))
-        {
+        if let Some(pid) = ws.active_project.filter(|id| self.projects.iter().any(|p| p.id == *id)) {
             self.select_project(Some(pid));
         }
         if let Some(id) = ws.host_id {
@@ -1772,13 +1819,24 @@ impl Molly {
             }
             let list = self.settings.provider_accounts.entry(provider).or_default();
             if !list.iter().any(|a| a.dir == dir) {
-                list.push(crate::state::Account { id: format!("migrated-{dir}"), label: "Second account".to_owned(), dir });
+                list.push(crate::state::Account {
+                    id: format!("migrated-{dir}"),
+                    label: "Second account".to_owned(),
+                    dir,
+                });
             }
         }
         self.new_board = ws.new_board;
         self.new_board.tidy();
-        self.window_text.extend(ws.design_wishes.into_iter().filter(|(key, _)| crate::board::cards::design::wish_of(key).is_some()).map(|(key, text)| (key, TextEdit::new(text))));
-        for t in &mut self.threads { t.board.tidy(); }
+        self.window_text.extend(
+            ws.design_wishes
+                .into_iter()
+                .filter(|(key, _)| crate::board::cards::design::wish_of(key).is_some())
+                .map(|(key, text)| (key, TextEdit::new(text))),
+        );
+        for t in &mut self.threads {
+            t.board.tidy();
+        }
         crate::board::unfinished::finish(self, ws.unfinished);
         self.shelves = crate::drafts::shelves_from(ws.shelves);
         ws.drafts.extend(ws.half_written.take_comments());
@@ -1788,10 +1846,15 @@ impl Molly {
         self.restore_panes(ui.split);
         self.restore_sign_ins(&ws.agent_sign_ins);
         // A file from outside any project isn't kept, so without a folder there is nothing to show.
-        if matches!(self.rail_tab, RailTab::Files | RailTab::Changes) && self.current_project().is_none() && self.workspace_root().is_none() {
+        if matches!(self.rail_tab, RailTab::Files | RailTab::Changes)
+            && self.current_project().is_none()
+            && self.workspace_root().is_none()
+        {
             self.rail = self.rail.collapsed();
         }
-        if self.rail.is_open() { self.rail_place = crate::shell::RailPlace::Beside; }
+        if self.rail.is_open() {
+            self.rail_place = crate::shell::RailPlace::Beside;
+        }
     }
 
     /// The app is quitting: save everything now and stop every agent.
@@ -1825,13 +1888,20 @@ impl Molly {
     /// the turn stopped (or that held messages never went) with a way to send again.
     fn close_open_turns(&mut self) {
         for t in &mut self.threads {
-            if t.remote.is_some() { continue; }
+            if t.remote.is_some() {
+                continue;
+            }
             let running = self.agents.is_running(t.id);
-            if !running && t.preparing.is_none() && (t.held.is_empty() || t.waiting_for_folder() || t.waiting_for_checkpoint()) {
+            if !running
+                && t.preparing.is_none()
+                && (t.held.is_empty() || t.waiting_for_folder() || t.waiting_for_checkpoint())
+            {
                 continue;
             }
             t.interrupt_workflow();
-            if t.archived { t.pause_queue(); }
+            if t.archived {
+                t.pause_queue();
+            }
             t.held.retain(|p| !p.workflow);
             t.flush_streams();
             let asking = t.attention() == Some(crate::activity::Attention::Input);
@@ -1841,7 +1911,11 @@ impl Molly {
             t.preparing = None;
             let text = if running {
                 let name = agent::provider_name(&t.provider);
-                if asking { "Molly closed before you answered.".to_owned() } else { format!("Molly closed before {name} finished.") }
+                if asking {
+                    "Molly closed before you answered.".to_owned()
+                } else {
+                    format!("Molly closed before {name} finished.")
+                }
             } else if held {
                 crate::thread::NOT_SENT_YET.to_owned()
             } else {
@@ -1856,7 +1930,9 @@ impl Molly {
     /// Reattaches to host runs and separates uncertain delivery from locally held messages.
     pub fn recover_held(&mut self) {
         let remote: Vec<_> = self.threads.iter().filter(|t| !t.archived && t.remote.is_some()).map(|t| t.id).collect();
-        for id in remote { self.reconnect(id); }
+        for id in remote {
+            self.reconnect(id);
+        }
         let store = self.store.as_ref();
         // A message that may have run stays as it is while its chat's history can't say so.
         let writable = |id| !store.is_some_and(|store| store.timeline_write_protected(id));
@@ -1878,16 +1954,31 @@ impl Molly {
         self.resume_unsent();
     }
 
-    pub(crate) fn resume_unsent(&mut self) { self.resume_unsent_in(|_| true); }
+    pub(crate) fn resume_unsent(&mut self) {
+        self.resume_unsent_in(|_| true);
+    }
 
     fn resume_unsent_in(&mut self, wanted: impl Fn(usize) -> bool) {
-        if self.store.as_ref().is_some_and(Store::write_protected) { return; }
-        let waiting: Vec<_> = self.threads.iter().filter(|t| {
-            wanted(t.id) && !t.archived && t.host.is_none() && !t.held.is_empty() && !t.waiting_for_folder() && !t.waiting_for_checkpoint()
-                && !self.store.as_ref().is_some_and(|store| store.timeline_write_protected(t.id))
-                && !self.turn_running(t.id)
-                && (t.worktree_pending || self.turn_provider(t).and_then(|provider| self.provider_bin(provider)).is_some())
-        }).map(|t| t.id).collect();
+        if self.store.as_ref().is_some_and(Store::write_protected) {
+            return;
+        }
+        let waiting: Vec<_> = self
+            .threads
+            .iter()
+            .filter(|t| {
+                wanted(t.id)
+                    && !t.archived
+                    && t.host.is_none()
+                    && !t.held.is_empty()
+                    && !t.waiting_for_folder()
+                    && !t.waiting_for_checkpoint()
+                    && !self.store.as_ref().is_some_and(|store| store.timeline_write_protected(t.id))
+                    && !self.turn_running(t.id)
+                    && (t.worktree_pending
+                        || self.turn_provider(t).and_then(|provider| self.provider_bin(provider)).is_some())
+            })
+            .map(|t| t.id)
+            .collect();
         for id in waiting {
             self.send_held(id);
         }
@@ -1916,10 +2007,14 @@ impl Molly {
     /// first (`dialogs::confirm_quit`).
     pub(crate) fn may_quit(&mut self) -> bool {
         // One that only reads has said so all along, beside every box.
-        if self.store.as_ref().is_none_or(Store::write_protected) { return true; }
+        if self.store.as_ref().is_none_or(Store::write_protected) {
+            return true;
+        }
         self.persist_now();
         let saved = self.store.as_mut().is_none_or(Store::saved);
-        if !saved { self.overlay = Some(Overlay::ConfirmQuit); }
+        if !saved {
+            self.overlay = Some(Overlay::ConfirmQuit);
+        }
         saved
     }
 
@@ -1928,11 +2023,15 @@ impl Molly {
     pub(crate) fn check_storage(&mut self) -> bool {
         let Some(store) = &mut self.store else { return false };
         let changed = store.check_health();
-        if changed && !store.failed && self.overlay == Some(Overlay::ConfirmQuit) { self.overlay = None; }
+        if changed && !store.failed && self.overlay == Some(Overlay::ConfirmQuit) {
+            self.overlay = None;
+        }
         // What the disk wouldn't take never went to its agent. It goes after what the chat is at now.
         if !store.failed && !self.agents.unsaved.is_empty() {
             let ready: Vec<_> = self.agents.unsaved.iter().copied().filter(|id| !self.turn_running(*id)).collect();
-            for id in &ready { self.agents.unsaved.remove(id); }
+            for id in &ready {
+                self.agents.unsaved.remove(id);
+            }
             self.resume_unsent_in(|id| ready.contains(&id));
         }
         changed
@@ -1951,15 +2050,15 @@ impl Molly {
         self.spawn_job(move || {
             let opened = crate::desktop::open_and_wait(&path);
             Box::new(move |s| {
-                if !opened { s.notify("Couldn’t open the workspace folder. Check its permissions."); }
+                if !opened {
+                    s.notify("Couldn’t open the workspace folder. Check its permissions.");
+                }
             })
         });
     }
 
     pub fn storage_location(&self) -> Option<String> {
-        self.store
-            .as_ref()
-            .map(|st| st.root().to_string_lossy().into_owned())
+        self.store.as_ref().map(|st| st.root().to_string_lossy().into_owned())
     }
 
     /// The folder the workspace tools show: the active chat's worktree, else the project.
@@ -1997,11 +2096,7 @@ impl Molly {
 
     pub fn profile_display_name(&self) -> String {
         let trimmed = self.profile_name.text.trim();
-        if trimmed.is_empty() {
-            "Molly".to_owned()
-        } else {
-            trimmed.to_owned()
-        }
+        if trimmed.is_empty() { "Molly".to_owned() } else { trimmed.to_owned() }
     }
 
     /// A toast that always shows: something failed, or a step the person has to take first.
@@ -2089,7 +2184,9 @@ impl Molly {
         if self.compact_sidebar.get().is_none() && !self.sidebar.is_open() {
             self.sidebar.toggle();
         }
-        if section == SettingsSection::BringIn { self.look_for_chats(); }
+        if section == SettingsSection::BringIn {
+            self.look_for_chats();
+        }
         // Providers says who is signed out before a chat ever needs them.
         if section == SettingsSection::Providers {
             // With nothing installed there's no list to scan, so the first agent starts open.
@@ -2119,7 +2216,9 @@ impl Molly {
     }
 
     pub fn leave_settings_page(&mut self) {
-        if self.leave_shortcuts() { return; }
+        if self.leave_shortcuts() {
+            return;
+        }
         if self.archived_chat_read().is_some() {
             self.next_focus = self.reading.take().map(|id| format!("archived-open-{id}"));
             return;
@@ -2135,7 +2234,11 @@ impl Molly {
     }
 
     pub fn toggle_settings(&mut self) {
-        if matches!(self.route, Route::Settings(_)) { self.leave_settings() } else { self.open_settings(SettingsSection::General) }
+        if matches!(self.route, Route::Settings(_)) {
+            self.leave_settings()
+        } else {
+            self.open_settings(SettingsSection::General)
+        }
     }
 
     pub fn leave_settings(&mut self) {
@@ -2206,10 +2309,16 @@ impl Molly {
     /// where it left off.
     pub fn close_composer_menu(&mut self) {
         // A list opened from a board's one line leaves it one line.
-        let line = matches!(self.overlay, Some(Overlay::ComposerMenu(ComposerMenuKind::Permission | ComposerMenuKind::Mode)))
-            && self.board_showing() && self.boards.get(&self.board_key()).is_some_and(|ui| !ui.held) && self.box_is_empty();
+        let line =
+            matches!(self.overlay, Some(Overlay::ComposerMenu(ComposerMenuKind::Permission | ComposerMenuKind::Mode)))
+                && self.board_showing()
+                && self.boards.get(&self.board_key()).is_some_and(|ui| !ui.held)
+                && self.box_is_empty();
         self.overlay = None;
-        if line { self.pending_focus = Some(crate::board::input::CANVAS); return; }
+        if line {
+            self.pending_focus = Some(crate::board::input::CANVAS);
+            return;
+        }
         self.focus_composer_soon();
     }
 
@@ -2222,9 +2331,14 @@ impl Molly {
 
     /// ⌘/: Settings › Shortcuts with its search ready. Once more, and it's back to where that was.
     pub fn open_shortcuts(&mut self) {
-        if self.leave_shortcuts() { return; }
-        let from = (self.route != Route::Settings(SettingsSection::Shortcuts))
-            .then(|| ShortcutsFrom { route: self.route, writing: self.composer.focused, sidebar: self.sidebar.is_open() });
+        if self.leave_shortcuts() {
+            return;
+        }
+        let from = (self.route != Route::Settings(SettingsSection::Shortcuts)).then(|| ShortcutsFrom {
+            route: self.route,
+            writing: self.composer.focused,
+            sidebar: self.sidebar.is_open(),
+        });
         self.settings_shortcuts_query.clear();
         self.open_settings(SettingsSection::Shortcuts);
         self.shortcuts_from = from;
@@ -2238,11 +2352,21 @@ impl Molly {
 
     /// From the shortcuts back to where they were asked for, when they were.
     pub fn leave_shortcuts(&mut self) -> bool {
-        if self.overlay.is_some() || !self.shortcuts_asked_for() { return false; }
+        if self.overlay.is_some() || !self.shortcuts_asked_for() {
+            return false;
+        }
         let Some(from) = self.shortcuts_from.take() else { return false };
-        if let Route::Settings(section) = from.route { self.open_settings(section) } else { self.leave_settings() }
-        if self.sidebar.is_open() != from.sidebar { self.sidebar.toggle(); }
-        if from.writing { self.focus_composer_soon(); }
+        if let Route::Settings(section) = from.route {
+            self.open_settings(section)
+        } else {
+            self.leave_settings()
+        }
+        if self.sidebar.is_open() != from.sidebar {
+            self.sidebar.toggle();
+        }
+        if from.writing {
+            self.focus_composer_soon();
+        }
         true
     }
 
@@ -2304,10 +2428,11 @@ impl Molly {
         };
         let next = self.rename_input.text.trim().to_owned();
         if !next.is_empty()
-            && let Some(t) = self.threads.iter_mut().find(|t| t.id == id).filter(|t| t.title != next) {
-                t.title = next;
-                t.touch();
-            }
+            && let Some(t) = self.threads.iter_mut().find(|t| t.id == id).filter(|t| t.title != next)
+        {
+            t.title = next;
+            t.touch();
+        }
     }
 
     pub fn cancel_rename(&mut self) {
@@ -2327,20 +2452,23 @@ impl Molly {
             t.archived = true;
             t.pause_queue();
             if let Some(w) = &mut t.workflow
-                && (w.waiting || matches!(w.phase, crate::workflow::Phase::Scheduled(_) | crate::workflow::Phase::Running | crate::workflow::Phase::Joining)) {
-                    w.phase = crate::workflow::Phase::Interrupted;
-                    w.waiting = false;
-                    w.why = Some("The chat was archived.");
-                }
+                && (w.waiting
+                    || matches!(
+                        w.phase,
+                        crate::workflow::Phase::Scheduled(_)
+                            | crate::workflow::Phase::Running
+                            | crate::workflow::Phase::Joining
+                    ))
+            {
+                w.phase = crate::workflow::Phase::Interrupted;
+                w.waiting = false;
+                w.why = Some("The chat was archived.");
+            }
             t.pinned = false;
             t.title.clone()
         };
         if self.active_thread == Some(id) {
-            self.active_thread = self
-                .threads
-                .iter()
-                .find(|t| !t.archived)
-                .map(|t| t.id);
+            self.active_thread = self.threads.iter().find(|t| !t.archived).map(|t| t.id);
         }
         self.overlay = None;
         self.renaming_thread = None;
@@ -2413,11 +2541,19 @@ impl Molly {
         self.cancel_delegate(id, "The subagent's chat was deleted.");
         self.agents.close(id);
         self.drop_checkpoints(id);
-        let shown: Vec<String> = self.threads.iter().filter(|t| t.id == id).flat_map(|t| t.items.iter()).filter_map(|i| match i {
-            Item::Shown { what: crate::thread::ShownKind::Image, target, .. } => Some(target.clone()),
-            _ => None,
-        }).chain(self.board(Some(id)).into_iter().flat_map(crate::drafts::board_image_paths)).collect();
-        let mut images: Vec<_> = self.threads.iter().filter(|t| t.id == id).flat_map(crate::drafts::thread_image_paths).collect();
+        let shown: Vec<String> = self
+            .threads
+            .iter()
+            .filter(|t| t.id == id)
+            .flat_map(|t| t.items.iter())
+            .filter_map(|i| match i {
+                Item::Shown { what: crate::thread::ShownKind::Image, target, .. } => Some(target.clone()),
+                _ => None,
+            })
+            .chain(self.board(Some(id)).into_iter().flat_map(crate::drafts::board_image_paths))
+            .collect();
+        let mut images: Vec<_> =
+            self.threads.iter().filter(|t| t.id == id).flat_map(crate::drafts::thread_image_paths).collect();
         let leftover = self.threads.iter().find(|t| t.id == id).and_then(crate::worktrees::Leftover::of);
         self.worktrees.leftovers.extend(leftover);
         self.leave_asks(id);
@@ -2462,13 +2598,20 @@ impl Molly {
         tx.open_folder(options, |s: &mut Molly, picked, _| match picked {
             Ok(Some(path)) => s.open_project_folder(&path),
             Ok(None) => {}
-            Err(e) => s.pick_folder_without_portal("Open folder", e.to_string(), |s, path| s.open_project_folder(&path)),
+            Err(e) => {
+                s.pick_folder_without_portal("Open folder", e.to_string(), |s, path| s.open_project_folder(&path))
+            }
         });
     }
 
     /// The system folder picker couldn't show (`why`). A Linux desktop with no XDG portal picks
     /// with zenity or kdialog instead, and with neither a notice names what to install.
-    pub fn pick_folder_without_portal(&mut self, title: &'static str, why: String, then: impl FnOnce(&mut Molly, PathBuf) + Send + 'static) {
+    pub fn pick_folder_without_portal(
+        &mut self,
+        title: &'static str,
+        why: String,
+        then: impl FnOnce(&mut Molly, PathBuf) + Send + 'static,
+    ) {
         if cfg!(any(test, target_os = "macos", windows)) {
             self.notify(format!("{NO_FOLDER_PICKER}: {why}"));
             return;
@@ -2478,15 +2621,23 @@ impl Molly {
             Box::new(move |s: &mut Molly| match picked {
                 Some(Some(path)) => then(s, path),
                 Some(None) => {}
-                None => s.notify(format!("{NO_FOLDER_PICKER}. Install xdg-desktop-portal, zenity or kdialog, then try again.")),
+                None => s.notify(format!(
+                    "{NO_FOLDER_PICKER}. Install xdg-desktop-portal, zenity or kdialog, then try again."
+                )),
             })
         });
     }
 
     /// Asks where to save a file, then goes on with where, or with nothing when it isn't to be
     /// saved after all. `name` ends in the file's kind, and a name without one gets it.
-    pub fn ask_where_to_save(title: &'static str, name: String, tx: &mut rune::Tx, then: impl FnOnce(&mut Molly, Option<PathBuf>) + Send + 'static) {
-        let options = rune::FileDialogOptions { title: title.into(), file_name: Some(name.clone()), ..Default::default() };
+    pub fn ask_where_to_save(
+        title: &'static str,
+        name: String,
+        tx: &mut rune::Tx,
+        then: impl FnOnce(&mut Molly, Option<PathBuf>) + Send + 'static,
+    ) {
+        let options =
+            rune::FileDialogOptions { title: title.into(), file_name: Some(name.clone()), ..Default::default() };
         tx.save_file(options, move |s: &mut Molly, picked, _| {
             let kind = Path::new(&name).extension().unwrap_or_default().to_owned();
             let why = match picked {
@@ -2562,7 +2713,11 @@ impl Molly {
     pub fn select_project(&mut self, project_id: Option<usize>) {
         // Choosing the project already open (the sidebar row also folds its chats) leaves the
         // rail as it is: reloading its files and changes would blank it for a moment.
-        if project_id.is_some() && self.active_project == project_id && self.rail_tree_root == self.tools_folder() && self.rail_tree_root.is_some() {
+        if project_id.is_some()
+            && self.active_project == project_id
+            && self.rail_tree_root == self.tools_folder()
+            && self.rail_tree_root.is_some()
+        {
             return;
         }
         if self.active_project != project_id {
@@ -2593,7 +2748,9 @@ impl Molly {
     /// While one read is pending, coalesce further edits into a single refresh of the latest tree.
     fn read_tree(&mut self, path: String, depth: usize, start: usize) {
         self.tree_revision += 1;
-        if self.tree_read.is_some() { return; }
+        if self.tree_read.is_some() {
+            return;
+        }
         let req = self.tree_revision;
         self.tree_read = Some(req);
         let expanded = self.expanded_dirs.clone();
@@ -2602,7 +2759,9 @@ impl Molly {
             let mut issue = None;
             collect_tree(Path::new(&path), depth, &expanded, &mut rows, &mut issue);
             Box::new(move |s| {
-                if s.tree_read != Some(req) { return; }
+                if s.tree_read != Some(req) {
+                    return;
+                }
                 s.tree_read = None;
                 if s.tree_revision != req {
                     s.rebuild_rail_tree();
@@ -2626,11 +2785,15 @@ impl Molly {
     }
 
     pub fn toggle_tree_dir(&mut self, dir_path: &str) {
-        if self.rail_tree_root != self.workspace_root() { return; }
+        if self.rail_tree_root != self.workspace_root() {
+            return;
+        }
         let Some(i) = self.rail_tree.iter().position(|n| n.is_dir && n.path == dir_path) else { return };
         let depth = self.rail_tree[i].depth;
         let expand = !self.expanded_dirs.remove(dir_path);
-        if expand { self.expanded_dirs.insert(dir_path.to_owned()); }
+        if expand {
+            self.expanded_dirs.insert(dir_path.to_owned());
+        }
         self.rail_tree[i].expanded = expand;
         let capped = self.rail_tree.len() == TREE_LIMIT;
         let start = i + 1;
@@ -2644,7 +2807,6 @@ impl Molly {
             self.read_tree(dir_path.to_owned(), depth + 1, start);
         }
     }
-
 }
 
 #[cfg(test)]
@@ -2665,10 +2827,10 @@ mod tests {
         s.leave_settings();
         let restored = (s.active_thread, s.workspace_root());
         s.delete_thread(2);
-        assert_eq!((restored, (s.active_thread, s.workspace_root())), (
-            (Some(2), Some("/second".into())),
-            (Some(1), Some("/first".into())),
-        ));
+        assert_eq!(
+            (restored, (s.active_thread, s.workspace_root())),
+            ((Some(2), Some("/second".into())), (Some(1), Some("/first".into())),)
+        );
     }
 
     fn touch_exe(path: &Path) {
@@ -2693,7 +2855,8 @@ mod tests {
         let found = crate::agent::with_test_env(None, "/usr/bin:/bin", Some(&home), super::detect_providers);
         let path = |id: &str| found.iter().find(|p| p.id == id).and_then(|p| p.path.clone());
         // Homebrew's folders come before home's: a machine with the agent there finds that one.
-        let brewed = |bin: &str| ["/opt/homebrew/bin", "/usr/local/bin"].iter().any(|d| Path::new(d).join(bin).is_file());
+        let brewed =
+            |bin: &str| ["/opt/homebrew/bin", "/usr/local/bin"].iter().any(|d| Path::new(d).join(bin).is_file());
         if !brewed("codex") {
             assert_eq!(path("codex"), Some(home.join(".nvm/versions/node/v22.1.0/bin").join(exe("codex"))));
         }
@@ -2705,7 +2868,10 @@ mod tests {
         touch_exe(&home.join("login").join(exe("codex")));
         let login = home.join("login").to_string_lossy().into_owned();
         let found = crate::agent::with_test_env(Some(&login), "/usr/bin:/bin", Some(&home), super::detect_providers);
-        assert_eq!(found.iter().find(|p| p.id == "codex").and_then(|p| p.path.clone()), Some(home.join("login").join(exe("codex"))));
+        assert_eq!(
+            found.iter().find(|p| p.id == "codex").and_then(|p| p.path.clone()),
+            Some(home.join("login").join(exe("codex")))
+        );
         let _ = std::fs::remove_dir_all(&home);
     }
 

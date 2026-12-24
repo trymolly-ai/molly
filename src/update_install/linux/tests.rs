@@ -26,8 +26,17 @@ fn verified_archive_replaces_the_install_and_errors_preserve_the_running_copy() 
     script(&current, "old");
     script(&package, "new");
     fs::write(package.join("engine-marker"), "bundled").unwrap();
-    assert!(crate::desktop::command("tar").args(["-czf"])
-        .arg(&archive).arg("-C").arg(&root).arg(name).status().unwrap().success());
+    assert!(
+        crate::desktop::command("tar")
+            .args(["-czf"])
+            .arg(&archive)
+            .arg("-C")
+            .arg(&root)
+            .arg(name)
+            .status()
+            .unwrap()
+            .success()
+    );
     let bytes = fs::read(&archive).unwrap();
     let asset = installer(&asset_json(&format!("{name}.tar.gz"), &bytes), "v1.2.3", "1.2.3", "x86_64").unwrap();
     let run = |exe: &Path| crate::desktop::command(exe).output().unwrap().stdout;
@@ -39,19 +48,28 @@ fn verified_archive_replaces_the_install_and_errors_preserve_the_running_copy() 
     assert_eq!(run(&current.join("molly")), b"old");
 
     fs::write(&archive, &bytes).unwrap();
-    assert!(install(&asset, &archive, &current, |exe| {
-        assert_eq!(run(exe), b"new");
-        Err(io::Error::other("fixture: exec failed"))
-    }).is_err());
+    assert!(
+        install(&asset, &archive, &current, |exe| {
+            assert_eq!(run(exe), b"new");
+            Err(io::Error::other("fixture: exec failed"))
+        })
+        .is_err()
+    );
     assert_eq!(run(&current.join("molly")), b"old");
     assert!(!current.join("engine-marker").exists());
 
     install(&asset, &archive, &current, |exe| {
         assert_eq!(run(exe), b"new");
         Ok(())
-    }).unwrap();
+    })
+    .unwrap();
     assert_eq!(run(&current.join("molly")), b"new");
     assert!(current.join("engine-marker").is_file());
-    assert!(!fs::read_dir(&root).unwrap().flatten().any(|entry| entry.file_name().to_string_lossy().starts_with(".molly-update-")));
+    assert!(
+        !fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().starts_with(".molly-update-"))
+    );
     fs::remove_dir_all(root).unwrap();
 }

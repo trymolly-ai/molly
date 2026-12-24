@@ -17,7 +17,8 @@ use crate::theme;
 pub const AVAILABLE: bool = cfg!(target_os = "macos");
 
 /// Content under the buttons.
-pub const CHROME: Chrome = Chrome { full_size_content: true, traffic_lights: Some(corner(1.0, 1.0)), drag_regions: true };
+pub const CHROME: Chrome =
+    Chrome { full_size_content: true, traffic_lights: Some(corner(1.0, 1.0)), drag_regions: true };
 
 /// The gap a button keeps from what slides towards it. With less than this it isn't drawn.
 const CLEAR: f32 = 6.0;
@@ -112,7 +113,14 @@ struct Line {
 impl Line {
     fn new(start: f32, room: f32, zoom: f32, at: (f32, f32), gone: bool, full_screen: bool) -> Self {
         Line {
-            start, room, zoom, at, gone, full_screen, found_full_screen: full_screen, in_bar: full_screen,
+            start,
+            room,
+            zoom,
+            at,
+            gone,
+            full_screen,
+            found_full_screen: full_screen,
+            in_bar: full_screen,
             away: gone || full_screen,
             since: None,
             drawn: Live::new([start, 0.0, 0.0, 0.0]),
@@ -128,7 +136,9 @@ impl Line {
     fn place(&mut self) {
         self.drawn.set([self.start, 0.0, 0.0, 0.0]);
         (self.last, self.ahead) = (self.start * self.zoom, self.start * self.zoom);
-        for (live, opacity) in self.shown.iter().zip(opacity(self.at, self.ahead, self.room * self.zoom)) { live.set(opacity); }
+        for (live, opacity) in self.shown.iter().zip(opacity(self.at, self.ahead, self.room * self.zoom)) {
+            live.set(opacity);
+        }
     }
 
     fn landed(&self) -> bool {
@@ -138,7 +148,9 @@ impl Line {
     /// How opaque each button is now, over the app. A frame behind is a frame too late when
     /// something is coming at them, so on the way in they fade for where it will be next.
     fn buttons(&mut self) -> [f32; 3] {
-        if self.gone { return [0.0; 3]; }
+        if self.gone {
+            return [0.0; 3];
+        }
         // At rest it is where it was put, not at the pixel that was rounded to: a button would stay
         // a shade short of whole.
         let edge = if self.landed() { self.start } else { self.drawn.get()[0] } * self.zoom;
@@ -162,7 +174,9 @@ impl Line {
         let now = self.native();
         // Rune shows all three at each of its own passes, so ones hidden part-way are told again.
         let rests = self.gone || now == [1.0; 3];
-        if rests && self.told == Some(now) { return; }
+        if rests && self.told == Some(now) {
+            return;
+        }
         self.told = Some(now);
         native::show(key, now, self.at);
     }
@@ -226,15 +240,23 @@ pub fn lead(s: &Molly, cx: &mut Cx<Molly>, zoom: f32, room: f32, place: f32, nam
     line.found_full_screen = full_screen;
     line.away = !shows || line.full_screen;
     let start = start(line.full_screen);
-    if main { s.window_buttons.main.set(Some(Top { start, named, zoom })); }
+    if main {
+        s.window_buttons.main.set(Some(Top { start, named, zoom }));
+    }
     let (moves, resizes) = (line.start != start, line.zoom != zoom);
     (line.start, line.room, line.zoom, line.at) = (start, room, zoom, at);
-    if moves || resizes { line.since = None; }
+    if moves || resizes {
+        line.since = None;
+    }
     // No slide to follow: the buttons change in the same frame as the line.
     line.size = s.settings.interface_scale;
-    if resizes || (moves && cx.is_reduced_motion()) { line.place(); }
+    if resizes || (moves && cx.is_reduced_motion()) {
+        line.place();
+    }
     line.gone &= !shows;
-    if AVAILABLE { cx.set_titlebar(titlebar_at(!line.gone, zoom, at)); }
+    if AVAILABLE {
+        cx.set_titlebar(titlebar_at(!line.gone, zoom, at));
+    }
     Lead { start, named, drawn: line.drawn.clone() }
 }
 
@@ -247,26 +269,42 @@ pub fn poll(s: &mut Molly, t: f64, tx: &mut Tx) -> bool {
     let Some(line) = lines.get_mut(&key) else { return false };
     // A new Interface size is one step: nothing glides in from where the old one had it, and a
     // chat scrolled up stays there.
-    if line.size != s.settings.interface_scale { tx.settle_keep_scroll(); }
-    if !AVAILABLE { return false; }
+    if line.size != s.settings.interface_scale {
+        tx.settle_keep_scroll();
+    }
+    if !AVAILABLE {
+        return false;
+    }
     let turned = line.full_screen != line.found_full_screen;
     line.full_screen = line.found_full_screen;
     line.in_bar &= line.full_screen;
-    if turned { line.since = None; }
+    if turned {
+        line.since = None;
+    }
     // The press was in another window, or macOS did it. Rune lands what a window's own input
     // didn't cause, unless it's asked to move.
-    if line.away != (!shows || line.full_screen) { tx.animated(); }
+    if line.away != (!shows || line.full_screen) {
+        tx.animated();
+    }
     // The setting is ahead of the view until the next build. In full screen the buttons wait
     // out macOS's own move before they show in its bar.
     let sliding = !line.landed() || (!shows && !line.away) || line.in_bar != line.full_screen;
     // The next slide gets its own time: on this one's, it would be over before it began.
-    if !sliding { line.since = None; }
+    if !sliding {
+        line.since = None;
+    }
     let waits = sliding && t - *line.since.get_or_insert(t) < LONGEST;
     let settled = !waits && !shows && !line.gone;
-    if waits { tx.wake_after_key(LANDING, LOOK); } else { line.in_bar = line.full_screen; }
+    if waits {
+        tx.wake_after_key(LANDING, LOOK);
+    } else {
+        line.in_bar = line.full_screen;
+    }
     line.gone |= settled;
     let buttons = line.buttons();
-    for (live, opacity) in line.shown.iter().zip(buttons) { live.set(opacity); }
+    for (live, opacity) in line.shown.iter().zip(buttons) {
+        live.set(opacity);
+    }
     line.follow(&key);
     turned || settled
 }
@@ -275,13 +313,17 @@ pub fn poll(s: &mut Molly, t: f64, tx: &mut Tx) -> bool {
 /// macOS lists it in a menu, the menu takes the key first.
 pub fn full_screen_key(ev: &KeyEvent, tx: &mut Tx) -> bool {
     let pressed = AVAILABLE && ev.is_command('f') && ev.mods.ctrl && !ev.mods.shift && !ev.mods.alt;
-    if pressed { tx.toggle_full_screen(); }
+    if pressed {
+        tx.toggle_full_screen();
+    }
     pressed
 }
 
 /// Run after each frame a window draws: the real buttons follow it.
 pub fn drawn(rt: &rune::Runtime<Molly>) {
-    if !AVAILABLE { return; }
+    if !AVAILABLE {
+        return;
+    }
     let key = rt.window_key().unwrap_or(MAIN);
     if let Some(line) = rt.state.window_buttons.lines.borrow_mut().get_mut(key) {
         line.follow(key);
@@ -291,14 +333,20 @@ pub fn drawn(rt: &rune::Runtime<Molly>) {
 /// What the window's root carries for its buttons, over everything else: nothing to see, except
 /// in pictures of Molly. Those have no window, so stand-ins are drawn where macOS puts the buttons.
 pub fn layer(s: &Molly, cx: &Cx<Molly>) -> Vec<El> {
-    if !AVAILABLE { return Vec::new(); }
+    if !AVAILABLE {
+        return Vec::new();
+    }
     // Full screen changes the view and nothing else, so its arrival is what wakes the poll.
-    let watch = el().key(if cx.is_full_screen() { "window-full-screen" } else { "window-on-desktop" })
-        .pin(Some(0.0), Some(0.0), None, None).size(0.0, 0.0).a11y_hidden()
+    let watch = el()
+        .key(if cx.is_full_screen() { "window-full-screen" } else { "window-on-desktop" })
+        .pin(Some(0.0), Some(0.0), None, None)
+        .size(0.0, 0.0)
+        .a11y_hidden()
         .on_mount(|s: &mut Molly, tx| {
             tx.live_only();
             let lines = s.window_buttons.lines.borrow();
-            if lines.get(tx.window_key().unwrap_or(MAIN)).is_some_and(|line| line.found_full_screen != line.full_screen) {
+            if lines.get(tx.window_key().unwrap_or(MAIN)).is_some_and(|line| line.found_full_screen != line.full_screen)
+            {
                 tx.wake_after_key(LANDING, Duration::ZERO);
             }
         });
@@ -308,13 +356,18 @@ pub fn layer(s: &Molly, cx: &Cx<Molly>) -> Vec<El> {
 }
 
 fn stand_ins(line: &Line) -> impl Iterator<Item = El> {
-    places(line.at).into_iter().zip(theme::window_lights()).zip(&line.shown).zip(["close", "minimise", "zoom"])
-        .map(|((([x, y, w, h], color), shown), name)| {
+    places(line.at).into_iter().zip(theme::window_lights()).zip(&line.shown).zip(["close", "minimise", "zoom"]).map(
+        |((([x, y, w, h], color), shown), name)| {
             let [x, y, w, h] = [x, y, w, h].map(|v| v / line.zoom);
-            el().key(format!("window-button-{name}")).a11y_hidden()
-                .pin(Some(x), Some(y), None, None).size(w, h).radius(w / 2.0).fill(color)
+            el().key(format!("window-button-{name}"))
+                .a11y_hidden()
+                .pin(Some(x), Some(y), None, None)
+                .size(w, h)
+                .radius(w / 2.0)
+                .fill(color)
                 .live_opacity(shown)
-        })
+        },
+    )
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -360,7 +413,9 @@ mod native {
                 let RawWindowHandle::AppKit(raw) = raw.as_raw() else { return };
                 // SAFETY: the window's live content view, borrowed for this call on the main thread.
                 let view: &NSView = unsafe { raw.ns_view.cast().as_ref() };
-                if let Some(window) = view.window() { fade(&window, opacity, at); }
+                if let Some(window) = view.window() {
+                    fade(&window, opacity, at);
+                }
             });
         }
     }
@@ -372,11 +427,19 @@ mod native {
         for (button, opacity) in buttons.iter().zip(opacity) {
             let (alpha, hidden) = (f64::from(opacity.max(FAINT)), opacity == 0.0);
             // Faint before it shows, so it never appears at full strength for a frame.
-            if button.alphaValue() != alpha { button.setAlphaValue(alpha); changed = true; }
-            if button.isHidden() != hidden { button.setHidden(hidden); changed = true; }
+            if button.alphaValue() != alpha {
+                button.setAlphaValue(alpha);
+                changed = true;
+            }
+            if button.isHidden() != hidden {
+                button.setHidden(hidden);
+                changed = true;
+            }
         }
         // In full screen they are macOS's to place.
-        if !changed || window.styleMask().contains(NSWindowStyleMask::FullScreen) { return; }
+        if !changed || window.styleMask().contains(NSWindowStyleMask::FullScreen) {
+            return;
+        }
         // A change to any of them makes AppKit lay the titlebar out its own way, with the buttons in
         // its corner, until Rune's next pass over it. Their place is worked out as Rune does, not
         // read back: what is there may be AppKit's, or from before the window changed its height.
@@ -385,13 +448,17 @@ mod native {
         let mut frame = bar.frame();
         frame.size.height = buttons[0].frame().size.height + 2.0 * f64::from(y);
         frame.origin.y = window.frame().size.height - frame.size.height;
-        if bar.frame() != frame { bar.setFrame(frame); }
+        if bar.frame() != frame {
+            bar.setFrame(frame);
+        }
         // Older systems have them closer together.
         let pitch = buttons.get(1).map_or(0.0, |next| (next.frame().origin.x - buttons[0].frame().origin.x).abs());
         for (nth, button) in buttons.iter().enumerate() {
             let mut frame = button.frame();
             (frame.origin.x, frame.origin.y) = (f64::from(x) + nth as f64 * pitch, f64::from(y));
-            if button.frame() != frame { button.setFrame(frame); }
+            if button.frame() != frame {
+                button.setFrame(frame);
+            }
         }
     }
 }
@@ -422,7 +489,10 @@ mod tests {
             for edge in 0..=room as i32 {
                 let seen = opacity(at, edge as f32, room);
                 for ([x, _, w, _], opacity) in places(at).into_iter().zip(seen) {
-                    assert!(opacity == 0.0 || edge as f32 >= x + w + CLEAR, "a button under the line at {edge}, at {zoom}");
+                    assert!(
+                        opacity == 0.0 || edge as f32 >= x + w + CLEAR,
+                        "a button under the line at {edge}, at {zoom}"
+                    );
                 }
                 assert!(seen[0] >= seen[1] && seen[1] >= seen[2], "the nearest goes first: {seen:?}");
             }
@@ -431,7 +501,11 @@ mod tests {
     }
 
     fn rect(rt: &Runtime<Molly>, key: &str) -> [f32; 4] {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key} is drawn")).rect
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+            .unwrap_or_else(|| panic!("{key} is drawn"))
+            .rect
     }
 
     /// macOS's own text size isn't always a round one.
@@ -466,20 +540,29 @@ mod tests {
     /// One frame as the app runs it: the poll, then the drawing.
     #[cfg(target_os = "macos")]
     fn frame(rt: &mut Runtime<Molly>, n: usize) {
-        rt.update(move |s, tx| { poll(s, n as f64 / 60.0, tx); });
+        rt.update(move |s, tx| {
+            poll(s, n as f64 / 60.0, tx);
+        });
         rt.frame(1.0 / 60.0);
     }
 
     #[cfg(target_os = "macos")]
     fn settle(rt: &mut Runtime<Molly>) {
-        for n in 0..90 { frame(rt, n); }
+        for n in 0..90 {
+            frame(rt, n);
+        }
     }
 
     /// Settles, and says how many frames drew `key` between its two places.
     #[cfg(target_os = "macos")]
     fn glides(rt: &mut Runtime<Molly>, key: &str) -> usize {
         let from = rect(rt, key)[0];
-        let seen: Vec<f32> = (0..90).map(|n| { frame(rt, n); rect(rt, key)[0] }).collect();
+        let seen: Vec<f32> = (0..90)
+            .map(|n| {
+                frame(rt, n);
+                rect(rt, key)[0]
+            })
+            .collect();
         let to = seen[seen.len() - 1];
         seen.iter().filter(|x| (*x - from).abs() > 1.0 && (*x - to).abs() > 1.0).count()
     }
@@ -506,19 +589,28 @@ mod tests {
     fn every_interface_size_keeps_the_buttons_on_the_line() {
         for (scale, closed) in [100, 125, 150, 200].into_iter().flat_map(|scale| [(scale, false), (scale, true)]) {
             let mut rt = window_at(scale, (1240.0, 780.0), true);
-            if closed { rt.update(|s, _| s.sidebar.toggle()); }
+            if closed {
+                rt.update(|s, _| s.sidebar.toggle());
+            }
             settle(&mut rt);
             let zoom = f32::from(scale) / 100.0;
             let middle = |[_, y, _, h]: [f32; 4]| y + h / 2.0;
-            let [close, .., last] = ["close", "minimise", "zoom"].map(|name| on_screen(&rt, &format!("window-button-{name}")));
-            assert!(same(close[0], 20.0 * zoom) && same(close[2], 14.0) && same(close[3], 14.0), "their own size, on the content edge at {scale}%: {close:?}");
+            let [close, .., last] =
+                ["close", "minimise", "zoom"].map(|name| on_screen(&rt, &format!("window-button-{name}")));
+            assert!(
+                same(close[0], 20.0 * zoom) && same(close[2], 14.0) && same(close[3], 14.0),
+                "their own size, on the content edge at {scale}%: {close:?}"
+            );
             for key in ["sidebar-wordmark", "sidebar-toggle", "thread-menu-trigger"] {
                 assert!(same(middle(on_screen(&rt, key)), middle(close)), "{key} is on their line at {scale}%");
             }
             let gap = on_screen(&rt, "sidebar-wordmark")[0] - (last[0] + last[2]);
             assert!(same(gap, 14.0 * zoom), "the gap after them at {scale}%: {gap}");
             let toggle = on_screen(&rt, "sidebar-toggle");
-            assert!(on_screen(&rt, "thread-menu-trigger")[0] >= toggle[0] + toggle[2], "the title clears the line at {scale}%");
+            assert!(
+                on_screen(&rt, "thread-menu-trigger")[0] >= toggle[0] + toggle[2],
+                "the title clears the line at {scale}%"
+            );
         }
     }
 
@@ -528,9 +620,15 @@ mod tests {
     fn the_wordmark_leaves_when_the_line_is_full() {
         for (scale, least) in [(100, 380.0), (125, 368.0), (150, 360.0), (200, 350.0)] {
             let zoom = f32::from(scale) / 100.0;
-            for (width, buttons) in [(least + 1.0, true), (least - 1.0, true), (least + 1.0, false), (least - 1.0, false)] {
+            for (width, buttons) in
+                [(least + 1.0, true), (least - 1.0, true), (least + 1.0, false), (least - 1.0, false)]
+            {
                 let rt = window_at(scale, (width * zoom, 480.0 * zoom), buttons);
-                assert_eq!(rt.find("sidebar-wordmark").is_some(), width > least, "{width} points at {scale}%, buttons {buttons}");
+                assert_eq!(
+                    rt.find("sidebar-wordmark").is_some(),
+                    width > least,
+                    "{width} points at {scale}%, buttons {buttons}"
+                );
             }
         }
     }
@@ -553,7 +651,10 @@ mod tests {
             assert_eq!(shown(&rt), [1.0; 3]);
             settle(&mut rt);
             for (key, first) in keys.into_iter().zip(first) {
-                assert!(same(on_screen(&rt, key)[0], first[0]) && same(on_screen(&rt, key)[1], first[1]), "{key} doesn't move after it at {scale}%");
+                assert!(
+                    same(on_screen(&rt, key)[0], first[0]) && same(on_screen(&rt, key)[1], first[1]),
+                    "{key} doesn't move after it at {scale}%"
+                );
             }
         }
     }
@@ -594,10 +695,13 @@ mod tests {
     fn the_top_line_takes_the_buttons_place_and_gives_it_back() {
         for closed in [false, true] {
             let mut rt = window((1240.0, 780.0), true);
-            if closed { rt.update(|s, _| s.sidebar.toggle()); }
+            if closed {
+                rt.update(|s, _| s.sidebar.toggle());
+            }
             settle(&mut rt);
             let title_key = "thread-menu-trigger";
-            let line = |rt: &Runtime<Molly>| ["sidebar-wordmark", "sidebar-toggle", title_key].map(|key| rect(rt, key)[0]);
+            let line =
+                |rt: &Runtime<Molly>| ["sidebar-wordmark", "sidebar-toggle", title_key].map(|key| rect(rt, key)[0]);
             let there = line(&rt);
             assert_eq!(there[0], 94.0);
 
@@ -609,7 +713,9 @@ mod tests {
                 let at = line(&rt);
                 assert!((at[1] - at[0] - (there[1] - there[0])).abs() < 0.1, "the line slides as one: {at:?}");
                 assert!(at[0] <= last[0] + 0.1, "and never backs up: {last:?} {at:?}");
-                if closed { assert!(at[2] - at[1] >= 28.0, "the title keeps clear of the toggle: {at:?}"); }
+                if closed {
+                    assert!(at[2] - at[1] >= 28.0, "the title keeps clear of the toggle: {at:?}");
+                }
                 for ([x, _, w, _], opacity) in places(corner(1.0, 1.0)).into_iter().zip(shown(&rt)) {
                     assert!(opacity == 0.0 || at[0] >= x + w, "drawn over a button at {}: {opacity}", at[0]);
                 }
@@ -635,7 +741,9 @@ mod tests {
         let mut rt = window((1240.0, 780.0), true);
         settle(&mut rt);
         rt.update(|s, _| s.toggle_window_buttons());
-        for n in 0..5 { frame(&mut rt, n); }
+        for n in 0..5 {
+            frame(&mut rt, n);
+        }
         let half = rect(&rt, "sidebar-wordmark")[0];
         assert!(half > 20.0 && half < 93.0, "on its way: {half}");
         rt.update(|s, _| s.toggle_window_buttons());
@@ -653,10 +761,12 @@ mod tests {
         let mut rt = window((1240.0, 780.0), true);
         for turn in 0..4 {
             rt.update(|s, _| s.toggle_window_buttons());
-            let fading = (turn * 180..(turn + 1) * 180).filter(|n| {
-                frame(&mut rt, *n);
-                shown(&rt)[0] > 0.05 && shown(&rt)[0] < 0.95
-            }).count();
+            let fading = (turn * 180..(turn + 1) * 180)
+                .filter(|n| {
+                    frame(&mut rt, *n);
+                    shown(&rt)[0] > 0.05 && shown(&rt)[0] < 0.95
+                })
+                .count();
             assert!(fading >= 3, "turn {turn}: seen part-way on {fading} frames");
         }
     }

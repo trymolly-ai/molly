@@ -39,7 +39,13 @@ fn overrides(provider: &str) -> &'static [&'static str] {
 
 /// The terminal command that runs `bin args` without the `unset` variables and with `set`:
 /// through `env` on macOS and Linux, through `cmd.exe` (which has no `env`) on `windows`.
-pub(crate) fn login_command(unset: &[&str], set: &[(String, String)], bin: &Path, args: &[&str], windows: bool) -> (String, Vec<String>) {
+pub(crate) fn login_command(
+    unset: &[&str],
+    set: &[(String, String)],
+    bin: &Path,
+    args: &[&str],
+    windows: bool,
+) -> (String, Vec<String>) {
     if windows {
         // `set "K="` clears K; `&` goes on even where it wasn't set. `/s` strips the outer quotes,
         // and the terminal passes the line to cmd as written.
@@ -76,8 +82,13 @@ fn create_profile(dir: &Path) -> std::io::Result<()> {
 fn save_key(provider: &str, bin: &Path, account: &Account, key: &str) -> bool {
     if provider == "codex" {
         // Codex owns credential storage. Never put the key in an argument or terminal.
-        return crate::pages::welcome::probe(bin, &["login", "--with-api-key"],
-            &[("CODEX_HOME", &account.dir)], Some(key)).is_some_and(|(code, _, _)| code == Some(0));
+        return crate::pages::welcome::probe(
+            bin,
+            &["login", "--with-api-key"],
+            &[("CODEX_HOME", &account.dir)],
+            Some(key),
+        )
+        .is_some_and(|(code, _, _)| code == Some(0));
     }
     #[cfg(target_os = "macos")]
     if provider == "claude" {
@@ -86,7 +97,8 @@ fn save_key(provider: &str, bin: &Path, account: &Account, key: &str) -> bool {
         let helper = format!("/usr/bin/security find-generic-password -s Molly.Claude -a {} -w", account.id);
         let config = serde_json::json!({ "apiKeyHelper": helper });
         return std::fs::write(Path::new(&account.dir).join("settings.json"), config.to_string()).is_ok()
-            && security_framework::passwords::set_generic_password("Molly.Claude", &account.id, key.as_bytes()).is_ok();
+            && security_framework::passwords::set_generic_password("Molly.Claude", &account.id, key.as_bytes())
+                .is_ok();
     }
     false
 }
@@ -155,7 +167,9 @@ impl Molly {
     /// ones in order. An agent with only its own sign-in has none.
     pub fn account_number(&self, provider: &str, account: Option<&Account>) -> Option<usize> {
         let all = self.accounts_of(provider);
-        if all.is_empty() { return None; }
+        if all.is_empty() {
+            return None;
+        }
         Some(account.and_then(|a| all.iter().position(|b| a.id == b.id)).map_or(1, |i| i + 2))
     }
 
@@ -194,7 +208,8 @@ impl Molly {
             return;
         }
         let label = self.account_form.name.text.trim();
-        let label = if label.is_empty() { path.file_name().and_then(|s| s.to_str()).unwrap_or("Account") } else { label };
+        let label =
+            if label.is_empty() { path.file_name().and_then(|s| s.to_str()).unwrap_or("Account") } else { label };
         let account = Account { id: format!("{provider}-{}", uuid::Uuid::now_v7()), label: label.to_owned(), dir };
         self.overlay = None;
         let added = self.connect_account(provider, account, true);
@@ -202,7 +217,9 @@ impl Molly {
     }
 
     pub fn start_account_login(&mut self, provider: &'static str, console: bool) {
-        if self.account_login.is_some() { return; }
+        if self.account_login.is_some() {
+            return;
+        }
         let Some(bin) = self.provider_bin(provider) else {
             self.account_form.error = Some("Install this agent and turn it on first.");
             return;
@@ -221,13 +238,27 @@ impl Molly {
         let dir = root.join("accounts").join(&id);
         let name = self.account_form.name.text.trim();
         let label = if name.is_empty() {
-            let kind = if key.is_some() { "API key" } else if console { "Console" } else { "Account" };
-            (1..).map(|n| format!("{kind} {n}")).find(|label| !self.accounts_of(provider).iter().any(|a| a.label == *label)).unwrap()
-        } else { name.to_owned() };
+            let kind = if key.is_some() {
+                "API key"
+            } else if console {
+                "Console"
+            } else {
+                "Account"
+            };
+            (1..)
+                .map(|n| format!("{kind} {n}"))
+                .find(|label| !self.accounts_of(provider).iter().any(|a| a.label == *label))
+                .unwrap()
+        } else {
+            name.to_owned()
+        };
         let account = Account { id, label, dir: dir.to_string_lossy().into_owned() };
         let form = Form { key: Default::default(), ..std::mem::take(&mut self.account_form) };
         self.account_login = Some(Login {
-            provider, account: account.clone(), terminal: None, form,
+            provider,
+            account: account.clone(),
+            terminal: None,
+            form,
             previous: self.settings.active_account.get(provider).cloned(),
             rail: self.rail.is_open().then_some(self.rail_tab),
         });
@@ -235,7 +266,8 @@ impl Molly {
         let using_key = key.is_some();
         if !self.try_spawn_job(move || {
             let created = create_profile(&dir).is_ok();
-            let saved = created && key.is_some_and(|k| k.expose_secret(|value| save_key(provider, &bin, &account, value)));
+            let saved =
+                created && key.is_some_and(|k| k.expose_secret(|value| save_key(provider, &bin, &account, value)));
             Box::new(move |s| {
                 if !created || using_key {
                     s.complete_account(saved);
@@ -259,16 +291,21 @@ impl Molly {
         };
         // Run the CLI itself as the PTY's foreground process. Its exit, not
         // opening the browser or printing a URL, completes the login.
-        let mut set: Vec<(String, String)> = env_for(provider, &login.account.dir).into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        let mut set: Vec<(String, String)> =
+            env_for(provider, &login.account.dir).into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
         set.push(("PATH".to_owned(), crate::pages::welcome::probe_path(&bin).to_string_lossy().into_owned()));
         let program = login_command(overrides(provider), &set, &bin, args, cfg!(windows));
         let Some(id) = self.open_terminal_tab(Some(program)).map(|sh| sh.id) else {
             return self.complete_account(false);
         };
         self.account_login.as_mut().unwrap().terminal = Some(id);
-        if matches!(self.route, Route::Settings(_)) { self.leave_settings(); }
+        if matches!(self.route, Route::Settings(_)) {
+            self.leave_settings();
+        }
         self.route = Route::Chat;
-        if !self.rail.is_open() { self.rail.toggle(); }
+        if !self.rail.is_open() {
+            self.rail.toggle();
+        }
         self.rail_tab = RailTab::Terminal;
         self.pending_focus = Some("terminal-screen");
     }
@@ -283,23 +320,41 @@ impl Molly {
     fn complete_account(&mut self, success: bool) {
         let Some(login) = self.account_login.take() else { return };
         if success {
-            let visible = self.terminal_shown() && login.terminal.is_some_and(|id| self.visible_shell().is_some_and(|sh| sh.id == id));
-            if let Some(id) = login.terminal { self.close_terminal(id); }
+            let visible = self.terminal_shown()
+                && login.terminal.is_some_and(|id| self.visible_shell().is_some_and(|sh| sh.id == id));
+            if let Some(id) = login.terminal {
+                self.close_terminal(id);
+            }
             let activate = self.settings.active_account.get(login.provider) == login.previous.as_ref();
             let added = self.connect_account(login.provider, login.account, activate);
             if !visible {
                 // In Settings its row says so.
-                if self.route == Route::Settings(SettingsSection::Providers) { self.say(added); } else { self.notify(added); }
+                if self.route == Route::Settings(SettingsSection::Providers) {
+                    self.say(added);
+                } else {
+                    self.notify(added);
+                }
             } else {
                 // Settings opens on it.
                 self.say(added);
-                if let Some(tab) = login.rail { self.rail_tab = tab; } else { self.rail.toggle(); }
+                if let Some(tab) = login.rail {
+                    self.rail_tab = tab;
+                } else {
+                    self.rail.toggle();
+                }
                 self.provider_focus = Some(login.provider);
                 self.open_settings(SettingsSection::Providers);
             }
-        } else if login.terminal.is_none() && self.route == Route::Settings(SettingsSection::Providers) && self.overlay.is_none() {
+        } else if login.terminal.is_none()
+            && self.route == Route::Settings(SettingsSection::Providers)
+            && self.overlay.is_none()
+        {
             // It failed where it was asked for, so the form comes back as it was.
-            let error = if login.form.using_key { "The key wasn’t saved. Enter it and try again." } else { "The sign-in didn’t start. Try again." };
+            let error = if login.form.using_key {
+                "The key wasn’t saved. Enter it and try again."
+            } else {
+                "The sign-in didn’t start. Try again."
+            };
             self.pending_focus = Some(if login.form.using_key { "account-key" } else { "account-label" });
             self.account_form = Form { open: true, error: Some(error), ..login.form };
             self.overlay = Some(Overlay::AddAccount(login.provider));
@@ -312,17 +367,25 @@ impl Molly {
     fn connect_account(&mut self, provider: &'static str, account: Account, activate: bool) -> String {
         let id = account.id.clone();
         let label = account.label.clone();
-        self.forget_gone(|gone| matches!(gone, Gone::Account(a) if a.provider == provider && a.account.dir == account.dir));
+        self.forget_gone(
+            |gone| matches!(gone, Gone::Account(a) if a.provider == provider && a.account.dir == account.dir),
+        );
         self.settings.provider_accounts.entry(provider.into()).or_default().push(account);
-        if activate { self.use_provider_account(provider, Some(&id)); }
+        if activate {
+            self.use_provider_account(provider, Some(&id));
+        }
         if activate { format!("Now using {label}.") } else { format!("Added {label}.") }
     }
 
     /// Runs an agent as an account (`None`: its own default) in new chats. A chat that has run
     /// keeps the account it has.
     pub fn use_provider_account(&mut self, provider: &'static str, id: Option<&str>) {
-        if self.active_account(provider).map(|a| a.id.as_str()) == id { return; }
-        if id.is_some_and(|id| !self.accounts_of(provider).iter().any(|a| a.id == id)) { return; }
+        if self.active_account(provider).map(|a| a.id.as_str()) == id {
+            return;
+        }
+        if id.is_some_and(|id| !self.accounts_of(provider).iter().any(|a| a.id == id)) {
+            return;
+        }
         match id {
             Some(id) => {
                 self.settings.active_account.insert(provider.to_owned(), id.to_owned());
@@ -364,14 +427,19 @@ impl Molly {
 
     /// An agent's added accounts, with those just unlinked still in their places and marked.
     pub fn listed_accounts(&self, provider: &str) -> Vec<(&Account, bool)> {
-        self.with_gone(self.accounts_of(provider), |gone| match gone { Gone::Account(a) if a.provider == provider => Some(&a.account), _ => None })
+        self.with_gone(self.accounts_of(provider), |gone| match gone {
+            Gone::Account(a) if a.provider == provider => Some(&a.account),
+            _ => None,
+        })
     }
 
     /// Forgets an account (its folder, with any sign-in, stays on disk).
     pub fn remove_provider_account(&mut self, provider: &'static str, id: &str) {
         let Some(at) = self.listed_accounts(provider).iter().position(|(a, gone)| !gone && a.id == id) else { return };
         let active = self.active_account(provider).is_some_and(|a| a.id == id);
-        if active { self.use_provider_account(provider, None); }
+        if active {
+            self.use_provider_account(provider, None);
+        }
         // Its chats go on with the agent's own sign-in.
         let gone = session_key(provider, Some(id));
         let mut chats = Vec::new();
@@ -380,18 +448,26 @@ impl Molly {
             t.sessions.remove(&gone);
             if t.provider == provider && t.account.as_deref() == Some(id) {
                 t.account = Some(String::new());
-                if t.session_id.take().is_some() { t.handoff_from.get_or_insert(gone.clone()); }
+                if t.session_id.take().is_some() {
+                    t.handoff_from.get_or_insert(gone.clone());
+                }
                 t.session_id = t.sessions.remove(provider);
                 // Nothing ran since that session.
-                if t.session_id.is_some() && t.handoff_from.as_deref() == Some(provider) { t.handoff_from = None; }
+                if t.session_id.is_some() && t.handoff_from.as_deref() == Some(provider) {
+                    t.handoff_from = None;
+                }
             }
             let after = Run::of(t);
-            if before != after { chats.push((t.id, before, after)); }
+            if before != after {
+                chats.push((t.id, before, after));
+            }
         }
         let Some(list) = self.settings.provider_accounts.get_mut(provider) else { return };
         let Some(i) = list.iter().position(|a| a.id == id) else { return };
         let account = list.remove(i);
-        if list.is_empty() { self.settings.provider_accounts.remove(provider); }
+        if list.is_empty() {
+            self.settings.provider_accounts.remove(provider);
+        }
         self.say(format!("Unlinked {}.", account.label));
         self.next_focus = Some(format!("account-undo-{provider}-{at}"));
         self.just_now.push(JustNow::Gone(at, Gone::Account(Unlinked { provider, account, active, chats })));
@@ -400,16 +476,27 @@ impl Molly {
     /// Links an account that was just unlinked again, for new chats if it was in use, and for the
     /// chats that ran as it.
     pub fn undo_remove_account(&mut self, provider: &'static str, id: &str) {
-        let Some((at, Gone::Account(back))) = self.take_gone(|gone| matches!(gone, Gone::Account(a) if a.provider == provider && a.account.id == id)) else { return };
+        let Some((at, Gone::Account(back))) =
+            self.take_gone(|gone| matches!(gone, Gone::Account(a) if a.provider == provider && a.account.id == id))
+        else {
+            return;
+        };
         let list = self.settings.provider_accounts.entry(provider.to_owned()).or_default();
         list.insert(at.min(list.len()), back.account);
-        if back.active && self.active_account(provider).is_none() { self.use_provider_account(provider, Some(id)); }
+        if back.active && self.active_account(provider).is_none() {
+            self.use_provider_account(provider, Some(id));
+        }
         let key = session_key(provider, Some(id));
         for (chat, before, after) in back.chats {
             let Some(t) = self.threads.iter_mut().find(|t| t.id == chat) else { continue };
             if Run::of(t) == after {
-                (t.account, t.session_id, t.sessions, t.handoff_from) = (before.account, before.session_id, before.sessions, before.handoff_from);
-            } else if let Some(session) = before.sessions.get(&key).or(before.session_id.as_ref().filter(|_| before.account.as_deref() == Some(id))) {
+                (t.account, t.session_id, t.sessions, t.handoff_from) =
+                    (before.account, before.session_id, before.sessions, before.handoff_from);
+            } else if let Some(session) = before
+                .sessions
+                .get(&key)
+                .or(before.session_id.as_ref().filter(|_| before.account.as_deref() == Some(id)))
+            {
                 // It went on without the account, which still has the chat as it was.
                 t.sessions.entry(key.clone()).or_insert_with(|| session.clone());
             }
@@ -439,7 +526,12 @@ struct Run {
 
 impl Run {
     fn of(t: &Thread) -> Self {
-        Run { account: t.account.clone(), session_id: t.session_id.clone(), sessions: t.sessions.clone(), handoff_from: t.handoff_from.clone() }
+        Run {
+            account: t.account.clone(),
+            session_id: t.session_id.clone(),
+            sessions: t.sessions.clone(),
+            handoff_from: t.handoff_from.clone(),
+        }
     }
 }
 
@@ -454,10 +546,17 @@ mod tests {
         let (program, args) = login_command(&["OPENCODE_API_KEY"], &set, bin, &["auth", "login"], true);
         assert_eq!(program, "cmd.exe");
         assert_eq!(args[..3], ["/d", "/s", "/c"]);
-        assert_eq!(args[3], r#""set "OPENCODE_API_KEY=" 2>nul & set "XDG_DATA_HOME=C:\Users\me\acct data" & "C:\npm\opencode.cmd" auth login""#);
-        let (program, args) = login_command(&["OPENCODE_API_KEY"], &set, Path::new("/bin/opencode"), &["auth", "login"], false);
+        assert_eq!(
+            args[3],
+            r#""set "OPENCODE_API_KEY=" 2>nul & set "XDG_DATA_HOME=C:\Users\me\acct data" & "C:\npm\opencode.cmd" auth login""#
+        );
+        let (program, args) =
+            login_command(&["OPENCODE_API_KEY"], &set, Path::new("/bin/opencode"), &["auth", "login"], false);
         assert_eq!(program, "/usr/bin/env");
-        assert_eq!(args, ["-u", "OPENCODE_API_KEY", "XDG_DATA_HOME=C:\\Users\\me\\acct data", "/bin/opencode", "auth", "login"]);
+        assert_eq!(
+            args,
+            ["-u", "OPENCODE_API_KEY", "XDG_DATA_HOME=C:\\Users\\me\\acct data", "/bin/opencode", "auth", "login"]
+        );
     }
 
     #[test]

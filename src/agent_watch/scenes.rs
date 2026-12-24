@@ -15,7 +15,9 @@ pub struct Scene {
 }
 
 impl Scene {
-    pub(super) fn folders(&self) -> Vec<PathBuf> { vec![self.dir.clone()] }
+    pub(super) fn folders(&self) -> Vec<PathBuf> {
+        vec![self.dir.clone()]
+    }
 
     /// Gives this scene's agents a folder of their own, the ones already found included.
     pub(super) fn new(s: &mut Molly, moves: &[(f64, &'static str, bool)]) -> Self {
@@ -33,7 +35,9 @@ impl Scene {
 }
 
 impl Drop for Scene {
-    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.dir); }
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
 }
 
 fn command(dir: &Path, id: &str) -> PathBuf {
@@ -45,21 +49,27 @@ const SIGNED_OUT: &str = "#!/bin/sh\necho 'Not signed in'\nexit 1\n";
 /// What an agent's own program answers, signed in as Ada.
 fn signed_in(id: &str) -> &'static str {
     match id {
-        "codex" => r#"#!/bin/sh
+        "codex" => {
+            r#"#!/bin/sh
 case "$1 $2" in
   "login status") echo "Logged in as ada@example.com";;
   "app-server "*) read -r a; echo '{"id":1,"result":{}}'; read -r b; read -r c
     echo '{"id":2,"result":{"data":[{"id":"gpt-6.2-sol","displayName":"GPT-6.2 Sol","isDefault":true},{"id":"gpt-6.2-mini","displayName":"GPT-6.2 Mini"}]}}';;
 esac
-"#,
-        "claude" => "#!/bin/sh\n[ \"$1\" = auth ] && echo '{\"loggedIn\":true,\"email\":\"ada@example.com\"}'\nexit 0\n",
+"#
+        }
+        "claude" => {
+            "#!/bin/sh\n[ \"$1\" = auth ] && echo '{\"loggedIn\":true,\"email\":\"ada@example.com\"}'\nexit 0\n"
+        }
         _ => "#!/bin/sh\nexit 0\n",
     }
 }
 
 /// Puts an agent there as its installer would.
 #[cfg(all(test, unix))]
-pub(super) fn install(dir: &Path, id: &str) -> PathBuf { write(dir, id, signed_in(id)) }
+pub(super) fn install(dir: &Path, id: &str) -> PathBuf {
+    write(dir, id, signed_in(id))
+}
 
 fn write(dir: &Path, id: &str, script: &str) -> PathBuf {
     let path = command(dir, id);
@@ -75,12 +85,18 @@ fn write(dir: &Path, id: &str, script: &str) -> PathBuf {
 pub(super) fn tick(s: &mut Molly, now: f64) {
     let Some(scene) = s.agent_watch.scene.as_mut() else { return };
     for (_, id, here) in scene.moves.extract_if(.., |(at, _, _)| now >= *at) {
-        if here { write(&scene.dir, id, if id == "antigravity" { SIGNED_OUT } else { signed_in(id) }); } else { let _ = std::fs::remove_file(command(&scene.dir, id)); }
+        if here {
+            write(&scene.dir, id, if id == "antigravity" { SIGNED_OUT } else { signed_in(id) });
+        } else {
+            let _ = std::fs::remove_file(command(&scene.dir, id));
+        }
     }
 }
 
 fn without(s: &mut Molly, ids: &[&str]) {
-    for p in s.providers.iter_mut().filter(|p| ids.contains(&p.id)) { (p.path, p.installed) = (None, false); }
+    for p in s.providers.iter_mut().filter(|p| ids.contains(&p.id)) {
+        (p.path, p.installed) = (None, false);
+    }
     s.agent_auth.retain(|id, _| !ids.contains(id));
     s.agent_accounts.retain(|id, _| !ids.contains(id));
 }

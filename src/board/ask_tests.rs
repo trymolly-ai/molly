@@ -7,10 +7,21 @@ use crate::browser_agent::Call;
 use crate::thread::{ApprovalOption, OptionKind};
 
 fn rect(rt: &Runtime<Molly>, key: &str) -> [f32; 4] {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key} is drawn")).rect
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+        .unwrap_or_else(|| panic!("{key} is drawn"))
+        .rect
 }
-fn shows(rt: &Runtime<Molly>, key: &str) -> bool { rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting) }
-fn rest(rt: &mut Runtime<Molly>) { for _ in 0..4 { rt.frame(1.0); settle(rt); } }
+fn shows(rt: &Runtime<Molly>, key: &str) -> bool {
+    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+}
+fn rest(rt: &mut Runtime<Molly>) {
+    for _ in 0..4 {
+        rt.frame(1.0);
+        settle(rt);
+    }
+}
 fn click(rt: &mut Runtime<Molly>, key: &str) {
     rest(rt);
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is drawn"));
@@ -22,21 +33,35 @@ fn look(rt: &mut Runtime<Molly>, x: f32, y: f32) {
     rt.update(|s, tx| s.boards.get_mut(&Some(1)).unwrap().look(View { scale: 1.0, x, y }, tx));
     rest(rt);
 }
-fn ids(rt: &Runtime<Molly>) -> Vec<CardId> { rt.state.board(Some(1)).unwrap().cards.iter().map(|c| c.id).collect() }
+fn ids(rt: &Runtime<Molly>) -> Vec<CardId> {
+    rt.state.board(Some(1)).unwrap().cards.iter().map(|c| c.id).collect()
+}
 /// Whether the thing itself, or only what's written on it, is drawn as something that goes.
 fn faint(rt: &Runtime<Molly>, id: CardId) -> [bool; 2] {
     let card = super::super::view::card_key(id);
-    let at = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key} is drawn"));
+    let at = |key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+            .unwrap_or_else(|| panic!("{key} is drawn"))
+    };
     let (place, within) = (at(&format!("board-place-{id}")).opacity, at(&card).path);
-    let words = rt.elements().into_iter().filter(|e| e.path.starts_with(&within) && e.path != within && !e.exiting).any(|e| e.opacity == cards::FAINT);
+    let words = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.path.starts_with(&within) && e.path != within && !e.exiting)
+        .any(|e| e.opacity == cards::FAINT);
     [place == cards::FAINT, words && place == 1.0]
 }
 /// All that the question beside something says.
 fn said(rt: &Runtime<Molly>) -> Vec<String> {
-    let ask = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("board-ask") && !e.exiting).expect("it asks").path;
+    let ask =
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("board-ask") && !e.exiting).expect("it asks").path;
     rt.elements().into_iter().filter(|e| e.path.starts_with(&ask)).filter_map(|e| e.text).collect()
 }
-fn waiting(rt: &Runtime<Molly>) -> bool { pending(&rt.state.threads[0]).is_some() }
+fn waiting(rt: &Runtime<Molly>) -> bool {
+    pending(&rt.state.threads[0]).is_some()
+}
 
 /// Four of the person's notes, in a column, and one beside them.
 fn notes() -> Runtime<Molly> {
@@ -46,14 +71,33 @@ fn notes() -> Runtime<Molly> {
 
 /// The agent wants two of them gone.
 fn wants(rt: &mut Runtime<Molly>, ids: [CardId; 2]) {
-    rt.update(move |s, _| s.agent_board_edit(Call::new(1, "board_edit", serde_json::json!({ "edits": [{ "do": "remove", "ids": ids }] })).0, None));
+    rt.update(move |s, _| {
+        s.agent_board_edit(
+            Call::new(1, "board_edit", serde_json::json!({ "edits": [{ "do": "remove", "ids": ids }] })).0,
+            None,
+        )
+    });
     rest(rt);
 }
 
 fn asks(rt: &mut Runtime<Molly>, tool: &str, summary: &str, options: &[(&str, OptionKind, Option<&str>)]) {
-    let options = options.iter().map(|&(id, kind, rule)| ApprovalOption { rule: rule.map(str::to_owned), ..ApprovalOption::new(id, "", kind) }).collect();
+    let options = options
+        .iter()
+        .map(|&(id, kind, rule)| ApprovalOption { rule: rule.map(str::to_owned), ..ApprovalOption::new(id, "", kind) })
+        .collect();
     let (tool, summary) = (tool.to_owned(), summary.to_owned());
-    rt.update(move |s, _| s.threads[0].push(Item::Approval { request_id: "one".into(), tool, summary, detail: String::new(), state: ApprovalState::Pending, options, diffs: Vec::new(), choice: None }));
+    rt.update(move |s, _| {
+        s.threads[0].push(Item::Approval {
+            request_id: "one".into(),
+            tool,
+            summary,
+            detail: String::new(),
+            state: ApprovalState::Pending,
+            options,
+            diffs: Vec::new(),
+            choice: None,
+        })
+    });
     rest(rt);
 }
 
@@ -63,8 +107,13 @@ fn what_an_agent_would_delete_is_faint_and_answered_beside_it() {
     wants(&mut rt, [1, 2]);
     let ask = rect(&rt, "board-ask");
     assert_eq!([1, 2, 3].map(|id| faint(&rt, id)), [[true, false], [true, false], [false, false]]);
-    for id in 1..=5 { assert!(!model::overlaps(ask, rect(&rt, &super::super::view::card_key(id))), "it covers none of them"); }
-    assert!(!shows(&rt, "board-reply-answer") && !shows(&rt, "board-reply"), "it isn't asked a second time over the chat box");
+    for id in 1..=5 {
+        assert!(!model::overlaps(ask, rect(&rt, &super::super::view::card_key(id))), "it covers none of them");
+    }
+    assert!(
+        !shows(&rt, "board-reply-answer") && !shows(&rt, "board-reply"),
+        "it isn't asked a second time over the chat box"
+    );
     assert_eq!(ids(&rt), [1, 2, 3, 4, 5], "nothing goes before the answer");
     click(&mut rt, "board-answer-allow");
     assert_eq!(ids(&rt), [3, 4, 5]);
@@ -87,21 +136,31 @@ fn the_question_says_no_more_than_the_board_beside_it_shows() {
     assert!(heard(&rt), "a screen reader still hears which ones");
     // One of them is out of sight, or all of them too small to read: it says what they are.
     let (at, top) = (ui(&rt).view(), ui(&rt).seen()[1]);
-    for (to, short) in [(View { y: at.y + 20.0 - top, ..at }, false), (at, true), (View { scale: 0.3, ..at }, false), (at, true)] {
+    for (to, short) in
+        [(View { y: at.y + 20.0 - top, ..at }, false), (at, true), (View { scale: 0.3, ..at }, false), (at, true)]
+    {
         rt.update(move |s, tx| s.boards.get_mut(&Some(1)).unwrap().look(to, tx));
         rest(&mut rt);
-        assert!(ui(&rt).ask.get() && said(&rt).iter().any(|line| line.contains("Mine")) != short, "{to:?}: {:?}", said(&rt));
+        assert!(
+            ui(&rt).ask.get() && said(&rt).iter().any(|line| line.contains("Mine")) != short,
+            "{to:?}: {:?}",
+            said(&rt)
+        );
     }
 }
 
 #[test]
 fn a_note_an_agent_would_rewrite_keeps_its_paper_and_the_question_says_what_it_becomes() {
     let mut rt = notes();
-    let edits = serde_json::json!({ "edits": [{ "do": "set", "id": 1, "text": "Theirs" }, { "do": "remove", "ids": [2] }] });
+    let edits =
+        serde_json::json!({ "edits": [{ "do": "set", "id": 1, "text": "Theirs" }, { "do": "remove", "ids": [2] }] });
     rt.update(move |s, _| s.agent_board_edit(Call::new(1, "board_edit", edits).0, None));
     rest(&mut rt);
     assert_eq!([1, 2, 3].map(|id| faint(&rt, id)), [[false, true], [true, false], [false, false]]);
-    assert_eq!(said(&rt), ["Delete your note and rewrite another?", "Its new words: “Theirs”", "Keep them", "Change them"]);
+    assert_eq!(
+        said(&rt),
+        ["Delete your note and rewrite another?", "Its new words: “Theirs”", "Keep them", "Change them"]
+    );
 }
 
 #[test]
@@ -138,7 +197,14 @@ fn it_goes_along_as_the_page_pans_and_to_the_chat_box_when_its_notes_are_out_of_
 fn someone_who_asked_is_taken_to_what_it_is_about() {
     let mut rt = notes();
     look(&mut rt, 4_000.0, 0.0);
-    rt.update(|s, _| s.threads[0].push(Item::User { text: "Clear out the first two".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None }));
+    rt.update(|s, _| {
+        s.threads[0].push(Item::User {
+            text: "Clear out the first two".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        })
+    });
     rest(&mut rt);
     wants(&mut rt, [1, 2]);
     assert!(ui(&rt).ask.get(), "beside them, not on the chat box");
@@ -156,7 +222,13 @@ fn it_stays_on_the_page_whatever_its_size() {
             look(&mut rt, x, y);
             let (page, ask) = (rect(&rt, super::super::input::CANVAS), rect(&rt, "board-ask"));
             let foot = rect(&rt, "composer")[1];
-            assert!(ask[0] >= page[0] && ask[0] + ask[2] <= page[0] + page[2] && ask[1] >= page[1] && ask[1] + ask[3] <= foot + 1.0, "{size:?} {x} {y}: {ask:?} in {page:?} over {foot}");
+            assert!(
+                ask[0] >= page[0]
+                    && ask[0] + ask[2] <= page[0] + page[2]
+                    && ask[1] >= page[1]
+                    && ask[1] + ask[3] <= foot + 1.0,
+                "{size:?} {x} {y}: {ask:?} in {page:?} over {foot}"
+            );
             assert!(!ui(&rt).ask.get() || !model::overlaps(ask, rect(&rt, "chat-header")), "{size:?} {x} {y}");
         }
     }
@@ -183,10 +255,21 @@ fn it_steps_aside_while_something_is_moved() {
 fn a_lasting_answer_says_what_it_covers_and_is_nobodys_default() {
     let mut rt = notes();
     let long = "cargo test ".repeat(20);
-    asks(&mut rt, "Bash", &long, &[("allow", OptionKind::AllowOnce, None), ("always", OptionKind::AllowAlways, Some("commands that start with cargo test")), ("deny", OptionKind::RejectOnce, None)]);
+    asks(
+        &mut rt,
+        "Bash",
+        &long,
+        &[
+            ("allow", OptionKind::AllowOnce, None),
+            ("always", OptionKind::AllowAlways, Some("commands that start with cargo test")),
+            ("deny", OptionKind::RejectOnce, None),
+        ],
+    );
     let [no, once, more] = ["board-answer-deny", "board-answer-allow", "board-ask-more"].map(|key| rect(&rt, key));
     assert!(no[0] + no[2] <= once[0] && once[0] + once[2] <= more[0] && no[1] == once[1], "side by side");
-    let says = |rt: &Runtime<Molly>| rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains("start with cargo test")));
+    let says = |rt: &Runtime<Molly>| {
+        rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains("start with cargo test")))
+    };
     assert!(!says(&rt));
     crate::tests::click(&mut rt, "board-ask-more");
     rest(&mut rt);
@@ -201,17 +284,33 @@ fn a_lasting_answer_says_what_it_covers_and_is_nobodys_default() {
 
 #[test]
 fn what_a_chat_asks_while_it_makes_a_design_stands_beside_that_design() {
-    let mut rt = with(vec![(Kind::Design { page: None, title: String::new(), was: Vec::new() }, [-260.0, -160.0, 240.0, 320.0]), (Kind::note("Mine"), [0.0, 400.0, 240.0, 44.0])]);
+    let mut rt = with(vec![
+        (Kind::Design { page: None, title: String::new(), was: Vec::new() }, [-260.0, -160.0, 240.0, 320.0]),
+        (Kind::note("Mine"), [0.0, 400.0, 240.0, 44.0]),
+    ]);
     rt.update(|s, _| {
         s.boards.entry(Some(1)).or_default().asked.insert(1);
         s.threads[0].status = crate::thread::ThreadStatus::Working;
     });
-    asks(&mut rt, "Bash", "npm view fonts", &[("allow", OptionKind::AllowOnce, None), ("deny", OptionKind::RejectOnce, None)]);
+    asks(
+        &mut rt,
+        "Bash",
+        "npm view fonts",
+        &[("allow", OptionKind::AllowOnce, None), ("deny", OptionKind::RejectOnce, None)],
+    );
     let (ask, design) = (rect(&rt, "board-ask"), rect(&rt, &super::super::view::card_key(1)));
-    assert!(ui(&rt).ask.get() && ask[0] >= design[0] + design[2] && ask[1] < design[1] + design[3], "{ask:?} beside {design:?}");
+    assert!(
+        ui(&rt).ask.get() && ask[0] >= design[0] + design[2] && ask[1] < design[1] + design[3],
+        "{ask:?} beside {design:?}"
+    );
     assert_eq!(faint(&rt, 1), [false; 2], "nothing of it goes");
     // The agent's own things are no reason to ask, and a chat that asks nothing shows nothing.
-    rt.update(|s, _| { s.threads[0].items.clear(); s.edit_board(Some(1), Author::Agent, "Edit", |b| b.add(Kind::note("Its own"), [600.0, 0.0, 240.0, 44.0], Author::Agent)); });
+    rt.update(|s, _| {
+        s.threads[0].items.clear();
+        s.edit_board(Some(1), Author::Agent, "Edit", |b| {
+            b.add(Kind::note("Its own"), [600.0, 0.0, 240.0, 44.0], Author::Agent)
+        });
+    });
     rest(&mut rt);
     assert!(!shows(&rt, "board-ask"));
 }

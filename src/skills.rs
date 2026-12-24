@@ -58,7 +58,8 @@ pub struct Book {
 
 impl Book {
     pub fn load(home: Option<&Path>) -> Book {
-        let own_design = home.map(|home| homes(home, "skills")[0].join("design/SKILL.md")).filter(|path| path.is_file());
+        let own_design =
+            home.map(|home| homes(home, "skills")[0].join("design/SKILL.md")).filter(|path| path.is_file());
         Book { skills: discover(home), commands: custom_commands(home), own_design }
     }
 
@@ -69,7 +70,9 @@ impl Book {
 
     /// The instructions of the skill that comes with Molly, for an agent that asks for them.
     pub(crate) fn guide(&self, name: &str) -> Option<String> {
-        if name != DESIGN.name { return None; }
+        if name != DESIGN.name {
+            return None;
+        }
         let body = |text: &str| split_front(text).1;
         let own = self.own_design.as_ref().and_then(|path| std::fs::read_to_string(path).ok()).map(|text| body(&text));
         Some(own.filter(|text| !text.trim().is_empty()).unwrap_or_else(|| body(DESIGN_TEXT)))
@@ -79,10 +82,11 @@ impl Book {
 /// `text` split into its frontmatter (between `---` lines) and the rest.
 fn split_front(text: &str) -> (String, String) {
     if let Some(rest) = text.strip_prefix("---")
-        && let Some(end) = rest.find("\n---") {
-            let body = rest[end + 4..].trim_start_matches(['\n', '\r']).to_owned();
-            return (rest[..end].to_owned(), body);
-        }
+        && let Some(end) = rest.find("\n---")
+    {
+        let body = rest[end + 4..].trim_start_matches(['\n', '\r']).to_owned();
+        return (rest[..end].to_owned(), body);
+    }
     (String::new(), text.to_owned())
 }
 
@@ -156,7 +160,10 @@ pub fn leading<'a>(text: &'a str, skills: impl IntoIterator<Item = &'a Skill>) -
 /// agent can have one of its own by that name and would use that.
 pub fn pointer(skill: &Skill, rest: &str) -> String {
     let head = if skill.path.as_os_str().is_empty() {
-        format!("Make this on Molly's board. First call Molly's board_read tool with {{\"guide\":\"{}\"}} and follow what it says.", skill.name)
+        format!(
+            "Make this on Molly's board. First call Molly's board_read tool with {{\"guide\":\"{}\"}} and follow what it says.",
+            skill.name
+        )
     } else {
         format!("Use the “{}” skill: read {} and follow its instructions.", skill.name, skill.path.display())
     };
@@ -170,11 +177,7 @@ pub fn expand(body: &str, args: &str) -> String {
     if body.contains("$ARGUMENTS") {
         return body.replace("$ARGUMENTS", args);
     }
-    if args.is_empty() {
-        body.to_owned()
-    } else {
-        format!("{}\n\n{args}", body.trim_end())
-    }
+    if args.is_empty() { body.to_owned() } else { format!("{}\n\n{args}", body.trim_end()) }
 }
 
 #[cfg(test)]
@@ -202,7 +205,11 @@ mod tests {
         std::fs::create_dir_all(home.join(".molly/commands")).unwrap();
         std::fs::write(home.join(".molly/commands/fix.md"), "Fix the failing test in $ARGUMENTS.\n").unwrap();
         std::fs::create_dir_all(home.join(".claude/commands")).unwrap();
-        std::fs::write(home.join(".claude/commands/note.md"), "---\ndescription: Leave a note\n---\nWrite a short note.\n").unwrap();
+        std::fs::write(
+            home.join(".claude/commands/note.md"),
+            "---\ndescription: Leave a note\n---\nWrite a short note.\n",
+        )
+        .unwrap();
         // Not markdown files or folders: ignored.
         std::fs::write(home.join(".molly/commands/readme.txt"), "nope").unwrap();
 
@@ -211,35 +218,61 @@ mod tests {
         assert_eq!(skills, ["careful-review", "deploy"]);
         assert_eq!(book.skills[0].description, "Check a diff closely");
         assert_eq!(book.skills[1].description, "Ship it safely.");
-        assert!(book.skills[1].path.ends_with(".claude/skills/deploy/SKILL.md"), "it keeps where the instructions are, not the text");
-        let commands: Vec<(&str, &str)> = book.commands.iter().map(|c| (c.name.as_str(), c.description.as_str())).collect();
+        assert!(
+            book.skills[1].path.ends_with(".claude/skills/deploy/SKILL.md"),
+            "it keeps where the instructions are, not the text"
+        );
+        let commands: Vec<(&str, &str)> =
+            book.commands.iter().map(|c| (c.name.as_str(), c.description.as_str())).collect();
         assert_eq!(commands, [("fix", "Fix the failing test in $ARGUMENTS."), ("note", "Leave a note")]);
         let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn a_skill_is_found_by_its_leading_name_and_pointed_at_by_path() {
-        let skills = vec![Skill { name: "trim".into(), description: String::new(), path: "/h/.agents/skills/trim/SKILL.md".into() }];
+        let skills = vec![Skill {
+            name: "trim".into(),
+            description: String::new(),
+            path: "/h/.agents/skills/trim/SKILL.md".into(),
+        }];
         let (skill, rest) = leading("/trim the AGENTS.md  ", &skills).unwrap();
         assert_eq!((skill.name.as_str(), rest), ("trim", "the AGENTS.md"));
         assert_eq!(leading("/trim", &skills).map(|(_, r)| r), Some(""));
-        assert!(leading("/trimmed x", &skills).is_none() && leading("trim x", &skills).is_none() && leading("/other", &skills).is_none());
-        assert_eq!(pointer(&skills[0], ""), "Use the “trim” skill: read /h/.agents/skills/trim/SKILL.md and follow its instructions.");
+        assert!(
+            leading("/trimmed x", &skills).is_none()
+                && leading("trim x", &skills).is_none()
+                && leading("/other", &skills).is_none()
+        );
+        assert_eq!(
+            pointer(&skills[0], ""),
+            "Use the “trim” skill: read /h/.agents/skills/trim/SKILL.md and follow its instructions."
+        );
         assert!(pointer(&skills[0], "the AGENTS.md").ends_with("instructions.\n\nthe AGENTS.md"));
     }
 
     #[test]
     fn design_comes_with_molly_and_its_name_is_mollys_while_its_added() {
-        let theirs = Skill { name: "design".into(), description: "Theirs".into(), path: "/h/.claude/skills/design/SKILL.md".into() };
-        let trim = Skill { name: "trim".into(), description: String::new(), path: "/h/.claude/skills/trim/SKILL.md".into() };
+        let theirs = Skill {
+            name: "design".into(),
+            description: "Theirs".into(),
+            path: "/h/.claude/skills/design/SKILL.md".into(),
+        };
+        let trim =
+            Skill { name: "trim".into(), description: String::new(), path: "/h/.claude/skills/trim/SKILL.md".into() };
         let book = Book { skills: vec![theirs.clone(), trim.clone()], ..Book::default() };
         assert_eq!(book.offered(false).collect::<Vec<_>>(), [&theirs, &trim]);
         assert_eq!(book.offered(true).collect::<Vec<_>>(), [&*DESIGN, &trim]);
-        assert_eq!((DESIGN.name.as_str(), DESIGN.description.as_str()), ("design", "Make a page or an app screen on the board, to try and change by hand"));
+        assert_eq!(
+            (DESIGN.name.as_str(), DESIGN.description.as_str()),
+            ("design", "Make a page or an app screen on the board, to try and change by hand")
+        );
 
         let (skill, rest) = leading("/design a checkout", book.offered(true)).unwrap();
         let text = pointer(skill, rest);
-        assert!(text.contains(r#"board_read tool with {"guide":"design"}"#) && text.ends_with("\n\na checkout"), "{text}");
+        assert!(
+            text.contains(r#"board_read tool with {"guide":"design"}"#) && text.ends_with("\n\na checkout"),
+            "{text}"
+        );
         assert!(!text.contains("skill"), "an agent with a design skill of its own would use that: {text}");
     }
 
@@ -247,7 +280,11 @@ mod tests {
     fn the_design_guide_is_short_and_a_persons_own_replaces_it() {
         let home = home("design");
         let built_in = Book::load(Some(&home)).guide("design").unwrap();
-        assert!(built_in.starts_with("A design is") && built_in.chars().count() < 3_200, "each use pays for it: {}", built_in.chars().count());
+        assert!(
+            built_in.starts_with("A design is") && built_in.chars().count() < 3_200,
+            "each use pays for it: {}",
+            built_in.chars().count()
+        );
         assert!(Book::default().guide("trim").is_none());
 
         let own = home.join(".molly/skills/design/SKILL.md");

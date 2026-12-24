@@ -17,7 +17,9 @@ struct Login {
 
 static LOGIN: RwLock<Login> = RwLock::new(Login { path: None, profiles: None, restless: false });
 
-fn login() -> RwLockReadGuard<'static, Login> { LOGIN.read().unwrap_or_else(|e| e.into_inner()) }
+fn login() -> RwLockReadGuard<'static, Login> {
+    LOGIN.read().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Reads it in the background as Molly opens. `done` runs on that thread once it's known, so
 /// agents installed only there (npm under nvm, say) can be looked for again.
@@ -28,7 +30,9 @@ pub fn warm_login_path(done: impl FnOnce() + Send + 'static) {
     });
 }
 
-pub(super) fn login_path() -> Option<String> { login().path.clone() }
+pub(super) fn login_path() -> Option<String> {
+    login().path.clone()
+}
 
 /// Reads it now, which starts the person's shell. Says whether it is a different list. A shell
 /// that gives no answer leaves the last one standing.
@@ -40,7 +44,9 @@ pub(crate) fn reread_login_path() -> bool {
     let (profiles, restless) = as_read(before, after, login.restless);
     (login.profiles, login.restless) = (Some(profiles), restless);
     let changed = read.is_some() && read != login.path;
-    if changed { login.path = read; }
+    if changed {
+        login.path = read;
+    }
     changed
 }
 
@@ -70,10 +76,14 @@ fn profiles(home: &Path, config: &Path, zdotdir: Option<&Path>) -> Vec<PathBuf> 
     const ZSH: [&str; 4] = [".zshenv", ".zprofile", ".zshrc", ".zlogin"];
     let own = [".bash_profile", ".bash_login", ".bashrc", ".profile"].map(|name| home.join(name));
     let fish = ["config.fish", "conf.d", "fish_variables"].map(|name| config.join("fish").join(name));
-    let shared = ["/etc/paths", "/etc/paths.d", "/etc/zshenv", "/etc/zprofile", "/etc/profile", "/etc/profile.d"].map(PathBuf::from);
+    let shared = ["/etc/paths", "/etc/paths.d", "/etc/zshenv", "/etc/zprofile", "/etc/profile", "/etc/profile.d"]
+        .map(PathBuf::from);
     // `~/.zshenv` can move the rest of zsh's, most often to here.
-    let zsh = [Some(home), Some(&config.join("zsh")), zdotdir].into_iter().flatten()
-        .flat_map(|dir| ZSH.map(|name| dir.join(name))).collect::<Vec<_>>();
+    let zsh = [Some(home), Some(&config.join("zsh")), zdotdir]
+        .into_iter()
+        .flatten()
+        .flat_map(|dir| ZSH.map(|name| dir.join(name)))
+        .collect::<Vec<_>>();
     zsh.into_iter().chain(own).chain(fish).chain(shared).collect()
 }
 
@@ -106,8 +116,9 @@ fn profiles_stamp() -> u64 {
 
 #[cfg(not(windows))]
 fn read_login_path() -> Option<String> {
-    let shell = std::env::var("SHELL").ok().filter(|shell| Path::new(shell).is_file())
-        .or_else(|| ["/bin/zsh", "/bin/bash", "/bin/sh"].into_iter().find(|shell| Path::new(shell).is_file()).map(str::to_owned))?;
+    let shell = std::env::var("SHELL").ok().filter(|shell| Path::new(shell).is_file()).or_else(|| {
+        ["/bin/zsh", "/bin/bash", "/bin/sh"].into_iter().find(|shell| Path::new(shell).is_file()).map(str::to_owned)
+    })?;
     let mut cmd = crate::desktop::command(shell);
     cmd.args(["-ilc", "printf '__MOLLY_PATH__%s__MOLLY_PATH__' \"$PATH\""]);
     read_login_path_from(cmd, std::time::Duration::from_secs(5))
@@ -118,17 +129,17 @@ pub(super) fn read_login_path_from(mut cmd: std::process::Command, timeout: std:
     use std::process::Stdio;
     use std::time::{Duration, Instant};
     let deadline = Instant::now() + timeout;
-    let mut child = super::conn::ProbeChild::spawn(cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())).ok()?;
+    let mut child =
+        super::conn::ProbeChild::spawn(cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())).ok()?;
     let mut stdout = child.0.stdout.take()?;
     let (send, recv) = std::sync::mpsc::channel();
-    std::thread::Builder::new().spawn(move || {
-        let mut out = String::new();
-        let result = std::io::Read::read_to_string(&mut stdout, &mut out).map(|_| out);
-        let _ = send.send(result);
-    }).ok()?;
+    std::thread::Builder::new()
+        .spawn(move || {
+            let mut out = String::new();
+            let result = std::io::Read::read_to_string(&mut stdout, &mut out).map(|_| out);
+            let _ = send.send(result);
+        })
+        .ok()?;
     let out = recv.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()?.ok()?;
     while child.0.try_wait().ok()?.is_none() {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -164,9 +175,19 @@ fn registry_path(root: windows_sys::Win32::System::Registry::HKEY, key: &str) ->
     let mut bytes = (value.len() * 2) as u32;
     // SAFETY: both names end in NUL, and `bytes` is the size of `value`, which outlives the call.
     let status = unsafe {
-        RegGetValueW(root, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), value.as_mut_ptr().cast(), &mut bytes)
+        RegGetValueW(
+            root,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            value.as_mut_ptr().cast(),
+            &mut bytes,
+        )
     };
-    if status != 0 { return None; }
+    if status != 0 {
+        return None;
+    }
     let len = value.iter().position(|&c| c == 0).unwrap_or(value.len());
     String::from_utf16(&value[..len]).ok()
 }

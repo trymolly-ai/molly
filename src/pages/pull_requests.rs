@@ -3,8 +3,8 @@
 //! need you first, and opens it in full on this page (`pr_detail.rs`). Filters and a search come
 //! once there are enough rows; every state without rows names its one next step.
 
-use rune::{El, ScrollSpec, col, icon, row};
 use crate::streamer::{self, one_line, text};
+use rune::{El, ScrollSpec, col, icon, row};
 use rune_kit::{Kit, Spinner, TextInput};
 
 use crate::icons;
@@ -19,7 +19,7 @@ const ROW_PAD: f32 = 12.0;
 
 fn filter_pill(filter: PrFilter, active: bool, k: &Kit, mc: &MollyColors) -> El {
     let c = &k.c;
-    
+
     row()
         .key(filter_key(filter))
         .role("tab")
@@ -30,7 +30,8 @@ fn filter_pill(filter: PrFilter, active: bool, k: &Kit, mc: &MollyColors) -> El 
         .px(ROW_PAD)
         .center_y()
         .radius(theme::RADIUS_ROW)
-        .fill(if active { mc.selected } else { mc.transparent }).border(1.0, if active { mc.chosen_edge } else { mc.transparent })
+        .fill(if active { mc.selected } else { mc.transparent })
+        .border(1.0, if active { mc.chosen_edge } else { mc.transparent })
         .hover(mc.hover)
         .press(mc.press)
         .on_press(move |s: &mut Molly| s.set_pr_filter(filter))
@@ -60,14 +61,26 @@ fn refresh_button(loading: bool, k: &Kit, mc: &MollyColors) -> El {
 }
 
 pub(super) fn loading_state(label: &'static str, k: &Kit) -> El {
-    col().key("pr-loading").w_full().grow(1.0).center().gap(theme::GUTTER)
+    col()
+        .key("pr-loading")
+        .w_full()
+        .grow(1.0)
+        .center()
+        .gap(theme::GUTTER)
         .child(Spinner::new().size(16.0).color(k.c.text_muted).build(k))
         .child(text(label).font(k.ty.ui).color(k.c.text_muted))
 }
 
 pub(super) fn cached(message: impl Into<String>, k: &Kit) -> El {
-    col().key("pr-cached").w_full().px(16.0).py(4.0)
-        .child(text(message.into()).key("pr-cached-message").w_full().font(k.ty.small).color(k.c.text_muted).wrap().align(rune::Align::Center))
+    col().key("pr-cached").w_full().px(16.0).py(4.0).child(
+        text(message.into())
+            .key("pr-cached-message")
+            .w_full()
+            .font(k.ty.small)
+            .color(k.c.text_muted)
+            .wrap()
+            .align(rune::Align::Center),
+    )
 }
 
 pub(super) fn empty(says: impl Into<String>, more: Option<String>, action: Option<El>, k: &Kit) -> El {
@@ -76,7 +89,12 @@ pub(super) fn empty(says: impl Into<String>, more: Option<String>, action: Optio
 
 /// A person beside what they did, named on hover.
 pub(super) fn avatar(name: &str) -> El {
-    row().size(20.0, 20.0).role("img").label(streamer::plain(name)).help(streamer::plain(name)).child(crate::avatar::person(name, 20.0))
+    row()
+        .size(20.0, 20.0)
+        .role("img")
+        .label(streamer::plain(name))
+        .help(streamer::plain(name))
+        .child(crate::avatar::person(name, 20.0))
 }
 
 /// The mark that leads a row. Only what needs you has a colour.
@@ -88,7 +106,10 @@ fn mark(stands: &Stands, mc: &MollyColors) -> El {
         Mark::Moving => (&icons::CIRCLE_HALF, mc.text_dim),
         Mark::Draft => (&icons::CIRCLE, mc.text_dim),
     };
-    row().size(16.0, 16.0).center().child(icon(glyph, 16.0).color(if stands.yours { ink } else { mc.text_dim }).a11y_hidden())
+    row()
+        .size(16.0, 16.0)
+        .center()
+        .child(icon(glyph, 16.0).color(if stands.yours { ink } else { mc.text_dim }).a11y_hidden())
 }
 
 fn pr_row(pr: &PullRequest, stands: &Stands, me: bool, now: i64, k: &Kit, mc: &MollyColors) -> El {
@@ -105,8 +126,19 @@ fn pr_row(pr: &PullRequest, stands: &Stands, me: bool, now: i64, k: &Kit, mc: &M
     let who = (!me && !pr.author.is_empty()).then(|| streamer::plain(&pr.author).into_owned());
     let when = pr.updated.map(|t| crate::pull_requests::ago(t, now));
     let facts: Vec<String> = [Some(format!("#{number}")), who, when].into_iter().flatten().collect();
-    let line = row().w_full().min_w(0.0).gap(4.0).center_y()
-        .child(one_line(stands.words.clone()).key("needs").font(k.ty.small).color(if stands.yours { mc.text } else { mc.text_muted }).shrink().min_w(0.0))
+    let line = row()
+        .w_full()
+        .min_w(0.0)
+        .gap(4.0)
+        .center_y()
+        .child(
+            one_line(stands.words.clone())
+                .key("needs")
+                .font(k.ty.small)
+                .color(if stands.yours { mc.text } else { mc.text_muted })
+                .shrink()
+                .min_w(0.0),
+        )
         .child(text(format!("· {}", facts.join(" · "))).font(k.ty.small).color(mc.text_dim).nowrap());
     crate::tips::when_cut(row().key(format!("pr-row-{number}")), "words/title", streamer::plain(&pr.title))
         .role("link")
@@ -131,9 +163,15 @@ fn pr_row(pr: &PullRequest, stands: &Stands, me: bool, now: i64, k: &Kit, mc: &M
         // The mark leads, centred on the title's 20pt line: the two lines (20 + 4 + 16) sit
         // centred in the row, so it starts 10pt down + 2.
         .child(mark(stands, mc).self_start().mt(12.0))
-        .child(col().key("words").grow(1.0).min_w(0.0).gap(4.0)
-            .child(one_line(pr.title.clone()).key("title").w_full().font(k.ty.ui_medium).color(mc.text).min_w(0.0))
-            .child(line))
+        .child(
+            col()
+                .key("words")
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(4.0)
+                .child(one_line(pr.title.clone()).key("title").w_full().font(k.ty.ui_medium).color(mc.text).min_w(0.0))
+                .child(line),
+        )
 }
 
 /// Reads the next page of the list, when GitHub has more than is shown.
@@ -145,13 +183,26 @@ fn load_more(s: &Molly, k: &Kit, mc: &MollyColors) -> Option<El> {
 
 fn results(s: &Molly, prs: &[(&PullRequest, Stands)], bar: bool, k: &Kit, mc: &MollyColors) -> El {
     let now = now();
-    let mut list = col().w_full().max_w(theme::READING_W).px(12.0).pt(if bar { theme::GUTTER } else { 2.0 * theme::GUTTER }).pb(16.0)
+    let mut list = col()
+        .w_full()
+        .max_w(theme::READING_W)
+        .px(12.0)
+        .pt(if bar { theme::GUTTER } else { 2.0 * theme::GUTTER })
+        .pb(16.0)
         .children(prs.iter().map(|(pr, stands)| pr_row(pr, stands, s.pr_is_mine(pr), now, k, mc)));
     if let Some(more) = load_more(s, k, mc) {
         list = list.child(row().w_full().center().pt(16.0).child(more));
     }
     // A row that begins to need you moves up, above the reader: the row at the top stays put.
-    col().key("pr-results").w_full().grow(1.0).min_h(0.0).items_center().child(list).scroll(ScrollSpec::default()).scroll_anchor()
+    col()
+        .key("pr-results")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .items_center()
+        .child(list)
+        .scroll(ScrollSpec::default())
+        .scroll_anchor()
 }
 
 /// The line under an empty answer, per filter.
@@ -166,8 +217,14 @@ fn nothing_for(filter: PrFilter) -> &'static str {
 
 /// One step that fixes a state, then looking again for whoever took it outside Molly.
 pub(super) fn then_check_again(step: El, k: &Kit, mc: &MollyColors, again: impl Fn(&mut Molly) + 'static) -> El {
-    row().flex_wrap().justify_center().gap(theme::GUTTER).child(step)
-        .child(button("pr-check-again".into(), "Check again".into(), false, k, mc, again))
+    row().flex_wrap().justify_center().gap(theme::GUTTER).child(step).child(button(
+        "pr-check-again".into(),
+        "Check again".into(),
+        false,
+        k,
+        mc,
+        again,
+    ))
 }
 
 /// A list with nothing in it. It reads itself again, so the only step worth offering is sending work
@@ -198,10 +255,15 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32) -> El {
 
     let Some(project) = s.current_project() else {
         let actions = row()
-            .flex_wrap().justify_center()
+            .flex_wrap()
+            .justify_center()
             .gap(theme::GUTTER)
-            .child(button("pr-open-folder".into(), "Open folder".into(), true, k, &mc, |s: &mut Molly| s.open_add_project()))
-            .child(button("pr-clone-github".into(), "Clone from GitHub".into(), false, k, &mc, |s: &mut Molly| s.open_clone_github()));
+            .child(button("pr-open-folder".into(), "Open folder".into(), true, k, &mc, |s: &mut Molly| {
+                s.open_add_project()
+            }))
+            .child(button("pr-clone-github".into(), "Clone from GitHub".into(), false, k, &mc, |s: &mut Molly| {
+                s.open_clone_github()
+            }));
         return page.child(empty("Open a project from GitHub to see its pull requests", None, Some(actions), k));
     };
     let loading = s.pr_loading();
@@ -214,20 +276,39 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32) -> El {
     }
     match listing {
         Some(Err(PrError::GhMissing)) => {
-            let install = button("pr-install-gh".into(), "Install GitHub CLI".into(), true, k, &mc, |s: &mut Molly| s.open_pr_page(INSTALL_URL));
-            return page.child(empty("Install GitHub CLI to see pull requests here", Some("Molly reads them with gh, GitHub’s own program.".into()), Some(then_check_again(install, k, &mc, |s| s.refresh_pull_requests())), k));
+            let install = button("pr-install-gh".into(), "Install GitHub CLI".into(), true, k, &mc, |s: &mut Molly| {
+                s.open_pr_page(INSTALL_URL)
+            });
+            return page.child(empty(
+                "Install GitHub CLI to see pull requests here",
+                Some("Molly reads them with gh, GitHub’s own program.".into()),
+                Some(then_check_again(install, k, &mc, |s| s.refresh_pull_requests())),
+                k,
+            ));
         }
         Some(Err(PrError::SignedOut)) => {
-            let sign_in = button("pr-sign-in".into(), "Sign in to GitHub".into(), true, k, &mc, |s: &mut Molly| s.sign_in_to_github());
-            return page.child(empty("Not signed in to GitHub", Some("It takes a minute in your browser.\nMolly never sees your password.".into()), Some(sign_in), k));
+            let sign_in = button("pr-sign-in".into(), "Sign in to GitHub".into(), true, k, &mc, |s: &mut Molly| {
+                s.sign_in_to_github()
+            });
+            return page.child(empty(
+                "Not signed in to GitHub",
+                Some("It takes a minute in your browser.\nMolly never sees your password.".into()),
+                Some(sign_in),
+                k,
+            ));
         }
         Some(Err(PrError::NotGitHub)) => {
             // gh gives the same answer for a company's own GitHub it isn't signed in to.
             if let Some(Some(server)) = s.prs.elsewhere.get(&project.path) {
-                let sign_in = button("pr-sign-in".into(), "Sign in to GitHub".into(), false, k, &mc, |s: &mut Molly| s.sign_in_to_github_server());
+                let sign_in =
+                    button("pr-sign-in".into(), "Sign in to GitHub".into(), false, k, &mc, |s: &mut Molly| {
+                        s.sign_in_to_github_server()
+                    });
                 // An address without a server's name in it, such as a folder.
                 let server = if server == crate::github_sign_in::GITHUB { "another server" } else { server };
-                let body = format!("Pull requests here come from GitHub. If {server} is your company’s own GitHub, sign in to it.");
+                let body = format!(
+                    "Pull requests here come from GitHub. If {server} is your company’s own GitHub, sign in to it."
+                );
                 return page.child(empty(format!("{} is on {server}", project.name), Some(body), Some(sign_in), k));
             }
             let put = button("pr-put-on-github".into(), "Put on GitHub".into(), true, k, &mc, |_: &mut Molly| {})
@@ -247,11 +328,10 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32) -> El {
     };
     let query = s.pr_search.text.trim();
 
-    let filters = row()
-        .role("tablist")
-        .gap(2.0)
-        .center_y()
-        .children([PrFilter::All, PrFilter::ReviewRequested, PrFilter::Assigned, PrFilter::Created].map(|f| filter_pill(f, s.pr_filter == f, k, &mc)));
+    let filters = row().role("tablist").gap(2.0).center_y().children(
+        [PrFilter::All, PrFilter::ReviewRequested, PrFilter::Assigned, PrFilter::Created]
+            .map(|f| filter_pill(f, s.pr_filter == f, k, &mc)),
+    );
     let mut trailing = row().min_w(0.0).shrink().gap(theme::GUTTER).center_y();
     // While another filter first loads the search is there too, so the filters don't move when rows land.
     let searchable = !rows.is_empty() || !query.is_empty() || listing.is_none();
@@ -273,7 +353,8 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32) -> El {
         }
         trailing = trailing.child(search.build(k).key("pr-search").grow(1.0).min_w(0.0)).child(
             // Its arrow ends where the rows' times do.
-            refresh_button(loading, k, &mc).mr(ROW_PAD - (28.0 - theme::ICON_TOOL) / 2.0 - theme::MARK_INSET));
+            refresh_button(loading, k, &mc).mr(ROW_PAD - (28.0 - theme::ICON_TOOL) / 2.0 - theme::MARK_INSET),
+        );
     }
     let shows_bar = s.prs_have_a_bar();
     // A quiet toolbar under the pane header: no rule, the list starts below it. It keeps to
@@ -286,20 +367,37 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32) -> El {
         col().gap(theme::GUTTER).child(filters.flex_wrap()).child(trailing.w_full())
     } else {
         row().gap(12.0).center_y().justify_between().child(filters).child(trailing.w(256.0))
-    }.w_full().max_w(theme::READING_W).py(6.0).px(12.0);
+    }
+    .w_full()
+    .max_w(theme::READING_W)
+    .py(6.0)
+    .px(12.0);
 
     let body = match listing {
         // Nothing yet: never claim "no pull requests" before the first answer.
         None => loading_state("Reading pull requests from GitHub", k),
         _ if loading && rows.is_empty() => loading_state("Reading pull requests from GitHub", k),
-        Some(Err(PrError::Failed(why))) => empty("Couldn't load pull requests", Some(why.clone()),
-            Some(button("pr-empty-refresh".into(), "Try again".into(), false, k, &mc, |s: &mut Molly| s.refresh_pull_requests())), k),
+        Some(Err(PrError::Failed(why))) => empty(
+            "Couldn't load pull requests",
+            Some(why.clone()),
+            Some(button("pr-empty-refresh".into(), "Try again".into(), false, k, &mc, |s: &mut Molly| {
+                s.refresh_pull_requests()
+            })),
+            k,
+        ),
         Some(Err(_)) => col(),
         Some(Ok(prs)) if prs.is_empty() => nothing(s, k, &mc),
         Some(Ok(prs)) => {
             let visible = s.pr_rows_in_order();
             if visible.is_empty() {
-                let clear = button("pr-clear-search".into(), "Show all pull requests".into(), false, k, &mc, |s: &mut Molly| s.pr_search.clear());
+                let clear = button(
+                    "pr-clear-search".into(),
+                    "Show all pull requests".into(),
+                    false,
+                    k,
+                    &mc,
+                    |s: &mut Molly| s.pr_search.clear(),
+                );
                 let more = load_more(s, k, &mc);
                 let body = more.is_some().then(|| format!("Searched the {} loaded so far.", prs.len()));
                 let actions = row().flex_wrap().justify_center().gap(theme::GUTTER).child(clear).children(more);

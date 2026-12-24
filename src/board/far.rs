@@ -27,16 +27,27 @@ pub(crate) struct Far {
     within: BTreeMap<CardId, CardId>,
 }
 
-struct Name { id: CardId, font: TextStyle, size: [f32; 2] }
+struct Name {
+    id: CardId,
+    font: TextStyle,
+    size: [f32; 2],
+}
 
 impl Far {
     pub fn new(board: &Board, ui: &BoardUi, scale: f32, k: &Kit) -> Far {
-        if scale >= cards::FAR { return Far::default(); }
+        if scale >= cards::FAR {
+            return Far::default();
+        }
         let [w, h] = ui.size.get();
         let small = |c: &Card| c.w * c.h * scale * scale <= w * h * MOST;
         let writing = ui.editing.as_ref().map(|(id, _)| *id);
         let [large, less] = [theme::title_type(k), k.ty.ui_medium];
-        let mut speak: Vec<(&Card, bool)> = board.cards.iter().filter(|c| writing != Some(c.id) && small(c)).filter_map(|c| Some((c, name(c, scale, less)?.1))).collect();
+        let mut speak: Vec<(&Card, bool)> = board
+            .cards
+            .iter()
+            .filter(|c| writing != Some(c.id) && small(c))
+            .filter_map(|c| Some((c, name(c, scale, less)?.1)))
+            .collect();
         let within = board.told_by(&speak.iter().map(|(c, _)| c.id).collect());
         // A group in one of them is told by it too.
         speak.retain(|(c, _)| !within.contains_key(&c.id));
@@ -54,7 +65,11 @@ impl Far {
 
     /// The name at a point of the board.
     pub fn at(&self, board: &Board, at: [f32; 2]) -> Option<CardId> {
-        self.names.iter().rev().find(|name| board.get(name.id).is_some_and(|c| contains(name.rect(c.rect()), at))).map(|name| name.id)
+        self.names
+            .iter()
+            .rev()
+            .find(|name| board.get(name.id).is_some_and(|c| contains(name.rect(c.rect()), at)))
+            .map(|name| name.id)
     }
 
     /// A group's name over it, for one that stands at `rect`. Its card says it to a screen reader.
@@ -62,8 +77,16 @@ impl Far {
         let name = self.names.iter().find(|name| name.id == c.id)?;
         let [nx, ny, nw, nh] = name.rect([x, y, w, h]);
         let Kind::Group { title } = &c.kind else { return None };
-        Some(motion::piece(row()).key(format!("board-name-{}", c.id)).absolute(nx, ny).size(nw, nh).center().inert().a11y_hidden()
-            .child(one_line(title.clone()).font(name.font).color(mc.text)))
+        Some(
+            motion::piece(row())
+                .key(format!("board-name-{}", c.id))
+                .absolute(nx, ny)
+                .size(nw, nh)
+                .center()
+                .inert()
+                .a11y_hidden()
+                .child(one_line(title.clone()).font(name.font).color(mc.text)),
+        )
     }
 }
 
@@ -80,11 +103,25 @@ impl Name {
 fn name(c: &Card, scale: f32, font: TextStyle) -> Option<(Name, bool)> {
     let Kind::Group { title } = &c.kind else { return None };
     let room = c.w * scale - 2.0 * PAD;
-    if title.trim().is_empty() || room < LEAST || c.h * scale < font.line_height { return None; }
+    if title.trim().is_empty() || room < LEAST || c.h * scale < font.line_height {
+        return None;
+    }
     let w = cards::page::size(title, font, None)[0].ceil() + 1.0;
     let up = |v: f32| v / scale;
     let size = [up(w.min(room)), up(font.line_height)];
-    Some((Name { id: c.id, font: TextStyle { size: up(font.size), line_height: up(font.line_height), tracking: up(font.tracking), ..font }, size }, w <= room))
+    Some((
+        Name {
+            id: c.id,
+            font: TextStyle {
+                size: up(font.size),
+                line_height: up(font.line_height),
+                tracking: up(font.tracking),
+                ..font
+            },
+            size,
+        },
+        w <= room,
+    ))
 }
 
 #[cfg(test)]

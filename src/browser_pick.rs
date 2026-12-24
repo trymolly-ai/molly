@@ -48,7 +48,6 @@ fn page_ref(title: &str, url: &str) -> ContextRef {
     ContextRef::new(ContextKind::Page, if name.is_empty() { host(url) } else { name }, host(url), page_line(title, url))
 }
 
-
 impl Browser {
     /// The active page itself, written for the agent.
     pub fn page_context(&self) -> Option<ContextRef> {

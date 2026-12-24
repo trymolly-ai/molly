@@ -15,28 +15,39 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         Err(e) => return Err(e),
     };
     // A pipe or a device has nothing to keep.
-    if before.as_ref().is_some_and(|m| !m.is_file()) { return fs::write(path, bytes); }
+    if before.as_ref().is_some_and(|m| !m.is_file()) {
+        return fs::write(path, bytes);
+    }
     static WRITES: AtomicU32 = AtomicU32::new(0);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     // The names a disk takes end at 255 bytes.
     let short: String = name.chars().take(40).collect();
-    let part = path.with_file_name(format!(".{short}.molly-{}-{}", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed)));
+    let part = path.with_file_name(format!(
+        ".{short}.molly-{}-{}",
+        std::process::id(),
+        WRITES.fetch_add(1, Ordering::Relaxed)
+    ));
     let mut file = match OpenOptions::new().write(true).create_new(true).open(&part) {
         Ok(file) => file,
         // A folder that takes no new files can still hold one that may change.
         Err(_) if before.is_some() => return fs::write(path, bytes),
         Err(e) => return Err(e),
     };
-    let written = file.write_all(bytes).and_then(|()| match &before {
-        Some(before) => file.set_permissions(before.permissions()),
-        None => Ok(()),
-    }).and_then(|()| file.sync_all());
+    let written = file
+        .write_all(bytes)
+        .and_then(|()| match &before {
+            Some(before) => file.set_permissions(before.permissions()),
+            None => Ok(()),
+        })
+        .and_then(|()| file.sync_all());
     drop(file);
     if let Err(e) = written {
         let _ = fs::remove_file(&part);
         return Err(e);
     }
-    if fs::rename(&part, path).is_ok() { return Ok(()); }
+    if fs::rename(&part, path).is_ok() {
+        return Ok(());
+    }
     // Windows won't put another file in the place of one that a program holds open.
     let _ = fs::remove_file(&part);
     fs::write(path, bytes)

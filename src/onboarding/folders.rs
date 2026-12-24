@@ -19,7 +19,8 @@ pub struct Recent {
 /// The name on this computer's account, when it has one.
 pub fn account_name() -> Option<String> {
     let name = if cfg!(target_os = "macos") {
-        let out = std::process::Command::new("/usr/bin/id").arg("-F").output().ok().filter(|out| out.status.success())?;
+        let out =
+            std::process::Command::new("/usr/bin/id").arg("-F").output().ok().filter(|out| out.status.success())?;
         String::from_utf8(out.stdout).ok()?
     } else if cfg!(target_os = "linux") {
         let user = std::env::var("USER").ok()?;
@@ -39,7 +40,8 @@ fn gecos(passwd: &str, user: &str) -> Option<String> {
 
 /// Folders the agents on this computer last worked in, newest first. Some are long gone.
 pub fn worked_in(home: &Path) -> Vec<Recent> {
-    let claude = std::env::var_os("CLAUDE_CONFIG_DIR").map_or_else(|| home.to_owned(), PathBuf::from).join(".claude.json");
+    let claude =
+        std::env::var_os("CLAUDE_CONFIG_DIR").map_or_else(|| home.to_owned(), PathBuf::from).join(".claude.json");
     let codex = std::env::var_os("CODEX_HOME").map_or_else(|| home.join(".codex"), PathBuf::from).join("config.toml");
     let read = |path: &Path| std::fs::read_to_string(path).unwrap_or_default();
     let mut found = claude_folders(&read(&claude));
@@ -50,10 +52,14 @@ pub fn worked_in(home: &Path) -> Vec<Recent> {
 fn projects(mut found: Vec<(String, u64)>, home: &Path) -> Vec<Recent> {
     found.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
     let mut seen = HashSet::new();
-    found.into_iter().filter(|(path, _)| is_project(Path::new(path), home) && seen.insert(path.clone())).filter_map(|(path, _)| {
-        let name = Path::new(&path).file_name()?.to_string_lossy().into_owned();
-        Some(Recent { path, name })
-    }).collect()
+    found
+        .into_iter()
+        .filter(|(path, _)| is_project(Path::new(path), home) && seen.insert(path.clone()))
+        .filter_map(|(path, _)| {
+            let name = Path::new(&path).file_name()?.to_string_lossy().into_owned();
+            Some(Recent { path, name })
+        })
+        .collect()
 }
 
 /// What a look at folders came to. One it couldn't tell about is in neither: its drive is
@@ -70,7 +76,9 @@ pub fn look(found: &[Recent], known: &[String], home: &Path, may_ask: bool) -> L
     let mut looked = Looked::default();
     let mut check = |path: &str| {
         let folder = Path::new(path);
-        if asks(folder, home) && !may_ask { return false; }
+        if asks(folder, home) && !may_ask {
+            return false;
+        }
         let there = match find(folder, None, Drives::here) {
             Found::There => true,
             Found::Gone => false,
@@ -79,7 +87,9 @@ pub fn look(found: &[Recent], known: &[String], home: &Path, may_ask: bool) -> L
         if there { &mut looked.there } else { &mut looked.gone }.insert(path.to_owned());
         there
     };
-    for path in known { check(path); }
+    for path in known {
+        check(path);
+    }
     // Older ones aren't looked at, so none is asked about for nothing.
     let _ = found.iter().filter(|r| check(&r.path)).take(MOST).count();
     looked
@@ -89,9 +99,11 @@ pub fn look(found: &[Recent], known: &[String], home: &Path, may_ask: bool) -> L
 /// gaps. A `fresh` list starts over from the newest, and keeps only what was picked by hand.
 pub fn listed(found: &[Recent], shown: &[Recent], there: &HashSet<String>, fresh: bool) -> Vec<Recent> {
     let place = |path: &str| found.iter().position(|r| r.path == path);
-    let mut rows: Vec<Recent> = shown.iter().filter(|r| there.contains(&r.path) && !(fresh && place(&r.path).is_some())).cloned().collect();
+    let mut rows: Vec<Recent> =
+        shown.iter().filter(|r| there.contains(&r.path) && !(fresh && place(&r.path).is_some())).cloned().collect();
     let room = MOST.saturating_sub(rows.iter().filter(|r| place(&r.path).is_some()).count());
-    let next: Vec<Recent> = found.iter().filter(|r| there.contains(&r.path) && !rows.contains(r)).take(room).cloned().collect();
+    let next: Vec<Recent> =
+        found.iter().filter(|r| there.contains(&r.path) && !rows.contains(r)).take(room).cloned().collect();
     rows.extend(next);
     rows.sort_by_key(|r| place(&r.path).unwrap_or(usize::MAX));
     rows
@@ -103,9 +115,14 @@ fn is_project(folder: &Path, home: &Path) -> bool {
     let Ok(inside) = folder.strip_prefix(home) else { return false };
     let parts: Vec<_> = inside.components().collect();
     let named = |part: &Component| part.as_os_str().to_string_lossy().into_owned();
-    let place = parts.len() == 1 && matches!(named(&parts[0]).as_str(), "Desktop" | "Documents" | "Downloads" | "Library" | "Applications");
-    !parts.is_empty() && !place && named(&parts[0]) != "Library"
-        && parts.iter().all(|part| matches!(part, Component::Normal(_)) && !named(part).starts_with('.') && !named(part).contains("worktree"))
+    let place = parts.len() == 1
+        && matches!(named(&parts[0]).as_str(), "Desktop" | "Documents" | "Downloads" | "Library" | "Applications");
+    !parts.is_empty()
+        && !place
+        && named(&parts[0]) != "Library"
+        && parts.iter().all(|part| {
+            matches!(part, Component::Normal(_)) && !named(part).starts_with('.') && !named(part).contains("worktree")
+        })
 }
 
 /// macOS may ask the person before an app looks inside these three, a question that only makes
@@ -114,28 +131,40 @@ fn asks(folder: &Path, home: &Path) -> bool {
     let Ok(inside) = folder.strip_prefix(home) else { return false };
     let mut at = home.to_owned();
     // From the top, so nothing past a link is touched.
-    cfg!(target_os = "macos") && (["Desktop", "Documents", "Downloads"].iter().any(|place| inside.starts_with(place))
-        || inside.components().any(|part| { at.push(part); at.is_symlink() }))
+    cfg!(target_os = "macos")
+        && (["Desktop", "Documents", "Downloads"].iter().any(|place| inside.starts_with(place))
+            || inside.components().any(|part| {
+                at.push(part);
+                at.is_symlink()
+            }))
 }
 
 /// Claude Code's own list, with when each was last opened.
 fn claude_folders(json: &str) -> Vec<(String, u64)> {
     #[derive(serde::Deserialize)]
-    struct Config { #[serde(default)] projects: std::collections::HashMap<String, Project> }
+    struct Config {
+        #[serde(default)]
+        projects: std::collections::HashMap<String, Project>,
+    }
     #[derive(serde::Deserialize)]
-    struct Project { #[serde(default, rename = "lastStartTime")] at: Option<u64> }
+    struct Project {
+        #[serde(default, rename = "lastStartTime")]
+        at: Option<u64>,
+    }
     let Ok(config) = serde_json::from_str::<Config>(json) else { return Vec::new() };
     config.projects.into_iter().map(|(path, project)| (path, project.at.unwrap_or(0))).collect()
 }
 
 /// The folders Codex was told to trust: `[projects."/path"]`.
 fn codex_folders(toml: &str) -> Vec<String> {
-    toml.lines().filter_map(|line| {
-        let path = line.trim().strip_prefix("[projects.")?.strip_suffix(']')?;
-        let quote = path.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-        let path = path.strip_prefix(quote)?.strip_suffix(quote)?;
-        Some(if quote == '"' { path.replace("\\\\", "\\") } else { path.to_owned() })
-    }).collect()
+    toml.lines()
+        .filter_map(|line| {
+            let path = line.trim().strip_prefix("[projects.")?.strip_suffix(']')?;
+            let quote = path.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+            let path = path.strip_prefix(quote)?.strip_suffix(quote)?;
+            Some(if quote == '"' { path.replace("\\\\", "\\") } else { path.to_owned() })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -170,14 +199,22 @@ mod tests {
     fn home(name: &str, projects: &[&str]) -> (PathBuf, Vec<Recent>) {
         let home = std::env::temp_dir().join(format!("molly-home-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
-        let found = projects.iter().map(|project| {
-            std::fs::create_dir_all(home.join(project)).unwrap();
-            Recent { path: home.join(project).to_string_lossy().into_owned(), name: project.rsplit('/').next().unwrap().into() }
-        }).collect();
+        let found = projects
+            .iter()
+            .map(|project| {
+                std::fs::create_dir_all(home.join(project)).unwrap();
+                Recent {
+                    path: home.join(project).to_string_lossy().into_owned(),
+                    name: project.rsplit('/').next().unwrap().into(),
+                }
+            })
+            .collect();
         (home, found)
     }
 
-    fn names(rows: &[Recent]) -> Vec<&str> { rows.iter().map(|r| r.name.as_str()).collect() }
+    fn names(rows: &[Recent]) -> Vec<&str> {
+        rows.iter().map(|r| r.name.as_str()).collect()
+    }
 
     #[test]
     fn only_folders_that_are_there_are_listed_and_the_next_one_fills_a_gap() {
@@ -187,7 +224,10 @@ mod tests {
         let looked = look(&found, &[], &home, true);
         let rows = listed(&found, &[], &looked.there, true);
         assert_eq!(names(&rows), ["a", "c", "d", "e", "f"]);
-        assert!(!looked.there.contains(&found[6].path) && !looked.gone.contains(&found[6].path), "five are enough to look for");
+        assert!(
+            !looked.there.contains(&found[6].path) && !looked.gone.contains(&found[6].path),
+            "five are enough to look for"
+        );
 
         // One goes while the list is on screen, beside a folder picked by hand.
         let picked = Recent { path: home.join("elsewhere").to_string_lossy().into_owned(), name: "elsewhere".into() };

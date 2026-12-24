@@ -97,7 +97,13 @@ pub fn from_claude_config(servers: &Value) -> Vec<McpServer> {
                 (Some("http") | None, Some(url)) => McpTransport::Http { url, headers: pairs(&s["headers"]) },
                 _ => McpTransport::Stdio {
                     command: s["command"].as_str()?.to_owned(),
-                    args: s["args"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
+                    args: s["args"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect(),
                     env: pairs(&s["env"]),
                 },
             };
@@ -118,9 +124,10 @@ pub fn claude_servers(home: &Path, project: Option<&Path>) -> Vec<McpServer> {
         }
     }
     if let Some(dir) = project
-        && let Some(shared) = read(dir.join(".mcp.json")) {
-            out.extend(from_claude_config(&shared["mcpServers"]));
-        }
+        && let Some(shared) = read(dir.join(".mcp.json"))
+    {
+        out.extend(from_claude_config(&shared["mcpServers"]));
+    }
     let mut seen = std::collections::HashSet::new();
     out.retain(|s| seen.insert(s.name.clone()));
     out
@@ -249,7 +256,10 @@ impl Molly {
 
     /// Puts a server that was just removed back in its place.
     pub fn undo_remove_mcp_server(&mut self, name: &str) {
-        let Some((at, Gone::Server(server))) = self.take_gone(|gone| matches!(gone, Gone::Server(s) if s.name == name)) else { return };
+        let Some((at, Gone::Server(server))) = self.take_gone(|gone| matches!(gone, Gone::Server(s) if s.name == name))
+        else {
+            return;
+        };
         self.mcp_servers.insert(at.min(self.mcp_servers.len()), server);
         self.next_focus = Some(format!("mcp-remove-{name}"));
     }
@@ -274,7 +284,9 @@ impl Molly {
         }
         let added = self.mcp_servers.len() - before;
         // Nothing found leaves the form there to fill in.
-        if added > 0 { self.mcp_adding = false; }
+        if added > 0 {
+            self.mcp_adding = false;
+        }
         match added {
             0 => {
                 self.mcp_form.nothing_new = true;
@@ -293,7 +305,10 @@ impl Molly {
 
 /// The servers, with those just removed still in their places and marked.
 pub fn listed(s: &Molly) -> Vec<(&McpServer, bool)> {
-    s.with_gone(&s.mcp_servers, |gone| match gone { Gone::Server(server) => Some(server), _ => None })
+    s.with_gone(&s.mcp_servers, |gone| match gone {
+        Gone::Server(server) => Some(server),
+        _ => None,
+    })
 }
 
 /// The stdio servers among `list` as Claude Code's `--mcp-config` document, or `None`.
@@ -302,7 +317,8 @@ pub fn claude_config(list: &[McpServer]) -> Option<Value> {
         .iter()
         .filter_map(|s| {
             let McpTransport::Stdio { command, args, env } = &s.transport else { return None };
-            let env: std::collections::BTreeMap<&str, &str> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            let env: std::collections::BTreeMap<&str, &str> =
+                env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
             Some((s.name.clone(), json!({ "type": "stdio", "command": command, "args": args, "env": env })))
         })
         .collect();
@@ -378,7 +394,10 @@ mod tests {
     #[test]
     fn words_split_like_a_shell() {
         assert_eq!(split_words(r#"npx -y "my server" 'a b' c\ d"#), ["npx", "-y", "my server", "a b", "c d"]);
-        assert_eq!(split_pairs("A=1 B='x y'").unwrap(), [("A".to_owned(), "1".to_owned()), ("B".to_owned(), "x y".to_owned())]);
+        assert_eq!(
+            split_pairs("A=1 B='x y'").unwrap(),
+            [("A".to_owned(), "1".to_owned()), ("B".to_owned(), "x y".to_owned())]
+        );
         assert!(split_pairs("oops").is_err());
     }
 }

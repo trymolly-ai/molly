@@ -15,7 +15,9 @@ use std::time::Duration;
 
 use rune::Tx;
 
-use crate::agent::{executable_file, find_in, has_entry, login_path_stale, login_path_unknown, reread_login_path, tool_dirs};
+use crate::agent::{
+    executable_file, find_in, has_entry, login_path_stale, login_path_unknown, reread_login_path, tool_dirs,
+};
 use crate::jobs::Apply;
 use crate::pages::welcome::{AgentState, auth_commands};
 use crate::state::{ComposerMenuKind, Molly, Overlay, Route, SettingsSection};
@@ -58,17 +60,19 @@ pub(crate) enum Change {
 
 /// What is different between two looks.
 pub(crate) fn changes(before: &[Seen], now: &[Seen]) -> Vec<(&'static str, Change)> {
-    now.iter().filter_map(|now| {
-        let was = before.iter().find(|was| was.id == now.id)?;
-        let change = match (&was.path, &now.path) {
-            (None, Some(_)) => Change::Found,
-            (Some(_), None) => Change::Gone,
-            (Some(a), Some(b)) if a != b => Change::Moved,
-            _ if was.file.is_some() && now.file.is_some() && was.file != now.file => Change::Replaced,
-            _ => return None,
-        };
-        Some((now.id, change))
-    }).collect()
+    now.iter()
+        .filter_map(|now| {
+            let was = before.iter().find(|was| was.id == now.id)?;
+            let change = match (&was.path, &now.path) {
+                (None, Some(_)) => Change::Found,
+                (Some(_), None) => Change::Gone,
+                (Some(a), Some(b)) if a != b => Change::Moved,
+                _ if was.file.is_some() && now.file.is_some() && was.file != now.file => Change::Replaced,
+                _ => return None,
+            };
+            Some((now.id, change))
+        })
+        .collect()
 }
 
 /// What a look comes to. An agent that differs from `before` counts once a second look agrees,
@@ -76,12 +80,19 @@ pub(crate) fn changes(before: &[Seen], now: &[Seen]) -> Vec<(&'static str, Chang
 fn settled(before: &[Seen], mut look: impl FnMut() -> Vec<Seen>, wait: impl FnOnce(Duration)) -> Vec<Seen> {
     let first = look();
     let changed = changes(before, &first);
-    if changed.is_empty() { return first; }
+    if changed.is_empty() {
+        return first;
+    }
     wait(if changed.iter().any(|(_, change)| *change == Change::Gone) { GONE } else { SETTLE });
-    look().into_iter().map(|now| {
-        if first.contains(&now) { return now; }
-        before.iter().find(|was| was.id == now.id).cloned().unwrap_or(now)
-    }).collect()
+    look()
+        .into_iter()
+        .map(|now| {
+            if first.contains(&now) {
+                return now;
+            }
+            before.iter().find(|was| was.id == now.id).cloned().unwrap_or(now)
+        })
+        .collect()
 }
 
 /// Changes whenever the file does. A package can carry the date it was made on, so this also goes
@@ -112,8 +123,16 @@ type Held = HashMap<PathBuf, (u64, u32)>;
 fn names_in(dir: &Path, agents: &[(&'static str, &'static str, Option<PathBuf>)], held: &mut Held) -> Option<u32> {
     let m = std::fs::metadata(dir).ok().filter(std::fs::Metadata::is_dir)?;
     let now = mark(&m);
-    if let Some((was, names)) = held.get(dir) && *was == now { return Some(*names); }
-    let names = agents.iter().enumerate().filter(|(_, (_, binary, _))| has_entry(dir, binary)).fold(0, |names, (i, _)| names | 1 << i);
+    if let Some((was, names)) = held.get(dir)
+        && *was == now
+    {
+        return Some(*names);
+    }
+    let names = agents
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, binary, _))| has_entry(dir, binary))
+        .fold(0, |names, (i, _)| names | 1 << i);
     if m.modified().ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age > FOLDER_SETTLED) {
         held.insert(dir.to_owned(), (now, names));
     } else {
@@ -139,17 +158,27 @@ impl Look {
         // Not held while it looks: a folder on a slow drive would keep the next look waiting.
         let mut held = std::mem::take(&mut *self.held.lock().unwrap_or_else(|e| e.into_inner()));
         // Most of the places an agent could be aren't on this computer at all.
-        let dirs: Vec<(PathBuf, u32)> = self.only.clone().unwrap_or_else(tool_dirs).into_iter()
-            .filter_map(|dir| names_in(&dir, &self.agents, &mut held).map(|names| (dir, names))).collect();
+        let dirs: Vec<(PathBuf, u32)> = self
+            .only
+            .clone()
+            .unwrap_or_else(tool_dirs)
+            .into_iter()
+            .filter_map(|dir| names_in(&dir, &self.agents, &mut held).map(|names| (dir, names)))
+            .collect();
         *self.held.lock().unwrap_or_else(|e| e.into_inner()) = held;
-        self.agents.iter().enumerate().map(|(i, (id, binary, typed))| {
-            let path = typed.clone().filter(|path| executable_file(path)).or_else(|| {
-                let named: Vec<PathBuf> = dirs.iter().filter(|(_, names)| names & 1 << i != 0).map(|(dir, _)| dir.clone()).collect();
-                find_in(&named, binary)
-            });
-            let file = path.as_deref().and_then(file_mark);
-            Seen { id, path, file }
-        }).collect()
+        self.agents
+            .iter()
+            .enumerate()
+            .map(|(i, (id, binary, typed))| {
+                let path = typed.clone().filter(|path| executable_file(path)).or_else(|| {
+                    let named: Vec<PathBuf> =
+                        dirs.iter().filter(|(_, names)| names & 1 << i != 0).map(|(dir, _)| dir.clone()).collect();
+                    find_in(&named, binary)
+                });
+                let file = path.as_deref().and_then(file_mark);
+                Seen { id, path, file }
+            })
+            .collect()
     }
 
     /// `None` when there is nothing to say.
@@ -162,14 +191,26 @@ impl Look {
 /// Reads the login `PATH` on a thread of its own, since a shell can take seconds to start, then
 /// looks again where it leads somewhere new.
 fn read_login_path(reading: &Arc<AtomicBool>, (tx, waker): (Sender<Apply>, Option<rune::Waker>)) {
-    if reading.swap(true, Ordering::AcqRel) { return; }
+    if reading.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let done = reading.clone();
     let started = std::thread::Builder::new().name("molly-path".into()).spawn(move || {
         let changed = reread_login_path();
         done.store(false, Ordering::Release);
-        if changed { crate::jobs::deliver(&tx, &waker, Box::new(|s: &mut Molly| { s.look_for_agents(false); })); }
+        if changed {
+            crate::jobs::deliver(
+                &tx,
+                &waker,
+                Box::new(|s: &mut Molly| {
+                    s.look_for_agents(false);
+                }),
+            );
+        }
     });
-    if started.is_err() { reading.store(false, Ordering::Release); }
+    if started.is_err() {
+        reading.store(false, Ordering::Release);
+    }
 }
 
 /// Looks never overlap: one asked for during another waits here for it.
@@ -203,7 +244,11 @@ impl Signing {
     /// The terminal went quiet. Says whether it's over, so whatever runs there next has
     /// nothing to do with it. The first prompt may be from before it started.
     fn over(&mut self, at_prompt: bool) -> bool {
-        if at_prompt { self.prompts += 1; } else { self.ran = true; }
+        if at_prompt {
+            self.prompts += 1;
+        } else {
+            self.ran = true;
+        }
         at_prompt && (self.ran || self.prompts > 1)
     }
 }
@@ -230,16 +275,22 @@ pub struct AgentWatch {
 
 impl AgentWatch {
     /// It was installed a moment ago and hasn't answered yet.
-    pub(crate) fn waits_for(&self, id: &str) -> bool { self.fresh.iter().any(|f| f.id == id) }
+    pub(crate) fn waits_for(&self, id: &str) -> bool {
+        self.fresh.iter().any(|f| f.id == id)
+    }
 }
 
 impl Molly {
     /// Whether a look may leave this process: a scene or a test never finds the real agents here.
-    pub(crate) fn may_look(&self) -> bool { self.agent_watch.scene.is_some() || !(cfg!(test) || rune::is_headless()) }
+    pub(crate) fn may_look(&self) -> bool {
+        self.agent_watch.scene.is_some() || !(cfg!(test) || rune::is_headless())
+    }
 
     /// Something on screen lists agents.
     pub(crate) fn agents_listed(&self) -> bool {
-        if self.onboarding.is_open() || self.agents_sheet() { return self.agents_shown(); }
+        if self.onboarding.is_open() || self.agents_sheet() {
+            return self.agents_shown();
+        }
         match self.route {
             Route::Settings(section) => section == SettingsSection::Providers,
             Route::Chat => self.overlay == Some(Overlay::ComposerMenu(ComposerMenuKind::Model)),
@@ -249,21 +300,31 @@ impl Molly {
 
     /// Something on screen changes with the next agent found: a list of them, or a chat box with
     /// nobody to send to.
-    fn agents_awaited(&self) -> bool { self.agents_listed() || self.route == Route::Chat && self.missing_agent(self.active_thread).is_some() }
+    fn agents_awaited(&self) -> bool {
+        self.agents_listed() || self.route == Route::Chat && self.missing_agent(self.active_thread).is_some()
+    }
 
     /// Asks every agent about its sign-in and models, and looks for new ones.
     pub fn check_agents(&mut self) {
-        if !self.may_look() { return; }
+        if !self.may_look() {
+            return;
+        }
         self.ask_agents(None);
         self.look_for_agents(false);
         // A shell that gave no answer at launch gets another chance.
-        if login_path_unknown() { self.read_login_path_again(); }
+        if login_path_unknown() {
+            self.read_login_path_again();
+        }
     }
 
     fn agent_look(&self, answer: bool) -> Look {
         let mark = |id: &str| self.agent_watch.files.iter().find(|(known, _)| *known == id).map(|(_, file)| *file);
         Look {
-            before: self.providers.iter().map(|p| Seen { id: p.id, path: p.path.clone(), file: p.path.as_ref().and_then(|_| mark(p.id)) }).collect(),
+            before: self
+                .providers
+                .iter()
+                .map(|p| Seen { id: p.id, path: p.path.clone(), file: p.path.as_ref().and_then(|_| mark(p.id)) })
+                .collect(),
             agents: self.providers.iter().map(|p| (p.id, p.binary, self.custom_path(p.id))).collect(),
             only: self.agent_watch.scene.as_ref().map(|scene| scene.folders()),
             answer,
@@ -312,20 +373,29 @@ impl Molly {
                     crate::jobs::deliver(&tx, &waker, Box::new(move |s: &mut Molly| s.agents_looked(seen)));
                 }
                 // An installer adds its folder to a shell profile, and Molly's own `PATH` never hears.
-                if login_path_stale() { read_login_path(&reading, (tx.clone(), waker.clone())); }
+                if login_path_stale() {
+                    read_login_path(&reading, (tx.clone(), waker.clone()));
+                }
                 let mut at = desk.lock().unwrap_or_else(|e| e.into_inner());
                 match at.next.take() {
                     Some(next) => look = next,
-                    None => { at.looking = false; break; }
+                    None => {
+                        at.looking = false;
+                        break;
+                    }
                 }
             }
         });
-        if started.is_err() { desk.lock().unwrap_or_else(|e| e.into_inner()).looking = false; }
+        if started.is_err() {
+            desk.lock().unwrap_or_else(|e| e.into_inner()).looking = false;
+        }
         false
     }
 
     pub(crate) fn read_login_path_again(&self) {
-        if cfg!(test) || rune::is_headless() { return; }
+        if cfg!(test) || rune::is_headless() {
+            return;
+        }
         read_login_path(&self.agent_watch.reading_path, self.jobs.sender());
     }
 
@@ -336,16 +406,25 @@ impl Molly {
         for (id, change) in changed.iter().copied() {
             // One that has answered goes on working through an upgrade. One that hasn't may be
             // whole now.
-            if change == Change::Replaced && !self.agent_silent(id) { continue; }
+            if change == Change::Replaced && !self.agent_silent(id) {
+                continue;
+            }
             self.agent_watch.fresh.retain(|f| f.id != id);
-            if change == Change::Gone { continue; }
+            if change == Change::Gone {
+                continue;
+            }
             self.agent_watch.fresh.push(Fresh { id, tries: 0, at: None });
             ask.push(id);
         }
         self.ask_agents_afresh(&ask);
-        self.agent_watch.moved.extend(changed.iter().filter(|(_, change)| matches!(change, Change::Found | Change::Gone)).map(|(id, _)| *id));
-        let found: Vec<&str> = self.providers.iter().filter(|p| changed.contains(&(p.id, Change::Found))).map(|p| p.name).collect();
-        if !found.is_empty() && self.agents_listed() { self.say(format!("{} found", found.join(", "))); }
+        self.agent_watch.moved.extend(
+            changed.iter().filter(|(_, change)| matches!(change, Change::Found | Change::Gone)).map(|(id, _)| *id),
+        );
+        let found: Vec<&str> =
+            self.providers.iter().filter(|p| changed.contains(&(p.id, Change::Found))).map(|p| p.name).collect();
+        if !found.is_empty() && self.agents_listed() {
+            self.say(format!("{} found", found.join(", ")));
+        }
         self.hear_installs();
     }
 
@@ -360,7 +439,9 @@ impl Molly {
             self.forget_asking(id);
         }
         self.agent_watch.files = seen.iter().filter_map(|s| Some((s.id, s.file?))).collect();
-        for Seen { id, path, .. } in seen { self.place_agent(id, path); }
+        for Seen { id, path, .. } in seen {
+            self.place_agent(id, path);
+        }
         changed
     }
 
@@ -370,18 +451,27 @@ impl Molly {
         self.command_probed.remove(id);
         self.model_probes.remove(id);
         self.model_probe_failures.remove(id);
-        if id == "claude" { self.context_asked.clear(); }
-        if let Some(auth) = self.agent_auth.get_mut(id) { auth.checking = false; }
+        if id == "claude" {
+            self.context_asked.clear();
+        }
+        if let Some(auth) = self.agent_auth.get_mut(id) {
+            auth.checking = false;
+        }
     }
 
     fn ask_agents_afresh(&mut self, ids: &[&'static str]) {
-        for id in ids { self.forget_asking(id); }
-        if !ids.is_empty() { self.ask_agents(Some(ids)); }
+        for id in ids {
+            self.forget_asking(id);
+        }
+        if !ids.is_empty() {
+            self.ask_agents(Some(ids));
+        }
     }
 
     /// It was asked and didn't say: its command failed, or listed no models.
     fn agent_silent(&self, id: &str) -> bool {
-        let unsaid = auth_commands(id).is_some_and(|(status, _)| status.is_some()) && self.agent_auth.get(id).is_some_and(|auth| auth.signed_in.is_none());
+        let unsaid = auth_commands(id).is_some_and(|(status, _)| status.is_some())
+            && self.agent_auth.get(id).is_some_and(|auth| auth.signed_in.is_none());
         unsaid || self.model_probe_failures.contains(id)
     }
 
@@ -408,26 +498,37 @@ impl Molly {
     }
 
     fn agent_is_on(&self, id: &str) -> bool {
-        self.providers.iter().any(|p| p.id == id && !matches!(self.agent_state(p), AgentState::NotInstalled | AgentState::Off))
+        self.providers
+            .iter()
+            .any(|p| p.id == id && !matches!(self.agent_state(p), AgentState::NotInstalled | AgentState::Off))
     }
 
     /// An agent's own sign-in, or with `on` false its sign-out, has started in the terminal on screen.
     pub(crate) fn agent_signs_here(&mut self, id: &str, on: bool) {
         let agent = self.providers.iter().find(|p| p.id == id).map(|p| p.id);
-        self.agent_watch.signing = agent.zip(self.visible_shell().map(|shell| shell.id))
-            .map(|(id, shell)| Signing { id, shell, on, ran: false, prompts: 0 });
+        self.agent_watch.signing = agent.zip(self.visible_shell().map(|shell| shell.id)).map(|(id, shell)| Signing {
+            id,
+            shell,
+            on,
+            ran: false,
+            prompts: 0,
+        });
     }
 
     /// Run on every poll. Nothing is scheduled once no page on screen lists agents and any new one
     /// has answered.
     pub fn tick_agent_watch(&mut self, now: f64, tx: &mut Tx) -> bool {
         let quiet = std::mem::take(&mut self.agent_watch.shell_quiet);
-        if !self.may_look() { return false; }
+        if !self.may_look() {
+            return false;
+        }
         let landed = self.look_when_due(now, quiet, tx);
         for id in std::mem::take(&mut self.agent_watch.moved) {
             tx.animated();
             // The row the keyboard was on is another one now.
-            if tx.focus_within(&format!("onboarding-place-{id}")) { tx.focus(crate::onboarding::AGENTS_TITLE, false); }
+            if tx.focus_within(&format!("onboarding-place-{id}")) {
+                tx.focus(crate::onboarding::AGENTS_TITLE, false);
+            }
         }
         landed
     }
@@ -440,22 +541,35 @@ impl Molly {
                 let here = prompt.filter(|(shell, _)| *shell == signing.shell);
                 let done = self.agent_auth.get(signing.id).is_some_and(|auth| auth.signed_in == Some(signing.on));
                 let over = here.is_some_and(|(_, at_prompt)| done || signing.over(at_prompt));
-                if here.is_some() && !done { self.ask_agents(Some(&[signing.id])); }
-                if !over { self.agent_watch.signing = Some(signing); }
+                if here.is_some() && !done {
+                    self.ask_agents(Some(&[signing.id]));
+                }
+                if !over {
+                    self.agent_watch.signing = Some(signing);
+                }
             }
         }
         let left = |last: Option<f64>, every: f64| last.map_or(0.0, |last| every - (now - last));
         let mut landed = false;
         let listed = self.agents_awaited() && tx.window_visible();
-        if listed { scenes::tick(self, now); } else { self.agent_watch.last = None; }
+        if listed {
+            scenes::tick(self, now);
+        } else {
+            self.agent_watch.last = None;
+        }
         if quiet || listed && left(self.agent_watch.last, EVERY) <= 0.0 {
-            if listed { self.agent_watch.last = Some(now); }
+            if listed {
+                self.agent_watch.last = Some(now);
+            }
             // One still going needs no other behind it: the next is a second away.
             let looking = listed && self.agent_watch.desk.lock().unwrap_or_else(|e| e.into_inner()).looking;
             landed = !looking && self.look_for_agents(false);
         }
         // Launch reads it too, so the first of these only starts the count.
-        if listed && left(self.agent_watch.path_read, PATH_EVERY) <= 0.0 && self.agent_watch.path_read.replace(now).is_some() {
+        if listed
+            && left(self.agent_watch.path_read, PATH_EVERY) <= 0.0
+            && self.agent_watch.path_read.replace(now).is_some()
+        {
             self.read_login_path_again();
         }
         landed |= self.ask_silent_agents(now);

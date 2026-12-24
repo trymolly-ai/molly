@@ -126,14 +126,16 @@ impl Terminals {
     }
 
     /// `terminal/create`: starts the command and returns its id.
-    pub fn create(&mut self, p: &Value, default_cwd: &str, path_env: Option<&str>, inbox: Sender<Input>) -> Result<String, String> {
+    pub fn create(
+        &mut self,
+        p: &Value,
+        default_cwd: &str,
+        path_env: Option<&str>,
+        inbox: Sender<Input>,
+    ) -> Result<String, String> {
         let command = p["command"].as_str().ok_or("Missing command")?;
-        let args: Vec<String> = p["args"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|a| a.as_str().map(str::to_owned))
-            .collect();
+        let args: Vec<String> =
+            p["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_owned)).collect();
         // A bare command line with no args runs through the user's login shell.
         let mut cmd = if args.is_empty() && command.contains(char::is_whitespace) {
             let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_owned());
@@ -154,9 +156,7 @@ impl Terminals {
                 cmd.env(k, v);
             }
         }
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
         cmd.process_group(0);
         let mut child = cmd.spawn().map_err(|e| format!("Couldn't run {command}: {e}"))?;
@@ -167,17 +167,8 @@ impl Terminals {
 
         self.next += 1;
         let id = format!("term-{}", self.next);
-        let limit = p["outputByteLimit"]
-            .as_u64()
-            .map(|l| l as usize)
-            .unwrap_or(DEFAULT_LIMIT)
-            .max(1);
-        let term = Arc::new(Term {
-            pid: child.id(),
-            limit,
-            buf: Mutex::new(Buf::default()),
-            exited: Condvar::new(),
-        });
+        let limit = p["outputByteLimit"].as_u64().map(|l| l as usize).unwrap_or(DEFAULT_LIMIT).max(1);
+        let term = Arc::new(Term { pid: child.id(), limit, buf: Mutex::new(Buf::default()), exited: Condvar::new() });
 
         let (drained_tx, drained) = mpsc::channel::<()>();
         let pipes: Vec<Box<dyn Read + Send>> = vec![

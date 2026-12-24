@@ -29,7 +29,8 @@ pub fn form_fields(schema: &Value) -> Vec<FormField> {
     props
         .iter()
         .map(|(key, p)| {
-            let title = p["title"].as_str().filter(|t| !t.trim().is_empty()).map_or_else(|| humanize(key), str::to_owned);
+            let title =
+                p["title"].as_str().filter(|t| !t.trim().is_empty()).map_or_else(|| humanize(key), str::to_owned);
             let kind = field_kind(p);
             // A password or write-only value is a secret: masked, and never kept.
             let secret = p["writeOnly"].as_bool() == Some(true) || p["format"].as_str() == Some("password");
@@ -93,7 +94,8 @@ fn field_kind(p: &Value) -> FieldKind {
         },
         Some("array") => {
             let items = &p["items"];
-            let options = if items["enum"].is_array() { plain(&items["enum"], &Value::Null) } else { titled(&items["anyOf"]) };
+            let options =
+                if items["enum"].is_array() { plain(&items["enum"], &Value::Null) } else { titled(&items["anyOf"]) };
             FieldKind::Multi { options, min: bound("minItems"), max: bound("maxItems") }
         }
         _ if p["oneOf"].is_array() => FieldKind::Choice { options: titled(&p["oneOf"]) },
@@ -126,7 +128,10 @@ fn humanize(key: &str) -> String {
 
 /// A filled-in draft as the reply's `content`, with what to show for each answer; or the
 /// problem with each field that has one.
-pub fn form_content(fields: &[FormField], draft: &FormDraft) -> Result<(Value, Vec<(String, String)>), HashMap<String, String>> {
+pub fn form_content(
+    fields: &[FormField],
+    draft: &FormDraft,
+) -> Result<(Value, Vec<(String, String)>), HashMap<String, String>> {
     let mut content = Map::new();
     let mut shown = Vec::new();
     let mut errors = HashMap::new();
@@ -141,7 +146,10 @@ pub fn form_content(fields: &[FormField], draft: &FormDraft) -> Result<(Value, V
         let result: Result<Option<(Value, String)>, String> = match &f.kind {
             FieldKind::Text { format, min_len, max_len } => {
                 // An open question's answer was typed in the chat box, not in a field of its own.
-                let typed = match picked { Some(FieldValue::Text(v)) if f.open => v.trim().to_owned(), _ => typed };
+                let typed = match picked {
+                    Some(FieldValue::Text(v)) if f.open => v.trim().to_owned(),
+                    _ => typed,
+                };
                 if typed.is_empty() {
                     Ok(None)
                 } else {
@@ -189,14 +197,17 @@ pub fn form_content(fields: &[FormField], draft: &FormDraft) -> Result<(Value, V
                     let label = options.iter().find(|o| &o.value == v).map_or(v.clone(), |o| o.label.clone());
                     Ok(Some((Value::String(v.clone()), label)))
                 }
-                Some(FieldValue::Text(v)) if f.open && !v.trim().is_empty() => Ok(Some((Value::String(v.clone()), v.clone()))),
+                Some(FieldValue::Text(v)) if f.open && !v.trim().is_empty() => {
+                    Ok(Some((Value::String(v.clone()), v.clone())))
+                }
                 _ => Ok(None),
             },
             FieldKind::Multi { options, min, max } => {
                 let picks: &[String] = if let Some(FieldValue::List(l)) = picked { l } else { &[] };
                 let known = |v: &String| options.iter().any(|o| &o.value == v);
                 let own = picks.iter().filter(|v| f.open && !v.trim().is_empty() && !known(v));
-                let list: Vec<String> = options.iter().map(|o| &o.value).filter(|v| picks.contains(v)).chain(own).cloned().collect();
+                let list: Vec<String> =
+                    options.iter().map(|o| &o.value).filter(|v| picks.contains(v)).chain(own).cloned().collect();
                 let n = list.len() as u32;
                 if !list.is_empty() && min.is_some_and(|m| n < m) {
                     Err(format!("Pick at least {}.", min.unwrap_or(0)))
@@ -205,7 +216,10 @@ pub fn form_content(fields: &[FormField], draft: &FormDraft) -> Result<(Value, V
                 } else if list.is_empty() {
                     Ok(None)
                 } else {
-                    let labels: Vec<&str> = list.iter().map(|v| options.iter().find(|o| &o.value == v).map_or(v, |o| &o.label).as_str()).collect();
+                    let labels: Vec<&str> = list
+                        .iter()
+                        .map(|v| options.iter().find(|o| &o.value == v).map_or(v, |o| &o.label).as_str())
+                        .collect();
                     Ok(Some((json!(list), labels.join(", "))))
                 }
             }
@@ -260,21 +274,23 @@ fn integer_content(typed: &str, min: Option<&str>, max: Option<&str>) -> Result<
         };
         if typed.starts_with('-') { -i128::from(magnitude) } else { i128::from(magnitude) }
     };
-    let below = |bound: &str| bound.parse::<i128>().map_or_else(
-        |_| bound.parse::<f64>().is_ok_and(|bound| number < bound), |bound| value < bound);
-    let above = |bound: &str| bound.parse::<i128>().map_or_else(
-        |_| bound.parse::<f64>().is_ok_and(|bound| number > bound), |bound| value > bound);
+    let below = |bound: &str| {
+        bound
+            .parse::<i128>()
+            .map_or_else(|_| bound.parse::<f64>().is_ok_and(|bound| number < bound), |bound| value < bound)
+    };
+    let above = |bound: &str| {
+        bound
+            .parse::<i128>()
+            .map_or_else(|_| bound.parse::<f64>().is_ok_and(|bound| number > bound), |bound| value > bound)
+    };
     if let Some(min) = min.filter(|bound| below(bound)) {
         return Err(format!("Enter {min} or more."));
     }
     if let Some(max) = max.filter(|bound| above(bound)) {
         return Err(format!("Enter {max} or less."));
     }
-    let value = if value < 0 {
-        json!(i64::try_from(value).map_err(|_| range)?)
-    } else {
-        json!(value as u64)
-    };
+    let value = if value < 0 { json!(i64::try_from(value).map_err(|_| range)?) } else { json!(value as u64) };
     Ok((value, typed.to_owned()))
 }
 
@@ -325,13 +341,17 @@ pub(crate) type SavedForms = BTreeMap<String, Edits>;
 
 impl Edits {
     fn capture(source: &str, fields: &[FormField], draft: &FormDraft) -> Option<Self> {
-        let fields: Vec<_> = fields.iter().filter(|f| !f.secret).filter_map(|f| {
-            let value = match draft.texts.get(&f.key) {
-                Some(edit) => FieldValue::Text(edit.text.clone()),
-                None => draft.values.get(&f.key)?.clone(),
-            };
-            (f.default.as_ref() != Some(&value)).then(|| (f.clone(), value))
-        }).collect();
+        let fields: Vec<_> = fields
+            .iter()
+            .filter(|f| !f.secret)
+            .filter_map(|f| {
+                let value = match draft.texts.get(&f.key) {
+                    Some(edit) => FieldValue::Text(edit.text.clone()),
+                    None => draft.values.get(&f.key)?.clone(),
+                };
+                (f.default.as_ref() != Some(&value)).then(|| (f.clone(), value))
+            })
+            .collect();
         (!fields.is_empty()).then(|| Self { source: source.into(), fields })
     }
 
@@ -340,42 +360,54 @@ impl Edits {
     }
 
     pub(super) fn resume(self, source: &str, fields: &[FormField]) -> Option<FormDraft> {
-        if !self.matches(source, fields) { return None; }
+        if !self.matches(source, fields) {
+            return None;
+        }
         let mut draft = FormDraft::default();
         for (f, value) in self.fields {
             match value {
                 FieldValue::Text(text) if matches!(f.kind, FieldKind::Text { .. } | FieldKind::Number { .. }) => {
                     draft.texts.insert(f.key, TextEdit::new(text));
                 }
-                value => { draft.values.insert(f.key, value); }
+                value => {
+                    draft.values.insert(f.key, value);
+                }
             }
         }
         Some(draft)
     }
 
     fn display(self) -> Vec<(String, String)> {
-        self.fields.into_iter().filter_map(|(f, value)| {
-            let text = match value {
-                FieldValue::Text(text) => text,
-                FieldValue::Bool(on) => if on { "Yes" } else { "No" }.into(),
-                FieldValue::List(list) => list.join(", "),
-            };
-            (!text.is_empty()).then_some((f.title, text))
-        }).collect()
+        self.fields
+            .into_iter()
+            .filter_map(|(f, value)| {
+                let text = match value {
+                    FieldValue::Text(text) => text,
+                    FieldValue::Bool(on) => if on { "Yes" } else { "No" }.into(),
+                    FieldValue::List(list) => list.join(", "),
+                };
+                (!text.is_empty()).then_some((f.title, text))
+            })
+            .collect()
     }
 }
 
 pub(crate) fn snapshot(t: &crate::thread::Thread, drafts: &HashMap<String, FormDraft>) -> SavedForms {
     let mut saved = t.remote.as_ref().map(|r| r.forms.clone()).unwrap_or_default();
-    if drafts.is_empty() { return saved; }
+    if drafts.is_empty() {
+        return saved;
+    }
     let prefix = format!("{}:", t.id);
-    if !drafts.keys().any(|key| key.starts_with(&prefix)) { return saved; }
+    if !drafts.keys().any(|key| key.starts_with(&prefix)) {
+        return saved;
+    }
     for item in &t.items {
         let Item::Form { source, fields, request_id, state: FormState::Pending, .. } = item else { continue };
         if let Some(draft) = drafts.get(&draft_key(t.id, request_id))
-            && let Some(edits) = Edits::capture(source, fields, draft) {
-                saved.insert(request_id.clone(), edits);
-            }
+            && let Some(edits) = Edits::capture(source, fields, draft)
+        {
+            saved.insert(request_id.clone(), edits);
+        }
     }
     saved
 }
@@ -392,23 +424,35 @@ fn expire(t: &mut crate::thread::Thread, mut saved: SavedForms) {
     let mut changed = false;
     for item in t.items.iter_mut().rev() {
         let Item::Form { source, fields, request_id, state, answers, .. } = item else { continue };
-        if *state != FormState::Pending { continue; }
+        if *state != FormState::Pending {
+            continue;
+        }
         if let Some(edits) = saved.remove(request_id).filter(|d| d.matches(source, fields)) {
             *answers = edits.display();
         }
         *state = FormState::Expired;
         changed = true;
     }
-    if changed { t.touch(); }
+    if changed {
+        t.touch();
+    }
 }
 
 pub(super) fn release(t: &mut crate::thread::Thread, drafts: &mut HashMap<String, FormDraft>, reconnect: bool) {
-    if drafts.is_empty() { return; }
+    if drafts.is_empty() {
+        return;
+    }
     let prefix = format!("{}:", t.id);
-    if !drafts.keys().any(|key| key.starts_with(&prefix)) { return; }
+    if !drafts.keys().any(|key| key.starts_with(&prefix)) {
+        return;
+    }
     let saved = snapshot(t, drafts);
     drafts.retain(|key, _| !key.starts_with(&prefix));
-    if reconnect { recover(t, saved); } else { expire(t, saved); }
+    if reconnect {
+        recover(t, saved);
+    } else {
+        expire(t, saved);
+    }
 }
 
 impl Molly {
@@ -467,7 +511,8 @@ impl Molly {
         };
         let draft = self.form_drafts.entry(draft_key(thread_id, request_id)).or_default();
         draft.errors.remove(field);
-        let entry = draft.values.entry(field.to_owned()).or_insert_with(|| default.unwrap_or(FieldValue::List(Vec::new())));
+        let entry =
+            draft.values.entry(field.to_owned()).or_insert_with(|| default.unwrap_or(FieldValue::List(Vec::new())));
         if let FieldValue::List(list) = entry {
             if let Some(at) = list.iter().position(|v| v == option) {
                 list.remove(at);
@@ -490,10 +535,17 @@ impl Molly {
             Ok((content, shown)) => {
                 let run = self.threads.iter_mut().find(|t| t.id == thread_id).and_then(|t| t.remote.as_mut());
                 if let Some(run) = run
-                    && let Some(edits) = Edits::capture(&source, &fields, &draft) {
-                        run.forms.insert(request_id.to_owned(), edits);
-                    }
-                self.finish_form(thread_id, request_id, json!({ "action": "accept", "content": content }), FormState::Sent, shown);
+                    && let Some(edits) = Edits::capture(&source, &fields, &draft)
+                {
+                    run.forms.insert(request_id.to_owned(), edits);
+                }
+                self.finish_form(
+                    thread_id,
+                    request_id,
+                    json!({ "action": "accept", "content": content }),
+                    FormState::Sent,
+                    shown,
+                );
             }
             Err(errors) => {
                 self.form_drafts.insert(key, FormDraft { errors, ..draft });
@@ -524,20 +576,29 @@ impl Molly {
         self.finish_form(thread_id, request_id, json!({ "action": "accept" }), FormState::Sent, Vec::new());
     }
 
-    fn finish_form(&mut self, thread_id: usize, request_id: &str, reply: Value, done: FormState, shown: Vec<(String, String)>) {
+    fn finish_form(
+        &mut self,
+        thread_id: usize,
+        request_id: &str,
+        reply: Value,
+        done: FormState,
+        shown: Vec<(String, String)>,
+    ) {
         let delivered = self.agents.send(thread_id, Cmd::Form { request_id: request_id.to_owned(), reply });
         if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
             for item in t.items.iter_mut().rev() {
                 if let Item::Form { request_id: r, state, answers, .. } = item
-                    && r == request_id && *state == FormState::Pending {
-                        *state = match (delivered, t.remote.is_some()) {
-                            (false, _) => FormState::Expired,
-                            (true, true) => FormState::Sending,
-                            (true, false) => done,
-                        };
-                        *answers = shown;
-                        break;
-                    }
+                    && r == request_id
+                    && *state == FormState::Pending
+                {
+                    *state = match (delivered, t.remote.is_some()) {
+                        (false, _) => FormState::Expired,
+                        (true, true) => FormState::Sending,
+                        (true, false) => done,
+                    };
+                    *answers = shown;
+                    break;
+                }
             }
             t.touch();
         }
@@ -648,7 +709,8 @@ mod tests {
         assert!(form_content(&fields, &draft).unwrap_err().contains_key("count"));
         draft.texts.insert("count".into(), TextEdit::new("9007199254740992.5"));
         assert_eq!(form_content(&fields, &draft).unwrap_err()["count"], "Enter a whole number.");
-        let bounded = form_fields(&json!({"properties": {"count": {"type": "integer", "maximum": 9007199254740992_i64}}}));
+        let bounded =
+            form_fields(&json!({"properties": {"count": {"type": "integer", "maximum": 9007199254740992_i64}}}));
         draft.texts.insert("count".into(), TextEdit::new("9007199254740993"));
         assert_eq!(form_content(&bounded, &draft).unwrap_err()["count"], "Enter 9007199254740992 or less.");
     }
@@ -676,7 +738,13 @@ mod tests {
 
     #[test]
     fn date_times_with_wide_characters_are_problems_not_panics() {
-        for typed in ["2026-12-0\u{e9}1", "2026\u{2013}12\u{2013}09T10:00", "2026-12-\u{1F600}T10:00", "2026-12-09", "2026-12-09X10:00"] {
+        for typed in [
+            "2026-12-0\u{e9}1",
+            "2026\u{2013}12\u{2013}09T10:00",
+            "2026-12-\u{1F600}T10:00",
+            "2026-12-09",
+            "2026-12-09X10:00",
+        ] {
             assert!(format_problem("date-time", typed).is_some(), "{typed}");
         }
         assert_eq!(format_problem("date-time", "2026-12-09T10:00:00Z"), None);

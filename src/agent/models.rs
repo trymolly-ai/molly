@@ -15,9 +15,13 @@ pub struct ServiceTier {
 }
 
 pub fn tiers(value: &serde_json::Value) -> Vec<ServiceTier> {
-    value.as_array().into_iter().flatten()
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
         .filter_map(|tier| serde_json::from_value::<ServiceTier>(tier.clone()).ok())
-        .filter(|tier| !tier.id.is_empty() && !tier.name.is_empty()).collect()
+        .filter(|tier| !tier.id.is_empty() && !tier.name.is_empty())
+        .collect()
 }
 
 // Unknown providers are skipped during restore. Only intern ids from the registry.
@@ -88,7 +92,9 @@ pub fn nearest_effort(supported: &[String], want: &str) -> Option<String> {
     }
     supported
         .iter()
-        .min_by_key(|e| effort_rank(e).abs_diff(effort_rank(want)) * 2 + usize::from(effort_rank(e) > effort_rank(want)))
+        .min_by_key(|e| {
+            effort_rank(e).abs_diff(effort_rank(want)) * 2 + usize::from(effort_rank(e) > effort_rank(want))
+        })
         .cloned()
 }
 
@@ -157,9 +163,10 @@ pub fn discover(home: Option<&Path>) -> Vec<ModelOption> {
         })
         .collect();
     if let Some(home) = home
-        && let Ok(bytes) = std::fs::read(home.join(".codex").join("models_cache.json")) {
-            out.extend(parse_codex_cache(&bytes));
-        }
+        && let Ok(bytes) = std::fs::read(home.join(".codex").join("models_cache.json"))
+    {
+        out.extend(parse_codex_cache(&bytes));
+    }
     for p in super::PROVIDERS {
         out.push(ModelOption {
             id: format!("{}:default", p.id),
@@ -185,11 +192,7 @@ pub fn parse_codex_cache(bytes: &[u8]) -> Vec<ModelOption> {
         .filter(|m| m.get("visibility").and_then(|x| x.as_str()) == Some("list"))
         .filter_map(|m| {
             let slug = m.get("slug")?.as_str()?.to_owned();
-            let name = m
-                .get("display_name")
-                .and_then(|x| x.as_str())
-                .unwrap_or(&slug)
-                .to_owned();
+            let name = m.get("display_name").and_then(|x| x.as_str()).unwrap_or(&slug).to_owned();
             let priority = m.get("priority").and_then(|x| x.as_i64()).unwrap_or(i64::MAX);
             let efforts = m
                 .get("supported_reasoning_levels")
@@ -215,7 +218,11 @@ pub fn parse_codex_cache(bytes: &[u8]) -> Vec<ModelOption> {
                     fast_tier: m
                         .get("service_tiers")
                         .and_then(|t| t.as_array())
-                        .and_then(|t| t.iter().find(|t| t.get("name").and_then(|n| n.as_str()).is_some_and(|n| n.eq_ignore_ascii_case("fast"))))
+                        .and_then(|t| {
+                            t.iter().find(|t| {
+                                t.get("name").and_then(|n| n.as_str()).is_some_and(|n| n.eq_ignore_ascii_case("fast"))
+                            })
+                        })
                         .and_then(|t| t.get("id").and_then(|i| i.as_str()).map(str::to_owned)),
                     ..Default::default()
                 },
@@ -247,9 +254,7 @@ pub fn parse_cli_models(out: &str, provider: &'static str) -> Vec<ModelOption> {
             continue;
         }
         let (base_name, level) = split_level(&name);
-        let base_id = level
-            .and_then(|l| id.strip_suffix(&format!("-{}", l.to_ascii_lowercase())))
-            .unwrap_or(id);
+        let base_id = level.and_then(|l| id.strip_suffix(&format!("-{}", l.to_ascii_lowercase()))).unwrap_or(id);
         match models.iter_mut().find(|m| m.id == base_id) {
             Some(m) => {
                 if let Some(level) = level {
@@ -331,7 +336,9 @@ mod tests {
         assert_eq!(context_limits(Some(272_000)), [200_000, 272_000]);
         assert!(context_limits(Some(200_000)).is_empty(), "one size is no choice");
         assert!(context_limits(None).is_empty());
-        let listed = parse_codex_cache(br#"{"models":[{"slug":"gpt","visibility":"list","context_window":272000,"max_context_window":872000}]}"#);
+        let listed = parse_codex_cache(
+            br#"{"models":[{"slug":"gpt","visibility":"list","context_window":272000,"max_context_window":872000}]}"#,
+        );
         assert_eq!(listed[0].context_max, Some(872_000));
     }
 

@@ -8,8 +8,8 @@ use rune_kit::Kit;
 use rune_kit::diff::{Annotation, DiffView, FileDiff, LineRange, LineRef, Side};
 
 use crate::state::Molly;
-use crate::thread::{ContextKind, ContextRef};
 use crate::theme;
+use crate::thread::{ContextKind, ContextRef};
 
 /// A comment being written on lines of a file. It stays with the file until it's sent or
 /// cancelled, wherever its lines move.
@@ -58,7 +58,8 @@ impl Molly {
             return;
         };
         let files = if p.edit.text.is_empty() { Vec::new() } else { vec![source(&p.path, &p.edit.text, p.first)] };
-        self.streamer.open_file = files.iter().any(crate::streamer::in_file) || [&p.name, &p.dir].iter().any(|said| crate::streamer::holds(said));
+        self.streamer.open_file = files.iter().any(crate::streamer::in_file)
+            || [&p.name, &p.dir].iter().any(|said| crate::streamer::holds(said));
         let lit = p.line.filter(|_| !files.is_empty());
         let marked: Vec<u32> = p.marked().collect();
         self.files_diff.set_files(files);
@@ -72,8 +73,11 @@ impl Molly {
     /// Puts the open file's comment under its lines, and any other file's away until that file
     /// is open again.
     fn place_file_note(&mut self) {
-        let Some((path, state, shown, total)) = self.rail_preview.as_ref()
-            .map(|p| (p.path.clone(), p.state, p.first..=p.last(), p.total)) else { return };
+        let Some((path, state, shown, total)) =
+            self.rail_preview.as_ref().map(|p| (p.path.clone(), p.state, p.first..=p.last(), p.total))
+        else {
+            return;
+        };
         if self.file_note.as_ref().is_none_or(|n| n.path != path) {
             let note = self.files_watch.notes.remove(&path);
             if let Some(left) = std::mem::replace(&mut self.file_note, note) {
@@ -82,7 +86,9 @@ impl Molly {
                 self.notify(kept);
             }
         }
-        if state == crate::files::PreviewState::Loading { return; }
+        if state == crate::files::PreviewState::Loading {
+            return;
+        }
         let Some(note) = &mut self.file_note else { return };
         let start = note.lines.start.line.min(note.lines.end.line);
         let end = note.lines.start.line.max(note.lines.end.line) as usize;
@@ -92,8 +98,12 @@ impl Molly {
             note.notice = Some("These lines aren’t shown now. Your comment is kept.");
             return;
         }
-        let found = self.files_diff.files().first()
-            .map(|file| crate::rail::lines_like(file, note.lines, &note.context.body)).unwrap_or_default();
+        let found = self
+            .files_diff
+            .files()
+            .first()
+            .map(|file| crate::rail::lines_like(file, note.lines, &note.context.body))
+            .unwrap_or_default();
         // The same code can be in several places: then the lines it was on, if they still match.
         let at = match found.as_slice() {
             [one] => Some(*one),
@@ -110,7 +120,9 @@ impl Molly {
 
     /// Whether the comment on the open file has no lines to sit under any more.
     pub(crate) fn file_note_adrift(&self) -> bool {
-        self.file_note.as_ref().zip(self.rail_preview.as_ref())
+        self.file_note
+            .as_ref()
+            .zip(self.rail_preview.as_ref())
             .is_some_and(|(n, p)| n.path == p.path && n.notice.is_some())
     }
 
@@ -164,7 +176,9 @@ pub fn view(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
         // It's a file, not a change: no line here was added.
         .labels(move |label| match label {
             rune_kit::diff::DiffLabel::List => Some("File contents".into()),
-            rune_kit::diff::DiffLabel::Line { number, text, .. } => Some(format!("line {number}: {}", if shown { text.into() } else { crate::streamer::plain(text) })),
+            rune_kit::diff::DiffLabel::Line { number, text, .. } => {
+                Some(format!("line {number}: {}", if shown { text.into() } else { crate::streamer::plain(text) }))
+            }
             _ => None,
         })
         .text_highlights(|s: &Molly, file, at| {

@@ -59,7 +59,9 @@ pub struct Streamer {
 impl Streamer {
     pub fn flip(&self, id: &str) {
         let mut shown = self.shown.borrow_mut();
-        if !shown.remove(id) { shown.insert(id.to_owned()); }
+        if !shown.remove(id) {
+            shown.insert(id.to_owned());
+        }
         self.turn.set(self.turn.get() + 1);
     }
 
@@ -67,7 +69,9 @@ impl Streamer {
         let mut shown = self.shown.borrow_mut();
         let before = shown.len();
         shown.retain(|id| !gone(id));
-        if shown.len() != before { self.turn.set(self.turn.get() + 1); }
+        if shown.len() != before {
+            self.turn.set(self.turn.get() + 1);
+        }
     }
 }
 
@@ -98,23 +102,32 @@ thread_local! {
 pub fn begin(s: &Molly, cx: &Cx<Molly>) {
     let on = s.settings.streamer_mode;
     let held = &s.streamer;
-    if !on { held.forget(|_| true); }
+    if !on {
+        held.forget(|_| true);
+    }
     // A chat in its own window leaves the main window's page where it was.
     if cx.window_key().is_none() {
         let mut h = DefaultHasher::new();
-        let chats = matches!(s.route, Route::Chat).then(|| s.live_tree().map_or_else(|| s.active_thread.into_iter().collect(), |tree| tree.ids()));
+        let chats = matches!(s.route, Route::Chat)
+            .then(|| s.live_tree().map_or_else(|| s.active_thread.into_iter().collect(), |tree| tree.ids()));
         let settings = if let Route::Settings(section) = s.route { Some(section as u8) } else { None };
         (std::mem::discriminant(&s.route), chats, settings, s.onboarding.step().map(|step| step as u8)).hash(&mut h);
         let page = h.finish();
-        if held.page.replace(page) != page { held.forget(|_| true); }
-        if s.overlay != Some(Overlay::ComposerMenu(ComposerMenuKind::Model)) { held.forget(|id| id[ID.len()..].starts_with(MENU)); }
+        if held.page.replace(page) != page {
+            held.forget(|_| true);
+        }
+        if s.overlay != Some(Overlay::ComposerMenu(ComposerMenuKind::Model)) {
+            held.forget(|id| id[ID.len()..].starts_with(MENU));
+        }
     }
     let heard = on && (cx.a11y_active() || held.heard);
     let (flat, still) = (cx.renderer_kind().is_cpu(), cx.is_reduced_motion());
     let colors = Some(theme::colors(s.is_dark(cx.system_dark())));
     NOW.with_borrow_mut(|now| {
         let shown = held.shown.borrow();
-        if now.shown != *shown { now.shown.clone_from(&shown); }
+        if now.shown != *shown {
+            now.shown.clone_from(&shown);
+        }
         *now = Now { on, heard, shown: std::mem::take(&mut now.shown), turn: held.turn.get(), flat, still, colors };
     });
 }
@@ -124,9 +137,13 @@ pub fn stamp() -> u64 {
     NOW.with_borrow(|now| if now.on { now.turn.wrapping_mul(4) + 2 * u64::from(now.heard) + 1 } else { 0 })
 }
 
-fn on() -> bool { NOW.with_borrow(|now| now.on) }
+fn on() -> bool {
+    NOW.with_borrow(|now| now.on)
+}
 
-pub(crate) fn is_shown(id: &str) -> bool { NOW.with_borrow(|now| now.shown.contains(id)) }
+pub(crate) fn is_shown(id: &str) -> bool {
+    NOW.with_borrow(|now| now.shown.contains(id))
+}
 
 /// The id of `address` at `place`: every mention of it there opens and closes as one.
 pub(crate) fn id_of(place: &str, address: &str) -> String {
@@ -138,13 +155,15 @@ pub(crate) fn id_of(place: &str, address: &str) -> String {
 // ── Finding addresses ──
 
 /// Characters an address holds before its `@`.
-fn in_name(c: char) -> bool { c.is_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-') }
+fn in_name(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-')
+}
 
 /// Endings that look like a domain's but are a file's or a system unit's (`icon@2x.png`).
 const NOT_DOMAINS: &[&str] = &[
-    "avif", "bmp", "css", "exe", "gif", "heic", "html", "ico", "jpeg", "jpg", "js", "json", "jsx", "less", "lock", "map", "mjs", "mount",
-    "mp3", "mp4", "pdf", "png", "scss", "service", "slice", "socket", "svg", "swift", "target", "tgz", "timer", "toml", "ts", "tsx",
-    "txt", "vue", "webm", "webp", "xml", "yaml", "yml",
+    "avif", "bmp", "css", "exe", "gif", "heic", "html", "ico", "jpeg", "jpg", "js", "json", "jsx", "less", "lock",
+    "map", "mjs", "mount", "mp3", "mp4", "pdf", "png", "scss", "service", "slice", "socket", "svg", "swift", "target",
+    "tgz", "timer", "toml", "ts", "tsx", "txt", "vue", "webm", "webp", "xml", "yaml", "yml",
 ];
 /// Endings an address is sure of, for telling it from the name of a file that follows it.
 const COMMON: &[&str] = &["app", "co", "com", "dev", "edu", "gov", "io", "me", "net", "org"];
@@ -158,7 +177,9 @@ const REACH: &[&str] = &["autossh", "mosh", "sftp", "ssh", "ssh-copy-id", "sshfs
 pub fn find(s: &str) -> Vec<Range<usize>> {
     let mut out: Vec<Range<usize>> = Vec::new();
     for (at, mark) in signs(s) {
-        if let Some(found) = around(s, at, mark).filter(|r| out.iter().all(|o| o.end <= r.start || r.end <= o.start)) { out.push(found); }
+        if let Some(found) = around(s, at, mark).filter(|r| out.iter().all(|o| o.end <= r.start || r.end <= o.start)) {
+            out.push(found);
+        }
     }
     out.sort_unstable_by_key(|r| r.start);
     out
@@ -175,11 +196,16 @@ fn signs(s: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
 fn find_arriving(s: &str) -> Vec<Range<usize>> {
     let mut out = find(s);
     let from = s.rfind(char::is_whitespace).map_or(0, |i| i + 1);
-    if let Some(at) = s[from..].rfind('@').map(|i| from + i) && out.last().is_none_or(|r| r.end <= at) {
+    if let Some(at) = s[from..].rfind('@').map(|i| from + i)
+        && out.last().is_none_or(|r| r.end <= at)
+    {
         let start = at - s[..at].chars().rev().take_while(|c| in_name(*c)).map(char::len_utf8).sum::<usize>();
         let host = &s[at + 1..];
-        let whole = host.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-')) && !host.starts_with(|c: char| c.is_ascii_digit());
-        if start < at && whole && !NOT_PEOPLE.contains(&&s[start..at]) && !reaches(&s[..start]) { out.push(start..s.len()); }
+        let whole = host.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-'))
+            && !host.starts_with(|c: char| c.is_ascii_digit());
+        if start < at && whole && !NOT_PEOPLE.contains(&&s[start..at]) && !reaches(&s[..start]) {
+            out.push(start..s.len());
+        }
     }
     out
 }
@@ -188,29 +214,47 @@ fn around(s: &str, at: usize, mark: usize) -> Option<Range<usize>> {
     let (before, after) = (&s[..at], &s[at + mark..]);
     let name = &before[before.char_indices().rev().take_while(|(_, c)| in_name(*c)).last()?.0..];
     // In a link's query a name follows whatever was encoded before it.
-    let name = name.rsplit_once("%3D").or(name.rsplit_once("%3d")).or(name.rsplit_once("%20")).map_or(name, |(_, name)| name);
+    let name =
+        name.rsplit_once("%3D").or(name.rsplit_once("%3d")).or(name.rsplit_once("%20")).map_or(name, |(_, name)| name);
     let name = name.trim_start_matches(['.', '%', '+', '-']);
     let start = at - name.len();
-    if name.is_empty() || name.ends_with('.') || NOT_PEOPLE.contains(&name) { return None; }
+    if name.is_empty() || name.ends_with('.') || NOT_PEOPLE.contains(&name) {
+        return None;
+    }
 
     let host = &after[..after.find(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '-'))).unwrap_or(after.len())];
     let host = host.trim_end_matches(['.', '-']);
     // A preview can stop inside one: what's left of it still says whose it is.
-    if s[at + mark + host.len()..].starts_with('…') && !host.starts_with(|c: char| c.is_ascii_digit()) && !reaches(&s[..start]) {
+    if s[at + mark + host.len()..].starts_with('…')
+        && !host.starts_with(|c: char| c.is_ascii_digit())
+        && !reaches(&s[..start])
+    {
         return Some(start..at + mark + host.len());
     }
     let host = belongs_to(host);
     let labels: Vec<&str> = host.split('.').collect();
     let last = labels.last()?;
     let ending = last.len() >= 2 && (last.chars().all(char::is_alphabetic) || last.starts_with("xn--"));
-    if labels.len() < 2 || !ending || labels.iter().any(|l| l.is_empty() || l.starts_with('-') || l.ends_with('-')) { return None; }
-    if NOT_DOMAINS.contains(&last.to_ascii_lowercase().as_str()) || is_version(&labels) { return None; }
+    if labels.len() < 2 || !ending || labels.iter().any(|l| l.is_empty() || l.starts_with('-') || l.ends_with('-')) {
+        return None;
+    }
+    if NOT_DOMAINS.contains(&last.to_ascii_lowercase().as_str()) || is_version(&labels) {
+        return None;
+    }
 
     // `@person@server` is a handle, and `a://user:key@host` signs in to a server.
     let lead = s[..start].chars().next_back();
-    if lead == Some('@') { return None; }
-    let token = s[..start].rfind(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '(' | '[')).map_or(0, |i| i + 1);
-    if let Some(slashes) = s[token..start].find("://") && !s[token + slashes + 3..start].contains(['/', '?', '#']) { return None; }
+    if lead == Some('@') {
+        return None;
+    }
+    let token = s[..start]
+        .rfind(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '(' | '['))
+        .map_or(0, |i| i + 1);
+    if let Some(slashes) = s[token..start].find("://")
+        && !s[token + slashes + 3..start].contains(['/', '?', '#'])
+    {
+        return None;
+    }
 
     let end = at + mark + host.len();
     let mut rest = s[end..].chars();
@@ -221,7 +265,12 @@ fn around(s: &str, at: usize, mark: usize) -> Option<Range<usize>> {
         Some(':') => {
             let path = s[end + 1..].split(char::is_whitespace).next().unwrap_or_default();
             let port = path.trim_end_matches(|c: char| !c.is_ascii_digit());
-            if path.starts_with(['~', '.', '/']) || path.contains('/') || !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) { return None; }
+            if path.starts_with(['~', '.', '/'])
+                || path.contains('/')
+                || !port.is_empty() && port.chars().all(|c| c.is_ascii_digit())
+            {
+                return None;
+            }
         }
         _ => {}
     }
@@ -232,11 +281,17 @@ fn around(s: &str, at: usize, mark: usize) -> Option<Range<usize>> {
 /// belong to an address.
 fn belongs_to(host: &str) -> &str {
     let last = host.rsplit('.').next().unwrap_or_default();
-    if last.starts_with("xn--") || last.chars().all(char::is_alphabetic) && !NOT_DOMAINS.contains(&last.to_ascii_lowercase().as_str()) { return host; }
-    host.match_indices('.').find_map(|(dot, _)| {
-        let label = host[dot + 1..].split(['.', '-']).next()?;
-        COMMON.contains(&label.to_ascii_lowercase().as_str()).then(|| &host[..dot + 1 + label.len()])
-    }).unwrap_or(host)
+    if last.starts_with("xn--")
+        || last.chars().all(char::is_alphabetic) && !NOT_DOMAINS.contains(&last.to_ascii_lowercase().as_str())
+    {
+        return host;
+    }
+    host.match_indices('.')
+        .find_map(|(dot, _)| {
+            let label = host[dot + 1..].split(['.', '-']).next()?;
+            COMMON.contains(&label.to_ascii_lowercase().as_str()).then(|| &host[..dot + 1 + label.len()])
+        })
+        .unwrap_or(host)
 }
 
 /// `1.2.3`, `v4.x`, `2x.png`: what follows the `@` of a package or a picture, not of a person.
@@ -252,8 +307,12 @@ fn reaches(before: &str) -> bool {
     let mut words = line.split_whitespace().rev().peekable();
     while let Some(word) = words.next() {
         let word = word.trim_start_matches(['`', '"', '\'', '(', '$']);
-        if REACH.contains(&word.rsplit('/').next().unwrap_or(word)) { return true; }
-        if word.starts_with('-') || words.peek().is_some_and(|w| w.starts_with('-') && w.len() == 2) { continue; }
+        if REACH.contains(&word.rsplit('/').next().unwrap_or(word)) {
+            return true;
+        }
+        if word.starts_with('-') || words.peek().is_some_and(|w| w.starts_with('-') && w.len() == 2) {
+            continue;
+        }
         return false;
     }
     false
@@ -266,7 +325,9 @@ pub fn plain(s: &str) -> Cow<'_, str> {
 
 /// The name read aloud for something that shows `said` as [`words`] at `place`: an address
 /// uncovered there is said there.
-pub fn spoken<'a>(place: &str, said: &'a str) -> Cow<'a, str> { if is_hidden(place, said) { plain(said) } else { said.into() } }
+pub fn spoken<'a>(place: &str, said: &'a str) -> Cow<'a, str> {
+    if is_hidden(place, said) { plain(said) } else { said.into() }
+}
 
 /// An account's name for a tooltip or a name read aloud. One that's only an address goes by its
 /// number, as its mark does, so two of them still read apart.
@@ -276,9 +337,13 @@ pub fn account(name: &str, number: usize) -> Cow<'_, str> {
 
 /// `s` with its addresses said rather than shown, whatever the mode is.
 pub fn masked(s: &str) -> Cow<'_, str> {
-    if !maybe(s) { return s.into(); }
+    if !maybe(s) {
+        return s.into();
+    }
     let found = find(s);
-    if found.is_empty() { return s.into(); }
+    if found.is_empty() {
+        return s.into();
+    }
     let (mut out, mut from) = (String::with_capacity(s.len()), 0);
     for r in found {
         out.push_str(&s[from..r.start]);
@@ -291,19 +356,29 @@ pub fn masked(s: &str) -> Cow<'_, str> {
 }
 
 /// A cheap look before a real one: most words hold no address.
-fn maybe(s: &str) -> bool { s.contains('@') || s.contains('%') && s.contains("%40") }
+fn maybe(s: &str) -> bool {
+    s.contains('@') || s.contains('%') && s.contains("%40")
+}
 
 /// The same for Markdown, which can spell the `@` as HTML does.
-fn maybe_drawn(src: &str) -> bool { maybe(src) || src.contains("&#") || src.contains("&commat;") }
+fn maybe_drawn(src: &str) -> bool {
+    maybe(src) || src.contains("&#") || src.contains("&commat;")
+}
 
 /// Whether streamer mode hides something in `s`.
-pub fn hides(s: &str) -> bool { on() && holds(s) }
+pub fn hides(s: &str) -> bool {
+    on() && holds(s)
+}
 
 /// Whether there is an address in `s`, whatever the mode is.
-pub fn holds(s: &str) -> bool { signs(s).any(|(at, mark)| around(s, at, mark).is_some()) }
+pub fn holds(s: &str) -> bool {
+    signs(s).any(|(at, mark)| around(s, at, mark).is_some())
+}
 
 /// Whether a line of `file` holds an address.
-pub fn in_file(file: &FileDiff) -> bool { file.hunks.iter().flat_map(|h| &h.lines).any(|l| holds(&l.text)) }
+pub fn in_file(file: &FileDiff) -> bool {
+    file.hunks.iter().flat_map(|h| &h.lines).any(|l| holds(&l.text))
+}
 
 /// Whether a changed file holds an address, in its lines or in its own name.
 pub fn in_change(file: &FileDiff) -> bool {
@@ -312,8 +387,13 @@ pub fn in_change(file: &FileDiff) -> bool {
 
 /// The words Git puts after a hunk's `@@` that hold an address, for [`Streamer::parts`].
 pub fn parts(files: &[FileDiff]) -> Vec<(usize, usize, String)> {
-    files.iter().enumerate().flat_map(|(file, f)| f.hunks.iter().enumerate().map(move |(part, h)| (file, part, &h.section)))
-        .filter(|(.., said)| holds(said)).map(|(file, part, said)| (file, part, said.clone())).collect()
+    files
+        .iter()
+        .enumerate()
+        .flat_map(|(file, f)| f.hunks.iter().enumerate().map(move |(part, h)| (file, part, &h.section)))
+        .filter(|(.., said)| holds(said))
+        .map(|(file, part, said)| (file, part, said.clone()))
+        .collect()
 }
 
 /// Leaves the addresses out of those words, or puts them back.
@@ -336,7 +416,9 @@ impl Dice {
 
     /// Up to `n`, not including it.
     fn next(&mut self, n: usize) -> usize {
-        self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17;
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
         (self.0 % n as u64) as usize
     }
 }
@@ -352,13 +434,19 @@ fn stand_in(address: &str) -> String {
     const WIDTHS: [&[u8]; 4] = [b"iljtfr", b"acesvxz", b"bdghnopqu", b"mw"];
     let mut roll = Dice::new(address);
     let fixed = |c: char| matches!(c, '@' | '.');
-    let mut letters: Vec<char> = address.chars().filter(|c| !fixed(*c)).map(|c| {
-        let low = c.to_ascii_lowercase() as u32;
-        let set = WIDTHS.iter().find(|set| set.iter().any(|b| u32::from(*b) == low)).unwrap_or(&WIDTHS[1]);
-        let letter = char::from(set[roll.next(set.len())]);
-        if c.is_uppercase() { letter.to_ascii_uppercase() } else { letter }
-    }).collect();
-    for i in (1..letters.len()).rev() { letters.swap(i, roll.next(i + 1)); }
+    let mut letters: Vec<char> = address
+        .chars()
+        .filter(|c| !fixed(*c))
+        .map(|c| {
+            let low = c.to_ascii_lowercase() as u32;
+            let set = WIDTHS.iter().find(|set| set.iter().any(|b| u32::from(*b) == low)).unwrap_or(&WIDTHS[1]);
+            let letter = char::from(set[roll.next(set.len())]);
+            if c.is_uppercase() { letter.to_ascii_uppercase() } else { letter }
+        })
+        .collect();
+    for i in (1..letters.len()).rev() {
+        letters.swap(i, roll.next(i + 1));
+    }
     address.chars().map(|c| if fixed(c) { c } else { letters.pop().unwrap_or(c) }).collect()
 }
 
@@ -369,17 +457,25 @@ fn stand_in(address: &str) -> String {
 /// address uncovers it and never reaches the row.
 pub fn words(place: &str, said: &str, font: TextStyle, ink: Color) -> El {
     let part = |words: &str| rune::text(words.to_owned()).font(font).color(ink);
-    if !hides(said) { return part(said).truncate_fade(); }
+    if !hides(said) {
+        return part(said).truncate_fade();
+    }
     let (mut line, mut from) = (row().min_w(0.0).shrink(), 0);
     for r in find(said) {
-        if from < r.start { line = line.child(part(&said[from..r.start]).shrink_by(0.0)); }
+        if from < r.start {
+            line = line.child(part(&said[from..r.start]).shrink_by(0.0));
+        }
         line = line.child(address(place, &said[r.clone()], font, ink));
         from = r.end;
     }
     if from < said.len() {
         // A closing bracket or a full stop stays whole; longer words give way with the address.
         let rest = &said[from..];
-        line = line.child(part(rest).truncate_fade().min_w(0.0).shrink_by(if rest.chars().count() > 2 { 1.0 } else { 0.0 }));
+        line = line.child(part(rest).truncate_fade().min_w(0.0).shrink_by(if rest.chars().count() > 2 {
+            1.0
+        } else {
+            0.0
+        }));
     }
     line
 }
@@ -393,26 +489,51 @@ fn address(place: &str, address: &str, font: TextStyle, ink: Color) -> El {
     let line = |words: String| rune::text(words).font(font).color(ink).truncate_fade().min_w(0.0);
     let fade = |e: El, seen: bool| e.opacity(if seen { 1.0 } else { 0.0 }).opacity_motion(ease);
     // The real words keep their place, but are drawn only once they're asked for.
-    let real = fade(line(address.to_owned()).shrink(), open).blur(if open || flat { 0.0 } else { BLUR }).blur_motion(ease);
+    let real =
+        fade(line(address.to_owned()).shrink(), open).blur(if open || flat { 0.0 } else { BLUR }).blur_motion(ease);
     let cover = if flat {
         let other = stand_in(address);
         let all = 0..other.len();
-        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).clip_x().child(covered(rune::text(other.clone()).font(font).nowrap(), &other, all, false))
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).clip_x().child(covered(
+            rune::text(other.clone()).font(font).nowrap(),
+            &other,
+            all,
+            false,
+        ))
     } else {
         // Cut where the real words end, under the blur, so its edge is as soft as the rest.
-        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).blur(BLUR)
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .blur(BLUR)
             .child(el().w_full().clip_x().child(rune::text(stand_in(address)).font(font).color(ink).nowrap()))
     };
     // The target reaches past the words without moving what's around them.
     const REACH: f32 = 0.5 * theme::GUTTER;
     // Its ring keeps to the words' own line, clear of a name right above it.
-    let ring = el().pin(Some(0.0), Some(REACH), Some(0.0), Some(REACH)).radius(theme::RADIUS_MARK)
-        .focus_ring_for(id.clone(), 2.0, -2.0, mc.focus_edge);
-    row().key(id.clone()).role("button").label(if open { address.to_owned() } else { "Hidden email".to_owned() })
+    let ring = el().pin(Some(0.0), Some(REACH), Some(0.0), Some(REACH)).radius(theme::RADIUS_MARK).focus_ring_for(
+        id.clone(),
+        2.0,
+        -2.0,
+        mc.focus_edge,
+    );
+    row()
+        .key(id.clone())
+        .role("button")
+        .label(if open { address.to_owned() } else { "Hidden email".to_owned() })
         .help(if open { "Hide email" } else { "Show email" })
-        .focusable(true).keyboard_focus_only().press_on_return().no_focus_ring().cursor(Cursor::Pointer)
-        .min_w(0.0).shrink().px(REACH).mx(-REACH).py(REACH).my(-REACH).radius(theme::RADIUS_ROW)
-        .hover(mc.hover).press(mc.press)
+        .focusable(true)
+        .keyboard_focus_only()
+        .press_on_return()
+        .no_focus_ring()
+        .cursor(Cursor::Pointer)
+        .min_w(0.0)
+        .shrink()
+        .px(REACH)
+        .mx(-REACH)
+        .py(REACH)
+        .my(-REACH)
+        .radius(theme::RADIUS_ROW)
+        .hover(mc.hover)
+        .press(mc.press)
         .on_press(move |s: &mut Molly| s.streamer.flip(&id))
         .child(el().min_w(0.0).shrink().a11y_hidden().child(real).child(fade(cover, !open)))
         .child(ring)
@@ -456,7 +577,9 @@ fn cover(address: &str, many: bool) -> Vec<Layer> {
     }
     // Over all of it, so no letter is left out.
     out.extend(FEATHER.map(|[pad, vpad]| Layer { over: 0..address.len(), pad, vpad }));
-    if many { out.extend(FEATHER.map(|[pad, vpad]| Layer { over: 0..address.len(), pad: pad + 1.0, vpad })); }
+    if many {
+        out.extend(FEATHER.map(|[pad, vpad]| Layer { over: 0..address.len(), pad: pad + 1.0, vpad }));
+    }
     out
 }
 
@@ -476,7 +599,9 @@ pub fn text(said: impl Into<String>) -> El {
 
 /// `e`, a text that shows `said`, fading out where it's cut. A cover can't fade letter by letter as
 /// words do, so it ends round instead.
-pub fn fade(e: El, said: &str) -> El { if hides(said) { e.truncate() } else { e.truncate_fade() } }
+pub fn fade(e: El, said: &str) -> El {
+    if hides(said) { e.truncate() } else { e.truncate_fade() }
+}
 
 /// [`text`] on one line, fading out where there's no more room.
 pub fn one_line(said: impl Into<String>) -> El {
@@ -501,17 +626,23 @@ fn paint(address: &str, at: usize, many: bool) -> impl Iterator<Item = TextHighl
 /// The covers of a line of code that Rune's own diff view draws, in a diff or an open file. The
 /// words there select, so what `place` (the file) hides opens as one, with its [`file_key`].
 pub fn line(place: &str, said: &str) -> Vec<TextHighlight> {
-    if !hides(said) || file_shown(place) { return Vec::new(); }
+    if !hides(said) || file_shown(place) {
+        return Vec::new();
+    }
     let found = find(said);
     let many = found.len() > RICH;
     found.into_iter().flat_map(|r| paint(&said[r.clone()], r.start, many)).collect()
 }
 
 /// The key that uncovers the addresses in all of a file at once.
-pub fn file_key(key: &str, place: &str) -> Option<El> { if on() { eye(key.to_owned(), vec![file_id(place)]) } else { None } }
+pub fn file_key(key: &str, place: &str) -> Option<El> {
+    if on() { eye(key.to_owned(), vec![file_id(place)]) } else { None }
+}
 
 /// Whether [`file_key`] has uncovered what `place` holds.
-pub fn file_shown(place: &str) -> bool { is_shown(&file_id(place)) }
+pub fn file_shown(place: &str) -> bool {
+    is_shown(&file_id(place))
+}
 
 /// Words about a file, such as its path, uncovered along with what's in it.
 pub fn file_words(place: &str, said: &str) -> El {
@@ -519,37 +650,71 @@ pub fn file_words(place: &str, said: &str) -> El {
 }
 
 /// The same words where nothing can be drawn over them.
-pub fn file_plain<'a>(place: &str, said: &'a str) -> Cow<'a, str> { if file_shown(place) { said.into() } else { plain(said) } }
+pub fn file_plain<'a>(place: &str, said: &'a str) -> Cow<'a, str> {
+    if file_shown(place) { said.into() } else { plain(said) }
+}
 
-fn file_id(place: &str) -> String { format!("{ID}file:{place}") }
+fn file_id(place: &str) -> String {
+    format!("{ID}file:{place}")
+}
 
 /// An eye that opens and closes `ids` together, where the words themselves can't be pressed.
 fn eye(key: String, ids: Vec<String>) -> Option<El> {
     let mc = NOW.with_borrow(|now| now.colors)?;
     let open = ids.iter().all(|id| is_shown(id));
     let label = if open { "Hide emails" } else { "Show emails" };
-    Some(row().key(key).role("button").label(label).help(label).focusable(true).press_on_return()
-        .size(28.0, 28.0).radius(theme::RADIUS_MARK).center().hover(mc.hover).press(mc.press)
-        .on_press(move |s: &mut Molly| for id in ids.iter().filter(|id| is_shown(id) == open) { s.streamer.flip(id); })
-        .child(rune::icon(if open { &crate::icons::EYE_OFF } else { &crate::icons::EYE }, theme::ICON_ROW).color(mc.text_muted)))
+    Some(
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .help(label)
+            .focusable(true)
+            .press_on_return()
+            .size(28.0, 28.0)
+            .radius(theme::RADIUS_MARK)
+            .center()
+            .hover(mc.hover)
+            .press(mc.press)
+            .on_press(move |s: &mut Molly| {
+                for id in ids.iter().filter(|id| is_shown(id) == open) {
+                    s.streamer.flip(id);
+                }
+            })
+            .child(
+                rune::icon(if open { &crate::icons::EYE_OFF } else { &crate::icons::EYE }, theme::ICON_ROW)
+                    .color(mc.text_muted),
+            ),
+    )
 }
 
 /// Any address in `e`, a text that shows `said`, hidden until it's pressed.
 pub fn prose(e: El, place: &str, said: &str) -> El {
-    if !on() || !maybe(said) { return e; }
+    if !on() || !maybe(said) {
+        return e;
+    }
     let found = find(said);
-    if found.is_empty() { return e; }
+    if found.is_empty() {
+        return e;
+    }
     let quiet = NOW.with_borrow(|now| now.colors).map(|mc| mc.hover).unwrap_or(Color::TRANSPARENT);
     let many = found.len() > RICH;
-    found.into_iter().fold(e, |e, range| {
-        let address = &said[range.clone()];
-        let id = id_of(place, address);
-        let open = is_shown(&id);
-        let link = Link::new(range.clone(), id).role("button").hover(LinkPaint::new().bg(quiet))
-            .label(if open { address } else { "Hidden email" }).help(if open { "Hide email" } else { "Show email" });
-        let e = e.link(link);
-        if open { e } else { covered(e, address, range, many) }
-    }).link_menu(false).on_link(|s: &mut Molly, id, _| s.streamer.flip(id))
+    found
+        .into_iter()
+        .fold(e, |e, range| {
+            let address = &said[range.clone()];
+            let id = id_of(place, address);
+            let open = is_shown(&id);
+            let link = Link::new(range.clone(), id)
+                .role("button")
+                .hover(LinkPaint::new().bg(quiet))
+                .label(if open { address } else { "Hidden email" })
+                .help(if open { "Hide email" } else { "Show email" });
+            let e = e.link(link);
+            if open { e } else { covered(e, address, range, many) }
+        })
+        .link_menu(false)
+        .on_link(|s: &mut Molly, id, _| s.streamer.flip(id))
 }
 
 /// An address in a Markdown source.
@@ -569,26 +734,44 @@ pub(crate) fn marks(src: &str, arriving: bool) -> Rc<Vec<Mark>> {
         let drawn = Rendered::new(src);
         let blocks = drawn.texts().count();
         let last = blocks.saturating_sub(1);
-        let found_in: Vec<(usize, &str, Range<usize>)> = drawn.texts().enumerate().filter(|(_, text)| maybe(text)).flat_map(|(block, text)| {
-            let here = if arriving && block == last { find_arriving(text) } else { find(text) };
-            here.into_iter().map(move |r| (block, text, r))
-        }).collect();
+        let found_in: Vec<(usize, &str, Range<usize>)> = drawn
+            .texts()
+            .enumerate()
+            .filter(|(_, text)| maybe(text))
+            .flat_map(|(block, text)| {
+                let here = if arriving && block == last { find_arriving(text) } else { find(text) };
+                here.into_iter().map(move |r| (block, text, r))
+            })
+            .collect();
         let many = found_in.len() > RICH;
-        found_in.into_iter().map(|(block, text, r)| {
-            let address = text[r.clone()].to_owned();
-            let layers = cover(&address, many).into_iter()
-                .map(|l| (drawn.source_ranges(src, block, r.start + l.over.start..r.start + l.over.end), l)).collect();
-            Mark { address, written: drawn.source_ranges(src, block, r), layers }
-        }).collect()
+        found_in
+            .into_iter()
+            .map(|(block, text, r)| {
+                let address = text[r.clone()].to_owned();
+                let layers = cover(&address, many)
+                    .into_iter()
+                    .map(|l| (drawn.source_ranges(src, block, r.start + l.over.start..r.start + l.over.end), l))
+                    .collect();
+                Mark { address, written: drawn.source_ranges(src, block, r), layers }
+            })
+            .collect()
     })
 }
 
 /// What `make` gives for `key`, made once while it's drawn again and again.
-fn kept<T>(of: &'static std::thread::LocalKey<RefCell<HashMap<u64, Rc<T>>>>, key: u64, make: impl FnOnce() -> T) -> Rc<T> {
-    if let Some(hit) = of.with_borrow(|all| all.get(&key).cloned()) { return hit; }
+fn kept<T>(
+    of: &'static std::thread::LocalKey<RefCell<HashMap<u64, Rc<T>>>>,
+    key: u64,
+    make: impl FnOnce() -> T,
+) -> Rc<T> {
+    if let Some(hit) = of.with_borrow(|all| all.get(&key).cloned()) {
+        return hit;
+    }
     let made = Rc::new(make());
     of.with_borrow_mut(|all| {
-        if all.len() > 64 { all.clear(); }
+        if all.len() > 64 {
+            all.clear();
+        }
         all.insert(key, made.clone());
     });
     made
@@ -607,11 +790,16 @@ pub struct Veil {
 
 impl Veil {
     /// Nothing to hide here.
-    pub fn is_empty(&self) -> bool { self.marks.is_empty() && self.diagrams.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.marks.is_empty() && self.diagrams.is_empty()
+    }
 
     /// Uncovers or covers the address behind `url`. False for a real link, which then opens.
     pub fn press(&self, s: &Molly, url: &str) -> bool {
-        if url.starts_with(ID) { s.streamer.flip(url); return true; }
+        if url.starts_with(ID) {
+            s.streamer.flip(url);
+            return true;
+        }
         // `<ada@example.com>` is a link of its own: it opens once it can be read.
         let Some(id) = self.mail(url).filter(|id| !is_shown(id)) else { return false };
         s.streamer.flip(&id);
@@ -625,17 +813,23 @@ impl Veil {
 
     /// The key that uncovers what a code block or a diagram holds: its words can't be pressed.
     pub fn code_key(&self, key: String, source: &str) -> Option<El> {
-        let ids: Vec<String> = if source.contains(IN_DIAGRAM) && !self.diagrams.is_empty() { self.diagrams.clone() } else {
+        let ids: Vec<String> = if source.contains(IN_DIAGRAM) && !self.diagrams.is_empty() {
+            self.diagrams.clone()
+        } else {
             find(source).into_iter().map(|r| id_of(&self.place, &source[r])).collect()
         };
         if ids.is_empty() || !on() { None } else { eye(key, ids) }
     }
 
     /// `drawn`, the words a code block draws, as they were written.
-    pub fn real<'a>(&self, drawn: &'a str) -> Cow<'a, str> { self.said.real(drawn) }
+    pub fn real<'a>(&self, drawn: &'a str) -> Cow<'a, str> {
+        self.said.real(drawn)
+    }
 
     /// `e`, the words once they're built, giving the real address to a copy whatever they say.
-    pub fn copies(&self, e: El) -> El { Said::copies(&self.said, e) }
+    pub fn copies(&self, e: El) -> El {
+        Said::copies(&self.said, e)
+    }
 }
 
 /// Markdown that `make` makes of `drawn`, any address in it hidden until it's pressed. Its link
@@ -643,49 +837,88 @@ impl Veil {
 /// addresses are is kept with the words, so a reply is looked through once.
 ///
 /// `links` are the rest of its links: an address hidden among them comes first.
-pub fn markdown(make: impl FnOnce(String) -> Markdown, place: &str, drawn: &str, arriving: bool, links: &Links) -> (Markdown, Veil) {
+pub fn markdown(
+    make: impl FnOnce(String) -> Markdown,
+    place: &str,
+    drawn: &str,
+    arriving: bool,
+    links: &Links,
+) -> (Markdown, Veil) {
     let colors = NOW.with_borrow(|now| now.colors);
-    let Some(mc) = colors.filter(|_| on() && maybe_drawn(drawn)) else { return (links.on(make(drawn.to_owned()), drawn), Veil::default()) };
+    let Some(mc) = colors.filter(|_| on() && maybe_drawn(drawn)) else {
+        return (links.on(make(drawn.to_owned()), drawn), Veil::default());
+    };
     let (drawn, diagrams) = diagrams(drawn, place, arriving);
     let marks = marks(&drawn, arriving);
     if marks.is_empty() {
-        return (links.on(make(drawn.clone().into_owned()), &drawn), Veil { place: place.to_owned(), diagrams, ..Veil::default() });
+        return (
+            links.on(make(drawn.clone().into_owned()), &drawn),
+            Veil { place: place.to_owned(), diagrams, ..Veil::default() },
+        );
     }
     let said = if NOW.with_borrow(|now| now.heard) || in_math(&drawn, &marks) {
         let mut h = DefaultHasher::new();
         (drawn.as_ref(), arriving, place, stamp()).hash(&mut h);
         kept(&SAID, h.finish(), || Said::new(&drawn, place, &marks))
-    } else { Rc::default() };
+    } else {
+        Rc::default()
+    };
     let look = |l: &Layer| Highlight::new().bg(mc.veil).fg(mc.transparent).pad(l.pad).vpad(l.vpad).radius(ROUND);
     let source = said.source().map_or(drawn, |source| source.to_owned().into());
     // Rune draws code that is a link without its chip. An address is still code to whoever reads it.
-    let mut hidden: Vec<(Vec<Range<usize>>, Highlight)> = chips(&source, &said).into_iter()
-        .map(|code| (vec![code], code_chip(mc.code_chip))).collect();
-    hidden.extend(links.chips(&source).into_iter().filter(|(code, _)| !hidden.iter().any(|(chip, _)| chip == code)).collect::<Vec<_>>());
+    let mut hidden: Vec<(Vec<Range<usize>>, Highlight)> =
+        chips(&source, &said).into_iter().map(|code| (vec![code], code_chip(mc.code_chip))).collect();
+    hidden.extend(
+        links
+            .chips(&source)
+            .into_iter()
+            .filter(|(code, _)| !hidden.iter().any(|(chip, _)| chip == code))
+            .collect::<Vec<_>>(),
+    );
     if said.is_empty() {
-        hidden.extend(marks.iter().filter(|m| !is_shown(&id_of(place, &m.address))).flat_map(|m| &m.layers).map(|(source, l)| (source.clone(), look(l))));
+        hidden.extend(
+            marks
+                .iter()
+                .filter(|m| !is_shown(&id_of(place, &m.address)))
+                .flat_map(|m| &m.layers)
+                .map(|(source, l)| (source.clone(), look(l))),
+        );
     } else {
         let many = said.spots().count() > RICH;
         for (at, words) in said.spots() {
-            hidden.extend(cover(words, many).iter().map(|l| (std::iter::once(at + l.over.start..at + l.over.end).collect(), look(l))));
+            hidden.extend(
+                cover(words, many)
+                    .iter()
+                    .map(|l| (std::iter::once(at + l.over.start..at + l.over.end).collect(), look(l))),
+            );
         }
     }
     let veil = Veil { place: place.to_owned(), marks, said, diagrams };
     let (runs, code, help, style) = (veil.clone(), veil.clone(), veil.clone(), veil.clone());
     let (linked, says) = (links.clone(), links.clone());
-    let words = make(source.into_owned()).highlights(hidden)
+    let words = make(source.into_owned())
+        .highlights(hidden)
         .text_links((stamp(), place.to_owned()), move |run: &str| {
             let real = if maybe(run) { find(run) } else { Vec::new() };
-            runs.said.found(run).into_iter().chain(real.into_iter().map(|r| (r.clone(), &run[r])))
-                .map(|(r, address)| TextLink::new(r, id_of(&runs.place, address))).collect()
+            runs.said
+                .found(run)
+                .into_iter()
+                .chain(real.into_iter().map(|r| (r.clone(), &run[r])))
+                .map(|(r, address)| TextLink::new(r, id_of(&runs.place, address)))
+                .collect()
         })
         .code_link(mc.text, move |words| {
             let said = code.said.found(words).first().map(|(_, address)| id_of(&code.place, address));
-            said.or_else(|| find(words).first().map(|r| id_of(&code.place, &words[r.clone()]))).or_else(|| linked.code(words))
+            said.or_else(|| find(words).first().map(|r| id_of(&code.place, &words[r.clone()])))
+                .or_else(|| linked.code(words))
         })
-        .link_style(move |url| if url.starts_with(ID) || style.mail(url).is_some_and(|id| !is_shown(&id)) {
-            Some((Span::new(0, 0).color(mc.text), LinkPaint::new().bg(mc.hover)))
-        } else { None })
+        .link_style(move |url| {
+            if url.starts_with(ID) || style.mail(url).is_some_and(|id| !is_shown(&id)) {
+                Some((Span::new(0, 0).color(mc.text), LinkPaint::new().bg(mc.hover)))
+            } else {
+                None
+            }
+        })
         .link_help(move |url| {
             let id = if url.starts_with(ID) { Some(url.to_owned()) } else { help.mail(url).filter(|id| !is_shown(id)) };
             match id {
@@ -699,7 +932,8 @@ pub fn markdown(make: impl FnOnce(String) -> Markdown, place: &str, drawn: &str,
 /// Whether an address is part of a formula. Its letters are drawn over any cover, so a reply with
 /// one says it as it does to a screen reader.
 fn in_math(src: &str, marks: &[Mark]) -> bool {
-    rune_kit::markdown::math_delimiters(src).iter()
+    rune_kit::markdown::math_delimiters(src)
+        .iter()
         .any(|[open, close]| marks.iter().flat_map(|m| &m.written).any(|r| open.end <= r.start && r.end <= close.start))
 }
 
@@ -708,7 +942,9 @@ const CHIP_PAD: f32 = 3.5;
 const CHIP_RADIUS: f32 = 4.0;
 
 /// The chip behind inline code, for code that Rune draws without one because it's a link.
-pub(crate) fn code_chip(fill: Color) -> Highlight { Highlight::new().bg(fill).pad(CHIP_PAD).radius(CHIP_RADIUS) }
+pub(crate) fn code_chip(fill: Color) -> Highlight {
+    Highlight::new().bg(fill).pad(CHIP_PAD).radius(CHIP_RADIUS)
+}
 
 /// The inline code in `src` that holds an address.
 fn chips(src: &str, said: &Said) -> Vec<Range<usize>> {
@@ -717,13 +953,19 @@ fn chips(src: &str, said: &Said) -> Vec<Range<usize>> {
 
 /// Where the inline code in `src` that `wanted` picks is written, without its backticks.
 pub(crate) fn code_ranges(src: &str, wanted: impl Fn(&str) -> bool) -> Vec<Range<usize>> {
-    if !src.contains('`') { return Vec::new(); }
-    parsed(src).filter_map(|(event, r)| {
-        let pulldown_cmark::Event::Code(words) = event else { return None };
-        if !wanted(&words) { return None; }
-        let start = r.start + src[r.clone()].find(words.as_ref())?;
-        Some(start..start + words.len())
-    }).collect()
+    if !src.contains('`') {
+        return Vec::new();
+    }
+    parsed(src)
+        .filter_map(|(event, r)| {
+            let pulldown_cmark::Event::Code(words) = event else { return None };
+            if !wanted(&words) {
+                return None;
+            }
+            let start = r.start + src[r.clone()].find(words.as_ref())?;
+            Some(start..start + words.len())
+        })
+        .collect()
 }
 
 pub(crate) fn parsed(src: &str) -> impl Iterator<Item = (pulldown_cmark::Event<'_>, Range<usize>)> {
@@ -737,17 +979,25 @@ const IN_DIAGRAM: &str = "hidden email";
 fn diagrams<'a>(src: &'a str, place: &str, arriving: bool) -> (Cow<'a, str>, Vec<String>) {
     use pulldown_cmark::{CodeBlockKind, Event, Tag, TagEnd};
     let (mut ids, mut out, mut from) = (Vec::new(), String::new(), 0);
-    if !src.contains("mermaid") { return (src.into(), ids); }
+    if !src.contains("mermaid") {
+        return (src.into(), ids);
+    }
     let mut open: Option<(Range<usize>, String)> = None;
     for (event, r) in parsed(src) {
         match (event, &mut open) {
-            (Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(kind))), _) if kind.trim_start().starts_with("mermaid") => open = Some((r, String::new())),
+            (Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(kind))), _)
+                if kind.trim_start().starts_with("mermaid") =>
+            {
+                open = Some((r, String::new()))
+            }
             (Event::Text(line), Some((_, code))) => code.push_str(&line),
             (Event::End(TagEnd::CodeBlock), Some(_)) => {
                 let Some((block, code)) = open.take().filter(|(_, code)| holds(code)) else { continue };
                 // A kind Rune can't draw is code, covered and copied as any other. While it's still
                 // being written there's no telling.
-                if !arriving && Rendered::new(src).texts().any(|text| text.trim_end() == code.trim_end()) { continue; }
+                if !arriving && Rendered::new(src).texts().any(|text| text.trim_end() == code.trim_end()) {
+                    continue;
+                }
                 for r in find(&src[block.clone()]) {
                     let id = id_of(place, &src[block.start + r.start..block.start + r.end]);
                     if !is_shown(&id) {
@@ -755,13 +1005,17 @@ fn diagrams<'a>(src: &'a str, place: &str, arriving: bool) -> (Cow<'a, str>, Vec
                         out.push_str(IN_DIAGRAM);
                         from = block.start + r.end;
                     }
-                    if !ids.contains(&id) { ids.push(id); }
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
                 }
             }
             _ => {}
         }
     }
-    if from == 0 { return (src.into(), ids); }
+    if from == 0 {
+        return (src.into(), ids);
+    }
     out.push_str(&src[from..]);
     (out.into(), ids)
 }
@@ -770,12 +1024,18 @@ fn diagrams<'a>(src: &'a str, place: &str, arriving: bool) -> (Cow<'a, str>, Vec
 mod tests {
     use super::*;
 
-    fn found(s: &str) -> Vec<&str> { find(s).into_iter().map(|r| &s[r]).collect() }
+    fn found(s: &str) -> Vec<&str> {
+        find(s).into_iter().map(|r| &s[r]).collect()
+    }
 
     #[test]
     fn addresses_are_found_wherever_they_sit() {
         assert_eq!(found("ada@example.com"), ["ada@example.com"]);
-        assert_eq!(found("Signed in as ada.l+work@mail.example.co.uk."), ["ada.l+work@mail.example.co.uk"], "not the full stop");
+        assert_eq!(
+            found("Signed in as ada.l+work@mail.example.co.uk."),
+            ["ada.l+work@mail.example.co.uk"],
+            "not the full stop"
+        );
         assert_eq!(found("Ada <ada@example.com>, (bob@example.org)"), ["ada@example.com", "bob@example.org"]);
         assert_eq!(found("Work (ada@example.com): paid"), ["ada@example.com"]);
         assert_eq!(found("mailto:ada@example.com"), ["ada@example.com"]);
@@ -787,20 +1047,60 @@ mod tests {
         assert_eq!(found("Invite ada@exam…"), ["ada@exam"], "a preview cut it short");
         assert_eq!(found("Zoë writes zoë@exämple.de"), ["zoë@exämple.de"]);
         assert_eq!(found("Author: Ada <ada@Adas-MacBook.local>"), ["ada@Adas-MacBook.local"]);
-        for file in ["ada@example.com.json", "ada@example.com.2024-01-31.json", "ada@example.com-2024.old.json", "ada@example.com.exports-2"] {
+        for file in [
+            "ada@example.com.json",
+            "ada@example.com.2024-01-31.json",
+            "ada@example.com-2024.old.json",
+            "ada@example.com.exports-2",
+        ] {
             assert_eq!(found(&format!("/accounts/{file}")), ["ada@example.com"], "{file}, named after one");
         }
-        assert_eq!(found("~/Library/CloudStorage/GoogleDrive-ada@example.com/My Drive"), ["GoogleDrive-ada@example.com"]);
+        assert_eq!(
+            found("~/Library/CloudStorage/GoogleDrive-ada@example.com/My Drive"),
+            ["GoogleDrive-ada@example.com"]
+        );
     }
 
     #[test]
     fn what_only_looks_like_an_address_stays() {
         for s in [
-            "git@github.com:org/repo", "git@github.com:org/repo.git", "git@git…", "react@18…", "ssh://git@github.com/org/repo", "https://ada:key@example.com/repo.git",
-            "@types/node", "@types/node@20.1.0", "react@18.2.0", "react@18.0.0-canary.abc", "npm i left-pad@1.2.3", "actions/checkout@v4.1.x", "next@canary",
-            "ssh ada@server.example.com", "ssh -p 2222 -i key ada@server.example.com", "$ /usr/bin/ssh ada@server.example.com", "ada@server.example.com:/srv/www",
-            "scp x ada@server.example.com:~/x", "ada@server.example.com:22", "@Component", "@ada", "@ada@social.example", "ada@localhost", "icon@2x.png", "site@main.min.js", "next@14.0.0-dev.3", "tool@1.0.dev-3",
-            "getty@tty1.service", "this@MainActivity.binding", "return@list.map", "a@b.dot(c)", "@", "a@", "@b.com", "ada@.com", "ada@example..com", "",
+            "git@github.com:org/repo",
+            "git@github.com:org/repo.git",
+            "git@git…",
+            "react@18…",
+            "ssh://git@github.com/org/repo",
+            "https://ada:key@example.com/repo.git",
+            "@types/node",
+            "@types/node@20.1.0",
+            "react@18.2.0",
+            "react@18.0.0-canary.abc",
+            "npm i left-pad@1.2.3",
+            "actions/checkout@v4.1.x",
+            "next@canary",
+            "ssh ada@server.example.com",
+            "ssh -p 2222 -i key ada@server.example.com",
+            "$ /usr/bin/ssh ada@server.example.com",
+            "ada@server.example.com:/srv/www",
+            "scp x ada@server.example.com:~/x",
+            "ada@server.example.com:22",
+            "@Component",
+            "@ada",
+            "@ada@social.example",
+            "ada@localhost",
+            "icon@2x.png",
+            "site@main.min.js",
+            "next@14.0.0-dev.3",
+            "tool@1.0.dev-3",
+            "getty@tty1.service",
+            "this@MainActivity.binding",
+            "return@list.map",
+            "a@b.dot(c)",
+            "@",
+            "a@",
+            "@b.com",
+            "ada@.com",
+            "ada@example..com",
+            "",
         ] {
             assert_eq!(found(s), Vec::<&str>::new(), "{s}");
         }
@@ -821,7 +1121,11 @@ mod tests {
         assert_eq!(real.chars().count(), other.chars().count());
         assert_eq!(real.find('@'), other.find('@'));
         assert_eq!(other, stand_in(real), "it holds still from one frame to the next");
-        let sorted = |s: &str| { let mut all: Vec<char> = s.chars().filter(|c| "mw".contains(*c)).collect(); all.sort_unstable(); all.len() };
+        let sorted = |s: &str| {
+            let mut all: Vec<char> = s.chars().filter(|c| "mw".contains(*c)).collect();
+            all.sort_unstable();
+            all.len()
+        };
         assert_eq!(sorted(real), sorted(&other), "as wide as it was");
         let same = real.chars().zip(other.chars()).filter(|(a, b)| a == b && a.is_alphabetic()).count();
         assert!(same < real.len() / 2, "{other}");
@@ -831,16 +1135,27 @@ mod tests {
     fn a_reply_finds_addresses_through_its_marks() {
         let src = "Write to **ada**@example.com or `bob@example.com`.\n\n```\nuser.email=cy@example.com\n```\n";
         let all = marks(src, false);
-        assert_eq!(all.iter().map(|m| m.address.as_str()).collect::<Vec<_>>(), ["ada@example.com", "bob@example.com", "cy@example.com"]);
-        let of = |m: &Mark| m.layers.last().unwrap().0.iter().map(|r| &src[r.clone()]).collect::<String>().replace('*', "");
-        assert!(all.iter().all(|m| of(m) == m.address), "every letter of it is covered, whatever is written between them");
+        assert_eq!(
+            all.iter().map(|m| m.address.as_str()).collect::<Vec<_>>(),
+            ["ada@example.com", "bob@example.com", "cy@example.com"]
+        );
+        let of =
+            |m: &Mark| m.layers.last().unwrap().0.iter().map(|r| &src[r.clone()]).collect::<String>().replace('*', "");
+        assert!(
+            all.iter().all(|m| of(m) == m.address),
+            "every letter of it is covered, whatever is written between them"
+        );
     }
 
     #[test]
     fn an_address_is_found_in_a_reply_however_its_at_is_written() {
         for src in ["Mail ada&#64;example.com.", "Mail ada&#x40;example.com.", "Mail ada&commat;example.com."] {
             assert!(maybe_drawn(src));
-            assert_eq!(marks(src, false).iter().map(|m| m.address.as_str()).collect::<Vec<_>>(), ["ada@example.com"], "{src}");
+            assert_eq!(
+                marks(src, false).iter().map(|m| m.address.as_str()).collect::<Vec<_>>(),
+                ["ada@example.com"],
+                "{src}"
+            );
         }
     }
 
@@ -848,7 +1163,9 @@ mod tests {
     fn a_formula_says_its_address_rather_than_draw_it() {
         let formula = |src: &str| in_math(src, &marks(src, false));
         assert!(formula("Mail $ada@example.com$.") && formula("Mail \\(ada@example.com\\)."));
-        assert!(!formula("It is $x = 3$, says ada@example.com.") && !formula("Send $5 to ada@example.com and $10 back."));
+        assert!(
+            !formula("It is $x = 3$, says ada@example.com.") && !formula("Send $5 to ada@example.com and $10 back.")
+        );
     }
 
     #[test]
@@ -857,7 +1174,10 @@ mod tests {
         assert_eq!(hidden("Write to ada@"), ["ada@"]);
         assert_eq!(hidden("Write to ada@example.c"), ["ada@example.c"]);
         assert_eq!(hidden("Write to ada@example.com"), ["ada@example.com"]);
-        for s in ["Write to ada", "npm i react@18", "Clone git@github", "ssh ada@server", "Use @types", "ada@ example"] { assert_eq!(hidden(s), Vec::<&str>::new(), "{s}"); }
+        for s in ["Write to ada", "npm i react@18", "Clone git@github", "ssh ada@server", "Use @types", "ada@ example"]
+        {
+            assert_eq!(hidden(s), Vec::<&str>::new(), "{s}");
+        }
     }
 
     #[test]
@@ -881,7 +1201,9 @@ mod tests {
 
     fn settle(rt: &mut rune::Runtime<Molly>) {
         rt.invalidate();
-        for _ in 0..4 { rt.frame(0.016); }
+        for _ in 0..4 {
+            rt.frame(0.016);
+        }
         rt.settle_all();
         rt.frame(0.016);
     }
@@ -894,7 +1216,10 @@ mod tests {
     }
 
     fn drawn(rt: &rune::Runtime<Molly>, key: &str) -> rune::ElementInfo {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key} is drawn"))
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+            .unwrap_or_else(|| panic!("{key} is drawn"))
     }
 
     #[test]
@@ -953,8 +1278,16 @@ mod tests {
         let mut s = crate::tests::hermetic();
         crate::pages::model_scenes::streamer_changes(&mut s);
         let mut rt = window(s);
-        let covered = |rt: &rune::Runtime<Molly>, address: &str| rt.elements().iter().any(|e| e.role == "mark" && e.label.as_deref() == Some(address));
-        let key = |rt: &rune::Runtime<Molly>| rt.elements().iter().filter(|e| e.key.as_deref() == Some("changes-emails")).map(|e| e.label.clone().unwrap_or_default()).collect::<Vec<_>>();
+        let covered = |rt: &rune::Runtime<Molly>, address: &str| {
+            rt.elements().iter().any(|e| e.role == "mark" && e.label.as_deref() == Some(address))
+        };
+        let key = |rt: &rune::Runtime<Molly>| {
+            rt.elements()
+                .iter()
+                .filter(|e| e.key.as_deref() == Some("changes-emails"))
+                .map(|e| e.label.clone().unwrap_or_default())
+                .collect::<Vec<_>>()
+        };
         assert!(covered(&rt, "ada.lovelace@example.com") && covered(&rt, "robin@example.org"));
         assert_eq!(key(&rt), ["Show emails"], "only the file that holds one has it");
         press(&mut rt, "changes-emails");
@@ -971,7 +1304,9 @@ mod tests {
         crate::pages::model_scenes::streamer_paths(&mut s);
         let mut rt = window(s);
         let said = |rt: &rune::Runtime<Molly>| rt.accessibility_json().to_string();
-        let covered = |rt: &rune::Runtime<Molly>, address: &str| rt.elements().iter().any(|e| e.role == "mark" && e.label.as_deref() == Some(address));
+        let covered = |rt: &rune::Runtime<Molly>, address: &str| {
+            rt.elements().iter().any(|e| e.role == "mark" && e.label.as_deref() == Some(address))
+        };
         assert!(!said(&rt).contains("@example"), "neither its path nor its summary");
         assert!(covered(&rt, "ada@example.com") && covered(&rt, "robin@example.org"));
         press(&mut rt, "changes-emails");
@@ -1003,20 +1338,29 @@ mod tests {
                 serde_json::Value::String(s) => out.push(s.clone()),
                 serde_json::Value::Array(all) => all.iter().for_each(|v| said(v, out)),
                 // Where a link leads is asked for, as a press on it is.
-                serde_json::Value::Object(all) => all.iter().filter(|(k, _)| !matches!(k.as_str(), "url" | "key")).for_each(|(_, v)| said(v, out)),
+                serde_json::Value::Object(all) => {
+                    all.iter().filter(|(k, _)| !matches!(k.as_str(), "url" | "key")).for_each(|(_, v)| said(v, out))
+                }
                 _ => {}
             }
         }
         let mut s = crate::tests::hermetic();
         crate::pages::model_scenes::streamer_heard(&mut s);
         let mut rt = window(s);
-        let heard = |rt: &rune::Runtime<Molly>| { let mut out = Vec::new(); said(&rt.accessibility_json(), &mut out); out };
+        let heard = |rt: &rune::Runtime<Molly>| {
+            let mut out = Vec::new();
+            said(&rt.accessibility_json(), &mut out);
+            out
+        };
         assert_eq!(heard(&rt).into_iter().filter(|s| holds(s)).collect::<Vec<_>>(), Vec::<String>::new());
         let id = id_of("2/msg-1", "ada@example.com");
         rt.update(|s, _| s.streamer.flip(&id));
         settle(&mut rt);
         let now = heard(&rt);
-        assert!(now.iter().any(|s| s.contains("ada@example.com")) && !now.iter().any(|s| s.contains("robin@example.org")), "one that's uncovered is said");
+        assert!(
+            now.iter().any(|s| s.contains("ada@example.com")) && !now.iter().any(|s| s.contains("robin@example.org")),
+            "one that's uncovered is said"
+        );
     }
 
     #[test]
@@ -1024,10 +1368,18 @@ mod tests {
         let mut s = crate::tests::hermetic();
         crate::pages::model_scenes::streamer_shapes(&mut s);
         let mut rt = window(s);
-        let drawn = |rt: &rune::Runtime<Molly>, words: &str| rt.elements().iter().filter(|e| e.role == "text" && e.path.contains("diagram") && e.text.as_deref() == Some(words)).count();
+        let drawn = |rt: &rune::Runtime<Molly>, words: &str| {
+            rt.elements()
+                .iter()
+                .filter(|e| e.role == "text" && e.path.contains("diagram") && e.text.as_deref() == Some(words))
+                .count()
+        };
         assert_eq!((drawn(&rt, "hidden email"), drawn(&rt, "ada@example.com")), (2, 0));
         press(&mut rt, "2/msg-1-diagram-1-emails");
-        assert_eq!((drawn(&rt, "hidden email"), drawn(&rt, "ada@example.com"), drawn(&rt, "robin@example.org")), (0, 1, 1));
+        assert_eq!(
+            (drawn(&rt, "hidden email"), drawn(&rt, "ada@example.com"), drawn(&rt, "robin@example.org")),
+            (0, 1, 1)
+        );
         let code = "```mermaid\nnot a diagram for ada@example.com\n```\n";
         assert!(matches!(diagrams(code, "chat", false).0, Cow::Borrowed(_)), "one that can't be drawn is code");
         assert_eq!(diagrams("```sh\nmail ada@example.com\n```\n\nA mermaid.", "chat", false).1, Vec::<String>::new());
@@ -1049,11 +1401,16 @@ mod tests {
     #[test]
     fn a_project_named_after_an_address_never_says_it() {
         let mut s = crate::tests::hermetic();
-        s.projects.push(crate::state::Project { id: 9, name: "Drive of ada@example.com".into(), path: "/CloudStorage/GoogleDrive-ada@example.com/site".into() });
+        s.projects.push(crate::state::Project {
+            id: 9,
+            name: "Drive of ada@example.com".into(),
+            path: "/CloudStorage/GoogleDrive-ada@example.com/site".into(),
+        });
         s.active_project = Some(9);
         let rt = window(s);
         assert!(!rt.accessibility_json().to_string().contains("@example"));
-        let told: Vec<String> = rt.elements().into_iter().filter_map(|e| e.help).filter(|help| help.contains("@example")).collect();
+        let told: Vec<String> =
+            rt.elements().into_iter().filter_map(|e| e.help).filter(|help| help.contains("@example")).collect();
         assert_eq!(told, Vec::<String>::new(), "nor do the tooltips");
     }
 
@@ -1062,10 +1419,22 @@ mod tests {
         use crate::thread::{FieldValue, Item};
         let mut s = crate::tests::hermetic();
         crate::scene_form(&mut s);
-        let fields = s.threads[0].items.iter_mut().find_map(|i| match i { Item::Form { fields, .. } => Some(fields), _ => None }).unwrap();
+        let fields = s.threads[0]
+            .items
+            .iter_mut()
+            .find_map(|i| match i {
+                Item::Form { fields, .. } => Some(fields),
+                _ => None,
+            })
+            .unwrap();
         fields[0].default = Some(FieldValue::Text("ada@example.com".into()));
         let mut rt = window(s);
-        let field = |rt: &rune::Runtime<Molly>| rt.elements().into_iter().find(|e| e.role == "textbox" && e.path.contains("form-f1") && e.text.is_some()).unwrap();
+        let field = |rt: &rune::Runtime<Molly>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.role == "textbox" && e.path.contains("form-f1") && e.text.is_some())
+                .unwrap()
+        };
         assert_eq!(field(&rt).text.as_deref(), Some("Hidden email"));
         let [x, y, ..] = field(&rt).rect;
         rt.pointer_down(x + 4.0, y + 4.0);
@@ -1077,9 +1446,15 @@ mod tests {
     #[test]
     fn a_notice_that_cant_be_blurred_says_hidden_email() {
         let mut s = crate::tests::hermetic();
-        s.toast = Some(crate::state::Toast { message: "Archived 'Write to ada@example.com'".into(), undo: false, open_chat: None, offer: None });
+        s.toast = Some(crate::state::Toast {
+            message: "Archived 'Write to ada@example.com'".into(),
+            undo: false,
+            open_chat: None,
+            offer: None,
+        });
         let mut rt = window(s);
-        let shown = |rt: &rune::Runtime<Molly>, words: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(words));
+        let shown =
+            |rt: &rune::Runtime<Molly>, words: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(words));
         assert!(shown(&rt, "Archived 'Write to hidden email'"));
         rt.update(|s, _| s.settings.streamer_mode = false);
         settle(&mut rt);
@@ -1091,7 +1466,12 @@ mod tests {
         let mut s = crate::tests::hermetic();
         crate::pages::model_scenes::streamer_chat(&mut s);
         let mut rt = window(s);
-        let words = |rt: &rune::Runtime<Molly>| rt.elements().into_iter().find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Send the invite"))).unwrap();
+        let words = |rt: &rune::Runtime<Molly>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Send the invite")))
+                .unwrap()
+        };
         let hidden = words(&rt);
         assert!(hidden.text.unwrap().contains("ada.lovelace@example.com"), "what is selected and copied is real");
         rt.update(|s, _| s.settings.streamer_mode = false);

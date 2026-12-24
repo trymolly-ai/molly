@@ -72,7 +72,8 @@ impl Molly {
     /// Whether the chat's row in the sidebar already says this: that it waits for you, or finished.
     fn row_says(&self, id: usize, what: &str) -> bool {
         crate::sidebar::in_sight(self, id)
-            && (what.ends_with("is ready") || self.threads.iter().any(|t| t.id == id && t.attention() == Some(Attention::Input)))
+            && (what.ends_with("is ready")
+                || self.threads.iter().any(|t| t.id == id && t.attention() == Some(Attention::Input)))
     }
 
     /// The chat the user is looking at right now.
@@ -99,14 +100,20 @@ impl Molly {
 
     fn open_news(&mut self, id: usize) {
         self.toast = None;
-        if self.onboarding.is_open() { self.close_onboarding(); }
+        if self.onboarding.is_open() {
+            self.close_onboarding();
+        }
         self.open_chat(id);
     }
 
     /// Whether the box on screen already says that agent chat `id` needs an answer, or asks for it:
     /// the box of the chat that started it does.
     pub(crate) fn asked_on_screen(&self, id: usize) -> bool {
-        self.threads.iter().find(|t| t.id == id).and_then(|t| t.delegated_from).is_some_and(|parent| self.chat_on_screen(parent))
+        self.threads
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| t.delegated_from)
+            .is_some_and(|parent| self.chat_on_screen(parent))
     }
 
     pub(crate) fn chat_news(&self, thread_id: usize, what: &str) -> Option<String> {
@@ -117,7 +124,12 @@ impl Molly {
     /// Molly quit unexpectedly last time: says so, with its newest crash log (if any) and
     /// Report a problem.
     pub fn crash_toast(&mut self, log: Option<std::path::PathBuf>) {
-        self.toast = Some(Toast { message: "Molly quit unexpectedly".into(), undo: false, open_chat: None, offer: Some(ToastOffer::Crash(log)) });
+        self.toast = Some(Toast {
+            message: "Molly quit unexpectedly".into(),
+            undo: false,
+            open_chat: None,
+            offer: Some(ToastOffer::Crash(log)),
+        });
     }
 
     /// Shows a crash log selected in the file manager (its folder, if the log is gone).
@@ -160,37 +172,59 @@ fn actions(s: &Molly, t: &Toast, button: &dyn Fn(&'static str, &'static str, &'s
         return vec![button("toast-undo", "Undo", "Undo restore").on_press(|s: &mut Molly| s.undo_restore())];
     }
     if t.undo {
-        return vec![button("toast-undo", "Undo", "Undo").on_press(|s: &mut Molly| { s.undo_last(); })];
+        return vec![button("toast-undo", "Undo", "Undo").on_press(|s: &mut Molly| {
+            s.undo_last();
+        })];
     }
     if let Some(id) = t.open_chat {
         let open = button("toast-open-chat", "Open chat", "Open chat").on_press(move |s: &mut Molly| s.open_news(id));
-        return vec![if s.next_needing() == Some(id) { open.help("Open chat").help_keys(s.settings.keys.caps("⌘J")) } else { open }];
+        return vec![if s.next_needing() == Some(id) {
+            open.help("Open chat").help_keys(s.settings.keys.caps("⌘J"))
+        } else {
+            open
+        }];
     }
     match (t.offer.clone(), s.worktree_toast_action()) {
         (Some(ToastOffer::Crash(log)), _) => {
-            let show = log.map(|log| button("toast-crash-log", "Show crash log", "Show crash log")
-                .on_press_tx(move |s: &mut Molly, tx| s.show_crash_log(&log, tx)));
-            let report = button("toast-report", "Report a problem", "Report a problem").on_press_tx(|s: &mut Molly, tx| {
-                s.toast = None;
-                s.report_problem(tx);
+            let show = log.map(|log| {
+                button("toast-crash-log", "Show crash log", "Show crash log")
+                    .on_press_tx(move |s: &mut Molly, tx| s.show_crash_log(&log, tx))
             });
+            let report =
+                button("toast-report", "Report a problem", "Report a problem").on_press_tx(|s: &mut Molly, tx| {
+                    s.toast = None;
+                    s.report_problem(tx);
+                });
             show.into_iter().chain([report]).collect()
         }
         (Some(offer @ (ToastOffer::ViewUpdate | ToastOffer::InstallUpdate)), _) => {
-            let (key, word) = if matches!(offer, ToastOffer::InstallUpdate) { ("toast-install-update", "Install update") } else { ("toast-view-update", "View update") };
+            let (key, word) = if matches!(offer, ToastOffer::InstallUpdate) {
+                ("toast-install-update", "Install update")
+            } else {
+                ("toast-view-update", "View update")
+            };
             vec![button(key, word, word).on_press(|s: &mut Molly| {
                 s.toast = None;
                 s.open_update();
             })]
         }
         (Some(ToastOffer::RetryUpdate), _) => {
-            vec![button("toast-retry-update", "Try again", "Check for updates again").on_press(|s: &mut Molly| s.retry_update_check())]
+            vec![
+                button("toast-retry-update", "Try again", "Check for updates again")
+                    .on_press(|s: &mut Molly| s.retry_update_check()),
+            ]
         }
         (None, Some(ToastAction::OpenWorktrees)) => {
-            vec![button("toast-open-worktrees", "Show", "Show it in Settings, Own copies").on_press(|s: &mut Molly| s.open_worktrees())]
+            vec![
+                button("toast-open-worktrees", "Show", "Show it in Settings, Own copies")
+                    .on_press(|s: &mut Molly| s.open_worktrees()),
+            ]
         }
         (None, Some(ToastAction::Undo(id))) => {
-            vec![button("toast-undo", "Undo", "Undo removing the copy").on_press(move |s: &mut Molly| s.undo_remove_worktree(id))]
+            vec![
+                button("toast-undo", "Undo", "Undo removing the copy")
+                    .on_press(move |s: &mut Molly| s.undo_remove_worktree(id)),
+            ]
         }
         (None, None) => Vec::new(),
     }
@@ -199,19 +233,31 @@ fn actions(s: &Molly, t: &Toast, button: &dyn Fn(&'static str, &'static str, &'s
 /// The line behind the chat box that says other chats wait for an answer. A `listed` one is on the
 /// page already.
 pub(crate) fn waiting(s: &Molly, listed: impl Fn(usize) -> bool, k: &Kit, mc: &theme::MollyColors) -> Option<El> {
-    if s.onboarding.is_open() { return None; }
+    if s.onboarding.is_open() {
+        return None;
+    }
     let chats: Vec<_> = s.waiting_elsewhere().into_iter().filter(|id| !listed(*id)).collect();
     let said = crate::streamer::plain(&s.asks_for_you(&chats)?).into_owned();
     let dot = rune::el().size(6.0, 6.0).shrink_by(0.0).radius(theme::RADIUS_FULL).fill(mc.attention).a11y_hidden();
     let close = close_key("chat-waits-close", k, mc, Molly::hush_waiting);
-    Some(row().key("chat-waits").role("status").w_full().min_h(28.0).pl(theme::GUTTER).gap(theme::GUTTER).center_y().hover_group()
-        .child(dot)
-        .child(crate::streamer::one_line(said).font(k.ty.ui).color(mc.text).min_w(0.0).shrink())
-        // Pointing at the line, or tabbing to it, shows the key that closes it. It's beside the words
-        // because this line can come up under a press meant for the question just answered.
-        .child(close.group_opacity(0.0, 1.0))
-        .child(row().grow(1.0))
-        .child(open_key(s, "chat-waits-open", chats[0], "Answer", k, mc)))
+    Some(
+        row()
+            .key("chat-waits")
+            .role("status")
+            .w_full()
+            .min_h(28.0)
+            .pl(theme::GUTTER)
+            .gap(theme::GUTTER)
+            .center_y()
+            .hover_group()
+            .child(dot)
+            .child(crate::streamer::one_line(said).font(k.ty.ui).color(mc.text).min_w(0.0).shrink())
+            // Pointing at the line, or tabbing to it, shows the key that closes it. It's beside the words
+            // because this line can come up under a press meant for the question just answered.
+            .child(close.group_opacity(0.0, 1.0))
+            .child(row().grow(1.0))
+            .child(open_key(s, "chat-waits-open", chats[0], "Answer", k, mc)),
+    )
 }
 
 fn close_key(key: &str, k: &Kit, mc: &theme::MollyColors, close: fn(&mut Molly)) -> El {
@@ -224,30 +270,61 @@ pub(crate) fn line(s: &Molly, asking: bool, k: &Kit, mc: &theme::MollyColors) ->
     let t = s.toast.as_ref().filter(|_| !s.onboarding.is_open() && !s.toast_asks())?;
     let said = crate::streamer::plain(&t.message).into_owned();
     let close = close_key("toast-close", k, mc, |s| s.toast = None);
-    let shelf = row().key("chat-news").role("status").w_full().min_h(28.0).pl(theme::GUTTER).gap(theme::GUTTER).center_y().hover_group()
+    let shelf = row()
+        .key("chat-news")
+        .role("status")
+        .w_full()
+        .min_h(28.0)
+        .pl(theme::GUTTER)
+        .gap(theme::GUTTER)
+        .center_y()
+        .hover_group()
         .on_hover_change(|s: &mut Molly, inside, _| s.toast_hover = inside);
     if let Some(id) = t.open_chat {
-        if asking { return None; }
-        return Some(shelf
-            .child(crate::streamer::one_line(said).font(k.ty.ui).color(mc.text).min_w(0.0).shrink())
-            .child(close.group_opacity(0.0, 1.0))
-            .child(row().grow(1.0))
-            .child(open_key(s, "toast-open-chat", id, "Open", k, mc)));
+        if asking {
+            return None;
+        }
+        return Some(
+            shelf
+                .child(crate::streamer::one_line(said).font(k.ty.ui).color(mc.text).min_w(0.0).shrink())
+                .child(close.group_opacity(0.0, 1.0))
+                .child(row().grow(1.0))
+                .child(open_key(s, "toast-open-chat", id, "Open", k, mc)),
+        );
     }
-    let actions = actions(s, t, &|key, word, label| crate::overlays::dialogs::quiet_shell(key, label, mc).shrink_by(0.0)
-        .hover(mc.selected).press(mc.press).child(text(word).font(k.ty.ui).color(mc.text)));
+    let actions = actions(s, t, &|key, word, label| {
+        crate::overlays::dialogs::quiet_shell(key, label, mc)
+            .shrink_by(0.0)
+            .hover(mc.selected)
+            .press(mc.press)
+            .child(text(word).font(k.ty.ui).color(mc.text))
+    });
     // One that stays with nothing else to press shows how to close it.
     let stays = actions.is_empty() && reads_as_error(&t.message);
-    Some(shelf.flex_wrap()
-        .child(text(said).font(k.ty.ui).color(mc.text).wrap_anywhere().min_w(128.0).shrink().grow(1000.0).py(4.0))
-        .child(row().grow(1.0).justify_end().gap(theme::GUTTER).center_y()
-            .child(if stays { close } else { close.group_opacity(0.0, 1.0) })
-            .children(actions)))
+    Some(
+        shelf
+            .flex_wrap()
+            .child(text(said).font(k.ty.ui).color(mc.text).wrap_anywhere().min_w(128.0).shrink().grow(1000.0).py(4.0))
+            .child(
+                row()
+                    .grow(1.0)
+                    .justify_end()
+                    .gap(theme::GUTTER)
+                    .center_y()
+                    .child(if stays { close } else { close.group_opacity(0.0, 1.0) })
+                    .children(actions),
+            ),
+    )
 }
 
 fn open_key(s: &Molly, key: &'static str, id: usize, word: &'static str, k: &Kit, mc: &theme::MollyColors) -> El {
-    let open = crate::overlays::dialogs::quiet_labeled(key, word, k, mc, move |s: &mut Molly| s.open_news(id)).shrink_by(0.0);
-    if s.next_needing() == Some(id) { open.help("Open chat").help_keys(s.settings.keys.caps("⌘J")) } else { open.help("Open chat") }
+    let open =
+        crate::overlays::dialogs::quiet_labeled(key, word, k, mc, move |s: &mut Molly| s.open_news(id)).shrink_by(0.0);
+    if s.next_needing() == Some(id) {
+        open.help("Open chat").help_keys(s.settings.keys.caps("⌘J"))
+    } else {
+        open.help("Open chat")
+    }
 }
 
 /// Stack the transcript's jump button above the measured toast, including wrapped actions.
@@ -256,13 +333,15 @@ pub fn dock(s: &Molly, k: &Kit, dark: bool, bottom: f32, jump: Option<El>, show_
     if toast.is_none() && jump.is_none() {
         return None;
     }
-    Some(rune::col()
-        .key("toast-host")
-        .pin(Some(12.0), None, Some(12.0), Some(bottom))
-        .gap(theme::GUTTER)
-        .items_center()
-        .children(jump)
-        .children(toast))
+    Some(
+        rune::col()
+            .key("toast-host")
+            .pin(Some(12.0), None, Some(12.0), Some(bottom))
+            .gap(theme::GUTTER)
+            .items_center()
+            .children(jump)
+            .children(toast),
+    )
 }
 
 fn build(s: &Molly, k: &Kit, dark: bool) -> Option<El> {
@@ -305,7 +384,9 @@ fn build(s: &Molly, k: &Kit, dark: bool) -> Option<El> {
 
     // Together, and at the end of whichever line has room for them.
     let mut keys = row().grow(1.0).justify_end().gap(8.0).center_y();
-    if s.viewport.get().0 < 40.0 * theme::GUTTER { keys = keys.flex_wrap(); }
+    if s.viewport.get().0 < 40.0 * theme::GUTTER {
+        keys = keys.flex_wrap();
+    }
     keys = keys.children(actions(s, t, &|key, word, label| action(key, word, label, k, dark)));
 
     keys = keys.child(
@@ -333,9 +414,9 @@ fn build(s: &Molly, k: &Kit, dark: bool) -> Option<El> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
     #[cfg(unix)]
     use std::path::Path;
+    use std::path::PathBuf;
     #[cfg(unix)]
     use std::time::{Duration, Instant};
 
@@ -386,7 +467,11 @@ done
         p.path = Some(bin);
         p.installed = true;
         p.enabled = true;
-        s.projects.push(crate::state::Project { id: 1, name: "fixture".into(), path: dir.to_string_lossy().into_owned() });
+        s.projects.push(crate::state::Project {
+            id: 1,
+            name: "fixture".into(),
+            path: dir.to_string_lossy().into_owned(),
+        });
         s.active_project = Some(1);
         let mut rt = Runtime::new(s, view, (1240.0, 780.0), Env::new(false, 1.0));
         rt.frame(0.0);
@@ -508,7 +593,10 @@ done
         // A log removed since: its folder shows instead.
         std::fs::remove_file(logs.join("crash-2.log")).unwrap();
         click(&mut rt, "toast-crash-log");
-        assert_eq!(rt.take_path_requests().into_iter().map(|r| r.path).collect::<Vec<_>>(), std::slice::from_ref(&logs));
+        assert_eq!(
+            rt.take_path_requests().into_iter().map(|r| r.path).collect::<Vec<_>>(),
+            std::slice::from_ref(&logs)
+        );
 
         click(&mut rt, "toast-report");
         let urls = rt.take_url_requests();
@@ -523,7 +611,10 @@ done
         rt.frame(0.0);
         click(&mut rt, "advanced-show-logs");
         let reveals = rt.take_path_requests();
-        assert!(reveals.len() == 1 && reveals[0].path.ends_with("logs") && reveals[0].action == PathAction::Reveal, "{reveals:?}");
+        assert!(
+            reveals.len() == 1 && reveals[0].path.ends_with("logs") && reveals[0].action == PathAction::Reveal,
+            "{reveals:?}"
+        );
     }
 
     /// Chats 1 to 60 in the sidebar, the first one open.
@@ -531,7 +622,12 @@ done
         let mut s = crate::tests::hermetic();
         for id in 1..=60 {
             let mut t = crate::thread::Thread::new(id, format!("Chat {id}"), None);
-            t.push(crate::thread::Item::User { text: "hello".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+            t.push(crate::thread::Item::User {
+                text: "hello".into(),
+                attachments: Vec::new(),
+                context: Vec::new(),
+                checkpoint: None,
+            });
             t.updated_at = crate::clock::now() as u64 - id as u64 * 60;
             s.threads.push(t);
         }
@@ -544,15 +640,23 @@ done
 
     /// Long enough for the sidebar to know which rows can be read.
     fn rest(rt: &mut Runtime<Molly>) {
-        for _ in 0..60 { rt.frame(1.0 / 60.0); }
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
     }
 
     fn ask(rt: &mut Runtime<Molly>, id: usize) {
         rt.update(|s, tx| {
             let t = s.threads.iter_mut().find(|t| t.id == id).unwrap();
             t.items.push(crate::thread::Item::Approval {
-                request_id: id.to_string(), tool: "Bash".into(), summary: "ls".into(), detail: String::new(),
-                state: crate::thread::ApprovalState::Pending, options: Vec::new(), diffs: Vec::new(), choice: None,
+                request_id: id.to_string(),
+                tool: "Bash".into(),
+                summary: "ls".into(),
+                detail: String::new(),
+                state: crate::thread::ApprovalState::Pending,
+                options: Vec::new(),
+                diffs: Vec::new(),
+                choice: None,
             });
             t.status = crate::thread::ThreadStatus::Waiting;
             s.tick_alerts();
@@ -568,8 +672,15 @@ done
         ask(&mut rt, 2);
         assert!(rt.state.toast.is_none(), "its row has the dot and the question");
         ask(&mut rt, 60);
-        assert_eq!(rt.state.toast.as_ref().unwrap().message, "“Chat 60” needs your answer", "only the one out of sight");
-        assert!(rt.find("chat-waits").is_some() && rt.find("molly-toast").is_none(), "on the chat box, not over the page");
+        assert_eq!(
+            rt.state.toast.as_ref().unwrap().message,
+            "“Chat 60” needs your answer",
+            "only the one out of sight"
+        );
+        assert!(
+            rt.find("chat-waits").is_some() && rt.find("molly-toast").is_none(),
+            "on the chat box, not over the page"
+        );
     }
 
     #[test]
@@ -583,7 +694,10 @@ done
         for said in [false, true] {
             rt.update(|s, _| s.sidebar.toggle());
             rest(&mut rt);
-            rt.update(|s, tx| { s.tick_alerts(); s.sync_toast(1.0, tx); });
+            rt.update(|s, tx| {
+                s.tick_alerts();
+                s.sync_toast(1.0, tx);
+            });
             rt.frame(0.0);
             assert_eq!(rt.find("chat-waits").is_some(), said);
         }
@@ -594,7 +708,14 @@ done
         let mut rt = many();
         rt.update(|s, _| s.sidebar.toggle());
         rest(&mut rt);
-        rt.update(|s, _| s.toast = Some(crate::state::Toast { message: "Archived “Chat 9”".into(), undo: true, open_chat: None, offer: None }));
+        rt.update(|s, _| {
+            s.toast = Some(crate::state::Toast {
+                message: "Archived “Chat 9”".into(),
+                undo: true,
+                open_chat: None,
+                offer: None,
+            })
+        });
         ask(&mut rt, 2);
         rest(&mut rt);
         assert!(rt.find("toast-undo").is_some() && rt.find("chat-waits").is_some());
@@ -605,7 +726,9 @@ done
         for shows in [false, true] {
             rt.update(|s, _| s.sidebar.toggle());
             rest(&mut rt);
-            rt.update(|s, _| { s.tick_alerts(); });
+            rt.update(|s, _| {
+                s.tick_alerts();
+            });
             rest(&mut rt);
             assert_eq!(rt.find("chat-waits").is_some(), shows);
         }
@@ -626,7 +749,10 @@ done
     #[test]
     fn new_chat_says_it_once() {
         let mut rt = many();
-        rt.update(|s, _| { s.sidebar.toggle(); s.start_new_chat(); });
+        rt.update(|s, _| {
+            s.sidebar.toggle();
+            s.start_new_chat();
+        });
         rest(&mut rt);
         ask(&mut rt, 2);
         assert!(rt.state.toast.is_some());

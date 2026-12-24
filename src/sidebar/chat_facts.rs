@@ -4,8 +4,8 @@
 
 use std::path::Path;
 
-use rune::{Color, El, row};
 use crate::streamer::{one_line, text};
+use rune::{Color, El, row};
 use rune_kit::Kit;
 
 use crate::activity::{Attention, preview, running_for};
@@ -30,24 +30,30 @@ pub(super) struct Facts<'a> {
 
 /// What an unanswered chat asks for, short enough to read whole in a narrow sidebar.
 pub(crate) fn need(t: &Thread, use_24h: bool) -> String {
-    t.items.iter().rev().find_map(|item| match item {
-        Item::Approval { tool, summary, diffs, state: ApprovalState::Pending, .. } => Some(crate::activity::wants(tool, summary, diffs)),
-        Item::Form { state: FormState::Pending, .. } if item.questions().is_some() => t.open_question(),
-        Item::Form { source, url, state: FormState::Pending, .. } => {
-            Some(format!("{} {}", if url.is_some() { "Open the page for" } else { "Details for" }, preview(source)))
-        }
-        _ => None,
-    }).unwrap_or_else(|| {
-        if t.status == ThreadStatus::Idle && crate::project_folders::keeps_message(t) {
-            "Waits for its folder".into()
-        } else if t.status == ThreadStatus::Idle && !t.held.is_empty() && t.waiting_for_folder() {
-            t.folder_trouble().into()
-        } else if t.status == ThreadStatus::Waiting && t.open_question().is_none() {
-            "Needs your answer".into()
-        } else {
-            t.activity_detail(use_24h)
-        }
-    })
+    t.items
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            Item::Approval { tool, summary, diffs, state: ApprovalState::Pending, .. } => {
+                Some(crate::activity::wants(tool, summary, diffs))
+            }
+            Item::Form { state: FormState::Pending, .. } if item.questions().is_some() => t.open_question(),
+            Item::Form { source, url, state: FormState::Pending, .. } => {
+                Some(format!("{} {}", if url.is_some() { "Open the page for" } else { "Details for" }, preview(source)))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| {
+            if t.status == ThreadStatus::Idle && crate::project_folders::keeps_message(t) {
+                "Waits for its folder".into()
+            } else if t.status == ThreadStatus::Idle && !t.held.is_empty() && t.waiting_for_folder() {
+                t.folder_trouble().into()
+            } else if t.status == ThreadStatus::Waiting && t.open_question().is_none() {
+                "Needs your answer".into()
+            } else {
+                t.activity_detail(use_24h)
+            }
+        })
 }
 
 /// Where a chat runs, saying only what the headings above it don't.
@@ -69,9 +75,10 @@ pub(crate) fn place(s: &Molly, t: &Thread, under_project: bool) -> String {
     }
     let folder = t.cwd.as_deref().filter(|dir| project.is_none_or(|p| p.path != *dir));
     if let Some(dir) = folder.filter(|dir| rune::dirs::home().is_none_or(|home| home != Path::new(dir)))
-        && let Some(name) = Path::new(dir).file_name() {
-            return name.to_string_lossy().into_owned();
-        }
+        && let Some(name) = Path::new(dir).file_name()
+    {
+        return name.to_string_lossy().into_owned();
+    }
     match project {
         None => "Home folder".into(),
         // A folder without git has no branch to name; the model is what sets its chats apart.
@@ -81,7 +88,10 @@ pub(crate) fn place(s: &Molly, t: &Thread, under_project: bool) -> String {
 
 fn model(s: &Molly, t: &Thread) -> String {
     // "Default model" names nothing; the agent it belongs to does.
-    s.thread_model(t).filter(|m| !m.auto).map(|m| m.name.clone()).or_else(|| t.model.clone())
+    s.thread_model(t)
+        .filter(|m| !m.auto)
+        .map(|m| m.name.clone())
+        .or_else(|| t.model.clone())
         .unwrap_or_else(|| crate::agent::provider_name(&t.provider).to_owned())
 }
 
@@ -108,7 +118,9 @@ impl<'a> Facts<'a> {
         };
         // The newest one still open, or the last one once they're all done.
         let pulls = || t.links.iter().rev().filter(|l| l.kind == LinkKind::PullRequest);
-        let pull = pulls().find(|l| l.state == "OPEN").or_else(|| pulls().next())
+        let pull = pulls()
+            .find(|l| l.state == "OPEN")
+            .or_else(|| pulls().next())
             .filter(|_| !urgent && step.is_none() && t.resume_at.is_none());
         let running = t.turn_since.filter(|_| t.status == ThreadStatus::Working);
         let (time, counts) = if let Some(at) = t.snoozed_until {
@@ -126,12 +138,29 @@ impl<'a> Facts<'a> {
     /// `agents`: the way to the agents the chat started, right after where it runs.
     pub(super) fn line(&self, agents: Option<El>, ink: Color, k: &Kit, mc: &MollyColors) -> El {
         let font = k.ty.small;
-        let lead = one_line(self.lead.clone()).font(font).color(if self.failed { mc.ground_danger } else if self.urgent { mc.text } else { ink }).min_w(0.0);
-        row().w_full().h(font.line_px()).gap(theme::GUTTER).center_y()
+        let lead = one_line(self.lead.clone())
+            .font(font)
+            .color(if self.failed {
+                mc.ground_danger
+            } else if self.urgent {
+                mc.text
+            } else {
+                ink
+            })
+            .min_w(0.0);
+        row()
+            .w_full()
+            .h(font.line_px())
+            .gap(theme::GUTTER)
+            .center_y()
             .child(if agents.is_some() { lead.shrink() } else { lead.grow(1.0) })
             .children(agents.map(|agents| row().grow(1.0).shrink_by(0.0).pl(theme::GUTTER / 2.0).child(agents)))
-            .children(self.pull.map(|l| text(format!("#{}", l.number)).font(font)
-                .color(if failing(l) { mc.ground_danger } else { ink }).shrink_by(0.0)))
+            .children(self.pull.map(|l| {
+                text(format!("#{}", l.number))
+                    .font(font)
+                    .color(if failing(l) { mc.ground_danger } else { ink })
+                    .shrink_by(0.0)
+            }))
             .children(self.timer(ink, k))
     }
 
@@ -176,10 +205,14 @@ fn failing(l: &ThreadLink) -> bool {
 /// or exactly when it goes on.
 pub(super) fn more(s: &Molly, t: &Thread) -> Vec<String> {
     let mut lines = Vec::new();
-    if t.attention() == Some(Attention::Unread) && let Some(result) = t.result() {
+    if t.attention() == Some(Attention::Unread)
+        && let Some(result) = t.result()
+    {
         // The row says the result, and may cut it.
         lines.push(result);
-        if t.worktree_branch.is_none() { lines.push(place(s, t, false)); }
+        if t.worktree_branch.is_none() {
+            lines.push(place(s, t, false));
+        }
     }
     if t.worktree_branch.is_some() {
         lines.push(crate::pages::composer::chat_env_label(t));
@@ -195,7 +228,13 @@ pub(super) fn more(s: &Molly, t: &Thread) -> Vec<String> {
         lines.extend(Some(t.activity_detail(s.settings.use_24h_time)).filter(|doing| doing != "Working"));
     }
     if let Some(at) = t.resume_at {
-        lines.push(crate::limits::waiting_text(at, t.limit_wait.guess, crate::clock::now(), s.settings.use_24h_time, &crate::clock::Local));
+        lines.push(crate::limits::waiting_text(
+            at,
+            t.limit_wait.guess,
+            crate::clock::now(),
+            s.settings.use_24h_time,
+            &crate::clock::Local,
+        ));
     }
     lines
 }
@@ -214,8 +253,13 @@ pub(crate) fn scene(s: &mut Molly, n: usize) {
         ("Fix the login redirect", "claude", Some(1), Some("molly/redirect-after-sign-in"), 120),
         ("Read the auth module", "codex", Some(1), Some("molly/auth-module"), 240),
         ("Speed up the test suite", "opencode", Some(1), Some("molly/faster-tests"), 95),
-        ("Keep the sidebar’s width when the window gets small", "cursor", Some(1),
-            Some("molly/keep-the-sidebar-width-when-the-window-gets-small"), 2_400),
+        (
+            "Keep the sidebar’s width when the window gets small",
+            "cursor",
+            Some(1),
+            Some("molly/keep-the-sidebar-width-when-the-window-gets-small"),
+            2_400,
+        ),
         ("Add dark mode to settings", "pi", Some(1), None, 3 * 3_600),
         ("Write the release notes", "claude", Some(1), None, 26 * 3_600),
         ("Compare three icon sets", "claude", Some(1), None, 8),
@@ -269,8 +313,14 @@ fn mark(t: &mut Thread, i: usize, now: i64, ago: i64) {
         1 => {
             t.status = ThreadStatus::Waiting;
             t.push(Item::Approval {
-                request_id: "1".into(), tool: "Bash".into(), summary: "cargo check".into(), detail: String::new(),
-                state: ApprovalState::Pending, options: Vec::new(), diffs: Vec::new(), choice: None,
+                request_id: "1".into(),
+                tool: "Bash".into(),
+                summary: "cargo check".into(),
+                detail: String::new(),
+                state: ApprovalState::Pending,
+                options: Vec::new(),
+                diffs: Vec::new(),
+                choice: None,
             });
         }
         2 => (t.status, t.turn_since) = (ThreadStatus::Working, Some(now - ago)),
@@ -279,7 +329,13 @@ fn mark(t: &mut Thread, i: usize, now: i64, ago: i64) {
             t.unread = true;
             t.push(Item::Assistant { text: "Done. **14 changes** are in.\n\nTwo still need a picture.".into() });
         }
-        6 => (t.status, t.turn_since, t.preparing) = (ThreadStatus::Working, Some(now - ago), Some(crate::thread::Preparing::from("Making its own copy").been_going())),
+        6 => {
+            (t.status, t.turn_since, t.preparing) = (
+                ThreadStatus::Working,
+                Some(now - ago),
+                Some(crate::thread::Preparing::from("Making its own copy").been_going()),
+            )
+        }
         7 => t.pinned = true,
         8 => t.resume_at = Some(now + 5_400),
         _ => {}
@@ -309,7 +365,8 @@ mod tests {
         let mut s = crate::tests::hermetic();
         failed_scene(&mut s);
         let now = crate::clock::now();
-        let failed = |s: &Molly, id: usize| Facts::of(s, s.threads.iter().find(|t| t.id == id).unwrap(), true, now).failed;
+        let failed =
+            |s: &Molly, id: usize| Facts::of(s, s.threads.iter().find(|t| t.id == id).unwrap(), true, now).failed;
         assert!(said(&s, 5).starts_with("Pi stopped responding"), "{}", said(&s, 5));
         assert!(failed(&s, 5) && !failed(&s, 6), "an answer isn't a failure");
         s.open_chat(5);
@@ -354,7 +411,10 @@ mod tests {
         let mut s = crate::tests::hermetic();
         scene(&mut s, 5);
         let lines = |id: usize| more(&s, &s.threads[id - 1]);
-        assert_eq!(lines(1), ["Own copy · molly/redirect-after-sign-in", "Claude Code", "#128 Send people back where they were"]);
+        assert_eq!(
+            lines(1),
+            ["Own copy · molly/redirect-after-sign-in", "Claude Code", "#128 Send people back where they were"]
+        );
         assert_eq!(lines(4).last().unwrap(), "#1304 Hold the sidebar at its minimum width · Checks failed");
         assert_eq!(lines(5), ["Pi"], "nothing the row or its heading already says");
     }

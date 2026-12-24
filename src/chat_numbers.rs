@@ -24,7 +24,9 @@ pub struct Numbers {
 
 impl Numbers {
     /// ⌘ held long enough already (fixture scenes and tests only).
-    pub(crate) fn held() -> Self { Numbers { due: Some(0.0), shown: true } }
+    pub(crate) fn held() -> Self {
+        Numbers { due: Some(0.0), shown: true }
+    }
 }
 
 /// ⌘ alone: Ctrl on Windows and Linux.
@@ -47,11 +49,15 @@ pub(crate) fn modifiers(s: &mut Molly, mods: Mods, tx: &mut Tx) {
 /// Another key went down with ⌘, so it's that shortcut now. The numbers stay through ⌘1 to ⌘9, to go
 /// on to another chat.
 pub(crate) fn key_down(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) {
-    if digit(ev, tx).is_none() { put_away(s, tx); }
+    if digit(ev, tx).is_none() {
+        put_away(s, tx);
+    }
 }
 
 fn put_away(s: &mut Molly, tx: &mut Tx) {
-    if s.chat_numbers.due.take().is_none() { return; }
+    if s.chat_numbers.due.take().is_none() {
+        return;
+    }
     if s.chat_numbers.shown { tx.wake_after_key(WAKE, Duration::ZERO) } else { tx.cancel_wake(WAKE) }
 }
 
@@ -64,15 +70,20 @@ pub(crate) fn tick(s: &mut Molly, tx: &Tx) -> bool {
 
 /// The first nine chats' numbers, while they show.
 pub(crate) fn shown(s: &Molly) -> std::collections::HashMap<usize, usize> {
-    if !s.chat_numbers.shown { return Default::default(); }
+    if !s.chat_numbers.shown {
+        return Default::default();
+    }
     s.sidebar_order().into_iter().take(DIGITS.len()).enumerate().map(|(i, id)| (id, i + 1)).collect()
 }
 
 /// Which chat `ev` asks for, from 0. Where digits need Shift (AZERTY), the key they're on does.
 fn digit(ev: &KeyEvent, tx: &Tx) -> Option<usize> {
     let Key::Command(c) = ev.key else { return None };
-    if !command(ev.mods) { return None; }
-    c.to_digit(10).map(|n| n as usize)
+    if !command(ev.mods) {
+        return None;
+    }
+    c.to_digit(10)
+        .map(|n| n as usize)
         .or_else(|| tx.physical_key().and_then(|key| DIGITS.iter().position(|&d| d == key)).map(|at| at + 1))
         .and_then(|n| n.checked_sub(1))
 }
@@ -93,7 +104,9 @@ mod tests {
     use super::*;
     use crate::state::Overlay;
 
-    fn held() -> Mods { Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() } }
+    fn held() -> Mods {
+        Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() }
+    }
 
     fn app() -> Runtime<Molly> {
         let mut s = crate::tests::hermetic();
@@ -119,7 +132,9 @@ mod tests {
             press(&mut rt, c, held());
             assert_eq!(rt.state.active_thread, Some(id), "{c}");
         }
-        for (c, mods) in [('9', held()), ('0', held()), ('1', Mods { shift: true, ..held() }), ('1', Mods { alt: true, ..held() })] {
+        for (c, mods) in
+            [('9', held()), ('0', held()), ('1', Mods { shift: true, ..held() }), ('1', Mods { alt: true, ..held() })]
+        {
             press(&mut rt, c, mods);
             assert_eq!(rt.state.active_thread, Some(order[1]), "nothing is there for {c} {mods:?}");
         }
@@ -151,8 +166,13 @@ mod tests {
     #[test]
     fn numbers_move_nothing_in_the_row() {
         let mut rt = app();
-        let rects = |rt: &Runtime<Molly>| rt.elements().iter().filter(|e| e.text.is_some() && e.path.contains("/thread-") && !e.path.contains("chat-number"))
-            .map(|e| (e.text.clone(), e.rect)).collect::<Vec<_>>();
+        let rects = |rt: &Runtime<Molly>| {
+            rt.elements()
+                .iter()
+                .filter(|e| e.text.is_some() && e.path.contains("/thread-") && !e.path.contains("chat-number"))
+                .map(|e| (e.text.clone(), e.rect))
+                .collect::<Vec<_>>()
+        };
         let before = rects(&rt);
         rt.update(|s, _| s.chat_numbers = Numbers::held());
         rt.frame(0.0);

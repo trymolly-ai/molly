@@ -100,7 +100,9 @@ pub fn dimensions(b: &[u8], ext: &str) -> Option<(u32, u32)> {
                 (1 + (bits & 0x3FFF), 1 + ((bits >> 14) & 0x3FFF))
             }
             b"VP8X" => {
-                let le24 = |at: usize| Some(u32::from(*b.get(at)?) | u32::from(*b.get(at + 1)?) << 8 | u32::from(*b.get(at + 2)?) << 16);
+                let le24 = |at: usize| {
+                    Some(u32::from(*b.get(at)?) | u32::from(*b.get(at + 1)?) << 8 | u32::from(*b.get(at + 2)?) << 16)
+                };
                 (1 + le24(24)?, 1 + le24(27)?)
             }
             _ => return None,
@@ -187,7 +189,8 @@ pub fn favicon_href(html: &str, base: &str) -> Option<String> {
         at = end.max(start + 5);
         let (tag, tag_lower) = (&html[start..end], &lower[start..end]);
         let Some(rel) = attribute(tag, tag_lower, "rel") else { continue };
-        let is_icon = rel.to_ascii_lowercase().split_whitespace().any(|r| r == "icon" || r.starts_with("apple-touch-icon"));
+        let is_icon =
+            rel.to_ascii_lowercase().split_whitespace().any(|r| r == "icon" || r.starts_with("apple-touch-icon"));
         if !is_icon {
             continue;
         }
@@ -206,9 +209,10 @@ pub fn favicon_href(html: &str, base: &str) -> Option<String> {
 pub fn resolve(path: &str, cwd: Option<&str>) -> PathBuf {
     let path = path.trim();
     if let Some(rest) = path.strip_prefix("~/")
-        && let Some(home) = rune::dirs::home() {
-            return home.join(rest);
-        }
+        && let Some(home) = rune::dirs::home()
+    {
+        return home.join(rest);
+    }
     let p = Path::new(path);
     match cwd {
         Some(dir) if p.is_relative() => Path::new(dir).join(p),
@@ -273,7 +277,8 @@ fn local(path: &str, cwd: Option<&str>) -> Result<Prepared, String> {
     let mut head = vec![0u8; 2048];
     let n = file.read(&mut head).map_err(read_error)?;
     if sniff(&head[..n]).is_some() {
-        let too_large = |size| format!("{name} is {}; Molly shows pictures up to {}.", size_label(size), size_label(PICTURE_MAX));
+        let too_large =
+            |size| format!("{name} is {}; Molly shows pictures up to {}.", size_label(size), size_label(PICTURE_MAX));
         if meta.len() > PICTURE_MAX {
             return Err(too_large(meta.len()));
         }
@@ -319,10 +324,21 @@ fn remote(url: &str) -> Result<Prepared, String> {
     }
     match get(url, PICTURE_MAX, true)? {
         Fetched::Bytes(b) => {
-            let name = url.split(['?', '#']).next().and_then(|u| u.rsplit('/').next()).filter(|n| !n.is_empty()).map_or_else(|| host_of(url), str::to_owned);
+            let name = url
+                .split(['?', '#'])
+                .next()
+                .and_then(|u| u.rsplit('/').next())
+                .filter(|n| !n.is_empty())
+                .map_or_else(|| host_of(url), str::to_owned);
             picture(b, name)
         }
-        Fetched::NotAPicture => Ok(Prepared { kind: ShownKind::Link, target: url.to_owned(), name: host_of(url), detail: url.to_owned(), size: None }),
+        Fetched::NotAPicture => Ok(Prepared {
+            kind: ShownKind::Link,
+            target: url.to_owned(),
+            name: host_of(url),
+            detail: url.to_owned(),
+            size: None,
+        }),
     }
 }
 
@@ -352,7 +368,9 @@ impl Molly {
     /// `show`: puts a card in the chat for what the agent names, and tells it where the picture
     /// or file is, so it can pass it on.
     pub(crate) fn agent_show(&mut self, call: Call) {
-        let arg = |key: &str| call.args.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        let arg = |key: &str| {
+            call.args.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
+        };
         let (path, url, site) = (arg("path"), arg("url"), arg("favicon"));
         if [&path, &url, &site].iter().filter(|a| a.is_some()).count() != 1 {
             return call.answer(Err("Give exactly one of path, url or favicon.".into()));
@@ -382,7 +400,9 @@ impl Molly {
             return call.answer(Err("That chat is gone.".into()));
         };
         let reply = match p.kind {
-            ShownKind::Image | ShownKind::File => format!("Shown in the chat: {} ({}). Path: {}", p.name, p.detail, p.target),
+            ShownKind::Image | ShownKind::File => {
+                format!("Shown in the chat: {} ({}). Path: {}", p.name, p.detail, p.target)
+            }
             ShownKind::Folder | ShownKind::Link | ShownKind::Board => format!("Shown in the chat: {}.", p.name),
         };
         t.push(Item::Shown { what: p.kind, target: p.target, name: p.name, caption, detail: p.detail, size: p.size });
@@ -392,7 +412,10 @@ impl Molly {
     /// Deletes a kept picture once no chat shows it (a fork shares its parent's pictures) and no
     /// board has it.
     pub(crate) fn discard_shown(&self, path: &str) {
-        let used = self.threads.iter().any(|t| t.items.iter().any(|i| matches!(i, Item::Shown { target, .. } if target == path)))
+        let used = self
+            .threads
+            .iter()
+            .any(|t| t.items.iter().any(|i| matches!(i, Item::Shown { target, .. } if target == path)))
             || self.board_has(path)
             || self.store.as_ref().is_some_and(crate::store::Store::has_hidden_history);
         if !used {
@@ -448,9 +471,19 @@ mod tests {
         let page = r#"<head><link rel="stylesheet" href="/a.css">
             <LINK REL="shortcut icon" HREF="/favicon.ico">
             <link rel='icon' type='image/png' href='icons/32.png?v=2'></head>"#;
-        assert_eq!(favicon_href(page, "https://x.test/docs/start").as_deref(), Some("https://x.test/docs/icons/32.png?v=2"), "a png before an ico");
-        assert_eq!(favicon_href(r#"<link rel="icon" href="//cdn.test/i.ico">"#, "https://x.test/").as_deref(), Some("https://cdn.test/i.ico"));
-        assert_eq!(favicon_href(r#"<link rel=apple-touch-icon href=/touch.png>"#, "https://x.test").as_deref(), Some("https://x.test/touch.png"));
+        assert_eq!(
+            favicon_href(page, "https://x.test/docs/start").as_deref(),
+            Some("https://x.test/docs/icons/32.png?v=2"),
+            "a png before an ico"
+        );
+        assert_eq!(
+            favicon_href(r#"<link rel="icon" href="//cdn.test/i.ico">"#, "https://x.test/").as_deref(),
+            Some("https://cdn.test/i.ico")
+        );
+        assert_eq!(
+            favicon_href(r#"<link rel=apple-touch-icon href=/touch.png>"#, "https://x.test").as_deref(),
+            Some("https://x.test/touch.png")
+        );
         assert_eq!(favicon_href("<p>nothing</p>", "https://x.test/"), None);
         assert_eq!(join("https://x.test/a/b", "../c.png").as_deref(), Some("https://x.test/a/../c.png"));
         assert_eq!(join("https://x.test", "data:image/png;base64,AAAA"), None);
@@ -506,8 +539,12 @@ mod tests {
                 let n = stream.read(&mut buf).unwrap_or(0);
                 let line = String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or_default().to_owned();
                 let hit = routes.iter().find(|(path, ..)| line.contains(&format!(" {path} ")));
-                let (status, kind, body) = hit.map_or(("404 Not Found", "text/plain", Vec::new()), |(_, k, b)| ("200 OK", *k, b.clone()));
-                let head = format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let (status, kind, body) =
+                    hit.map_or(("404 Not Found", "text/plain", Vec::new()), |(_, k, b)| ("200 OK", *k, b.clone()));
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
                 use std::io::Write;
                 let _ = stream.write_all(head.as_bytes());
                 let _ = stream.write_all(&body);
@@ -527,7 +564,11 @@ mod tests {
         let logo = remote(&format!("{site}/logo.png")).unwrap();
         assert_eq!((logo.kind, logo.size, logo.name.as_str()), (ShownKind::Image, Some([64, 64]), "logo.png"));
         let page = remote(&format!("{site}/page")).unwrap();
-        assert_eq!((page.kind, page.name.starts_with("127.0.0.1")), (ShownKind::Link, true), "a page is a link, its body never read");
+        assert_eq!(
+            (page.kind, page.name.starts_with("127.0.0.1")),
+            (ShownKind::Link, true),
+            "a page is a link, its body never read"
+        );
         let icon = favicon(&site).unwrap();
         assert_eq!((icon.kind, icon.size), (ShownKind::Image, Some([32, 32])), "the icon the page names, not a guess");
         assert!(remote(&format!("{site}/nothing.png")).is_err());

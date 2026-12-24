@@ -32,26 +32,42 @@ fn prompt(dir: &str, files: &[DirtyFile]) -> String {
     p.push_str("\nFiles:\n");
     let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
     p.push_str(cut(&names.join("\n"), 1000));
-    let paths: Vec<String> = files.iter().take(FILES).flat_map(|f| std::iter::once(&f.path).chain(&f.old)).map(|p| format!(":(top,literal){p}")).collect();
-    let mut args = vec!["-c", "core.quotePath=false", "diff", "HEAD", "--no-color", "--no-ext-diff", "--unified=1", "--"];
+    let paths: Vec<String> = files
+        .iter()
+        .take(FILES)
+        .flat_map(|f| std::iter::once(&f.path).chain(&f.old))
+        .map(|p| format!(":(top,literal){p}"))
+        .collect();
+    let mut args =
+        vec!["-c", "core.quotePath=false", "diff", "HEAD", "--no-color", "--no-ext-diff", "--unified=1", "--"];
     args.extend(paths.iter().map(String::as_str));
     if let Some(diff) = git(dir, &args).filter(|d| !d.is_empty()) {
         p.push_str("\n\nChanges:\n");
         p.push_str(&diff);
     }
     // A new file isn't in that until it's added, so the first lines of a few say what they are.
-    let new = git(dir, &["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard", "--full-name", "-z", ":/"]).unwrap_or_default();
+    let new = git(
+        dir,
+        &["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard", "--full-name", "-z", ":/"],
+    )
+    .unwrap_or_default();
     let new: std::collections::HashSet<&str> = new.split('\0').collect();
     if let Some(root) = git(dir, &["rev-parse", "--show-toplevel"]) {
         for f in files.iter().filter(|f| new.contains(f.path.as_str())).take(8) {
-            if p.len() > PROMPT { break; }
+            if p.len() > PROMPT {
+                break;
+            }
             let path = std::path::Path::new(&root).join(&f.path);
             // A link could lead out of the project.
-            if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) { continue; }
+            if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+                continue;
+            }
             use std::io::Read;
             let mut start = Vec::new();
             let read = std::fs::File::open(path).and_then(|file| file.take(800).read_to_end(&mut start));
-            if read.is_err() || start.contains(&0) { continue; }
+            if read.is_err() || start.contains(&0) {
+                continue;
+            }
             p.push_str(&format!("\n\nNew file {}:\n{}", f.path, String::from_utf8_lossy(&start)));
         }
     }
@@ -86,9 +102,13 @@ impl Molly {
     /// so does putting the message away.
     pub fn write_message(&mut self) {
         let Some(target) = self.git_target().filter(|_| self.writing_commit()) else { return };
-        if self.git.asking.is_some() { return; }
+        if self.git.asking.is_some() {
+            return;
+        }
         let files = self.ticked_files();
-        if files.is_empty() { return; }
+        if files.is_empty() {
+            return;
+        }
         let writer = self.message_writer().and_then(|w| Some((self.provider_bin(w.provider)?, w)));
         #[cfg(test)]
         let test_answer = self.git.test_answer.clone();
@@ -99,16 +119,23 @@ impl Molly {
         self.spawn_job(move || {
             let prompt = prompt(&target.0, &files);
             #[cfg(test)]
-            let answer = { let _ = (&prompt, &writer); test_answer.unwrap_or(Err(String::new())) };
+            let answer = {
+                let _ = (&prompt, &writer);
+                test_answer.unwrap_or(Err(String::new()))
+            };
             #[cfg(not(test))]
             let answer = match writer {
                 Some((bin, w)) => titles::ask(w.provider, &bin, w.model.as_deref(), &prompt),
                 None => Err("No coding agent is set up".to_owned()),
             };
             Box::new(move |s: &mut Molly| {
-                if s.git.asking != Some(ask) { return; }
+                if s.git.asking != Some(ask) {
+                    return;
+                }
                 s.git.asking = None;
-                if !s.message_is_empty(&target) { return; }
+                if !s.message_is_empty(&target) {
+                    return;
+                }
                 match answer.and_then(|a| clean(&a).ok_or_else(|| "The answer was empty".to_owned())) {
                     Ok(words) => {
                         s.say(format!("Commit message: {words}"));
@@ -127,7 +154,10 @@ mod tests {
 
     #[test]
     fn an_answer_becomes_one_plain_line() {
-        assert_eq!(clean("```\n\"Take a discount code at checkout.\"\n```").as_deref(), Some("Take a discount code at checkout"));
+        assert_eq!(
+            clean("```\n\"Take a discount code at checkout.\"\n```").as_deref(),
+            Some("Take a discount code at checkout")
+        );
         assert_eq!(clean("Fix the total\n\nIt was wrong.").as_deref(), Some("Fix the total"));
         assert_eq!(clean(" \n```\n"), None);
         assert!(clean(&"word ".repeat(40)).unwrap().chars().count() <= MESSAGE);
@@ -138,9 +168,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("molly-commit-words-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let d = dir.to_str().unwrap();
-        let run = |args: &[&str]| assert!(crate::agent::git_command().args(args).current_dir(d).output().unwrap().status.success(), "{args:?}");
+        let run = |args: &[&str]| {
+            assert!(
+                crate::agent::git_command().args(args).current_dir(d).output().unwrap().status.success(),
+                "{args:?}"
+            )
+        };
         run(&["init", "-q"]);
-        for name in ["kept.txt", "left.txt"] { std::fs::write(dir.join(name), "before\n").unwrap(); }
+        for name in ["kept.txt", "left.txt"] {
+            std::fs::write(dir.join(name), "before\n").unwrap();
+        }
         run(&["add", "."]);
         run(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "Start the shop"]);
         std::fs::write(dir.join("kept.txt"), "after ticked\n").unwrap();
@@ -149,8 +186,12 @@ mod tests {
         std::fs::write(dir.join("other.txt"), "someone's own notes\n").unwrap();
         let ticked = ["kept.txt", "new.txt"].map(|path| DirtyFile { path: path.into(), old: None });
         let said = prompt(d, &ticked);
-        for part in ["Start the shop", "+after ticked", "-before", "New file new.txt:\nbrand new words"] { assert!(said.contains(part), "{part} in {said}"); }
-        for part in ["unticked", "left.txt", "someone's", "other.txt"] { assert!(!said.contains(part), "{part} in {said}"); }
+        for part in ["Start the shop", "+after ticked", "-before", "New file new.txt:\nbrand new words"] {
+            assert!(said.contains(part), "{part} in {said}");
+        }
+        for part in ["unticked", "left.txt", "someone's", "other.txt"] {
+            assert!(!said.contains(part), "{part} in {said}");
+        }
         std::fs::write(dir.join("kept.txt"), "é".repeat(50_000)).unwrap();
         assert_eq!(prompt(d, &ticked).chars().count(), PROMPT);
         let _ = std::fs::remove_dir_all(&dir);

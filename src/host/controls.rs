@@ -24,19 +24,25 @@ pub(super) struct Requests {
 }
 
 impl Requests {
-    pub fn new(run: String) -> Self { Self { run, ..Self::default() } }
+    pub fn new(run: String) -> Self {
+        Self { run, ..Self::default() }
+    }
 
     pub fn observe(&mut self, event: &mut AgentEvent) -> bool {
         let (id, kind) = match event {
-            AgentEvent::Approval { request_id, options, .. } =>
-                (request_id, Pending::Approval(options.iter().map(|o| o.id.clone()).collect())),
+            AgentEvent::Approval { request_id, options, .. } => {
+                (request_id, Pending::Approval(options.iter().map(|o| o.id.clone()).collect()))
+            }
             AgentEvent::Form { request_id, .. } => (request_id, Pending::Form),
             AgentEvent::ApprovalGone { request_id } => {
                 let Some((wire, _)) = self.pending.remove(request_id) else { return false };
                 *request_id = wire;
                 return true;
             }
-            AgentEvent::TurnDone { .. } => { self.pending.clear(); return true; }
+            AgentEvent::TurnDone { .. } => {
+                self.pending.clear();
+                return true;
+            }
             _ => return true,
         };
         if self.pending.contains_key(id) || self.issued == u64::MAX {
@@ -63,7 +69,9 @@ impl Requests {
             }
             Control::Answer { request_id, option_id } => {
                 let (id, Pending::Approval(ids)) = self.resolve(&request_id)? else { return None };
-                if !ids.contains(&option_id) { return None; }
+                if !ids.contains(&option_id) {
+                    return None;
+                }
                 let original = id.clone();
                 self.pending.remove(&original);
                 let cmd = Cmd::Answer { request_id: original, option_id: option_id.clone() };

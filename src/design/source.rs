@@ -48,9 +48,15 @@ struct Piece {
 
 impl Piece {
     /// A tag's name as it's written.
-    fn name<'a>(&self, html: &'a str) -> &'a str { html.get(self.start + 1 + (self.kind == Kind::Close) as usize..self.name).unwrap_or("") }
-    fn is(&self, html: &str, name: &str) -> bool { self.name(html).eq_ignore_ascii_case(name) }
-    fn text<'a>(&self, html: &'a str) -> &'a str { &html[self.start..self.end] }
+    fn name<'a>(&self, html: &'a str) -> &'a str {
+        html.get(self.start + 1 + (self.kind == Kind::Close) as usize..self.name).unwrap_or("")
+    }
+    fn is(&self, html: &str, name: &str) -> bool {
+        self.name(html).eq_ignore_ascii_case(name)
+    }
+    fn text<'a>(&self, html: &'a str) -> &'a str {
+        &html[self.start..self.end]
+    }
 }
 
 /// Cuts HTML into pieces the way a browser does.
@@ -65,21 +71,33 @@ struct Pieces<'a> {
 }
 
 impl<'a> Pieces<'a> {
-    fn new(html: &'a str) -> Self { Pieces { html, at: 0, raw: None, inside: vec![] } }
+    fn new(html: &'a str) -> Self {
+        Pieces { html, at: 0, raw: None, inside: vec![] }
+    }
 
-    fn in_foreign(&self) -> bool { self.inside.last().is_some_and(|name| one_of(name, &["svg", "math"])) }
+    fn in_foreign(&self) -> bool {
+        self.inside.last().is_some_and(|name| one_of(name, &["svg", "math"]))
+    }
 
     fn leave_foreign(&mut self) {
-        while self.in_foreign() { self.inside.pop(); }
+        while self.in_foreign() {
+            self.inside.pop();
+        }
     }
 
     /// What a start tag changes about the pieces after it, and whether it's part of a drawing.
     fn opened(&mut self, name: &'a str, bare: bool) -> bool {
-        if self.in_foreign() && one_of(name, BREAKS_OUT) { self.leave_foreign(); }
+        if self.in_foreign() && one_of(name, BREAKS_OUT) {
+            self.leave_foreign();
+        }
         let root = one_of(name, &["svg", "math"]);
         let foreign = root || self.in_foreign();
-        if foreign && !bare && (root || one_of(name, HOLDS_HTML)) { self.inside.push(name); }
-        if !foreign && one_of(name, RAW) { self.raw = Some(name); }
+        if foreign && !bare && (root || one_of(name, HOLDS_HTML)) {
+            self.inside.push(name);
+        }
+        if !foreign && one_of(name, RAW) {
+            self.raw = Some(name);
+        }
         foreign
     }
 
@@ -99,8 +117,11 @@ impl Iterator for Pieces<'_> {
     fn next(&mut self) -> Option<Piece> {
         let (html, start) = (self.html, self.at);
         let b = html.as_bytes();
-        if start >= b.len() { return None; }
-        let mut p = Piece { kind: Kind::Text, start, end: b.len(), name: start, bare: false, foreign: self.in_foreign() };
+        if start >= b.len() {
+            return None;
+        }
+        let mut p =
+            Piece { kind: Kind::Text, start, end: b.len(), name: start, bare: false, foreign: self.in_foreign() };
         if let Some(end) = self.raw.take().map(|name| raw_end(b, start, name)).filter(|end| *end > start) {
             (p.kind, p.end) = (Kind::Raw, end);
         } else if !markup(b, start) {
@@ -122,40 +143,92 @@ impl Iterator for Pieces<'_> {
 }
 
 /// Elements whose text is never read as tags. Scripts run in a design, so `noscript` is one.
-const RAW: &[&str] = &["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext"];
+const RAW: &[&str] =
+    &["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext"];
 /// Places in a drawing that hold HTML.
 const HOLDS_HTML: &[&str] = &["foreignobject", "desc", "title"];
 /// Start tags that end a drawing someone forgot to close.
 const BREAKS_OUT: &[&str] = &[
-    "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl", "dt", "em", "embed", "h1", "h2", "h3", "h4", "h5", "h6", "head", "hr", "i", "img", "li",
-    "listing", "menu", "meta", "nobr", "ol", "p", "pre", "ruby", "s", "small", "span", "strong", "strike", "sub", "sup", "table", "tt", "u", "ul", "var",
+    "b",
+    "big",
+    "blockquote",
+    "body",
+    "br",
+    "center",
+    "code",
+    "dd",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "embed",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "hr",
+    "i",
+    "img",
+    "li",
+    "listing",
+    "menu",
+    "meta",
+    "nobr",
+    "ol",
+    "p",
+    "pre",
+    "ruby",
+    "s",
+    "small",
+    "span",
+    "strong",
+    "strike",
+    "sub",
+    "sup",
+    "table",
+    "tt",
+    "u",
+    "ul",
+    "var",
 ];
 
-fn one_of(name: &str, names: &[&str]) -> bool { names.iter().any(|n| n.eq_ignore_ascii_case(name)) }
+fn one_of(name: &str, names: &[&str]) -> bool {
+    names.iter().any(|n| n.eq_ignore_ascii_case(name))
+}
 
 /// Whether `text` starts with `word`, in any case.
-fn begins(text: &[u8], word: &str) -> bool { text.get(..word.len()).is_some_and(|t| t.eq_ignore_ascii_case(word.as_bytes())) }
+fn begins(text: &[u8], word: &str) -> bool {
+    text.get(..word.len()).is_some_and(|t| t.eq_ignore_ascii_case(word.as_bytes()))
+}
 
 /// Whether a `<` at `at` starts a tag or a comment rather than being a character of the text.
 fn markup(b: &[u8], at: usize) -> bool {
-    b[at] == b'<' && match b.get(at + 1) {
-        Some(b'!' | b'?') => true,
-        Some(b'/') => at + 2 < b.len(),
-        Some(c) => c.is_ascii_alphabetic(),
-        None => false,
-    }
+    b[at] == b'<'
+        && match b.get(at + 1) {
+            Some(b'!' | b'?') => true,
+            Some(b'/') => at + 2 < b.len(),
+            Some(c) => c.is_ascii_alphabetic(),
+            None => false,
+        }
 }
 
 /// Where a comment, doctype or the like ends.
 fn aside_end(b: &[u8], at: usize, foreign: bool) -> usize {
     let rest = &b[at..];
-    let past = |from: usize, end: &[u8]| rest.get(from..)?.windows(end.len()).position(|w| w == end).map(|i| from + i + end.len());
+    let past = |from: usize, end: &[u8]| {
+        rest.get(from..)?.windows(end.len()).position(|w| w == end).map(|i| from + i + end.len())
+    };
     let len = if rest.starts_with(b"<!-->") {
         Some(5)
     } else if rest.starts_with(b"<!--->") {
         Some(6)
     } else if rest.starts_with(b"<!--") {
-        (4..rest.len()).find_map(|i| if rest[i..].starts_with(b"-->") { Some(i + 3) } else { rest[i..].starts_with(b"--!>").then_some(i + 4) })
+        (4..rest.len()).find_map(|i| {
+            if rest[i..].starts_with(b"-->") { Some(i + 3) } else { rest[i..].starts_with(b"--!>").then_some(i + 4) }
+        })
     } else if foreign && rest.starts_with(b"<![CDATA[") {
         past(9, b"]]>")
     } else {
@@ -166,8 +239,13 @@ fn aside_end(b: &[u8], at: usize, foreign: bool) -> usize {
 
 /// Where the raw text from `from` on ends: at its own end tag, or with the source.
 fn raw_end(b: &[u8], from: usize, name: &str) -> usize {
-    if name.eq_ignore_ascii_case("plaintext") { return b.len(); }
-    let tag = |at: usize, name: &str| begins(&b[at..], name) && b.get(at + name.len()).is_some_and(|c| c.is_ascii_whitespace() || matches!(c, b'/' | b'>'));
+    if name.eq_ignore_ascii_case("plaintext") {
+        return b.len();
+    }
+    let tag = |at: usize, name: &str| {
+        begins(&b[at..], name)
+            && b.get(at + name.len()).is_some_and(|c| c.is_ascii_whitespace() || matches!(c, b'/' | b'>'))
+    };
     let script = name.eq_ignore_ascii_case("script");
     // After `<!--` a script can hold a whole `<script>…</script>` that doesn't end it.
     let (mut hidden, mut nested) = (false, false);
@@ -175,7 +253,9 @@ fn raw_end(b: &[u8], from: usize, name: &str) -> usize {
     while at < b.len() {
         match b[at] {
             b'<' if b.get(at + 1) == Some(&b'/') && tag(at + 2, name) => {
-                if !nested { return at; }
+                if !nested {
+                    return at;
+                }
                 nested = false;
             }
             b'<' if script && !hidden && b[at..].starts_with(b"<!--") => {
@@ -196,7 +276,9 @@ fn raw_end(b: &[u8], from: usize, name: &str) -> usize {
 /// `None` when the source ends first.
 fn tag(b: &[u8], at: usize) -> Option<(usize, usize, bool)> {
     let mut name = at + 1 + (b.get(at + 1) == Some(&b'/')) as usize;
-    while !matches!(b.get(name)?, b'/' | b'>') && !b[name].is_ascii_whitespace() { name += 1; }
+    while !matches!(b.get(name)?, b'/' | b'>') && !b[name].is_ascii_whitespace() {
+        name += 1;
+    }
     let mut at = name;
     loop {
         match next_attr(b, at)? {
@@ -235,14 +317,20 @@ fn next_attr(b: &[u8], mut at: usize) -> Option<Next> {
     }
     let start = at;
     at += 1;
-    while !matches!(b.get(at)?, b'=' | b'/' | b'>') && !b[at].is_ascii_whitespace() { at += 1; }
+    while !matches!(b.get(at)?, b'=' | b'/' | b'>') && !b[at].is_ascii_whitespace() {
+        at += 1;
+    }
     let name = start..at;
     let spaces = |mut at: usize| {
-        while b.get(at)?.is_ascii_whitespace() { at += 1; }
+        while b.get(at)?.is_ascii_whitespace() {
+            at += 1;
+        }
         Some(at)
     };
     let equals = spaces(at)?;
-    if b[equals] != b'=' { return Some(Next::Attr(Attr { name, value: at..at, quote: None, end: at })); }
+    if b[equals] != b'=' {
+        return Some(Next::Attr(Attr { name, value: at..at, quote: None, end: at }));
+    }
     let from = spaces(equals + 1)?;
     let quote = b[from];
     Some(Next::Attr(if matches!(quote, b'"' | b'\'') {
@@ -258,18 +346,27 @@ fn next_attr(b: &[u8], mut at: usize) -> Option<Next> {
 fn attrs(html: &str, tag: &Piece) -> impl Iterator<Item = Attr> {
     let (b, mut at) = (html.as_bytes(), tag.name);
     std::iter::from_fn(move || match next_attr(b, at)? {
-        Next::Attr(attr) => { at = attr.end; Some(attr) }
+        Next::Attr(attr) => {
+            at = attr.end;
+            Some(attr)
+        }
         Next::End(..) => None,
     })
 }
 
 /// The attribute a browser goes by: the first of that name.
-fn attr(html: &str, tag: &Piece, name: &str) -> Option<Attr> { attrs(html, tag).find(|a| html[a.name.clone()].eq_ignore_ascii_case(name)) }
+fn attr(html: &str, tag: &Piece, name: &str) -> Option<Attr> {
+    attrs(html, tag).find(|a| html[a.name.clone()].eq_ignore_ascii_case(name))
+}
 
-fn attr_value(html: &str, tag: &Piece, name: &str) -> Option<String> { attr(html, tag, name).map(|a| decode(&html[a.value])) }
+fn attr_value(html: &str, tag: &Piece, name: &str) -> Option<String> {
+    attr(html, tag, name).map(|a| decode(&html[a.value]))
+}
 
 /// The start tags of the source. An element's number is its place here.
-fn starts(html: &str) -> impl Iterator<Item = Piece> { Pieces::new(html).filter(|p| p.kind == Kind::Open) }
+fn starts(html: &str) -> impl Iterator<Item = Piece> {
+    Pieces::new(html).filter(|p| p.kind == Kind::Open)
+}
 
 // What matters about an element when finding where it ends.
 /// Every element.
@@ -318,10 +415,14 @@ fn traits(name: &str) -> u32 {
         "template" => ANY | WALL | FIRM | SCOPE | TABLE,
         "html" => ANY | WALL | FIRM | SCOPE,
         "head" => ANY | WALL | FIRM | HEAD,
-        "area" | "br" | "col" | "embed" | "frame" | "image" | "img" | "input" | "keygen" | "param" | "source" | "track" | "wbr" => ANY | SHOWN | VOID,
+        "area" | "br" | "col" | "embed" | "frame" | "image" | "img" | "input" | "keygen" | "param" | "source"
+        | "track" | "wbr" => ANY | SHOWN | VOID,
         "hr" => ANY | SHOWN | VOID | BLOCK,
-        "header" | "nav" | "main" | "section" | "article" | "aside" | "footer" | "form" | "dialog" | "search" => SOLID | BLOCK | MARK,
-        "blockquote" | "center" | "details" | "dir" | "dl" | "fieldset" | "figcaption" | "figure" | "hgroup" | "listing" | "plaintext" | "pre" | "summary" | "xmp" => SOLID | BLOCK,
+        "header" | "nav" | "main" | "section" | "article" | "aside" | "footer" | "form" | "dialog" | "search" => {
+            SOLID | BLOCK | MARK
+        }
+        "blockquote" | "center" | "details" | "dir" | "dl" | "fieldset" | "figcaption" | "figure" | "hgroup"
+        | "listing" | "plaintext" | "pre" | "summary" | "xmp" => SOLID | BLOCK,
         "ol" | "ul" | "menu" => SOLID | BLOCK | LIST,
         "div" | "address" => ANY | SHOWN | WALL | BLOCK,
         "p" => ANY | SHOWN | WALL | BLOCK | P,
@@ -377,7 +478,9 @@ struct Walk<'a> {
 }
 
 impl<'a> Walk<'a> {
-    fn new(html: &'a str) -> Self { Walk { pieces: Pieces::new(html), open: vec![] } }
+    fn new(html: &'a str) -> Self {
+        Walk { pieces: Pieces::new(html), open: vec![] }
+    }
 
     /// The next piece, and how many of the elements that were open still are. What the piece
     /// itself opens comes after those.
@@ -392,26 +495,43 @@ impl<'a> Walk<'a> {
                     _ if one_of(name, HOLDS_HTML) => ANY | WALL | FIRM | SCOPE,
                     _ => ANY | FOREIGN,
                 };
-                while !p.foreign && self.open.last().is_some_and(|open| open.is & FOREIGN != 0) { self.open.pop(); }
-                if let Some(at) = self.ended_by_start(is) { self.open.truncate(at); }
+                while !p.foreign && self.open.last().is_some_and(|open| open.is & FOREIGN != 0) {
+                    self.open.pop();
+                }
+                if let Some(at) = self.ended_by_start(is) {
+                    self.open.truncate(at);
+                }
                 let kept = self.open.len();
-                if is & VOID == 0 && !(p.foreign && p.bare) { self.open.push(Open { name, is }); }
+                if is & VOID == 0 && !(p.foreign && p.bare) {
+                    self.open.push(Open { name, is });
+                }
                 return Some((p, kept));
             }
-            Kind::Close => if let Some(at) = self.ended_by_end(name) { self.open.truncate(at); },
+            Kind::Close => {
+                if let Some(at) = self.ended_by_end(name) {
+                    self.open.truncate(at);
+                }
+            }
             _ => {}
         }
         Some((p, self.open.len()))
     }
 
     fn ended_by_start(&self, starts: u32) -> Option<usize> {
-        ENDS.iter().filter(|(what, ..)| starts & what != 0).filter_map(|(_, ends, stops)| {
-            let mut found = None;
-            for (at, open) in self.open.iter().enumerate().rev().take(DEEP) {
-                if open.is & ends != 0 { found = Some(at) } else if open.is & stops != 0 { break }
-            }
-            found
-        }).min()
+        ENDS.iter()
+            .filter(|(what, ..)| starts & what != 0)
+            .filter_map(|(_, ends, stops)| {
+                let mut found = None;
+                for (at, open) in self.open.iter().enumerate().rev().take(DEEP) {
+                    if open.is & ends != 0 {
+                        found = Some(at)
+                    } else if open.is & stops != 0 {
+                        break;
+                    }
+                }
+                found
+            })
+            .min()
     }
 
     /// The open element `</name>` ends; `None` when a browser would pass over the tag.
@@ -425,8 +545,12 @@ impl<'a> Walk<'a> {
             _ => WALL,
         };
         for (at, open) in self.open.iter().enumerate().rev().take(DEEP) {
-            if open.name.eq_ignore_ascii_case(name) || open.is & is & HEADING != 0 { return Some(at); }
-            if open.is & stops != 0 { return None; }
+            if open.name.eq_ignore_ascii_case(name) || open.is & is & HEADING != 0 {
+                return Some(at);
+            }
+            if open.is & stops != 0 {
+                return None;
+            }
         }
         None
     }
@@ -448,16 +572,24 @@ fn element(html: &str, n: usize) -> Option<Element<'_>> {
     let mut seen = 0;
     let (open, depth) = loop {
         let (p, kept) = walk.step()?;
-        if p.kind != Kind::Open { continue; }
-        if seen == n { break (p, kept); }
+        if p.kind != Kind::Open {
+            continue;
+        }
+        if seen == n {
+            break (p, kept);
+        }
         seen += 1;
     };
     let pre = walk.open.iter().any(|open| open.name.eq_ignore_ascii_case("pre"));
     let inside = walk.pieces.clone();
-    let (to, end) = if walk.open.len() == depth { (open.end, open.end) } else {
+    let (to, end) = if walk.open.len() == depth {
+        (open.end, open.end)
+    } else {
         loop {
             let Some((p, kept)) = walk.step() else { break (html.len(), html.len()) };
-            if kept <= depth { break (p.start, if p.kind == Kind::Close && kept == depth { p.end } else { p.start }); }
+            if kept <= depth {
+                break (p.start, if p.kind == Kind::Close && kept == depth { p.end } else { p.start });
+            }
         }
     };
     Some(Element { open, inside, to, end, pre })
@@ -467,24 +599,127 @@ fn element(html: &str, n: usize) -> Option<Element<'_>> {
 fn character(name: &str) -> Option<char> {
     if let Some(number) = name.strip_prefix('#') {
         let (digits, radix) = number.strip_prefix(['x', 'X']).map_or((number, 10), |hex| (hex, 16));
-        if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) { return None; }
-        return Some(u32::from_str_radix(digits, radix).ok().filter(|n| *n != 0).and_then(char::from_u32).unwrap_or('\u{fffd}'));
+        if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+            return None;
+        }
+        return Some(
+            u32::from_str_radix(digits, radix).ok().filter(|n| *n != 0).and_then(char::from_u32).unwrap_or('\u{fffd}'),
+        );
     }
     Some(match name {
-        "amp" => '&', "lt" => '<', "gt" => '>', "quot" => '"', "apos" => '\'', "nbsp" => '\u{a0}', "shy" => '\u{ad}',
-        "ensp" => '\u{2002}', "emsp" => '\u{2003}', "thinsp" => '\u{2009}', "zwnj" => '\u{200c}', "zwj" => '\u{200d}',
-        "copy" => '©', "reg" => '®', "trade" => '™', "hellip" => '…', "mdash" => '\u{2014}', "ndash" => '–', "minus" => '−', "bull" => '•', "middot" => '·',
-        "lsquo" => '‘', "rsquo" => '’', "sbquo" => '‚', "ldquo" => '“', "rdquo" => '”', "bdquo" => '„', "laquo" => '«', "raquo" => '»', "lsaquo" => '‹', "rsaquo" => '›',
-        "larr" => '←', "uarr" => '↑', "rarr" => '→', "darr" => '↓', "harr" => '↔', "check" => '✓', "cross" => '✗', "star" => '☆', "starf" => '★', "hearts" => '♥',
-        "times" => '×', "divide" => '÷', "plusmn" => '±', "deg" => '°', "frac12" => '½', "frac14" => '¼', "frac34" => '¾', "sup1" => '¹', "sup2" => '²', "sup3" => '³',
-        "le" => '≤', "ge" => '≥', "ne" => '≠', "asymp" => '≈', "infin" => '∞', "micro" => 'µ', "sect" => '§', "para" => '¶', "dagger" => '†', "permil" => '‰', "prime" => '′',
-        "euro" => '€', "pound" => '£', "yen" => '¥', "cent" => '¢', "iexcl" => '¡', "iquest" => '¿', "ordf" => 'ª', "ordm" => 'º', "szlig" => 'ß',
-        "agrave" => 'à', "aacute" => 'á', "acirc" => 'â', "atilde" => 'ã', "auml" => 'ä', "aring" => 'å', "aelig" => 'æ', "ccedil" => 'ç',
-        "egrave" => 'è', "eacute" => 'é', "ecirc" => 'ê', "euml" => 'ë', "igrave" => 'ì', "iacute" => 'í', "icirc" => 'î', "iuml" => 'ï', "ntilde" => 'ñ',
-        "ograve" => 'ò', "oacute" => 'ó', "ocirc" => 'ô', "otilde" => 'õ', "ouml" => 'ö', "oslash" => 'ø', "oelig" => 'œ',
-        "ugrave" => 'ù', "uacute" => 'ú', "ucirc" => 'û', "uuml" => 'ü',
-        "Agrave" => 'À', "Aacute" => 'Á', "Auml" => 'Ä', "Aring" => 'Å', "AElig" => 'Æ', "Ccedil" => 'Ç', "Egrave" => 'È', "Eacute" => 'É',
-        "Ntilde" => 'Ñ', "Oacute" => 'Ó', "Ouml" => 'Ö', "Oslash" => 'Ø', "Uacute" => 'Ú', "Uuml" => 'Ü',
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "nbsp" => '\u{a0}',
+        "shy" => '\u{ad}',
+        "ensp" => '\u{2002}',
+        "emsp" => '\u{2003}',
+        "thinsp" => '\u{2009}',
+        "zwnj" => '\u{200c}',
+        "zwj" => '\u{200d}',
+        "copy" => '©',
+        "reg" => '®',
+        "trade" => '™',
+        "hellip" => '…',
+        "mdash" => '\u{2014}',
+        "ndash" => '–',
+        "minus" => '−',
+        "bull" => '•',
+        "middot" => '·',
+        "lsquo" => '‘',
+        "rsquo" => '’',
+        "sbquo" => '‚',
+        "ldquo" => '“',
+        "rdquo" => '”',
+        "bdquo" => '„',
+        "laquo" => '«',
+        "raquo" => '»',
+        "lsaquo" => '‹',
+        "rsaquo" => '›',
+        "larr" => '←',
+        "uarr" => '↑',
+        "rarr" => '→',
+        "darr" => '↓',
+        "harr" => '↔',
+        "check" => '✓',
+        "cross" => '✗',
+        "star" => '☆',
+        "starf" => '★',
+        "hearts" => '♥',
+        "times" => '×',
+        "divide" => '÷',
+        "plusmn" => '±',
+        "deg" => '°',
+        "frac12" => '½',
+        "frac14" => '¼',
+        "frac34" => '¾',
+        "sup1" => '¹',
+        "sup2" => '²',
+        "sup3" => '³',
+        "le" => '≤',
+        "ge" => '≥',
+        "ne" => '≠',
+        "asymp" => '≈',
+        "infin" => '∞',
+        "micro" => 'µ',
+        "sect" => '§',
+        "para" => '¶',
+        "dagger" => '†',
+        "permil" => '‰',
+        "prime" => '′',
+        "euro" => '€',
+        "pound" => '£',
+        "yen" => '¥',
+        "cent" => '¢',
+        "iexcl" => '¡',
+        "iquest" => '¿',
+        "ordf" => 'ª',
+        "ordm" => 'º',
+        "szlig" => 'ß',
+        "agrave" => 'à',
+        "aacute" => 'á',
+        "acirc" => 'â',
+        "atilde" => 'ã',
+        "auml" => 'ä',
+        "aring" => 'å',
+        "aelig" => 'æ',
+        "ccedil" => 'ç',
+        "egrave" => 'è',
+        "eacute" => 'é',
+        "ecirc" => 'ê',
+        "euml" => 'ë',
+        "igrave" => 'ì',
+        "iacute" => 'í',
+        "icirc" => 'î',
+        "iuml" => 'ï',
+        "ntilde" => 'ñ',
+        "ograve" => 'ò',
+        "oacute" => 'ó',
+        "ocirc" => 'ô',
+        "otilde" => 'õ',
+        "ouml" => 'ö',
+        "oslash" => 'ø',
+        "oelig" => 'œ',
+        "ugrave" => 'ù',
+        "uacute" => 'ú',
+        "ucirc" => 'û',
+        "uuml" => 'ü',
+        "Agrave" => 'À',
+        "Aacute" => 'Á',
+        "Auml" => 'Ä',
+        "Aring" => 'Å',
+        "AElig" => 'Æ',
+        "Ccedil" => 'Ç',
+        "Egrave" => 'È',
+        "Eacute" => 'É',
+        "Ntilde" => 'Ñ',
+        "Oacute" => 'Ó',
+        "Ouml" => 'Ö',
+        "Oslash" => 'Ø',
+        "Uacute" => 'Ú',
+        "Uuml" => 'Ü',
         _ => return None,
     })
 }
@@ -498,28 +733,44 @@ pub(crate) fn decode(text: &str) -> String {
         let name = &rest[at + 1..];
         let len = name.bytes().take(32).take_while(|c| c.is_ascii_alphanumeric() || *c == b'#').count();
         match character(&name[..len]).filter(|_| name[len..].starts_with(';')) {
-            Some(c) => { out.push(c); rest = &name[len + 1..]; }
-            None => { out.push('&'); rest = name; }
+            Some(c) => {
+                out.push(c);
+                rest = &name[len + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = name;
+            }
         }
     }
     out.push_str(rest);
     out
 }
 
-fn encode(text: &str) -> String { text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;") }
+fn encode(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
 
 /// `text` with one space for each run of white space and none at its ends, as a browser shows it.
-fn collapsed(text: &str) -> String { text.split_ascii_whitespace().collect::<Vec<_>>().join(" ") }
+fn collapsed(text: &str) -> String {
+    text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
+}
 
 /// At most `max` characters of `text`, with … for what's left out.
 fn clip(text: &str, max: usize) -> String {
-    if text.char_indices().nth(max).is_none() { return text.into(); }
+    if text.char_indices().nth(max).is_none() {
+        return text.into();
+    }
     let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
-    if max > 0 { out.push('…'); }
+    if max > 0 {
+        out.push('…');
+    }
     out
 }
 
-fn splice(text: &str, at: Range<usize>, new: &str) -> String { [&text[..at.start], new, &text[at.end..]].concat() }
+fn splice(text: &str, at: Range<usize>, new: &str) -> String {
+    [&text[..at.start], new, &text[at.end..]].concat()
+}
 
 /// The page with each element's number on it, for the live page. It comes first in the tag, so
 /// it wins over a `data-m` the model wrote.
@@ -539,30 +790,51 @@ pub(crate) fn marked(html: &str) -> String {
 /// viewport it lacks; a part of one gets a page around it. Empty when there's nothing in it.
 pub(crate) fn whole(html: &str) -> String {
     let page = answer(html.trim_start_matches('\u{feff}'));
-    if page.trim().is_empty() { return String::new(); }
-    let first = Pieces::new(page).find(|p| is_doctype(page, p) || p.kind != Kind::Aside && !p.text(page).trim().is_empty());
+    if page.trim().is_empty() {
+        return String::new();
+    }
+    let first =
+        Pieces::new(page).find(|p| is_doctype(page, p) || p.kind != Kind::Aside && !p.text(page).trim().is_empty());
     match first {
         Some(p) if is_doctype(page, &p) || p.kind == Kind::Open && p.is(page, "html") => with_metas(page.into()),
-        Some(p) if p.kind == Kind::Open && one_of(p.name(page), &["head", "body"]) => with_metas(format!("<!doctype html>\n{page}")),
+        Some(p) if p.kind == Kind::Open && one_of(p.name(page), &["head", "body"]) => {
+            with_metas(format!("<!doctype html>\n{page}"))
+        }
         _ => {
-            let name = if title(page).is_some() { String::new() } else { format!("<title>{}</title>\n", encode(&heading(page).unwrap_or_else(|| "Design".into()))) };
-            format!("<!doctype html>\n<html>\n<head>\n{CHARSET}\n{VIEWPORT}\n{name}</head>\n<body>\n{}\n</body>\n</html>\n", page.trim_ascii())
+            let name = if title(page).is_some() {
+                String::new()
+            } else {
+                format!("<title>{}</title>\n", encode(&heading(page).unwrap_or_else(|| "Design".into())))
+            };
+            format!(
+                "<!doctype html>\n<html>\n<head>\n{CHARSET}\n{VIEWPORT}\n{name}</head>\n<body>\n{}\n</body>\n</html>\n",
+                page.trim_ascii()
+            )
         }
     }
 }
 
 /// A whole one: a page can end in the middle of it.
-fn is_doctype(html: &str, p: &Piece) -> bool { p.kind == Kind::Aside && begins(p.text(html).as_bytes(), "<!doctype") && p.text(html).ends_with('>') }
+fn is_doctype(html: &str, p: &Piece) -> bool {
+    p.kind == Kind::Aside && begins(p.text(html).as_bytes(), "<!doctype") && p.text(html).ends_with('>')
+}
 
 /// `page` with the charset and viewport it lacks at the top of its head.
 fn with_metas(page: String) -> String {
     let (mut charset, mut viewport) = (false, false);
     for tag in starts(&page).filter(|tag| tag.is(&page, "meta")) {
-        charset |= attr(&page, &tag, "charset").is_some() || attr_value(&page, &tag, "http-equiv").is_some_and(|v| v.trim().eq_ignore_ascii_case("content-type"));
+        charset |= attr(&page, &tag, "charset").is_some()
+            || attr_value(&page, &tag, "http-equiv").is_some_and(|v| v.trim().eq_ignore_ascii_case("content-type"));
         viewport |= attr_value(&page, &tag, "name").is_some_and(|v| v.trim().eq_ignore_ascii_case("viewport"));
     }
-    let new: String = [(charset, CHARSET), (viewport, VIEWPORT)].iter().filter(|(there, _)| !there).map(|(_, meta)| format!("\n{meta}")).collect();
-    if new.is_empty() { return page; }
+    let new: String = [(charset, CHARSET), (viewport, VIEWPORT)]
+        .iter()
+        .filter(|(there, _)| !there)
+        .map(|(_, meta)| format!("\n{meta}"))
+        .collect();
+    if new.is_empty() {
+        return page;
+    }
     let mut at = 0;
     for p in Pieces::new(&page) {
         match p.kind {
@@ -570,7 +842,10 @@ fn with_metas(page: String) -> String {
             Kind::Aside => {}
             Kind::Text if p.text(&page).trim().is_empty() => {}
             Kind::Open if p.is(&page, "html") => at = p.end,
-            Kind::Open if p.is(&page, "head") => { at = p.end; break; }
+            Kind::Open if p.is(&page, "head") => {
+                at = p.end;
+                break;
+            }
             _ => break,
         }
     }
@@ -579,7 +854,11 @@ fn with_metas(page: String) -> String {
 
 /// The HTML in a model's answer, without the fence or the words around it.
 fn answer(text: &str) -> &str {
-    let text = if text.trim_start().starts_with('<') { text } else { fenced(text).or_else(|| text.get(page_start(text)?..)).unwrap_or(text) };
+    let text = if text.trim_start().starts_with('<') {
+        text
+    } else {
+        fenced(text).or_else(|| text.get(page_start(text)?..)).unwrap_or(text)
+    };
     // Words after the page's end aren't part of it. A tag or a comment there is.
     let (mut end, mut next) = (None, None);
     for p in Pieces::new(text) {
@@ -597,7 +876,11 @@ fn answer(text: &str) -> &str {
 
 /// Where a page starts among words. In backticks it's only being talked about.
 fn page_start(text: &str) -> Option<usize> {
-    let find = |word: &str| text.match_indices('<').map(|(at, _)| at).find(|&at| begins(&text.as_bytes()[at..], word) && !text[..at].ends_with('`'));
+    let find = |word: &str| {
+        text.match_indices('<')
+            .map(|(at, _)| at)
+            .find(|&at| begins(&text.as_bytes()[at..], word) && !text[..at].ends_with('`'))
+    };
     find("<!doctype html").or_else(|| find("<html"))
 }
 
@@ -614,10 +897,19 @@ fn fenced(text: &str) -> Option<&str> {
         match open {
             None if ticks >= 3 && text[next..].trim_start().starts_with('<') => {
                 let page = page_start(&text[next..]).is_some_and(|start| text[next..next + start].trim().is_empty());
-                let last = page.then(|| text[next..].match_indices("</").map(|(i, _)| next + i).find(|&i| begins(&text.as_bytes()[i..], "</html"))).flatten();
+                let last = page
+                    .then(|| {
+                        text[next..]
+                            .match_indices("</")
+                            .map(|(i, _)| next + i)
+                            .find(|&i| begins(&text.as_bytes()[i..], "</html"))
+                    })
+                    .flatten();
                 open = Some((next, ticks, last.unwrap_or(next)));
             }
-            Some((start, fence, from)) if ticks >= fence && ticks == line.len() && at >= from => return Some(&text[start..at]),
+            Some((start, fence, from)) if ticks >= fence && ticks == line.len() && at >= from => {
+                return Some(&text[start..at]);
+            }
             _ => {}
         }
         at = next;
@@ -629,11 +921,14 @@ fn fenced(text: &str) -> Option<&str> {
 fn heading(html: &str) -> Option<String> {
     let n = starts(html).position(|p| !p.foreign && traits(p.name(html)) & HEADING != 0)?;
     let Element { inside, to, .. } = element(html, n)?;
-    let words: String = inside.take_while(|p| p.start < to).map(|p| match p.kind {
-        Kind::Text => decode(p.text(html)),
-        Kind::Open if p.is(html, "br") => " ".into(),
-        _ => String::new(),
-    }).collect();
+    let words: String = inside
+        .take_while(|p| p.start < to)
+        .map(|p| match p.kind {
+            Kind::Text => decode(p.text(html)),
+            Kind::Open if p.is(html, "br") => " ".into(),
+            _ => String::new(),
+        })
+        .collect();
     Some(clip(&collapsed(&words), 60)).filter(|words| !words.is_empty())
 }
 
@@ -645,13 +940,22 @@ pub(crate) fn title(html: &str) -> Option<String> {
     // Without its end tag the title is the whole rest of the page.
     pieces.next()?;
     let words = decode(text.text(html));
-    let line = words.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    let line = words
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
     (!line.is_empty()).then_some(line)
 }
 
 /// What the page loads from elsewhere, which a design can't: short, each once, at most 8.
 pub(crate) fn outside(html: &str) -> Vec<String> {
-    missing(html, |url| ["https:", "http:", "//"].iter().find(|start| begins(url.as_bytes(), start)).map(|start| url[start.len()..].trim_start_matches('/')))
+    missing(html, |url| {
+        ["https:", "http:", "//"]
+            .iter()
+            .find(|start| begins(url.as_bytes(), start))
+            .map(|start| url[start.len()..].trim_start_matches('/'))
+    })
 }
 
 /// The files next to the page that it loads, which a design can't either: like `outside`.
@@ -667,7 +971,9 @@ fn missing(html: &str, which: impl Fn(&str) -> Option<&str>) -> Vec<String> {
     loads(html, &mut |url| {
         let Some(url) = which(url.trim()) else { return };
         let short = clip(&url.split(|c: char| c.is_whitespace() || c.is_control()).collect::<String>(), 60);
-        if found.len() < 8 && !short.is_empty() && !found.contains(&short) { found.push(short); }
+        if found.len() < 8 && !short.is_empty() && !found.contains(&short) {
+            found.push(short);
+        }
     });
     found
 }
@@ -675,30 +981,47 @@ fn missing(html: &str, which: impl Fn(&str) -> Option<&str>) -> Vec<String> {
 /// The page with the styles, scripts and pictures it keeps in files of its own written into it.
 /// `read` gives what's at an address, if it's the page's own.
 pub(crate) fn gathered(html: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> String {
-    let text = |url: &str| read(url).and_then(|bytes| String::from_utf8(bytes).ok()).map(|t| t.trim_start_matches('\u{feff}').to_owned());
+    let text = |url: &str| {
+        read(url).and_then(|bytes| String::from_utf8(bytes).ok()).map(|t| t.trim_start_matches('\u{feff}').to_owned())
+    };
     // An end tag inside a string would end the element.
     let inner = |text: String, end: &str| (!text.to_ascii_lowercase().contains(end)).then_some(text);
-    let (mut out, mut from, mut late, mut css, mut taken) = (String::with_capacity(html.len()), 0, String::new(), false, false);
+    let (mut out, mut from, mut late, mut css, mut taken) =
+        (String::with_capacity(html.len()), 0, String::new(), false, false);
     for p in Pieces::new(html) {
         if p.kind == Kind::Close {
             css = false;
             // Scripts that wait for the page run at its end.
-            if p.is(html, "body") && !late.is_empty() { out.push_str(&html[from..p.start]); out.push_str(&std::mem::take(&mut late)); from = p.start; }
+            if p.is(html, "body") && !late.is_empty() {
+                out.push_str(&html[from..p.start]);
+                out.push_str(&std::mem::take(&mut late));
+                from = p.start;
+            }
             continue;
         }
         // What a script with an address holds besides doesn't run.
-        if std::mem::take(&mut taken) && p.kind == Kind::Raw { (out, from) = (out + &html[from..p.start], p.end); }
+        if std::mem::take(&mut taken) && p.kind == Kind::Raw {
+            (out, from) = (out + &html[from..p.start], p.end);
+        }
         if css && matches!(p.kind, Kind::Raw | Kind::Text) {
             out.push_str(&html[from..p.start]);
             out.push_str(&with_own_files(p.text(html), "", read));
             from = p.end;
         }
-        if p.kind != Kind::Open || p.foreign { continue; }
+        if p.kind != Kind::Open || p.foreign {
+            continue;
+        }
         css = p.is(html, "style");
         let given = |name| attr_value(html, &p, name);
-        let instead = if p.is(html, "link") && given("rel").is_some_and(|rel| rel.split_ascii_whitespace().any(|r| r.eq_ignore_ascii_case("stylesheet"))) {
+        let instead = if p.is(html, "link")
+            && given("rel")
+                .is_some_and(|rel| rel.split_ascii_whitespace().any(|r| r.eq_ignore_ascii_case("stylesheet")))
+        {
             given("href").and_then(|url| Some((inner(text(&url)?, "</style")?, url))).map(|(css, url)| {
-                let media = attr(html, &p, "media").filter(|a| a.quote.is_some()).map(|a| format!(" {}", &html[a.name.start..a.end])).unwrap_or_default();
+                let media = attr(html, &p, "media")
+                    .filter(|a| a.quote.is_some())
+                    .map(|a| format!(" {}", &html[a.name.start..a.end]))
+                    .unwrap_or_default();
                 format!("<style{media}>\n{}\n</style>", with_own_files(&css, &url, read))
             })
         } else if p.is(html, "script") {
@@ -706,13 +1029,19 @@ pub(crate) fn gathered(html: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> St
                 let is = |name| attr(html, &p, name).is_some();
                 let module = given("type").is_some_and(|t| t.eq_ignore_ascii_case("module"));
                 let script = format!("<script{}>\n{js}\n", if module { " type=\"module\"" } else { "" });
-                if module || !(is("defer") || is("async")) { return script; }
+                if module || !(is("defer") || is("async")) {
+                    return script;
+                }
                 late.push_str(&format!("{script}</script>\n"));
                 "<script>".into()
             })
         } else if p.is(html, "img") {
-            attr(html, &p, "src").and_then(|a| Some((data(&decode(&html[a.value.clone()]), read)?, a))).map(|(data, a)| format!("{}src=\"{data}\"{}", &html[p.start..a.name.start], &html[a.end..p.end]))
-        } else { None };
+            attr(html, &p, "src")
+                .and_then(|a| Some((data(&decode(&html[a.value.clone()]), read)?, a)))
+                .map(|(data, a)| format!("{}src=\"{data}\"{}", &html[p.start..a.name.start], &html[a.end..p.end]))
+        } else {
+            None
+        };
         let Some(instead) = instead else { continue };
         taken = p.is(html, "script");
         out.push_str(&html[from..p.start]);
@@ -726,13 +1055,19 @@ pub(crate) fn gathered(html: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> St
 /// CSS with the page's own pictures and fonts in it. `at` is the address of the file it's from.
 fn with_own_files(css: &str, at: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> String {
     let mut urls: Vec<String> = Vec::new();
-    css_loads(css, &mut |url| if !urls.iter().any(|had| had == url) { urls.push(url.to_owned()); });
+    css_loads(css, &mut |url| {
+        if !urls.iter().any(|had| had == url) {
+            urls.push(url.to_owned());
+        }
+    });
     let folder = at.rfind('/').map_or("", |end| &at[..=end]);
     let mut out = css.to_owned();
     for url in urls {
         let from = if url.starts_with('/') { url.clone() } else { format!("{folder}{url}") };
         let Some(data) = data(from.trim(), read) else { continue };
-        for quote in ["", "\"", "'"] { out = out.replace(&format!("url({quote}{url}{quote})"), &format!("url(\"{data}\")")); }
+        for quote in ["", "\"", "'"] {
+            out = out.replace(&format!("url({quote}{url}{quote})"), &format!("url(\"{data}\")"));
+        }
     }
     out
 }
@@ -766,18 +1101,34 @@ fn loads(html: &str, mut add: &mut impl FnMut(&str)) {
                 let name = p.name(html).to_ascii_lowercase();
                 css = name == "style";
                 let from: &[&str] = match name.as_str() {
-                    "script" | "img" | "source" | "video" | "audio" | "iframe" | "embed" | "track" | "input" => &["src", "srcset", "poster"],
+                    "script" | "img" | "source" | "video" | "audio" | "iframe" | "embed" | "track" | "input" => {
+                        &["src", "srcset", "poster"]
+                    }
                     "image" | "use" => &["href", "xlink:href"],
                     "object" => &["data"],
-                    "link" if attr_value(html, &p, "rel").is_some_and(|rel| rel.split_ascii_whitespace().any(|r| one_of(r, LOADS))) => &["href"],
+                    "link"
+                        if attr_value(html, &p, "rel")
+                            .is_some_and(|rel| rel.split_ascii_whitespace().any(|r| one_of(r, LOADS))) =>
+                    {
+                        &["href"]
+                    }
                     _ => &[],
                 };
                 for name in from {
                     let Some(value) = attr_value(html, &p, name) else { continue };
-                    if *name != "srcset" { add(&value); continue; }
-                    value.split_ascii_whitespace().filter(|part| !part.contains("data:")).flat_map(|part| part.split(',')).for_each(&mut add);
+                    if *name != "srcset" {
+                        add(&value);
+                        continue;
+                    }
+                    value
+                        .split_ascii_whitespace()
+                        .filter(|part| !part.contains("data:"))
+                        .flat_map(|part| part.split(','))
+                        .for_each(&mut add);
                 }
-                if let Some(style) = attr_value(html, &p, "style") { css_loads(&style, &mut add); }
+                if let Some(style) = attr_value(html, &p, "style") {
+                    css_loads(&style, &mut add);
+                }
             }
             Kind::Close => css = false,
             Kind::Raw | Kind::Text if css => css_loads(p.text(html), &mut add),
@@ -787,7 +1138,8 @@ fn loads(html: &str, mut add: &mut impl FnMut(&str)) {
 }
 
 /// What a `<link>` has to be for a page to load it.
-const LOADS: &[&str] = &["stylesheet", "icon", "apple-touch-icon", "mask-icon", "manifest", "preload", "modulepreload", "prefetch"];
+const LOADS: &[&str] =
+    &["stylesheet", "icon", "apple-touch-icon", "mask-icon", "manifest", "preload", "modulepreload", "prefetch"];
 
 /// Every address in CSS that's loaded: `url(…)` and `@import "…"`.
 fn css_loads(css: &str, add: &mut impl FnMut(&str)) {
@@ -805,7 +1157,9 @@ fn css_loads(css: &str, add: &mut impl FnMut(&str)) {
             b'@' if begins(&b[at..], "@import") => quoted(at + 7),
             _ => None,
         };
-        if let Some(url) = url { add(url.trim_matches(|c: char| c.is_ascii_whitespace() || matches!(c, '"' | '\'' | ')'))); }
+        if let Some(url) = url {
+            add(url.trim_matches(|c: char| c.is_ascii_whitespace() || matches!(c, '"' | '\'' | ')')));
+        }
         at = next;
     }
 }
@@ -813,7 +1167,9 @@ fn css_loads(css: &str, add: &mut impl FnMut(&str)) {
 /// Replaces the one place `find` is. The errors are for the model that asked.
 pub(crate) fn edit(html: &str, find: &str, replace: &str) -> Result<String, String> {
     let wanted = collapsed(find);
-    if wanted.is_empty() { return Err("There's nothing to find; copy the piece of the page to change exactly.".into()); }
+    if wanted.is_empty() {
+        return Err("There's nothing to find; copy the piece of the page to change exactly.".into());
+    }
     let not_once = |n: usize| match n {
         0 => format!("“{}” isn't in the page; read it with board_read and copy exactly.", clip(&wanted, 80)),
         n => format!("“{}” is there {n} times; give more around it.", clip(&wanted, 80)),
@@ -841,7 +1197,13 @@ fn once(text: &str, find: &str) -> Result<usize, usize> {
 fn squeezed(text: &str) -> (String, Vec<usize>) {
     let (mut out, mut places) = (String::with_capacity(text.len()), Vec::with_capacity(text.len() + 1));
     for (at, c) in text.char_indices() {
-        if !c.is_ascii_whitespace() { out.push(c); } else if out.ends_with(' ') { continue; } else { out.push(' '); }
+        if !c.is_ascii_whitespace() {
+            out.push(c);
+        } else if out.ends_with(' ') {
+            continue;
+        } else {
+            out.push(' ');
+        }
         places.resize(out.len(), at);
     }
     places.push(text.len());
@@ -862,29 +1224,46 @@ struct Words {
 fn read_words(html: &str, n: usize) -> Result<Words, &'static str> {
     const MORE: &str = "This holds more than words. Pick the words themselves.";
     let Element { open, inside, to, pre, .. } = element(html, n).ok_or(MADE)?;
-    if one_of(open.name(html), &["style", "script"]) { return Err(MORE); }
+    if one_of(open.name(html), &["style", "script"]) {
+        return Err(MORE);
+    }
     let (mut lines, mut at) = (vec![String::new()], None::<Range<usize>>);
     for p in inside.take_while(|p| p.start < to) {
         let text = p.text(html);
         let part = match p.kind {
             Kind::Text => {
-                if let Some(line) = lines.last_mut() { line.push_str(&decode(text)); }
+                if let Some(line) = lines.last_mut() {
+                    line.push_str(&decode(text));
+                }
                 text.trim_ascii()
             }
-            Kind::Open if p.is(html, "br") => { lines.push(String::new()); text }
+            Kind::Open if p.is(html, "br") => {
+                lines.push(String::new());
+                text
+            }
             // A comment shows nothing. Text can be in CDATA, which isn't worth writing.
             Kind::Aside if !text.starts_with("<![") => "",
             _ => return Err(MORE),
         };
-        if part.is_empty() { continue; }
+        if part.is_empty() {
+            continue;
+        }
         let from = p.start + text.len() - text.trim_ascii_start().len();
         at = Some(at.map_or(from, |at| at.start)..from + part.len());
     }
-    let shown = if pre { lines.join("\n").replace("\r\n", "\n") } else { lines.iter().map(|line| collapsed(line)).collect::<Vec<_>>().join("\n") };
+    let shown = if pre {
+        lines.join("\n").replace("\r\n", "\n")
+    } else {
+        lines.iter().map(|line| collapsed(line)).collect::<Vec<_>>().join("\n")
+    };
     let Some(at) = at.filter(|_| !shown.trim_ascii().is_empty()) else { return Err("There are no words here.") };
     // A browser drops the line break right after `<pre>`, and shows none for the last one.
     let held = &html[open.end..to];
-    let first = if open.is(html, "pre") { held.len() - held.strip_prefix("\r\n").or(held.strip_prefix('\n')).unwrap_or(held).len() } else { 0 };
+    let first = if open.is(html, "pre") {
+        held.len() - held.strip_prefix("\r\n").or(held.strip_prefix('\n')).unwrap_or(held).len()
+    } else {
+        0
+    };
     let last = held.strip_suffix('\n').map_or(held, |held| held.strip_suffix('\r').unwrap_or(held)).len();
     let line = if open.foreign || open.is(html, "option") { " " } else { "<br>" };
     Ok(Words { shown: shown.trim_ascii().into(), at, all: open.end + first..open.end + last, line })
@@ -893,7 +1272,9 @@ fn read_words(html: &str, n: usize) -> Result<Words, &'static str> {
 /// The words of element `n` as the page shows them, a line break for each `<br>`; `None` when it
 /// holds anything else.
 #[cfg(test)]
-pub(crate) fn words(html: &str, n: usize) -> Option<String> { read_words(html, n).ok().map(|words| words.shown) }
+pub(crate) fn words(html: &str, n: usize) -> Option<String> {
+    read_words(html, n).ok().map(|words| words.shown)
+}
 
 /// Changes the words of element `n`. `was` is what the live page shows there: when the source
 /// says something else a script wrote it, and changing the source would do nothing. After it the
@@ -901,9 +1282,15 @@ pub(crate) fn words(html: &str, n: usize) -> Option<String> { read_words(html, n
 pub(crate) fn set_words(html: &str, n: usize, was: &str, text: &str) -> Result<String, String> {
     let words = read_words(html, n)?;
     // The page can show the same words in capitals or with other spaces.
-    let bare = |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace() && !c.is_control()).flat_map(char::to_lowercase).collect() };
-    if bare(was) != bare(&words.shown) { return Err("A script wrote these words, so they can't be changed here.".into()); }
-    if text == was { return Ok(html.into()); }
+    let bare = |text: &str| -> String {
+        text.chars().filter(|c| !c.is_whitespace() && !c.is_control()).flat_map(char::to_lowercase).collect()
+    };
+    if bare(was) != bare(&words.shown) {
+        return Err("A script wrote these words, so they can't be changed here.".into());
+    }
+    if text == was {
+        return Ok(html.into());
+    }
     // Space at the ends of what was there is space the page shows, so `text` has its own.
     let space = |c: char| c.is_ascii_whitespace();
     let from = if was.starts_with(space) { words.all.start } else { words.at.start };
@@ -914,19 +1301,25 @@ pub(crate) fn set_words(html: &str, n: usize, was: &str, text: &str) -> Result<S
 /// After the character at `at`.
 fn after(b: &[u8], at: usize) -> usize {
     let mut to = at + 1;
-    while b.get(to).is_some_and(|c| c & 0xC0 == 0x80) { to += 1; }
+    while b.get(to).is_some_and(|c| c & 0xC0 == 0x80) {
+        to += 1;
+    }
     to.min(b.len())
 }
 
 /// Whether the `(` at `at` is the one of `url(`.
-fn after_url(b: &[u8], at: usize) -> bool { at >= 3 && begins(&b[at - 3..], "url(") }
+fn after_url(b: &[u8], at: usize) -> bool {
+    at >= 3 && begins(&b[at - 3..], "url(")
+}
 
 /// Where the smallest thing in CSS at `at` ends: a comment, a string, an address without quotes
 /// (with its brackets), `&quot;` in an attribute, or one character.
 fn lexeme(b: &[u8], at: usize) -> usize {
     match b.get(at) {
         None => b.len(),
-        Some(b'/') if b.get(at + 1) == Some(&b'*') => b[at + 2..].windows(2).position(|w| w == b"*/").map_or(b.len(), |i| at + i + 4),
+        Some(b'/') if b.get(at + 1) == Some(&b'*') => {
+            b[at + 2..].windows(2).position(|w| w == b"*/").map_or(b.len(), |i| at + i + 4)
+        }
         Some(quote @ (b'"' | b'\'')) => {
             let mut to = at + 1;
             loop {
@@ -943,8 +1336,12 @@ fn lexeme(b: &[u8], at: usize) -> usize {
         Some(b'\\') => after(b, at + 1),
         Some(b'(') if after_url(b, at) => {
             let mut to = at + 1;
-            while b.get(to).is_some_and(u8::is_ascii_whitespace) { to += 1; }
-            if matches!(b.get(to), Some(b'"' | b'\'')) { return at + 1; }
+            while b.get(to).is_some_and(u8::is_ascii_whitespace) {
+                to += 1;
+            }
+            if matches!(b.get(to), Some(b'"' | b'\'')) {
+                return at + 1;
+            }
             loop {
                 match b.get(to) {
                     None => return b.len(),
@@ -972,12 +1369,16 @@ fn unit(b: &[u8], mut at: usize) -> usize {
                 b'(' => ends.push(b')'),
                 b'[' => ends.push(b']'),
                 b'{' => ends.push(b'}'),
-                c if ends.last() == Some(&c) => { ends.pop(); }
+                c if ends.last() == Some(&c) => {
+                    ends.pop();
+                }
                 _ => {}
             }
         }
         at = next;
-        if ends.is_empty() { break; }
+        if ends.is_empty() {
+            break;
+        }
     }
     at
 }
@@ -1009,9 +1410,13 @@ fn declarations(css: &str, base: usize) -> Vec<Declaration> {
     let (mut found, mut at) = (vec![], 0);
     loop {
         at = blank(b, at);
-        if at >= b.len() { return found; }
+        if at >= b.len() {
+            return found;
+        }
         let start = at;
-        while b.get(at).is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | 0x80..)) { at += 1; }
+        while b.get(at).is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | 0x80..)) {
+            at += 1;
+        }
         let name = start..at;
         at = blank(b, at);
         let mut declares = !name.is_empty() && b.get(at) == Some(&b':');
@@ -1020,7 +1425,9 @@ fn declarations(css: &str, base: usize) -> Vec<Declaration> {
         let (mut value, mut important) = (None::<Range<usize>>, false);
         loop {
             at = blank(b, at);
-            if at >= b.len() || b[at] == b';' { break; }
+            if at >= b.len() || b[at] == b';' {
+                break;
+            }
             let next = unit(b, at);
             if b[at] == b'{' && !css[name.clone()].starts_with("--") {
                 // A rule inside the rule.
@@ -1028,14 +1435,19 @@ fn declarations(css: &str, base: usize) -> Vec<Declaration> {
                 break;
             }
             important |= b[at] == b'!' && begins(&b[blank(b, at + 1)..], "important");
-            if !important { value = Some(value.map_or(at, |v| v.start)..next); }
+            if !important {
+                value = Some(value.map_or(at, |v| v.start)..next);
+            }
             at = next;
         }
         if declares {
-            let [all, name, value] = [start..at, name, value.unwrap_or(from..from)].map(|r| r.start + base..r.end + base);
+            let [all, name, value] =
+                [start..at, name, value.unwrap_or(from..from)].map(|r| r.start + base..r.end + base);
             found.push(Declaration { all, name, value, important });
         }
-        if b.get(at) == Some(&b';') { at += 1; }
+        if b.get(at) == Some(&b';') {
+            at += 1;
+        }
     }
 }
 
@@ -1044,7 +1456,11 @@ fn sheets(html: &str) -> Vec<Range<usize>> {
     let (mut found, mut counts) = (vec![], false);
     for p in Pieces::new(html) {
         match p.kind {
-            Kind::Open => counts = !p.foreign && p.is(html, "style") && attr_value(html, &p, "media").is_none_or(|m| one_of(m.trim(), &["", "all", "screen"])),
+            Kind::Open => {
+                counts = !p.foreign
+                    && p.is(html, "style")
+                    && attr_value(html, &p, "media").is_none_or(|m| one_of(m.trim(), &["", "all", "screen"]))
+            }
             Kind::Raw if counts => found.push(p.start..p.end),
             _ => {}
         }
@@ -1061,9 +1477,17 @@ fn variables(html: &str) -> Vec<Declaration> {
         let (b, mut at, mut layers) = (css.as_bytes(), 0, 0usize);
         loop {
             at = blank(b, at);
-            if at >= b.len() { break; }
+            if at >= b.len() {
+                break;
+            }
             let start = at;
-            while at < b.len() && b[at] != b'{' && !(b[at] == b';' && b[start] == b'@') && !(b[at] == b'}' && layers > 0) { at = unit(b, at); }
+            while at < b.len()
+                && b[at] != b'{'
+                && !(b[at] == b';' && b[start] == b'@')
+                && !(b[at] == b'}' && layers > 0)
+            {
+                at = unit(b, at);
+            }
             let head = &css[start..at];
             match b.get(at) {
                 Some(b'{') if begins(head.as_bytes(), "@layer") => (layers, at) = (layers + 1, at + 1),
@@ -1089,7 +1513,9 @@ fn is_root(selectors: &str) -> bool {
     let (b, mut at, mut plain) = (selectors.as_bytes(), 0, String::new());
     while at < b.len() {
         let next = lexeme(b, at);
-        if !b[at..].starts_with(b"/*") { plain.push_str(&selectors[at..next]); }
+        if !b[at..].starts_with(b"/*") {
+            plain.push_str(&selectors[at..next]);
+        }
         at = next;
     }
     plain.split(',').any(|s| one_of(s.trim(), &[":root", "html"]))
@@ -1101,7 +1527,11 @@ fn sound(value: &str) -> Result<&str, String> {
     let value = value.trim();
     let low = value.to_ascii_lowercase();
     let odd = |c: char| c.is_control() || matches!(c, '"' | ';' | '{' | '}' | '<' | '\\' | '!');
-    if value.is_empty() || value.contains(odd) || ["url(", "expression", "/*", "*/"].iter().any(|s| low.contains(s)) || !closed(value) {
+    if value.is_empty()
+        || value.contains(odd)
+        || ["url(", "expression", "/*", "*/"].iter().any(|s| low.contains(s))
+        || !closed(value)
+    {
         return Err("That value can't be used here.".into());
     }
     Ok(value)
@@ -1116,7 +1546,9 @@ fn closed(value: &str) -> bool {
             _ if quoted => {}
             '(' => ends.push(')'),
             '[' => ends.push(']'),
-            ')' | ']' if ends.pop() != Some(c) => { return false; },
+            ')' | ']' if ends.pop() != Some(c) => {
+                return false;
+            }
             _ => {}
         }
     }
@@ -1130,7 +1562,9 @@ fn about(raw: &str, prop: &str) -> Vec<Declaration> {
 }
 
 /// The one that counts: the last, or the last `!important` one.
-fn counts(all: &[Declaration]) -> Option<&Declaration> { all.iter().max_by_key(|d| d.important) }
+fn counts(all: &[Declaration]) -> Option<&Declaration> {
+    all.iter().max_by_key(|d| d.important)
+}
 
 /// One property of element `n`'s own style attribute.
 pub(crate) fn style(html: &str, n: usize, prop: &str) -> Option<String> {
@@ -1143,7 +1577,9 @@ pub(crate) fn style(html: &str, n: usize, prop: &str) -> Option<String> {
 /// Sets one property in element `n`'s style attribute, or takes it out.
 pub(crate) fn set_style(html: &str, n: usize, prop: &str, value: Option<&str>) -> Result<String, String> {
     let tag = starts(html).nth(n).ok_or(MADE)?;
-    if prop.is_empty() || !prop.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) { return Err(format!("“{}” isn't a style.", clip(prop, 40))); }
+    if prop.is_empty() || !prop.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) {
+        return Err(format!("“{}” isn't a style.", clip(prop, 40)));
+    }
     let value = value.map(sound).transpose()?;
     let attr = attr(html, &tag, "style");
     let mut raw = attr.as_ref().map_or("", |a| &html[a.value.clone()]);
@@ -1157,12 +1593,20 @@ pub(crate) fn set_style(html: &str, n: usize, prop: &str, value: Option<&str>) -
         None if all.is_empty() => return Ok(html.into()),
         None => without(raw, &all),
         Some(value) => {
-            let quoted = value.replace('&', "&amp;").replace('\'', if attr.as_ref().is_some_and(|a| a.quote == Some('\'')) { "&#39;" } else { "'" });
+            let quoted = value
+                .replace('&', "&amp;")
+                .replace('\'', if attr.as_ref().is_some_and(|a| a.quote == Some('\'')) { "&#39;" } else { "'" });
             match counts(&all) {
                 Some(d) => splice(raw, d.value.clone(), &quoted),
                 None => {
                     let end = raw.trim_ascii_end().len();
-                    let join = if end == 0 { "" } else if unfinished(raw) { "; " } else { " " };
+                    let join = if end == 0 {
+                        ""
+                    } else if unfinished(raw) {
+                        "; "
+                    } else {
+                        " "
+                    };
                     splice(raw, end..end, &format!("{join}{prop}: {quoted}"))
                 }
             }
@@ -1174,23 +1618,35 @@ pub(crate) fn set_style(html: &str, n: usize, prop: &str, value: Option<&str>) -
             splice(html, at..at, &format!(" style=\"{style_now}\""))
         }
         // A second style attribute, which means nothing now, would count without the first.
-        Some(a) if style_now.trim_ascii().is_empty() && attrs(html, &tag).filter(|a| html[a.name.clone()].eq_ignore_ascii_case("style")).count() == 1 => {
+        Some(a)
+            if style_now.trim_ascii().is_empty()
+                && attrs(html, &tag).filter(|a| html[a.name.clone()].eq_ignore_ascii_case("style")).count() == 1 =>
+        {
             // The space before it goes too, unless what's around it would run together.
             let before = html[..a.name.start].trim_ascii_end();
-            let apart = html.as_bytes().get(a.end).is_some_and(|c| c.is_ascii_whitespace() || *c == b'>') && !before.ends_with('/');
+            let apart = html.as_bytes().get(a.end).is_some_and(|c| c.is_ascii_whitespace() || *c == b'>')
+                && !before.ends_with('/');
             splice(html, if apart { before.len() } else { a.name.start }..a.end, "")
         }
         Some(a) if a.quote.is_some() => splice(html, a.value, &style_now),
-        Some(a) => splice(html, a.name.start..a.end, &format!("{}=\"{}\"", &html[a.name.clone()], style_now.replace('"', "&quot;"))),
+        Some(a) => splice(
+            html,
+            a.name.start..a.end,
+            &format!("{}=\"{}\"", &html[a.name.clone()], style_now.replace('"', "&quot;")),
+        ),
     };
     // A bracket or comment the model left open would swallow what's written after it.
-    if value.is_some() && style(&done, n, prop).as_deref() != value { return Err("Its style is written in a way that can't be changed here.".into()); }
+    if value.is_some() && style(&done, n, prop).as_deref() != value {
+        return Err("Its style is written in a way that can't be changed here.".into());
+    }
     Ok(done)
 }
 
 /// Whether something after `d` says what it does in another way, as `padding-left` or `font` can.
 fn undone_after(raw: &str, d: &Declaration, prop: &str) -> bool {
-    let part = |a: &str, b: &str| a.get(..b.len()).is_some_and(|start| start.eq_ignore_ascii_case(b)) && a[b.len()..].starts_with('-');
+    let part = |a: &str, b: &str| {
+        a.get(..b.len()).is_some_and(|start| start.eq_ignore_ascii_case(b)) && a[b.len()..].starts_with('-')
+    };
     declarations(raw, 0).iter().filter(|other| other.all.start > d.all.start).any(|other| {
         let name = &raw[other.name.clone()];
         part(name, prop) || part(prop, name)
@@ -1216,25 +1672,32 @@ fn without(raw: &str, gone: &[Declaration]) -> String {
         from = d.all.end + raw[d.all.end..].starts_with(';') as usize;
         from = raw.len() - raw[from..].trim_ascii_start().len();
     }
-    if from == raw.len() { out.truncate(out.trim_ascii_end().len()); }
+    if from == raw.len() {
+        out.truncate(out.trim_ascii_end().len());
+    }
     out + &raw[from..]
 }
 
 // ── Whole elements ──
 
 /// What a page stands on, or what works in it without being seen: none of it is moved by hand.
-const FIXED: [&str; 11] = ["html", "head", "body", "title", "base", "meta", "link", "style", "script", "noscript", "template"];
+const FIXED: [&str; 11] =
+    ["html", "head", "body", "title", "base", "meta", "link", "style", "script", "noscript", "template"];
 
 /// Element `n` from its first letter to past its last, and how many start tags are in there.
 fn extent(html: &str, n: usize) -> Result<(Range<usize>, usize), String> {
     let of = element(html, n).ok_or(MADE)?;
-    if one_of(of.open.name(html), &FIXED) { return Err("This part holds the page together.".into()); }
+    if one_of(of.open.name(html), &FIXED) {
+        return Err("This part holds the page together.".into());
+    }
     let held = 1 + of.inside.take_while(|p| p.start < of.end).filter(|p| p.kind == Kind::Open).count();
     Ok((of.open.start..of.end, held))
 }
 
 /// Whether `html` has element `n` as exactly `text`.
-fn stands(html: &str, n: usize, text: &str) -> bool { extent(html, n).is_ok_and(|(at, _)| &html[at] == text) }
+fn stands(html: &str, n: usize, text: &str) -> bool {
+    extent(html, n).is_ok_and(|(at, _)| &html[at] == text)
+}
 
 /// The page without element `n`. A line it had to itself goes too.
 pub(crate) fn remove(html: &str, n: usize) -> Result<String, String> {
@@ -1256,11 +1719,15 @@ pub(crate) fn copy(html: &str, n: usize) -> Result<(String, usize), String> {
     // What keeps it from the thing before it keeps the two apart.
     let (before, after) = (&html[..at.start], &html[at.end..]);
     let mut apart = &before[before.trim_ascii_end().len()..];
-    if apart.is_empty() { apart = &after[..after.len() - after.trim_ascii_start().len()]; }
+    if apart.is_empty() {
+        apart = &after[..after.len() - after.trim_ascii_start().len()];
+    }
     // One that nothing closes would take the second into itself.
     for end in [String::new(), format!("</{name}>")] {
         let made = splice(html, at.end..at.end, &format!("{end}{apart}{text}{end}"));
-        if stands(&made, n, &format!("{text}{end}")) && stands(&made, n + held, &format!("{text}{end}")) { return Ok((made, n + held)); }
+        if stands(&made, n, &format!("{text}{end}")) && stands(&made, n + held, &format!("{text}{end}")) {
+            return Ok((made, n + held));
+        }
     }
     Err("This is written in a way that can't be copied here.".into())
 }
@@ -1270,11 +1737,15 @@ pub(crate) fn copy(html: &str, n: usize) -> Result<(String, usize), String> {
 pub(crate) fn swap(html: &str, n: usize, other: usize) -> Result<(String, usize), String> {
     let (first, last) = (n.min(other), n.max(other));
     let ((a, a_held), (b, b_held)) = (extent(html, first)?, extent(html, last)?);
-    if a.end > b.start { return Err("One of these is in the other.".into()); }
+    if a.end > b.start {
+        return Err("One of these is in the other.".into());
+    }
     let (one, two) = (&html[a.clone()], &html[b.clone()]);
     let made = [&html[..a.start], two, &html[a.end..b.start], one, &html[b.end..]].concat();
     let went = last + b_held - a_held;
-    if !stands(&made, first, two) || !stands(&made, went, one) { return Err("These are written in a way that can't be moved here.".into()); }
+    if !stands(&made, first, two) || !stands(&made, went, one) {
+        return Err("These are written in a way that can't be moved here.".into());
+    }
     Ok((made, if n == first { went } else { first }))
 }
 
@@ -1293,8 +1764,18 @@ pub(crate) struct Token {
 pub(crate) enum TokenKind {
     /// One that `color` reads.
     Color,
-    Length { number: f32, unit: String, min: f32, max: f32, step: f32 },
-    Number { min: f32, max: f32, step: f32 },
+    Length {
+        number: f32,
+        unit: String,
+        min: f32,
+        max: f32,
+        step: f32,
+    },
+    Number {
+        min: f32,
+        max: f32,
+        step: f32,
+    },
     Font,
     Other,
 }
@@ -1305,13 +1786,24 @@ pub(crate) fn tokens(html: &str) -> Vec<Token> {
     let all = variables(html);
     let mut seen = HashSet::new();
     let tuned = |value: &str| !value.is_empty() && value.len() <= 300 && !value.to_ascii_lowercase().contains("url(");
-    all.iter().map(|d| &html[d.name.clone()]).filter_map(|name| Some((name, &html[last(html, &all, name)?.value.clone()])))
-        .filter(|(name, value)| seen.insert(*name) && name.len() > 2 && tuned(value)).take(24)
-        .map(|(name, value)| Token { name: name.into(), label: label(name), value: value.into(), kind: kind(name, value) }).collect()
+    all.iter()
+        .map(|d| &html[d.name.clone()])
+        .filter_map(|name| Some((name, &html[last(html, &all, name)?.value.clone()])))
+        .filter(|(name, value)| seen.insert(*name) && name.len() > 2 && tuned(value))
+        .take(24)
+        .map(|(name, value)| Token {
+            name: name.into(),
+            label: label(name),
+            value: value.into(),
+            kind: kind(name, value),
+        })
+        .collect()
 }
 
 /// Where a custom property gets the value it has: the last place that gives it one.
-fn last<'a>(html: &str, all: &'a [Declaration], name: &str) -> Option<&'a Declaration> { all.iter().rfind(|d| &html[d.name.clone()] == name) }
+fn last<'a>(html: &str, all: &'a [Declaration], name: &str) -> Option<&'a Declaration> {
+    all.iter().rfind(|d| &html[d.name.clone()] == name)
+}
 
 /// Gives one of the page's custom properties another value, where it's declared.
 pub(crate) fn set_token(html: &str, name: &str, value: &str) -> Result<String, String> {
@@ -1327,9 +1819,16 @@ fn label(name: &str) -> String {
     let mut low = false;
     for c in name.chars() {
         match c {
-            '-' | '_' => if !out.is_empty() && !out.ends_with(' ') { out.push(' '); },
+            '-' | '_' => {
+                if !out.is_empty() && !out.ends_with(' ') {
+                    out.push(' ');
+                }
+            }
             _ if out.is_empty() => out.extend(c.to_uppercase()),
-            _ if low && c.is_uppercase() => { out.push(' '); out.extend(c.to_lowercase()); }
+            _ if low && c.is_uppercase() => {
+                out.push(' ');
+                out.extend(c.to_lowercase());
+            }
             _ => out.push(c),
         }
         low = c.is_lowercase();
@@ -1349,7 +1848,9 @@ fn kind(name: &str, value: &str) -> TokenKind {
         "px", "rem", "em", "%", "vw", "vh", "vmin", "vmax", "dvw", "dvh", "svw", "svh", "lvw", "lvh", "cqw", "cqh",
         "ch", "ex", "lh", "rlh", "pt", "pc", "cm", "mm", "in", "ms", "s", "deg", "turn", "fr",
     ];
-    if color(value).is_some() { return TokenKind::Color; }
+    if color(value).is_some() {
+        return TokenKind::Color;
+    }
     let low = name.to_ascii_lowercase();
     let named = |words: &[&str]| words.iter().any(|w| low.contains(w));
     match measure(value).filter(|(n, _)| *n == 0.0 || (1e-4..=1e6).contains(&n.abs())) {
@@ -1363,13 +1864,27 @@ fn kind(name: &str, value: &str) -> TokenKind {
                 (0.0, _) => 3.0,
                 _ => n.abs() * 3.0,
             };
-            let step = if unit != "px" { even(n, max) } else if n.fract() == 0.0 && (n == 0.0 || n.abs() >= 4.0) { 1.0 } else { 0.5 };
-            TokenKind::Length { number: n as f32, unit, min: if n < 0.0 { -max as f32 } else { 0.0 }, max: max as f32, step: step as f32 }
+            let step = if unit != "px" {
+                even(n, max)
+            } else if n.fract() == 0.0 && (n == 0.0 || n.abs() >= 4.0) {
+                1.0
+            } else {
+                0.5
+            };
+            TokenKind::Length {
+                number: n as f32,
+                unit,
+                min: if n < 0.0 { -max as f32 } else { 0.0 },
+                max: max as f32,
+                step: step as f32,
+            }
         }
         Some((n, "")) => {
             let (min, max, step) = match n {
                 _ if named(&["weight"]) && (1.0..=1000.0).contains(&n) => (n.min(100.0), n.max(900.0), 100.0),
-                _ if (0.0..1.0).contains(&n) || n == 1.0 && named(&["opacity", "alpha"]) => (0.0, 1.0, if (n * 20.0 - (n * 20.0).round()).abs() < 1e-6 { 0.05 } else { 0.01 }),
+                _ if (0.0..1.0).contains(&n) || n == 1.0 && named(&["opacity", "alpha"]) => {
+                    (0.0, 1.0, if (n * 20.0 - (n * 20.0).round()).abs() < 1e-6 { 0.05 } else { 0.01 })
+                }
                 _ if n < 0.0 => (n * 3.0, -n * 3.0, even(n, -n * 3.0)),
                 _ => (0.0, n * 3.0, even(n, n * 3.0)),
             };
@@ -1378,11 +1893,30 @@ fn kind(name: &str, value: &str) -> TokenKind {
         _ => {
             let family = value.split(',').any(|f| {
                 let f = f.trim();
-                one_of(f, &["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"]) || begins(f.as_bytes(), "ui-")
+                one_of(f, &["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"])
+                    || begins(f.as_bytes(), "ui-")
             });
-            let says_so = named(&["font", "family", "typeface"]) && !named(&["weight", "size", "style", "variant", "feature", "variation", "stretch", "display", "smooth"]);
+            let says_so = named(&["font", "family", "typeface"])
+                && !named(&[
+                    "weight",
+                    "size",
+                    "style",
+                    "variant",
+                    "feature",
+                    "variation",
+                    "stretch",
+                    "display",
+                    "smooth",
+                ]);
             // A number in front makes it a size and a font together; a bracket, something worked out.
-            if (family || says_so) && !value.starts_with(|c: char| c.is_ascii_digit() || c == '.') && !value.contains('(') { TokenKind::Font } else { TokenKind::Other }
+            if (family || says_so)
+                && !value.starts_with(|c: char| c.is_ascii_digit() || c == '.')
+                && !value.contains('(')
+            {
+                TokenKind::Font
+            } else {
+                TokenKind::Other
+            }
         }
     }
 }
@@ -1399,10 +1933,14 @@ fn even(n: f64, max: f64) -> f64 {
 /// How see-through it is doesn't matter here. `None` for one that's worked out from others.
 pub(crate) fn color(value: &str) -> Option<[u8; 3]> {
     let value = value.trim();
-    if value.len() > 100 { return None; }
+    if value.len() > 100 {
+        return None;
+    }
     let value = value.to_ascii_lowercase();
     if let Some(hex) = value.strip_prefix('#') {
-        if !hex.bytes().all(|c| c.is_ascii_hexdigit()) { return None; }
+        if !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
         let six: String = match hex.len() {
             3 | 4 => hex.chars().take(3).flat_map(|c| [c, c]).collect(),
             6 | 8 => hex[..6].into(),
@@ -1411,17 +1949,32 @@ pub(crate) fn color(value: &str) -> Option<[u8; 3]> {
         return u32::from_str_radix(&six, 16).ok().map(bytes);
     }
     let Some((name, args)) = value.split_once('(') else { return named_color(&value).map(bytes) };
-    let args = args.strip_suffix(')')?.split(|c: char| matches!(c, ',' | '/') || c.is_whitespace()).filter(|arg| !arg.is_empty());
-    let args = args.map(|arg| if arg == "none" { Some((0.0, "")) } else { measure(arg) }).collect::<Option<Vec<_>>>()?;
+    let args = args
+        .strip_suffix(')')?
+        .split(|c: char| matches!(c, ',' | '/') || c.is_whitespace())
+        .filter(|arg| !arg.is_empty());
+    let args =
+        args.map(|arg| if arg == "none" { Some((0.0, "")) } else { measure(arg) }).collect::<Option<Vec<_>>>()?;
     let (&[a, b, c] | &[a, b, c, _]) = args.as_slice() else { return None };
     // A share of `all`, or a plain number.
-    let part = |(n, unit): (f64, &str), all: f64| match unit { "" => Some(n), "%" => Some(n * all / 100.0), _ => None };
-    let turn = |(n, unit): (f64, &str)| match unit { "" | "deg" => Some(n), "turn" => Some(n * 360.0), "rad" => Some(n.to_degrees()), "grad" => Some(n * 0.9), _ => None };
+    let part = |(n, unit): (f64, &str), all: f64| match unit {
+        "" => Some(n),
+        "%" => Some(n * all / 100.0),
+        _ => None,
+    };
+    let turn = |(n, unit): (f64, &str)| match unit {
+        "" | "deg" => Some(n),
+        "turn" => Some(n * 360.0),
+        "rad" => Some(n.to_degrees()),
+        "grad" => Some(n * 0.9),
+        _ => None,
+    };
     let byte = |n: f64| (n * 255.0).round().clamp(0.0, 255.0) as u8;
     match name {
         "rgb" | "rgba" => Some([part(a, 255.0)?, part(b, 255.0)?, part(c, 255.0)?].map(|n| byte(n / 255.0))),
         "hsl" | "hsla" => {
-            let (h, s, l) = (turn(a)? / 30.0, part(b, 100.0)?.clamp(0.0, 100.0) / 100.0, part(c, 100.0)?.clamp(0.0, 100.0) / 100.0);
+            let (h, s, l) =
+                (turn(a)? / 30.0, part(b, 100.0)?.clamp(0.0, 100.0) / 100.0, part(c, 100.0)?.clamp(0.0, 100.0) / 100.0);
             Some([0.0, 8.0, 4.0].map(|n| {
                 let k = (n + h).rem_euclid(12.0);
                 byte(l - s * l.min(1.0 - l) * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0))
@@ -1430,7 +1983,9 @@ pub(crate) fn color(value: &str) -> Option<[u8; 3]> {
         "oklch" => {
             let (l, c, h) = (part(a, 1.0)?, part(b, 0.4)?, turn(c)?.to_radians());
             let (a, b) = (c * h.cos(), c * h.sin());
-            let [x, y, z] = [(0.3963377774, 0.2158037573), (-0.1055613458, -0.0638541728), (-0.0894841775, -1.291485548)].map(|(ka, kb)| (l + ka * a + kb * b).powi(3));
+            let [x, y, z] =
+                [(0.3963377774, 0.2158037573), (-0.1055613458, -0.0638541728), (-0.0894841775, -1.291485548)]
+                    .map(|(ka, kb)| (l + ka * a + kb * b).powi(3));
             let linear = [
                 4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z,
                 -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z,
@@ -1442,33 +1997,151 @@ pub(crate) fn color(value: &str) -> Option<[u8; 3]> {
     }
 }
 
-fn bytes(hex: u32) -> [u8; 3] { [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8] }
+fn bytes(hex: u32) -> [u8; 3] {
+    [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8]
+}
 
 fn named_color(name: &str) -> Option<u32> {
     Some(match name.replace("grey", "gray").as_str() {
-        "aliceblue" => 0xf0f8ff, "antiquewhite" => 0xfaebd7, "aqua" | "cyan" => 0x00ffff, "aquamarine" => 0x7fffd4, "azure" => 0xf0ffff, "beige" => 0xf5f5dc,
-        "bisque" => 0xffe4c4, "black" => 0x000000, "blanchedalmond" => 0xffebcd, "blue" => 0x0000ff, "blueviolet" => 0x8a2be2, "brown" => 0xa52a2a,
-        "burlywood" => 0xdeb887, "cadetblue" => 0x5f9ea0, "chartreuse" => 0x7fff00, "chocolate" => 0xd2691e, "coral" => 0xff7f50, "cornflowerblue" => 0x6495ed,
-        "cornsilk" => 0xfff8dc, "crimson" => 0xdc143c, "darkblue" => 0x00008b, "darkcyan" => 0x008b8b, "darkgoldenrod" => 0xb8860b, "darkgray" => 0xa9a9a9,
-        "darkgreen" => 0x006400, "darkkhaki" => 0xbdb76b, "darkmagenta" => 0x8b008b, "darkolivegreen" => 0x556b2f, "darkorange" => 0xff8c00, "darkorchid" => 0x9932cc,
-        "darkred" => 0x8b0000, "darksalmon" => 0xe9967a, "darkseagreen" => 0x8fbc8f, "darkslateblue" => 0x483d8b, "darkslategray" => 0x2f4f4f, "darkturquoise" => 0x00ced1,
-        "darkviolet" => 0x9400d3, "deeppink" => 0xff1493, "deepskyblue" => 0x00bfff, "dimgray" => 0x696969, "dodgerblue" => 0x1e90ff, "firebrick" => 0xb22222,
-        "floralwhite" => 0xfffaf0, "forestgreen" => 0x228b22, "fuchsia" | "magenta" => 0xff00ff, "gainsboro" => 0xdcdcdc, "ghostwhite" => 0xf8f8ff, "gold" => 0xffd700,
-        "goldenrod" => 0xdaa520, "gray" => 0x808080, "green" => 0x008000, "greenyellow" => 0xadff2f, "honeydew" => 0xf0fff0, "hotpink" => 0xff69b4,
-        "indianred" => 0xcd5c5c, "indigo" => 0x4b0082, "ivory" => 0xfffff0, "khaki" => 0xf0e68c, "lavender" => 0xe6e6fa, "lavenderblush" => 0xfff0f5,
-        "lawngreen" => 0x7cfc00, "lemonchiffon" => 0xfffacd, "lightblue" => 0xadd8e6, "lightcoral" => 0xf08080, "lightcyan" => 0xe0ffff, "lightgoldenrodyellow" => 0xfafad2,
-        "lightgray" => 0xd3d3d3, "lightgreen" => 0x90ee90, "lightpink" => 0xffb6c1, "lightsalmon" => 0xffa07a, "lightseagreen" => 0x20b2aa, "lightskyblue" => 0x87cefa,
-        "lightslategray" => 0x778899, "lightsteelblue" => 0xb0c4de, "lightyellow" => 0xffffe0, "lime" => 0x00ff00, "limegreen" => 0x32cd32, "linen" => 0xfaf0e6,
-        "maroon" => 0x800000, "mediumaquamarine" => 0x66cdaa, "mediumblue" => 0x0000cd, "mediumorchid" => 0xba55d3, "mediumpurple" => 0x9370db, "mediumseagreen" => 0x3cb371,
-        "mediumslateblue" => 0x7b68ee, "mediumspringgreen" => 0x00fa9a, "mediumturquoise" => 0x48d1cc, "mediumvioletred" => 0xc71585, "midnightblue" => 0x191970,
-        "mintcream" => 0xf5fffa, "mistyrose" => 0xffe4e1, "moccasin" => 0xffe4b5, "navajowhite" => 0xffdead, "navy" => 0x000080, "oldlace" => 0xfdf5e6, "olive" => 0x808000,
-        "olivedrab" => 0x6b8e23, "orange" => 0xffa500, "orangered" => 0xff4500, "orchid" => 0xda70d6, "palegoldenrod" => 0xeee8aa, "palegreen" => 0x98fb98,
-        "paleturquoise" => 0xafeeee, "palevioletred" => 0xdb7093, "papayawhip" => 0xffefd5, "peachpuff" => 0xffdab9, "peru" => 0xcd853f, "pink" => 0xffc0cb,
-        "plum" => 0xdda0dd, "powderblue" => 0xb0e0e6, "purple" => 0x800080, "rebeccapurple" => 0x663399, "red" => 0xff0000, "rosybrown" => 0xbc8f8f, "royalblue" => 0x4169e1,
-        "saddlebrown" => 0x8b4513, "salmon" => 0xfa8072, "sandybrown" => 0xf4a460, "seagreen" => 0x2e8b57, "seashell" => 0xfff5ee, "sienna" => 0xa0522d, "silver" => 0xc0c0c0,
-        "skyblue" => 0x87ceeb, "slateblue" => 0x6a5acd, "slategray" => 0x708090, "snow" => 0xfffafa, "springgreen" => 0x00ff7f, "steelblue" => 0x4682b4, "tan" => 0xd2b48c,
-        "teal" => 0x008080, "thistle" => 0xd8bfd8, "tomato" => 0xff6347, "turquoise" => 0x40e0d0, "violet" => 0xee82ee, "wheat" => 0xf5deb3, "white" => 0xffffff,
-        "whitesmoke" => 0xf5f5f5, "yellow" => 0xffff00, "yellowgreen" => 0x9acd32,
+        "aliceblue" => 0xf0f8ff,
+        "antiquewhite" => 0xfaebd7,
+        "aqua" | "cyan" => 0x00ffff,
+        "aquamarine" => 0x7fffd4,
+        "azure" => 0xf0ffff,
+        "beige" => 0xf5f5dc,
+        "bisque" => 0xffe4c4,
+        "black" => 0x000000,
+        "blanchedalmond" => 0xffebcd,
+        "blue" => 0x0000ff,
+        "blueviolet" => 0x8a2be2,
+        "brown" => 0xa52a2a,
+        "burlywood" => 0xdeb887,
+        "cadetblue" => 0x5f9ea0,
+        "chartreuse" => 0x7fff00,
+        "chocolate" => 0xd2691e,
+        "coral" => 0xff7f50,
+        "cornflowerblue" => 0x6495ed,
+        "cornsilk" => 0xfff8dc,
+        "crimson" => 0xdc143c,
+        "darkblue" => 0x00008b,
+        "darkcyan" => 0x008b8b,
+        "darkgoldenrod" => 0xb8860b,
+        "darkgray" => 0xa9a9a9,
+        "darkgreen" => 0x006400,
+        "darkkhaki" => 0xbdb76b,
+        "darkmagenta" => 0x8b008b,
+        "darkolivegreen" => 0x556b2f,
+        "darkorange" => 0xff8c00,
+        "darkorchid" => 0x9932cc,
+        "darkred" => 0x8b0000,
+        "darksalmon" => 0xe9967a,
+        "darkseagreen" => 0x8fbc8f,
+        "darkslateblue" => 0x483d8b,
+        "darkslategray" => 0x2f4f4f,
+        "darkturquoise" => 0x00ced1,
+        "darkviolet" => 0x9400d3,
+        "deeppink" => 0xff1493,
+        "deepskyblue" => 0x00bfff,
+        "dimgray" => 0x696969,
+        "dodgerblue" => 0x1e90ff,
+        "firebrick" => 0xb22222,
+        "floralwhite" => 0xfffaf0,
+        "forestgreen" => 0x228b22,
+        "fuchsia" | "magenta" => 0xff00ff,
+        "gainsboro" => 0xdcdcdc,
+        "ghostwhite" => 0xf8f8ff,
+        "gold" => 0xffd700,
+        "goldenrod" => 0xdaa520,
+        "gray" => 0x808080,
+        "green" => 0x008000,
+        "greenyellow" => 0xadff2f,
+        "honeydew" => 0xf0fff0,
+        "hotpink" => 0xff69b4,
+        "indianred" => 0xcd5c5c,
+        "indigo" => 0x4b0082,
+        "ivory" => 0xfffff0,
+        "khaki" => 0xf0e68c,
+        "lavender" => 0xe6e6fa,
+        "lavenderblush" => 0xfff0f5,
+        "lawngreen" => 0x7cfc00,
+        "lemonchiffon" => 0xfffacd,
+        "lightblue" => 0xadd8e6,
+        "lightcoral" => 0xf08080,
+        "lightcyan" => 0xe0ffff,
+        "lightgoldenrodyellow" => 0xfafad2,
+        "lightgray" => 0xd3d3d3,
+        "lightgreen" => 0x90ee90,
+        "lightpink" => 0xffb6c1,
+        "lightsalmon" => 0xffa07a,
+        "lightseagreen" => 0x20b2aa,
+        "lightskyblue" => 0x87cefa,
+        "lightslategray" => 0x778899,
+        "lightsteelblue" => 0xb0c4de,
+        "lightyellow" => 0xffffe0,
+        "lime" => 0x00ff00,
+        "limegreen" => 0x32cd32,
+        "linen" => 0xfaf0e6,
+        "maroon" => 0x800000,
+        "mediumaquamarine" => 0x66cdaa,
+        "mediumblue" => 0x0000cd,
+        "mediumorchid" => 0xba55d3,
+        "mediumpurple" => 0x9370db,
+        "mediumseagreen" => 0x3cb371,
+        "mediumslateblue" => 0x7b68ee,
+        "mediumspringgreen" => 0x00fa9a,
+        "mediumturquoise" => 0x48d1cc,
+        "mediumvioletred" => 0xc71585,
+        "midnightblue" => 0x191970,
+        "mintcream" => 0xf5fffa,
+        "mistyrose" => 0xffe4e1,
+        "moccasin" => 0xffe4b5,
+        "navajowhite" => 0xffdead,
+        "navy" => 0x000080,
+        "oldlace" => 0xfdf5e6,
+        "olive" => 0x808000,
+        "olivedrab" => 0x6b8e23,
+        "orange" => 0xffa500,
+        "orangered" => 0xff4500,
+        "orchid" => 0xda70d6,
+        "palegoldenrod" => 0xeee8aa,
+        "palegreen" => 0x98fb98,
+        "paleturquoise" => 0xafeeee,
+        "palevioletred" => 0xdb7093,
+        "papayawhip" => 0xffefd5,
+        "peachpuff" => 0xffdab9,
+        "peru" => 0xcd853f,
+        "pink" => 0xffc0cb,
+        "plum" => 0xdda0dd,
+        "powderblue" => 0xb0e0e6,
+        "purple" => 0x800080,
+        "rebeccapurple" => 0x663399,
+        "red" => 0xff0000,
+        "rosybrown" => 0xbc8f8f,
+        "royalblue" => 0x4169e1,
+        "saddlebrown" => 0x8b4513,
+        "salmon" => 0xfa8072,
+        "sandybrown" => 0xf4a460,
+        "seagreen" => 0x2e8b57,
+        "seashell" => 0xfff5ee,
+        "sienna" => 0xa0522d,
+        "silver" => 0xc0c0c0,
+        "skyblue" => 0x87ceeb,
+        "slateblue" => 0x6a5acd,
+        "slategray" => 0x708090,
+        "snow" => 0xfffafa,
+        "springgreen" => 0x00ff7f,
+        "steelblue" => 0x4682b4,
+        "tan" => 0xd2b48c,
+        "teal" => 0x008080,
+        "thistle" => 0xd8bfd8,
+        "tomato" => 0xff6347,
+        "turquoise" => 0x40e0d0,
+        "violet" => 0xee82ee,
+        "wheat" => 0xf5deb3,
+        "white" => 0xffffff,
+        "whitesmoke" => 0xf5f5f5,
+        "yellow" => 0xffff00,
+        "yellowgreen" => 0x9acd32,
         _ => return None,
     })
 }
@@ -1485,14 +2158,22 @@ pub(crate) fn snippet(html: &str, n: usize, max: usize) -> Option<String> {
     for p in std::iter::once(open).chain(inside.take_while(|p| p.start < end)) {
         let (text, svg) = (p.text(html), p.is(html, "svg"));
         match p.kind {
-            Kind::Raw if text.len() > LONG => { out.push('…'); continue; }
-            Kind::Close if svg => drawing = match drawing {
-                Some((0, here, from)) => {
-                    if p.start - from > LONG { out.truncate(here); out.push('…'); }
-                    None
+            Kind::Raw if text.len() > LONG => {
+                out.push('…');
+                continue;
+            }
+            Kind::Close if svg => {
+                drawing = match drawing {
+                    Some((0, here, from)) => {
+                        if p.start - from > LONG {
+                            out.truncate(here);
+                            out.push('…');
+                        }
+                        None
+                    }
+                    more => more.map(|(depth, here, from)| (depth - 1, here, from)),
                 }
-                more => more.map(|(depth, here, from)| (depth - 1, here, from)),
-            },
+            }
             _ => {}
         }
         out.push_str(text);
@@ -1510,7 +2191,8 @@ fn without_data(text: &str) -> String {
     while let Some(at) = rest.find("data:") {
         out.push_str(&rest[..at]);
         let data = &rest[at..];
-        let end = data.find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | '<' | '>')).unwrap_or(data.len());
+        let end =
+            data.find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | '<' | '>')).unwrap_or(data.len());
         if end > 120 {
             out.push_str(&data[..data.find(',').map(|comma| comma + 1).filter(|kept| *kept < 100).unwrap_or(5)]);
             out.push('…');
@@ -1537,7 +2219,9 @@ pub(crate) fn outline(html: &str, max: usize) -> String {
     let mut reading: Option<(usize, String, String, String)> = None;
     while out.len() <= max.saturating_mul(4) {
         let step = walk.step();
-        if let Some((_, what, words, called)) = reading.take_if(|(depth, ..)| step.is_none_or(|(_, kept)| kept <= *depth)) {
+        if let Some((_, what, words, called)) =
+            reading.take_if(|(depth, ..)| step.is_none_or(|(_, kept)| kept <= *depth))
+        {
             line(&mut out, &what, if words.trim().is_empty() { &called } else { &words });
         }
         let Some((p, kept)) = step else { break };
@@ -1550,16 +2234,25 @@ pub(crate) fn outline(html: &str, max: usize) -> String {
                 _ => {}
             }
         }
-        if p.kind != Kind::Open || p.foreign { continue; }
+        if p.kind != Kind::Open || p.foreign {
+            continue;
+        }
         let value = |name: &str| attr_value(html, &p, name).filter(|v| !v.trim().is_empty());
         let is = traits(&name);
         let what = match name.as_str() {
             _ if is & (MARK | HEADING | BUTTON) != 0 => name.as_str(),
             "a" if attr(html, &p, "href").is_some() => "link",
-            _ if walk.open.len() > kept && value("role").is_some_and(|role| role.trim().eq_ignore_ascii_case("button")) => "button",
+            _ if walk.open.len() > kept
+                && value("role").is_some_and(|role| role.trim().eq_ignore_ascii_case("button")) =>
+            {
+                "button"
+            }
             _ => continue,
         };
-        let what = format!("{}{what}", "  ".repeat(walk.open[..kept].iter().filter(|open| open.is & MARK != 0).count().min(8)));
+        let what = format!(
+            "{}{what}",
+            "  ".repeat(walk.open[..kept].iter().filter(|open| open.is & MARK != 0).count().min(8))
+        );
         let called = value("aria-label").or_else(|| value("title")).unwrap_or_default();
         if is & MARK != 0 {
             line(&mut out, &value("id").map_or(what.clone(), |id| format!("{what} #{}", clip(id.trim(), 40))), &called);
@@ -1598,7 +2291,9 @@ mod tests {
 html { --speed: 200ms }
 </style>";
 
-    fn count(html: &str) -> usize { starts(html).count() }
+    fn count(html: &str) -> usize {
+        starts(html).count()
+    }
 
     #[test]
     fn every_start_tag_gets_its_number_and_nothing_else_changes() {
@@ -1635,7 +2330,10 @@ html { --speed: 200ms }
     #[test]
     fn drawings_have_rules_of_their_own() {
         for (html, n) in [
-            ("<svg><style>a{}</style><title>T</title><path/><foreignObject><div><style><b></style></div></foreignObject></svg><p>", 8),
+            (
+                "<svg><style>a{}</style><title>T</title><path/><foreignObject><div><style><b></style></div></foreignObject></svg><p>",
+                8,
+            ),
             ("<svg><![CDATA[ <b> > ]]></svg><p>", 2),
             ("<svg/><style><b></style>", 2),
             // Never closed: the `div` ends it, so the style's text is a style's again.
@@ -1654,7 +2352,27 @@ html { --speed: 200ms }
 
     #[test]
     fn a_source_that_stops_midway_is_left_alone() {
-        for html in ["", "<", "</", "</>", "<!", "<!-", "<!--", "<!-- <p>", "<p", "</p", "<p ", "<p a", "<p a=", "<p a=\"b>", "<p a='", "<3", "a < b", "\0", "é"] {
+        for html in [
+            "",
+            "<",
+            "</",
+            "</>",
+            "<!",
+            "<!-",
+            "<!--",
+            "<!-- <p>",
+            "<p",
+            "</p",
+            "<p ",
+            "<p a",
+            "<p a=",
+            "<p a=\"b>",
+            "<p a='",
+            "<3",
+            "a < b",
+            "\0",
+            "é",
+        ] {
             assert_eq!(marked(html), html);
         }
     }
@@ -1664,24 +2382,33 @@ html { --speed: 200ms }
         let page = whole("\n<h1>Tea &amp;\n <i>cake</i></h1><p>x</p>\n");
         assert_eq!(
             page,
-            format!("<!doctype html>\n<html>\n<head>\n{CHARSET}\n{VIEWPORT}\n<title>Tea &amp; cake</title>\n</head>\n<body>\n<h1>Tea &amp;\n <i>cake</i></h1><p>x</p>\n</body>\n</html>\n"),
+            format!(
+                "<!doctype html>\n<html>\n<head>\n{CHARSET}\n{VIEWPORT}\n<title>Tea &amp; cake</title>\n</head>\n<body>\n<h1>Tea &amp;\n <i>cake</i></h1><p>x</p>\n</body>\n</html>\n"
+            ),
         );
         assert_eq!(title(&page).as_deref(), Some("Tea & cake"));
         assert_eq!(title(&whole("<button>Go</button>")).as_deref(), Some("Design"));
         assert_eq!(title(&whole("<title>Mine</title><h1>Other</h1>")).as_deref(), Some("Mine"));
-        assert_eq!(whole("<body><p>x</p></body>"), format!("<!doctype html>\n{CHARSET}\n{VIEWPORT}\n<body><p>x</p></body>"));
+        assert_eq!(
+            whole("<body><p>x</p></body>"),
+            format!("<!doctype html>\n{CHARSET}\n{VIEWPORT}\n<body><p>x</p></body>")
+        );
         assert_eq!(whole(" \r\n"), "");
     }
 
     #[test]
     fn a_whole_page_only_gets_what_it_lacks() {
-        for page in [FULL.to_owned(), format!("<!-- made by hand -->\n{FULL}\n\n"), format!("{FULL}<script>x()</script>")] {
+        for page in
+            [FULL.to_owned(), format!("<!-- made by hand -->\n{FULL}\n\n"), format!("{FULL}<script>x()</script>")]
+        {
             assert_eq!(whole(&page), page);
         }
         assert_eq!(whole(&format!("\u{feff}{FULL}")), FULL);
         assert_eq!(
             whole("<!doctype html><html lang=\"en\"><HEAD><title>x</title></HEAD><body></body></html>"),
-            format!("<!doctype html><html lang=\"en\"><HEAD>\n{CHARSET}\n{VIEWPORT}<title>x</title></HEAD><body></body></html>"),
+            format!(
+                "<!doctype html><html lang=\"en\"><HEAD>\n{CHARSET}\n{VIEWPORT}<title>x</title></HEAD><body></body></html>"
+            ),
         );
         assert_eq!(whole("<!doctype html><p>x"), format!("<!doctype html>\n{CHARSET}\n{VIEWPORT}<p>x"));
         assert_eq!(
@@ -1689,7 +2416,10 @@ html { --speed: 200ms }
             format!("<html>\n{VIEWPORT}<meta http-equiv='Content-Type' content='text/html; charset=utf-8'><p>x"),
         );
         // One in a script isn't one.
-        assert!(whole("<!doctype html><script>'<meta charset=x><meta name=viewport>'</script>").starts_with(&format!("<!doctype html>\n{CHARSET}\n{VIEWPORT}<script>")));
+        assert!(
+            whole("<!doctype html><script>'<meta charset=x><meta name=viewport>'</script>")
+                .starts_with(&format!("<!doctype html>\n{CHARSET}\n{VIEWPORT}<script>"))
+        );
     }
 
     #[test]
@@ -1698,7 +2428,9 @@ html { --speed: 200ms }
         assert_eq!(whole(&format!("Sure, a `<html>` page:\n{FULL}\nIt has tabs.")), FULL);
         assert_eq!(whole(&format!("{FULL}\n```\nDone")), FULL);
         assert_eq!(whole(&format!("```HTML\r\n{FULL}")), FULL);
-        assert!(whole("One button:\n````\n<button>Go</button>\n````\nBye").contains("<body>\n<button>Go</button>\n</body>"));
+        assert!(
+            whole("One button:\n````\n<button>Go</button>\n````\nBye").contains("<body>\n<button>Go</button>\n</body>")
+        );
         // The page's own script writes a fence.
         let page = whole("```html\n<!doctype html><script>x = `\n```\n`</script></html>\n```\nBye");
         assert!(page.contains("x = `\n```\n`</script></html>") && !page.contains("Bye"), "{page}");
@@ -1708,7 +2440,9 @@ html { --speed: 200ms }
     fn a_title_is_one_line_of_words() {
         assert_eq!(title("<title>\r\n  A &amp; B\r\n &#x2013; c </title>").as_deref(), Some("A & B – c"));
         assert_eq!(title("<svg><title>Icon</title></svg><TITLE>Page</TITLE>").as_deref(), Some("Page"));
-        for html in ["", "<p>", "<title></title>", "<title> \n</title>", "<title>x", "<script>'<title>x</title>'</script>"] {
+        for html in
+            ["", "<p>", "<title></title>", "<title> \n</title>", "<title>x", "<script>'<title>x</title>'</script>"]
+        {
             assert_eq!(title(html), None, "{html}");
         }
     }
@@ -1720,9 +2454,18 @@ html { --speed: 200ms }
 <img srcset="a.png 1x, https://img.example.com/b.png 2x"><style>@import 'https://x.test/i.css'; .a{background:url( "http://y.test/p.png" )}
 .b{background:url(//z.test/q.png)} /* url(https://no.test) */ .c{content:"url(https://no.test)"} .d{background:url(#g)}</style>
 <div style="background:url(&quot;https://w.test/r.png&quot;)">https://no.test url(https://no.test)</div><script src="//cdn.example.com/a.js">"https://no.test"</script>"##;
-        assert_eq!(outside(html), [
-            "fonts.googleapis.com/css2?family=Inter&display=swap", "cdn.example.com/a.js", "img.example.com/b.png", "x.test/i.css", "y.test/p.png", "z.test/q.png", "w.test/r.png",
-        ]);
+        assert_eq!(
+            outside(html),
+            [
+                "fonts.googleapis.com/css2?family=Inter&display=swap",
+                "cdn.example.com/a.js",
+                "img.example.com/b.png",
+                "x.test/i.css",
+                "y.test/p.png",
+                "z.test/q.png",
+                "w.test/r.png",
+            ]
+        );
         assert!(outside(FULL).is_empty());
         let many: String = (0..20).map(|n| format!("<img src='https://{n}.test/{}'>", "é".repeat(100))).collect();
         assert_eq!(outside(&many).iter().map(|url| url.chars().count()).collect::<Vec<_>>(), [60; 8]);
@@ -1732,23 +2475,38 @@ html { --speed: 200ms }
     fn an_edit_is_for_the_one_place_it_names() {
         assert_eq!(edit("<p>a</p><p>b</p>", "<p>a</p>", "<h1>c</h1>").unwrap(), "<h1>c</h1><p>b</p>");
         assert_eq!(edit("é é ü", "ü", "x").unwrap(), "é é x");
-        assert_eq!(edit("<b>x</b><b>x</b><b>x</b>", "<b>x</b>", "").unwrap_err(), "“<b>x</b>” is there 3 times; give more around it.");
+        assert_eq!(
+            edit("<b>x</b><b>x</b><b>x</b>", "<b>x</b>", "").unwrap_err(),
+            "“<b>x</b>” is there 3 times; give more around it."
+        );
         assert_eq!(edit("aaa", "aa", "b").unwrap_err(), "“aa” is there 2 times; give more around it.");
-        assert_eq!(edit("<p>a</p>", "nope", "b").unwrap_err(), "“nope” isn't in the page; read it with board_read and copy exactly.");
+        assert_eq!(
+            edit("<p>a</p>", "nope", "b").unwrap_err(),
+            "“nope” isn't in the page; read it with board_read and copy exactly."
+        );
         assert!(edit("<p>a</p>", " \n", "b").is_err() && edit("", "", "").is_err());
     }
 
     #[test]
     fn an_edit_forgives_other_spaces() {
         let html = "<div>\r\n    <p>Où  va</p>\r\n</div>\r\n<i></i>";
-        assert_eq!(edit(html, "<div>\n  <p>Où va</p>\n</div>\n", "<div>\n  <p>Ici</p>\n</div>\n").unwrap(), "<div>\n  <p>Ici</p>\n</div>\r\n<i></i>");
-        assert_eq!(edit("<p>a  b</p><p>a\nb</p>", "a b", "c").unwrap_err(), "“a b” is there 2 times; give more around it.");
+        assert_eq!(
+            edit(html, "<div>\n  <p>Où va</p>\n</div>\n", "<div>\n  <p>Ici</p>\n</div>\n").unwrap(),
+            "<div>\n  <p>Ici</p>\n</div>\r\n<i></i>"
+        );
+        assert_eq!(
+            edit("<p>a  b</p><p>a\nb</p>", "a b", "c").unwrap_err(),
+            "“a b” is there 2 times; give more around it."
+        );
         assert!(edit("<p>a b</p>", "<p> a b", "c").is_err(), "a space where there is none is something else");
     }
 
     #[test]
     fn words_read_as_the_page_shows_them() {
-        assert_eq!(words("<h1>\n  Hello <br> big&nbsp;&amp;\n world\n</h1>", 0).as_deref(), Some("Hello\nbig\u{a0}& world"));
+        assert_eq!(
+            words("<h1>\n  Hello <br> big&nbsp;&amp;\n world\n</h1>", 0).as_deref(),
+            Some("Hello\nbig\u{a0}& world")
+        );
         assert_eq!(words("<p>Hel<!-- x -->lo &unknown; &lt;b&gt;</p>", 0).as_deref(), Some("Hello &unknown; <b>"));
         assert_eq!(words("<pre>\na\n  b</pre>", 0).as_deref(), Some("a\n  b"));
         for (html, n, shown) in [
@@ -1766,8 +2524,18 @@ html { --speed: 200ms }
             assert_eq!(words(html, n).as_deref(), Some(shown), "{html} {n}");
         }
         for (html, n) in [
-            ("<div><b>x</b></div>", 0), ("<p></p>", 0), ("<p> \n</p>", 0), ("<p><br></p>", 0), ("<br>x", 0), ("<script>x</script>", 0), ("<svg><style>x</style></svg>", 1),
-            ("<title>x</title>", 0), ("<p>x</p>", 1), ("x", 0), ("<div>a</b>c</div>", 0), ("<svg><text><![CDATA[x]]></text></svg>", 1),
+            ("<div><b>x</b></div>", 0),
+            ("<p></p>", 0),
+            ("<p> \n</p>", 0),
+            ("<p><br></p>", 0),
+            ("<br>x", 0),
+            ("<script>x</script>", 0),
+            ("<svg><style>x</style></svg>", 1),
+            ("<title>x</title>", 0),
+            ("<p>x</p>", 1),
+            ("x", 0),
+            ("<div>a</b>c</div>", 0),
+            ("<svg><text><![CDATA[x]]></text></svg>", 1),
         ] {
             assert_eq!(words(html, n), None, "{html} {n}");
         }
@@ -1791,9 +2559,15 @@ html { --speed: 200ms }
 
     #[test]
     fn words_a_script_wrote_stay_the_scripts() {
-        assert_eq!(set_words("<b>0</b>", 0, "42", "43").unwrap_err(), "A script wrote these words, so they can't be changed here.");
+        assert_eq!(
+            set_words("<b>0</b>", 0, "42", "43").unwrap_err(),
+            "A script wrote these words, so they can't be changed here."
+        );
         assert_eq!(set_words("<b>0</b>", 7, "0", "1").unwrap_err(), MADE);
-        assert_eq!(set_words("<p>a <b>c</b></p>", 0, "a c", "b").unwrap_err(), "This holds more than words. Pick the words themselves.");
+        assert_eq!(
+            set_words("<p>a <b>c</b></p>", 0, "a c", "b").unwrap_err(),
+            "This holds more than words. Pick the words themselves."
+        );
         assert_eq!(set_words("<p></p>", 0, "", "b").unwrap_err(), "There are no words here.");
     }
 
@@ -1815,10 +2589,25 @@ html { --speed: 200ms }
         for (html, prop, value, changed) in [
             ("<p style='color:red;margin:0' id=a>", "color", "#fff", "<p style='color:#fff;margin:0' id=a>"),
             ("<p style='color:red!important'>", "color", "blue", "<p style='color:blue!important'>"),
-            ("<p style='color:red;margin:0' id=a>", "padding", "4px", "<p style='color:red;margin:0; padding: 4px' id=a>"),
+            (
+                "<p style='color:red;margin:0' id=a>",
+                "padding",
+                "4px",
+                "<p style='color:red;margin:0; padding: 4px' id=a>",
+            ),
             ("<p style=\"color:red; \">", "padding", "4px", "<p style=\"color:red; padding: 4px \">"),
-            ("<p style=\"font-family:&quot;A&quot;\">", "color", "red", "<p style=\"font-family:&quot;A&quot;; color: red\">"),
-            ("<p style='color:red'>", "font-family", "'Inter', serif", "<p style='color:red; font-family: &#39;Inter&#39;, serif'>"),
+            (
+                "<p style=\"font-family:&quot;A&quot;\">",
+                "color",
+                "red",
+                "<p style=\"font-family:&quot;A&quot;; color: red\">",
+            ),
+            (
+                "<p style='color:red'>",
+                "font-family",
+                "'Inter', serif",
+                "<p style='color:red; font-family: &#39;Inter&#39;, serif'>",
+            ),
             ("<p>", "font-family", "'Inter', serif", "<p style=\"font-family: 'Inter', serif\">"),
             ("<br/>", "color", "var(--accent)", "<br style=\"color: var(--accent)\"/>"),
             ("<a href=x>y</a>", "color", "red", "<a href=x style=\"color: red\">y</a>"),
@@ -1850,10 +2639,21 @@ html { --speed: 200ms }
 
     #[test]
     fn a_style_said_again_in_another_way_still_changes() {
-        let set = |style: &str, prop: &str, to: &str| set_style(&format!("<p style=\"{style}\">Hi"), 0, prop, Some(to)).unwrap();
-        assert_eq!(set("padding: 4px; padding-left: 9px", "padding", "8px"), "<p style=\"padding-left: 9px; padding: 8px\">Hi");
-        assert_eq!(set("font-size: 12px; font: 14px serif", "font-size", "20px"), "<p style=\"font: 14px serif; font-size: 20px\">Hi");
-        assert_eq!(set("padding-left: 9px; padding: 4px; color: red", "padding", "8px"), "<p style=\"padding-left: 9px; padding: 8px; color: red\">Hi");
+        let set = |style: &str, prop: &str, to: &str| {
+            set_style(&format!("<p style=\"{style}\">Hi"), 0, prop, Some(to)).unwrap()
+        };
+        assert_eq!(
+            set("padding: 4px; padding-left: 9px", "padding", "8px"),
+            "<p style=\"padding-left: 9px; padding: 8px\">Hi"
+        );
+        assert_eq!(
+            set("font-size: 12px; font: 14px serif", "font-size", "20px"),
+            "<p style=\"font: 14px serif; font-size: 20px\">Hi"
+        );
+        assert_eq!(
+            set("padding-left: 9px; padding: 4px; color: red", "padding", "8px"),
+            "<p style=\"padding-left: 9px; padding: 8px; color: red\">Hi"
+        );
     }
 
     const LIST: &str = "<ul>\n  <li id=a>One <b>1</b></li>\n  <li>Two</li>\n  <li>Three\n</ul>\n<p>End</p>\n";
@@ -1865,7 +2665,9 @@ html { --speed: 200ms }
         assert_eq!(remove(LIST, 0).unwrap(), "\n<p>End</p>\n");
         assert_eq!(remove("<pre>a\n<b>b</b>\nc</pre>", 1).unwrap(), "<pre>a\n\nc</pre>");
         assert_eq!(remove("<p>a\r\n<b>b</b>\r\nc</p>", 1).unwrap(), "<p>a\r\nc</p>");
-        for page in ["<html><body><p>Hi", "<style>p{}</style>"] { assert!(remove(page, 0).is_err()); }
+        for page in ["<html><body><p>Hi", "<style>p{}</style>"] {
+            assert!(remove(page, 0).is_err());
+        }
         assert!(remove(LIST, 9).is_err());
     }
 
@@ -1884,7 +2686,10 @@ html { --speed: 200ms }
     #[test]
     fn two_beside_each_other_trade_places() {
         let (later, at) = swap(LIST, 1, 3).unwrap();
-        assert_eq!((later.as_str(), at), ("<ul>\n  <li>Two</li>\n  <li id=a>One <b>1</b></li>\n  <li>Three\n</ul>\n<p>End</p>\n", 2));
+        assert_eq!(
+            (later.as_str(), at),
+            ("<ul>\n  <li>Two</li>\n  <li id=a>One <b>1</b></li>\n  <li>Three\n</ul>\n<p>End</p>\n", 2)
+        );
         assert_eq!(swap(&later, at, 1).unwrap(), (LIST.into(), 1));
         assert!(swap(LIST, 0, 1).is_err(), "one is in the other");
     }
@@ -1892,7 +2697,25 @@ html { --speed: 200ms }
     #[test]
     fn a_value_that_would_do_more_is_refused() {
         for value in [
-            "", " ", "red\"", "red;x", "a}", "{a", "<b", "url(x)", "URL( x )", "expression(1)", "calc(1px", "1px)", "(]", "'a", "red !important", "a\\", "1px /* x", "a\nb", "a\0",
+            "",
+            " ",
+            "red\"",
+            "red;x",
+            "a}",
+            "{a",
+            "<b",
+            "url(x)",
+            "URL( x )",
+            "expression(1)",
+            "calc(1px",
+            "1px)",
+            "(]",
+            "'a",
+            "red !important",
+            "a\\",
+            "1px /* x",
+            "a\nb",
+            "a\0",
         ] {
             assert!(set_style("<p>", 0, "color", Some(value)).is_err(), "{value}");
             assert!(set_token(TUNED, "--accent", value).is_err(), "{value}");
@@ -1907,7 +2730,8 @@ html { --speed: 200ms }
 
     #[test]
     fn a_page_is_tuned_by_what_its_root_declares() {
-        let length = |number, unit: &str, min, max, step| TokenKind::Length { number, unit: unit.into(), min, max, step };
+        let length =
+            |number, unit: &str, min, max, step| TokenKind::Length { number, unit: unit.into(), min, max, step };
         let expected = [
             ("--accent", "Accent", "blue", TokenKind::Color),
             ("--card-radius", "Card radius", "12px", length(12.0, "px", 0.0, 36.0, 1.0)),
@@ -1920,18 +2744,33 @@ html { --speed: 200ms }
             ("--tracking", "Tracking", "-0.02em", length(-0.02, "em", -0.06, 0.06, 0.001)),
             ("--speed", "Speed", "200ms", length(200.0, "ms", 0.0, 600.0, 10.0)),
         ];
-        let expected = expected.map(|(name, label, value, kind)| Token { name: name.into(), label: label.into(), value: value.into(), kind });
+        let expected = expected.map(|(name, label, value, kind)| Token {
+            name: name.into(),
+            label: label.into(),
+            value: value.into(),
+            kind,
+        });
         assert_eq!(tokens(TUNED), expected);
     }
 
     #[test]
     fn only_rules_that_always_count_are_tuned() {
-        let names = |css: &str| tokens(&format!("<style>{css}</style>")).into_iter().map(|t| t.name).collect::<Vec<_>>();
-        assert_eq!(names("@layer base, x; @layer base { :root { --a: 1px } .b { --no: 1px } } :ROOT/**/{ --b: 2px }"), ["--a", "--b"]);
+        let names =
+            |css: &str| tokens(&format!("<style>{css}</style>")).into_iter().map(|t| t.name).collect::<Vec<_>>();
+        assert_eq!(
+            names("@layer base, x; @layer base { :root { --a: 1px } .b { --no: 1px } } :ROOT/**/{ --b: 2px }"),
+            ["--a", "--b"]
+        );
         assert_eq!(names(":root{ --a:1px; &:hover{ --no:2px } --c:{x;y}; --d:3px }"), ["--a", "--c", "--d"]);
         assert_eq!(names(":root{ --a: url(data:image/png;base64,AA); --b: ; --c:1px; --a: 2px"), ["--a", "--c"]);
-        assert_eq!(names("@supports (x) { :root { --no: 1px } } :root[data-theme=dark], .x { --no: 1px }"), Vec::<String>::new());
-        assert_eq!(names(&format!(":root{{{}}}", (0..30).map(|n| format!("--v{n}:1px;")).collect::<String>())).len(), 24);
+        assert_eq!(
+            names("@supports (x) { :root { --no: 1px } } :root[data-theme=dark], .x { --no: 1px }"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            names(&format!(":root{{{}}}", (0..30).map(|n| format!("--v{n}:1px;")).collect::<String>())).len(),
+            24
+        );
         assert!(tokens("<style media=print>:root{--a:1px}</style><svg><style>:root{--a:1px}</style></svg><script>':root{--a:1px}'</script>").is_empty());
         assert_eq!(tokens("<style media=screen>:root{--a:1px}").len(), 1);
     }
@@ -1939,7 +2778,10 @@ html { --speed: 200ms }
     #[test]
     fn a_property_given_twice_is_tuned_where_it_counts() {
         let page = "<style>:root{ --a:1px; --b:2px } :root{ --a:3px }</style>";
-        assert_eq!(tokens(page).into_iter().map(|t| (t.name, t.value)).collect::<Vec<_>>(), [("--a".into(), "3px".into()), ("--b".into(), "2px".to_string())]);
+        assert_eq!(
+            tokens(page).into_iter().map(|t| (t.name, t.value)).collect::<Vec<_>>(),
+            [("--a".into(), "3px".into()), ("--b".into(), "2px".to_string())]
+        );
         assert_eq!(set_token(page, "--a", "4px").unwrap(), page.replace("3px", "4px"));
     }
 
@@ -1956,10 +2798,14 @@ html { --speed: 200ms }
         };
         let page = r#"<head><link media="print" rel=stylesheet href="css/a.css"><script src=b.js>old()</script><script defer src=late.js></script></head><body><img alt="x" src="g.png" width=4><script src=bad.js></script><script src=gone.js></script></body>"#;
         let whole = gathered(page, &read);
-        assert_eq!(whole, concat!(
-            "<head><style media=\"print\">\np{background:url(\"data:image/png;base64,AAEC\")} i{background:url(\"data:font/woff2;base64,Aw==\")}\n</style>",
-            "<script>\ngo()\n</script><script></script></head><body><img alt=\"x\" src=\"data:image/png;base64,AAEC\" width=4>",
-            "<script src=bad.js></script><script src=gone.js></script><script>\nlater()\n</script>\n</body>"));
+        assert_eq!(
+            whole,
+            concat!(
+                "<head><style media=\"print\">\np{background:url(\"data:image/png;base64,AAEC\")} i{background:url(\"data:font/woff2;base64,Aw==\")}\n</style>",
+                "<script>\ngo()\n</script><script></script></head><body><img alt=\"x\" src=\"data:image/png;base64,AAEC\" width=4>",
+                "<script src=bad.js></script><script src=gone.js></script><script>\nlater()\n</script>\n</body>"
+            )
+        );
         assert_eq!(beside(&whole), ["bad.js", "gone.js"]);
         assert_eq!(gathered(&whole, &|_| None), whole);
     }
@@ -1977,7 +2823,11 @@ html { --speed: 200ms }
         for (name, value, is) in [
             ("--x", "oklch(0.7 0.1 200)", TokenKind::Color),
             ("--x", "rebeccapurple", TokenKind::Color),
-            ("--font-size", "16px", TokenKind::Length { number: 16.0, unit: "px".into(), min: 0.0, max: 48.0, step: 1.0 }),
+            (
+                "--font-size",
+                "16px",
+                TokenKind::Length { number: 16.0, unit: "px".into(), min: 0.0, max: 48.0, step: 1.0 },
+            ),
             ("--x", "1px", TokenKind::Length { number: 1.0, unit: "px".into(), min: 0.0, max: 3.0, step: 0.5 }),
             ("--x", "0px", TokenKind::Length { number: 0.0, unit: "px".into(), min: 0.0, max: 48.0, step: 1.0 }),
             ("--x", "40%", TokenKind::Length { number: 40.0, unit: "%".into(), min: 0.0, max: 100.0, step: 1.0 }),
@@ -1996,7 +2846,13 @@ html { --speed: 200ms }
         ] {
             assert_eq!(kind(name, value), is, "{name}: {value}");
         }
-        for (name, is) in [("--card-radius", "Card radius"), ("--cardRadius", "Card radius"), ("--UI_bg--x-", "UI bg x"), ("--élan", "Élan"), ("----", "----")] {
+        for (name, is) in [
+            ("--card-radius", "Card radius"),
+            ("--cardRadius", "Card radius"),
+            ("--UI_bg--x-", "UI bg x"),
+            ("--élan", "Élan"),
+            ("----", "----"),
+        ] {
             assert_eq!(label(name), is);
         }
     }
@@ -2004,10 +2860,19 @@ html { --speed: 200ms }
     #[test]
     fn a_token_changes_where_it_is_declared() {
         // Given twice, the last one is the one a browser goes by.
-        assert_eq!(set_token(TUNED, "--accent", " hsl(10 50% 50%) ").unwrap(), TUNED.replacen("--accent: blue", "--accent: hsl(10 50% 50%)", 1));
+        assert_eq!(
+            set_token(TUNED, "--accent", " hsl(10 50% 50%) ").unwrap(),
+            TUNED.replacen("--accent: blue", "--accent: hsl(10 50% 50%)", 1)
+        );
         assert_eq!(set_token(TUNED, "--gap", "2rem").unwrap(), TUNED.replacen("1.5rem", "2rem", 1));
-        assert_eq!(set_token("<style>:root{--a:/* x */1px/* y */}</style>", "--a", "2px").unwrap(), "<style>:root{--a:/* x */2px/* y */}</style>");
-        assert_eq!(set_token("<style>:root{--a:;--b: !important}</style>", "--b", "2px").unwrap(), "<style>:root{--a:;--b:2px !important}</style>");
+        assert_eq!(
+            set_token("<style>:root{--a:/* x */1px/* y */}</style>", "--a", "2px").unwrap(),
+            "<style>:root{--a:/* x */2px/* y */}</style>"
+        );
+        assert_eq!(
+            set_token("<style>:root{--a:;--b: !important}</style>", "--b", "2px").unwrap(),
+            "<style>:root{--a:;--b:2px !important}</style>"
+        );
         assert_eq!(set_token(TUNED, "--night", "red").unwrap_err(), "--night isn't in this page.");
         assert!(set_token(TUNED, "--Accent", "red").is_err() && set_token("", "--a", "red").is_err());
     }
@@ -2015,17 +2880,41 @@ html { --speed: 200ms }
     #[test]
     fn colours_are_read_for_drawing() {
         for (value, is) in [
-            ("#f80", [255, 136, 0]), (" #F80C ", [255, 136, 0]), ("#ff8800", [255, 136, 0]), ("#ff8800cc", [255, 136, 0]),
-            ("rgb(1, 2, 3)", [1, 2, 3]), ("rgba(300,-5,3,.5)", [255, 0, 3]), ("rgb(100% 0% 50% / .5)", [255, 0, 128]), ("rgb(none 0 0)", [0, 0, 0]),
-            ("hsl(120, 100%, 25%)", [0, 128, 0]), ("hsla(0.5turn 100% 50% / 1)", [0, 255, 255]), ("hsl(-120deg 100 50)", [0, 0, 255]),
-            ("RebeccaPurple", [0x66, 0x33, 0x99]), ("lightgrey", [0xd3; 3]), ("oklch(1 0 0)", [255; 3]), ("oklch(0% 0 none)", [0; 3]),
+            ("#f80", [255, 136, 0]),
+            (" #F80C ", [255, 136, 0]),
+            ("#ff8800", [255, 136, 0]),
+            ("#ff8800cc", [255, 136, 0]),
+            ("rgb(1, 2, 3)", [1, 2, 3]),
+            ("rgba(300,-5,3,.5)", [255, 0, 3]),
+            ("rgb(100% 0% 50% / .5)", [255, 0, 128]),
+            ("rgb(none 0 0)", [0, 0, 0]),
+            ("hsl(120, 100%, 25%)", [0, 128, 0]),
+            ("hsla(0.5turn 100% 50% / 1)", [0, 255, 255]),
+            ("hsl(-120deg 100 50)", [0, 0, 255]),
+            ("RebeccaPurple", [0x66, 0x33, 0x99]),
+            ("lightgrey", [0xd3; 3]),
+            ("oklch(1 0 0)", [255; 3]),
+            ("oklch(0% 0 none)", [0; 3]),
         ] {
             assert_eq!(color(value), Some(is), "{value}");
         }
         let red = color("oklch(62.8% 0.2577 29.23deg)").unwrap();
         assert!(red[0] >= 253 && red[1] <= 3 && red[2] <= 3, "{red:?}");
         for value in [
-            "", "#", "#12", "#ggg", "#é1", "rgb(1,2)", "rgb(1 2 3 4 5)", "rgb(1px 2 3)", "rgb(var(--x) 1 2)", "hsl(1 2 3", "transparent", "inf", "12px", "color-mix(in srgb, red, blue)",
+            "",
+            "#",
+            "#12",
+            "#ggg",
+            "#é1",
+            "rgb(1,2)",
+            "rgb(1 2 3 4 5)",
+            "rgb(1px 2 3)",
+            "rgb(var(--x) 1 2)",
+            "hsl(1 2 3",
+            "transparent",
+            "inf",
+            "12px",
+            "color-mix(in srgb, red, blue)",
         ] {
             assert_eq!(color(value), None, "{value}");
         }
@@ -2058,8 +2947,14 @@ html { --speed: 200ms }
     fn a_snippet_leaves_out_what_says_nothing() {
         let drawn = format!("<a><svg viewBox=\"0 0 1 1\"><svg><path d=\"{}\"/></svg></svg>Go</a>", "M0 0".repeat(100));
         assert_eq!(snippet(&drawn, 0, 500).unwrap(), "<a><svg viewBox=\"0 0 1 1\">…</svg>Go</a>");
-        assert_eq!(snippet(&format!("<div><style>{}</style></div>", "a{}".repeat(100)), 0, 500).unwrap(), "<div><style>…</style></div>");
-        assert_eq!(snippet(&format!("<img src=\"data:image/png;base64,{}\" alt=x>", "A".repeat(500)), 0, 500).unwrap(), "<img src=\"data:image/png;base64,…\" alt=x>");
+        assert_eq!(
+            snippet(&format!("<div><style>{}</style></div>", "a{}".repeat(100)), 0, 500).unwrap(),
+            "<div><style>…</style></div>"
+        );
+        assert_eq!(
+            snippet(&format!("<img src=\"data:image/png;base64,{}\" alt=x>", "A".repeat(500)), 0, 500).unwrap(),
+            "<img src=\"data:image/png;base64,…\" alt=x>"
+        );
         assert_eq!(snippet("<div><p>é</p></div>", 0, 10).unwrap(), "<div><p>é…");
         assert_eq!(snippet("<div><p>é</p></div>", 0, 19).unwrap(), "<div><p>é</p></div>");
         assert_eq!(snippet("<p>", 0, 0).unwrap(), "");
@@ -2069,7 +2964,10 @@ html { --speed: 200ms }
     fn an_outline_names_the_parts_of_a_page() {
         let html = "<header><a href='/'>Home</a><button aria-label='Open menu'><svg><path/></svg></button></header><main id=top><h1>Tea\n <em>house</em></h1>\
             <section aria-label=Prices><h2>Cost</h2><a>no</a><p>no</p><div role=button>Buy<br>now</div></section></main><footer>x</footer>";
-        assert_eq!(outline(html, 500), "header\n  link: Home\n  button: Open menu\nmain #top\n  h1: Tea house\n  section: Prices\n    h2: Cost\n    button: Buy now\nfooter");
+        assert_eq!(
+            outline(html, 500),
+            "header\n  link: Home\n  button: Open menu\nmain #top\n  h1: Tea house\n  section: Prices\n    h2: Cost\n    button: Buy now\nfooter"
+        );
         assert_eq!(outline(html, 12), "header\n  li…");
         assert_eq!(outline("<h1>Hi", 500), "h1: Hi");
         assert_eq!(outline("<p>x</p>", 500), "");
@@ -2078,18 +2976,64 @@ html { --speed: 200ms }
 
     /// Everything there is, for what must only end without a panic.
     fn everything(html: &str, n: usize, text: &str) {
-        let _ = (marked(html), whole(html), title(html), outside(html), edit(html, text, "x"), snippet(html, n, 50), outline(html, 200), color(text));
+        let _ = (
+            marked(html),
+            whole(html),
+            title(html),
+            outside(html),
+            edit(html, text, "x"),
+            snippet(html, n, 50),
+            outline(html, 200),
+            color(text),
+        );
         let _ = set_words(html, n, &words(html, n).unwrap_or_default(), text);
-        let _ = (style(html, n, "color"), set_style(html, n, "color", Some("red")), set_style(html, n, "color", None), set_style(html, n, text, Some(text)));
-        let _ = (tokens(html), set_token(html, "--a", "1px"), set_token(html, text, text), kind(text, text), label(text));
+        let _ = (
+            style(html, n, "color"),
+            set_style(html, n, "color", Some("red")),
+            set_style(html, n, "color", None),
+            set_style(html, n, text, Some(text)),
+        );
+        let _ =
+            (tokens(html), set_token(html, "--a", "1px"), set_token(html, text, text), kind(text, text), label(text));
     }
 
     /// Anything that looks back or ahead further each time would take minutes here.
     #[test]
     fn long_pages_are_read_once_through() {
         for part in [
-            "<div>", "</div>", "<li>", "<p>", "<a><b>", "<br>", "<svg><foreignObject>", "</x>", "<!--", "<x ", "<p style=\"", "<title>", "<script><!--<script>", "\"", "'", "&", "&amp",
-            "/*", "(", "{", "}", "url(", "url( \"", "@import ", "\\", "!", " ", "\n", "```\n", "```\n<p>", "data:", "--a:1;", "é",
+            "<div>",
+            "</div>",
+            "<li>",
+            "<p>",
+            "<a><b>",
+            "<br>",
+            "<svg><foreignObject>",
+            "</x>",
+            "<!--",
+            "<x ",
+            "<p style=\"",
+            "<title>",
+            "<script><!--<script>",
+            "\"",
+            "'",
+            "&",
+            "&amp",
+            "/*",
+            "(",
+            "{",
+            "}",
+            "url(",
+            "url( \"",
+            "@import ",
+            "\\",
+            "!",
+            " ",
+            "\n",
+            "```\n",
+            "```\n<p>",
+            "data:",
+            "--a:1;",
+            "é",
         ] {
             let long = part.repeat(5_000);
             everything(&long, 2_499, part);
@@ -2099,11 +3043,76 @@ html { --speed: 200ms }
     }
 
     const PARTS: &[&str] = &[
-        "<", ">", "</", "/>", "<!--", "-->", "<p>", "</p>", "<div class=\"a\">", "</div>", "<li>", "<br>", "<h1>", "<a href=x>", "<button>", "<svg>", "</svg>", "<foreignObject>",
-        "<title>", "</title>", "<textarea>", "<script>", "</script>", "<style>", "</style>", "<html>", "</html>", "<head>", "<body>", "<!doctype html>", "<![CDATA[", "]]>",
-        ":root{", "@media x{", "@layer x{", "--a: 1px;", "--b:", "}", "{", " style=\"", " style='", "color: red", "<P STYLE='color:red;--b:2'>", "<p style=color:red>",
-        "\"", "'", "url(", "(", ")", "/*", "*/", "&amp;", "&#x0;", "&", ";", "!important",
-        "```html\n", "```\n", "`", "\\", "\r\n", "\n", "\0", "é", "👍", " ", "=", ":", "data:image/png;base64,", "words",
+        "<",
+        ">",
+        "</",
+        "/>",
+        "<!--",
+        "-->",
+        "<p>",
+        "</p>",
+        "<div class=\"a\">",
+        "</div>",
+        "<li>",
+        "<br>",
+        "<h1>",
+        "<a href=x>",
+        "<button>",
+        "<svg>",
+        "</svg>",
+        "<foreignObject>",
+        "<title>",
+        "</title>",
+        "<textarea>",
+        "<script>",
+        "</script>",
+        "<style>",
+        "</style>",
+        "<html>",
+        "</html>",
+        "<head>",
+        "<body>",
+        "<!doctype html>",
+        "<![CDATA[",
+        "]]>",
+        ":root{",
+        "@media x{",
+        "@layer x{",
+        "--a: 1px;",
+        "--b:",
+        "}",
+        "{",
+        " style=\"",
+        " style='",
+        "color: red",
+        "<P STYLE='color:red;--b:2'>",
+        "<p style=color:red>",
+        "\"",
+        "'",
+        "url(",
+        "(",
+        ")",
+        "/*",
+        "*/",
+        "&amp;",
+        "&#x0;",
+        "&",
+        ";",
+        "!important",
+        "```html\n",
+        "```\n",
+        "`",
+        "\\",
+        "\r\n",
+        "\n",
+        "\0",
+        "é",
+        "👍",
+        " ",
+        "=",
+        ":",
+        "data:image/png;base64,",
+        "words",
     ];
 
     fn page() -> impl Strategy<Value = String> {

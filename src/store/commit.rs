@@ -2,7 +2,12 @@
 //! staging is disposable. Afterwards, finish promotion before staging any new save.
 //! The current file layout remains readable after a successful save.
 use super::{Item, WORKSPACE_BACKUP, WORKSPACE_FILE, Workspace, read_optional, timeline_path, write_atomic};
-use std::{collections::{BTreeMap, HashSet}, fs, io, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashSet},
+    fs, io,
+    path::Path,
+    sync::Arc,
+};
 
 #[derive(Default)]
 pub(super) struct Batch {
@@ -19,10 +24,14 @@ impl Batch {
 
     pub fn save(&mut self, root: &Path) -> io::Result<()> {
         let recovered = finish(root)?;
-        if self.workspace.is_empty() && let Some(recovered) = recovered {
+        if self.workspace.is_empty()
+            && let Some(recovered) = recovered
+        {
             self.workspace = recovered;
         }
-        if self.workspace.is_empty() { return Ok(()); }
+        if self.workspace.is_empty() {
+            return Ok(());
+        }
         Workspace::writable(self.workspace.as_bytes())?;
         if self.changes.is_empty() {
             write_atomic(&root.join(WORKSPACE_FILE), self.workspace.as_bytes())?;
@@ -36,7 +45,9 @@ impl Batch {
         let dir = root.join("pending-save");
         fs::create_dir_all(&dir)?;
         // An interrupted, unpublished save can contain a different set of chats.
-        for change in entries(&dir)? { fs::remove_file(change.path(&dir))?; }
+        for change in entries(&dir)? {
+            fs::remove_file(change.path(&dir))?;
+        }
         let mut written = Vec::with_capacity(self.changes.len());
         for (&id, items) in &self.changes {
             let change = if items.is_some() { Change::Replace(id) } else { Change::Delete(id) };
@@ -71,7 +82,9 @@ fn invalid_change() -> io::Error {
 fn entries(dir: &Path) -> io::Result<Vec<Change>> {
     let mut entries = Vec::new();
     let folder = dir.join("threads");
-    if !folder.try_exists()? { return Ok(entries); }
+    if !folder.try_exists()? {
+        return Ok(entries);
+    }
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         let path = entry.path();
@@ -91,7 +104,9 @@ fn entries(dir: &Path) -> io::Result<Vec<Change>> {
 }
 
 fn finish(root: &Path) -> io::Result<Option<String>> {
-    let Some(bytes) = read_optional(&root.join("pending-save").join(WORKSPACE_FILE))? else { return Ok(None); };
+    let Some(bytes) = read_optional(&root.join("pending-save").join(WORKSPACE_FILE))? else {
+        return Ok(None);
+    };
     let workspace = String::from_utf8(bytes).map_err(io::Error::other)?;
     let (_, published) = Published::recover(root, workspace.as_bytes())?;
     published.promote(root)?;

@@ -57,11 +57,15 @@ impl Preset {
     pub const ALL: [Preset; 1] = [Preset::Shore];
 
     pub fn label(self) -> &'static str {
-        match self { Preset::Shore => "Shoreline" }
+        match self {
+            Preset::Shore => "Shoreline",
+        }
     }
 
     pub fn key(self) -> &'static str {
-        match self { Preset::Shore => "backdrop-shore" }
+        match self {
+            Preset::Shore => "backdrop-shore",
+        }
     }
 }
 
@@ -89,7 +93,8 @@ pub enum Effect {
 }
 
 impl Effect {
-    pub const ALL: [Effect; 6] = [Effect::Dots, Effect::Stipple, Effect::Engraving, Effect::Mosaic, Effect::Stitch, Effect::None];
+    pub const ALL: [Effect; 6] =
+        [Effect::Dots, Effect::Stipple, Effect::Engraving, Effect::Mosaic, Effect::Stitch, Effect::None];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -113,7 +118,10 @@ pub enum Scope {
 
 impl Scope {
     pub fn label(self) -> &'static str {
-        match self { Scope::Empty => "New chats", Scope::All => "All chats" }
+        match self {
+            Scope::Empty => "New chats",
+            Scope::All => "All chats",
+        }
     }
 }
 
@@ -137,11 +145,21 @@ impl Motion {
     pub const ALL: [Motion; 4] = [Motion::Still, Motion::Mist, Motion::Flow, Motion::Breathe];
 
     pub fn label(self) -> &'static str {
-        match self { Motion::Still => "Still", Motion::Mist => "Mist", Motion::Flow => "Flow", Motion::Breathe => "Breathe" }
+        match self {
+            Motion::Still => "Still",
+            Motion::Mist => "Mist",
+            Motion::Flow => "Flow",
+            Motion::Breathe => "Breathe",
+        }
     }
 
     fn code(self) -> f32 {
-        match self { Motion::Still => 0.0, Motion::Mist => 1.0, Motion::Flow => 2.0, Motion::Breathe => 3.0 }
+        match self {
+            Motion::Still => 0.0,
+            Motion::Mist => 1.0,
+            Motion::Flow => 2.0,
+            Motion::Breathe => 3.0,
+        }
     }
 }
 
@@ -175,7 +193,13 @@ impl Pointer {
     }
 
     fn code(self) -> f32 {
-        match self { Pointer::Off => 0.0, Pointer::Spotlight => 1.0, Pointer::Reveal => 2.0, Pointer::Lens => 3.0, Pointer::Parallax => 4.0 }
+        match self {
+            Pointer::Off => 0.0,
+            Pointer::Spotlight => 1.0,
+            Pointer::Reveal => 2.0,
+            Pointer::Lens => 3.0,
+            Pointer::Parallax => 4.0,
+        }
     }
 }
 
@@ -197,7 +221,12 @@ impl Tint {
     pub const ALL: [Tint; 4] = [Tint::Natural, Tint::Ember, Tint::Tide, Tint::Mono];
 
     pub fn label(self) -> &'static str {
-        match self { Tint::Natural => "Natural", Tint::Ember => "Ember", Tint::Tide => "Tide", Tint::Mono => "Mono" }
+        match self {
+            Tint::Natural => "Natural",
+            Tint::Ember => "Ember",
+            Tint::Tide => "Tide",
+            Tint::Mono => "Mono",
+        }
     }
 
     /// Mix, shadow and highlight (sRGB hex) for a theme.
@@ -236,12 +265,20 @@ impl Choice {
 
     /// Its choices: name, whether it's the one in use, and the settings with it chosen.
     pub fn options(self, b: &Settings) -> Vec<(&'static str, bool, Settings)> {
-        fn each<T: Copy + PartialEq>(b: &Settings, all: &[T], now: T, label: fn(T) -> &'static str, set: fn(&mut Settings, T)) -> Vec<(&'static str, bool, Settings)> {
-            all.iter().map(|&v| {
-                let mut next = b.clone();
-                set(&mut next, v);
-                (label(v), v == now, next)
-            }).collect()
+        fn each<T: Copy + PartialEq>(
+            b: &Settings,
+            all: &[T],
+            now: T,
+            label: fn(T) -> &'static str,
+            set: fn(&mut Settings, T),
+        ) -> Vec<(&'static str, bool, Settings)> {
+            all.iter()
+                .map(|&v| {
+                    let mut next = b.clone();
+                    set(&mut next, v);
+                    (label(v), v == now, next)
+                })
+                .collect()
         }
         match self {
             Choice::Scope => each(b, &[Scope::Empty, Scope::All], b.scope, Scope::label, |b, v| b.scope = v),
@@ -290,8 +327,17 @@ const EDITION: u8 = 2;
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            source: Source::Preset(Preset::Shore), effect: Effect::Dots, blur: 0.0, visibility: NEW_CHAT_VISIBILITY, scope: Scope::Empty,
-            motion: Motion::Still, pointer: Pointer::Off, tint: Tint::Natural, grain: 0.0, vignette: 0.0, ripple: false,
+            source: Source::Preset(Preset::Shore),
+            effect: Effect::Dots,
+            blur: 0.0,
+            visibility: NEW_CHAT_VISIBILITY,
+            scope: Scope::Empty,
+            motion: Motion::Still,
+            pointer: Pointer::Off,
+            tint: Tint::Natural,
+            grain: 0.0,
+            vignette: 0.0,
+            ripple: false,
             edition: EDITION,
         }
     }
@@ -303,7 +349,11 @@ impl Default for Settings {
 fn amount<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
-    enum Saved { Number(f32), Word(String), Other(serde::de::IgnoredAny) }
+    enum Saved {
+        Number(f32),
+        Word(String),
+        Other(serde::de::IgnoredAny),
+    }
     Ok(match Saved::deserialize(d)? {
         Saved::Number(n) if n.is_finite() => n.clamp(0.0, 1.0),
         Saved::Word(w) => match w.as_str() {
@@ -360,8 +410,12 @@ impl Settings {
 
     /// Whether anything beyond the picture, its texture and how strong it is has been changed.
     pub fn finished(&self) -> bool {
-        self.motion != Motion::Still || self.pointer != Pointer::Off || self.tint != Tint::Natural
-            || self.grain > 0.0 || self.vignette > 0.0 || self.ripple
+        self.motion != Motion::Still
+            || self.pointer != Pointer::Off
+            || self.tint != Tint::Natural
+            || self.grain > 0.0
+            || self.vignette > 0.0
+            || self.ripple
     }
 
     /// Whether anything here moves on its own, so the clock has to run.
@@ -430,25 +484,33 @@ impl crate::state::Molly {
     pub fn tick_backdrop(&mut self, tx: &mut rune::Tx) {
         let b = &self.settings.backdrop;
         let now = std::time::Instant::now();
-        let ripple_live = b.ripple && self.backdrop_live.ripple_at.is_some_and(|t| now.duration_since(t).as_secs_f32() < RIPPLE_SECS);
+        let ripple_live =
+            b.ripple && self.backdrop_live.ripple_at.is_some_and(|t| now.duration_since(t).as_secs_f32() < RIPPLE_SECS);
         // The pointer effect eases (presence toward in/out, position toward the pointer) at
         // 60 fps while it's moving, and stops once it's settled.
         let live = &mut self.backdrop_live;
         let want = if live.inside && b.pointer != Pointer::Off { 1.0 } else { 0.0 };
         let p = live.presence.get();
         let drawn = live.pointer.get();
-        let easing = b.pointer != Pointer::Off && ((p - want).abs() > 0.002
-            || (live.target[0] >= 0.0 && (drawn[0] - live.target[0]).hypot(drawn[1] - live.target[1]) > 0.0005));
+        let easing = b.pointer != Pointer::Off
+            && ((p - want).abs() > 0.002
+                || (live.target[0] >= 0.0 && (drawn[0] - live.target[0]).hypot(drawn[1] - live.target[1]) > 0.0005));
         if easing {
             let k = if self.reduced_motion_seen.get() { 1.0 } else { 0.25 };
             live.presence.set(p + (want - p) * k);
             if live.target[0] >= 0.0 {
                 let from = if drawn[0] < 0.0 { live.target } else { drawn };
-                live.pointer.set([from[0] + (live.target[0] - from[0]) * k * 1.4, from[1] + (live.target[1] - from[1]) * k * 1.4]);
+                live.pointer.set([
+                    from[0] + (live.target[0] - from[0]) * k * 1.4,
+                    from[1] + (live.target[1] - from[1]) * k * 1.4,
+                ]);
             }
         }
         let b = &self.settings.backdrop;
-        let running = (b.animates() || ripple_live) && tx.window_visible() && self.backdrop_shown() && !self.reduced_motion_seen.get();
+        let running = (b.animates() || ripple_live)
+            && tx.window_visible()
+            && self.backdrop_shown()
+            && !self.reduced_motion_seen.get();
         if easing && !running {
             tx.wake_after_key(CLOCK, std::time::Duration::from_secs_f32(1.0 / 60.0));
             return;
@@ -466,7 +528,9 @@ impl crate::state::Molly {
             let through = now.duration_since(at).as_secs_f32() / RIPPLE_SECS;
             let [_, x, y, _] = self.backdrop_live.ripple.get();
             self.backdrop_live.ripple.set(if through < 1.0 { [through, x, y, 0.0] } else { [-1.0, 0.0, 0.0, 0.0] });
-            if through >= 1.0 { self.backdrop_live.ripple_at = None; }
+            if through >= 1.0 {
+                self.backdrop_live.ripple_at = None;
+            }
         }
         let idle = now.duration_since(self.backdrop_live.last_input).as_secs_f32();
         let fps = if easing || ripple_live { 60.0 } else { frames(idle) };
@@ -480,19 +544,27 @@ impl crate::state::Molly {
     /// frame (a click as the pointer crosses into the card) always shows.
     pub fn backdrop_pointer(&mut self, uv: [f32; 2], tx: &mut rune::Tx) {
         self.backdrop_live.last_input = std::time::Instant::now();
-        if self.settings.backdrop.pointer == Pointer::Off { return; }
+        if self.settings.backdrop.pointer == Pointer::Off {
+            return;
+        }
         self.backdrop_live.target = uv;
         self.backdrop_live.inside = true;
         self.tick_backdrop(tx);
-        if self.backdrop_settings_drawn() { tx.live_only(); }
+        if self.backdrop_settings_drawn() {
+            tx.live_only();
+        }
     }
 
     /// The pointer entered (`true`) or left the chat card.
     pub fn backdrop_presence(&mut self, inside: bool, tx: &mut rune::Tx) {
-        if self.settings.backdrop.pointer == Pointer::Off { return; }
+        if self.settings.backdrop.pointer == Pointer::Off {
+            return;
+        }
         self.backdrop_live.inside = inside;
         self.tick_backdrop(tx);
-        if self.backdrop_settings_drawn() { tx.live_only(); }
+        if self.backdrop_settings_drawn() {
+            tx.live_only();
+        }
     }
 
     /// Whether the background on screen was built from the settings as they are now.
@@ -502,7 +574,9 @@ impl crate::state::Molly {
 
     /// A press on empty space in the card: a ripple begins there.
     pub fn backdrop_ripple(&mut self, uv: [f32; 2]) {
-        if !self.settings.backdrop.ripple || self.reduced_motion_seen.get() { return; }
+        if !self.settings.backdrop.ripple || self.reduced_motion_seen.get() {
+            return;
+        }
         let now = std::time::Instant::now();
         self.backdrop_live.ripple_at = Some(now);
         self.backdrop_live.last_input = now;
@@ -538,7 +612,13 @@ impl Prepared {
     fn new(stamp: u64, path: &Path, picture: &RgbaImage, effect: Effect) -> Self {
         // Dots leave the heading's place bare, so only the header's button is on the picture.
         let heading = if effect == Effect::Dots { corner_tone(picture) } else { heading_tone(picture) };
-        Prepared { stamp, path: path.to_string_lossy().into_owned(), tone: tone(picture), heading: Some(heading), light: None }
+        Prepared {
+            stamp,
+            path: path.to_string_lossy().into_owned(),
+            tone: tone(picture),
+            heading: Some(heading),
+            light: None,
+        }
     }
 }
 
@@ -573,17 +653,25 @@ pub(crate) fn dialog(title: &str) -> rune::FileDialogOptions {
 
 /// Decodes and shrinks a chosen picture.
 fn open(path: &Path) -> Result<(RgbaImage, Vec<u8>), String> {
-    let (image, bytes) = decode(path, |image| if image.width().max(image.height()) > LONGEST_EDGE {
-        image.resize(LONGEST_EDGE, LONGEST_EDGE, imageops::FilterType::Lanczos3)
-    } else { image })?;
+    let (image, bytes) = decode(path, |image| {
+        if image.width().max(image.height()) > LONGEST_EDGE {
+            image.resize(LONGEST_EDGE, LONGEST_EDGE, imageops::FilterType::Lanczos3)
+        } else {
+            image
+        }
+    })?;
     Ok((image.to_rgba8(), bytes))
 }
 
 /// Decodes a chosen picture the way up it was taken, refusing what's too large to read safely.
 /// `shrink` gets it before it is turned, which holds the whole picture twice.
 /// Profile pictures read theirs with it too (`profile_picture.rs`).
-pub(crate) fn decode(path: &Path, shrink: impl FnOnce(DynamicImage) -> DynamicImage) -> Result<(DynamicImage, Vec<u8>), String> {
-    let file = std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file).ok_or("Molly couldn't read that file.")?;
+pub(crate) fn decode(
+    path: &Path,
+    shrink: impl FnOnce(DynamicImage) -> DynamicImage,
+) -> Result<(DynamicImage, Vec<u8>), String> {
+    let file =
+        std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file).ok_or("Molly couldn't read that file.")?;
     if file.len() > MAX_BYTES {
         return Err("That picture is larger than 48 MB. Choose a smaller one.".into());
     }
@@ -597,11 +685,15 @@ pub(crate) fn decoded(bytes: &[u8], shrink: impl FnOnce(DynamicImage) -> Dynamic
     let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|_| unreadable())?;
     let (w, h) = reader.into_dimensions().map_err(|_| unreadable())?;
     let too_many = || "That picture has too many pixels. Choose a smaller one.".to_owned();
-    if u64::from(w) * u64::from(h) > MAX_PIXELS { return Err(too_many()); }
+    if u64::from(w) * u64::from(h) > MAX_PIXELS {
+        return Err(too_many());
+    }
     let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|_| unreadable())?;
     let mut decoder = reader.into_decoder().map_err(|_| unreadable())?;
     // Deep colour takes twice the memory a pixel.
-    if decoder.total_bytes() > 4 * MAX_PIXELS { return Err(too_many()); }
+    if decoder.total_bytes() > 4 * MAX_PIXELS {
+        return Err(too_many());
+    }
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut image = shrink(DynamicImage::from_decoder(decoder).map_err(|_| DAMAGED.to_owned())?);
     image.apply_orientation(orientation);
@@ -627,11 +719,14 @@ pub fn prepare(s: &Settings, dark: bool, dir: &Path) -> Result<Option<Prepared>,
         // Without it the ground is plain, which is no reason to go without the picture.
         let partial = ground.with_extension("png.part");
         let saved = light(&source, dark).save_with_format(&partial, image::ImageFormat::Png).is_ok();
-        if !saved || std::fs::rename(&partial, &ground).is_err() { let _ = std::fs::remove_file(&partial); }
+        if !saved || std::fs::rename(&partial, &ground).is_err() {
+            let _ = std::fs::remove_file(&partial);
+        }
         prune(dir, "light-", 6);
     }
     let ground = ground.is_file().then(|| ground.to_string_lossy().into_owned());
-    let ready = |picture: &RgbaImage| Prepared { light: ground.clone(), ..Prepared::new(stamp, &path, picture, s.effect) };
+    let ready =
+        |picture: &RgbaImage| Prepared { light: ground.clone(), ..Prepared::new(stamp, &path, picture, s.effect) };
     if let Ok(existing) = image::open(&path) {
         return Ok(Some(ready(&existing.to_rgba8())));
     }
@@ -644,15 +739,15 @@ pub fn prepare(s: &Settings, dark: bool, dir: &Path) -> Result<Option<Prepared>,
     }
     std::fs::create_dir_all(dir).map_err(|_| "Molly couldn't save the background.".to_owned())?;
     let mut out = Cursor::new(Vec::new());
-    DynamicImage::ImageRgba8(picture.clone()).write_to(&mut out, image::ImageFormat::Png)
+    DynamicImage::ImageRgba8(picture.clone())
+        .write_to(&mut out, image::ImageFormat::Png)
         .map_err(|_| "Molly couldn't save the background.".to_owned())?;
     // Written whole, then renamed, so a half-written file is never drawn.
     let partial = path.with_extension("png.part");
-    std::fs::write(&partial, out.into_inner()).and_then(|_| std::fs::rename(&partial, &path))
-        .map_err(|_| {
-            let _ = std::fs::remove_file(&partial);
-            "Molly couldn't save the background.".to_owned()
-        })?;
+    std::fs::write(&partial, out.into_inner()).and_then(|_| std::fs::rename(&partial, &path)).map_err(|_| {
+        let _ = std::fs::remove_file(&partial);
+        "Molly couldn't save the background.".to_owned()
+    })?;
     prune(dir, "background-", 6);
     Ok(Some(ready(&picture)))
 }
@@ -662,11 +757,18 @@ pub fn prepare(s: &Settings, dark: bool, dir: &Path) -> Result<Option<Prepared>,
 /// what text on the ground can be read on (`theme::light_range`).
 fn light(picture: &RgbaImage, dark: bool) -> RgbaImage {
     let (w, h) = picture.dimensions();
-    let small = imageops::resize(picture, LIGHT_EDGE, (LIGHT_EDGE * h / w.max(1)).clamp(1, 2 * LIGHT_EDGE), imageops::FilterType::Triangle);
+    let small = imageops::resize(
+        picture,
+        LIGHT_EDGE,
+        (LIGHT_EDGE * h / w.max(1)).clamp(1, 2 * LIGHT_EDGE),
+        imageops::FilterType::Triangle,
+    );
     let mut soft = imageops::fast_blur(&small, LIGHT_EDGE as f32 / 20.0);
     let [least, most] = crate::theme::light_range(dark);
     for p in soft.pixels_mut() {
-        for v in &mut p.0[..3] { *v = (*v).clamp(least, most); }
+        for v in &mut p.0[..3] {
+            *v = (*v).clamp(least, most);
+        }
         p[3] = 255;
     }
     soft
@@ -676,24 +778,35 @@ const LIGHT_EDGE: u32 = 160;
 /// The picture's light over the window's ground, with the desktop's own light still in it where
 /// the window is glass. More Contrast asks for a plain ground.
 pub fn ground(s: &crate::state::Molly, dark: bool, glass: bool, still: bool) -> Option<rune::El> {
-    if s.contrast() != crate::state::Contrast::Standard { return None; }
+    if s.contrast() != crate::state::Contrast::Standard {
+        return None;
+    }
     let i = usize::from(dark);
     // The one before stays until the next has loaded, as the picture itself does.
-    let image = [&s.settings.backdrop_prepared[i], &s.backdrop_shown_last[i]].into_iter()
+    let image = [&s.settings.backdrop_prepared[i], &s.backdrop_shown_last[i]]
+        .into_iter()
         .filter(|_| s.settings.backdrop.source != Source::Off)
         .filter_map(|p| p.as_ref()?.light.as_deref())
-        .map(|path| s.picture(path, LIGHT_EDGE as f32)).find(rune::Image::is_ready)?;
+        .map(|path| s.picture(path, LIGHT_EDGE as f32))
+        .find(rune::Image::is_ready)?;
     let light = crate::theme::light_alpha(dark) * if glass { 0.7 } else { 1.0 };
-    Some(rune::el().key("ground-light").a11y_hidden().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .pixels_fit(image.pixels(), rune::SurfaceFit::Fill).opacity(light)
-        .transition(if still { rune::Transition::none() } else { rune::Transition::opacity() }))
+    Some(
+        rune::el()
+            .key("ground-light")
+            .a11y_hidden()
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .pixels_fit(image.pixels(), rune::SurfaceFit::Fill)
+            .opacity(light)
+            .transition(if still { rune::Transition::none() } else { rune::Transition::opacity() }),
+    )
 }
 
 /// Keeps the newest `keep` of the files named `prefix…` (switching back is instant) and removes
 /// the rest.
 fn prune(dir: &Path, prefix: &str, keep: usize) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries.flatten()
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
         .filter(|e| e.file_name().to_string_lossy().starts_with(prefix))
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
@@ -755,7 +868,9 @@ fn tone_where(image: &RgbaImage, keep: impl Fn(f32, f32) -> bool) -> Tone {
         let mut seen = 0;
         for (i, c) in bins.iter().enumerate() {
             seen += c;
-            if seen >= want.max(1) { return i as f32 / 1023.0; }
+            if seen >= want.max(1) {
+                return i as f32 / 1023.0;
+            }
         }
         1.0
     };
@@ -780,11 +895,17 @@ pub fn veil_floor(tone: Tone, card: Color, ink: Color, target: f32) -> f32 {
     };
     let ink_l = ink.luminance();
     let ok = |veil: f32| [tone.bright, tone.dark].iter().all(|&l| contrast(ink_l, mixed(veil, l)) >= target);
-    if ok(0.0) { return 0.0; }
+    if ok(0.0) {
+        return 0.0;
+    }
     let (mut lo, mut hi) = (0.0f32, 1.0f32);
     for _ in 0..18 {
         let mid = (lo + hi) * 0.5;
-        if ok(mid) { hi = mid; } else { lo = mid; }
+        if ok(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
     }
     hi
 }
@@ -837,7 +958,9 @@ pub fn frosted(s: &crate::state::Molly, panel: rune::El, dark: bool, surface: Co
     let Some(picture) = shown else { return panel.fill(surface) };
     // Dots leave the card bare behind the box, so its tray is nearly solid: glass over nothing
     // only looks faint.
-    if s.settings.backdrop.effect == Effect::Dots { return panel.fill(surface.alpha(0.92)).backdrop_blur(24.0); }
+    if s.settings.backdrop.effect == Effect::Dots {
+        return panel.fill(surface.alpha(0.92)).backdrop_blur(24.0);
+    }
     let floor = veil_floor(picture.tone, surface, ink, text_target(s.contrast())) + 0.04;
     panel.fill(surface.alpha(drawn_alpha(floor.max(FROST)))).backdrop_blur(24.0)
 }
@@ -849,10 +972,14 @@ pub fn advice(s: &Settings, tone: Option<Tone>) -> Option<&'static str> {
     match () {
         // On a new chat there's no chat to scan yet, so only how strong it is matters.
         _ if s.scope == Scope::Empty && (0.15..=0.85).contains(&s.visibility) => None,
-        _ if s.scope == Scope::All && s.visibility > 0.85 && (busy || bright) => Some("A bright, busy picture at full strength can make the chat harder to scan. Text stays readable."),
+        _ if s.scope == Scope::All && s.visibility > 0.85 && (busy || bright) => {
+            Some("A bright, busy picture at full strength can make the chat harder to scan. Text stays readable.")
+        }
         _ if s.visibility > 0.85 => Some("As visible as Molly allows while keeping text readable."),
         _ if s.visibility < 0.15 => Some("Barely there. Good if you want the chat to stay quiet."),
-        _ if s.blur < 0.1 && busy && s.effect == Effect::None => Some("A busy picture: a little blur or an effect keeps it calm behind the chat."),
+        _ if s.blur < 0.1 && busy && s.effect == Effect::None => {
+            Some("A busy picture: a little blur or an effect keeps it calm behind the chat.")
+        }
         _ => None,
     }
 }
@@ -881,7 +1008,10 @@ const SWATCH: (u32, u32) = (160, 96);
 /// live over it (`dots_preview`).
 pub fn swatches(source: &Source, dark: bool, dir: &Path) -> Option<Vec<(Effect, String)>> {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    let changed = match source { Source::Custom(p) => std::fs::metadata(p).ok()?.modified().ok(), _ => None };
+    let changed = match source {
+        Source::Custom(p) => std::fs::metadata(p).ok()?.modified().ok(),
+        _ => None,
+    };
     (3u8, source, dark, changed).hash(&mut h);
     let name = h.finish();
     let path = |e: Effect| dir.join(format!("texture-{name:016x}-{}.png", e.label().to_lowercase()));
@@ -895,7 +1025,9 @@ pub fn swatches(source: &Source, dark: bool, dir: &Path) -> Option<Vec<(Effect, 
             }
             Source::Custom(p) => open(Path::new(p)).ok()?.0,
         };
-        let small = DynamicImage::ImageRgba8(picture).resize_to_fill(SWATCH.0, SWATCH.1, imageops::FilterType::Triangle).to_rgba8();
+        let small = DynamicImage::ImageRgba8(picture)
+            .resize_to_fill(SWATCH.0, SWATCH.1, imageops::FilterType::Triangle)
+            .to_rgba8();
         std::fs::create_dir_all(dir).ok()?;
         for e in Effect::ALL {
             textures::draw(&small, e, dark).save(path(e)).ok()?;
@@ -912,14 +1044,20 @@ impl crate::state::Molly {
         let i = usize::from(dark);
         let source = self.settings.backdrop.source.clone();
         let job = &self.backdrop_job;
-        if source == Source::Off || job.textures_running[i].as_ref() == Some(&source)
-            || job.textures[i].as_ref().is_some_and(|(s, _)| *s == source) { return; }
+        if source == Source::Off
+            || job.textures_running[i].as_ref() == Some(&source)
+            || job.textures[i].as_ref().is_some_and(|(s, _)| *s == source)
+        {
+            return;
+        }
         let Some(dir) = dir() else { return };
         self.backdrop_job.textures_running[i] = Some(source.clone());
         self.spawn_job(move || {
             let made = swatches(&source, dark, &dir).unwrap_or_default();
             Box::new(move |s: &mut crate::state::Molly| {
-                if s.backdrop_job.textures_running[i].as_ref() != Some(&source) { return; }
+                if s.backdrop_job.textures_running[i].as_ref() != Some(&source) {
+                    return;
+                }
                 s.backdrop_job.textures_running[i] = None;
                 s.backdrop_job.textures[i] = Some((source, made));
             })
@@ -931,19 +1069,28 @@ impl crate::state::Molly {
     /// Draws Settings' preview of each of Molly's pictures for `dark`, once, off the main thread.
     pub fn sync_backdrop_thumbs(&mut self, dark: bool) {
         let i = usize::from(dark);
-        if self.backdrop_job.thumbs[i].is_some() || self.backdrop_job.thumbs_running[i] { return; }
+        if self.backdrop_job.thumbs[i].is_some() || self.backdrop_job.thumbs_running[i] {
+            return;
+        }
         let Some(dir) = dir() else { return };
         self.backdrop_job.thumbs_running[i] = true;
         self.spawn_job(move || {
-            let made: Vec<(Preset, String)> = Preset::ALL.into_iter().filter_map(|p| {
-                let path = dir.join(format!("thumb-{}-{}.png", p.key(), if dark { "dark" } else { "light" }));
-                if !path.is_file() {
-                    std::fs::create_dir_all(&dir).ok()?;
-                    let small = DynamicImage::ImageRgba8(preset_pixels(p, dark)).resize_to_fill(320, 200, imageops::FilterType::Triangle);
-                    small.save(&path).ok()?;
-                }
-                Some((p, path.to_string_lossy().into_owned()))
-            }).collect();
+            let made: Vec<(Preset, String)> = Preset::ALL
+                .into_iter()
+                .filter_map(|p| {
+                    let path = dir.join(format!("thumb-{}-{}.png", p.key(), if dark { "dark" } else { "light" }));
+                    if !path.is_file() {
+                        std::fs::create_dir_all(&dir).ok()?;
+                        let small = DynamicImage::ImageRgba8(preset_pixels(p, dark)).resize_to_fill(
+                            320,
+                            200,
+                            imageops::FilterType::Triangle,
+                        );
+                        small.save(&path).ok()?;
+                    }
+                    Some((p, path.to_string_lossy().into_owned()))
+                })
+                .collect();
             Box::new(move |s: &mut crate::state::Molly| {
                 s.backdrop_job.thumbs_running[i] = false;
                 s.backdrop_job.thumbs[i] = Some(made);
@@ -966,7 +1113,8 @@ impl crate::state::Molly {
         // bytes join its name once read, so this compares the settings part.
         let want = fingerprint(&settings, dark, None);
         let have = self.settings.backdrop_prepared[i].as_ref().map(|p| p.stamp);
-        let current = self.backdrop_stamps[i] == Some(want) && have.is_some()
+        let current = self.backdrop_stamps[i] == Some(want)
+            && have.is_some()
             && self.settings.backdrop_prepared[i].as_ref().is_some_and(|p| Path::new(&p.path).is_file());
         if current || self.backdrop_job.running[i] == Some(want) {
             return;
@@ -976,14 +1124,18 @@ impl crate::state::Molly {
         self.spawn_job(move || {
             let result = prepare(&settings, dark, &dir);
             Box::new(move |s: &mut crate::state::Molly| {
-                if s.backdrop_job.running[i] != Some(want) { return; }
+                if s.backdrop_job.running[i] != Some(want) {
+                    return;
+                }
                 s.backdrop_job.running[i] = None;
                 match result {
                     Ok(prepared) => {
                         s.backdrop_job.error = None;
                         // The one drawn until now stays drawable until the new one decodes.
                         let old = s.settings.backdrop_prepared[i].take();
-                        if old.is_some() { s.backdrop_shown_last[i] = old; }
+                        if old.is_some() {
+                            s.backdrop_shown_last[i] = old;
+                        }
                         s.settings.backdrop_prepared[i] = prepared;
                         s.backdrop_stamps[i] = Some(want);
                     }
@@ -1015,8 +1167,13 @@ impl crate::state::Molly {
     pub fn backdrop_shown(&self) -> bool {
         let b = &self.settings.backdrop;
         // While customizing, it shows whatever "Show on" says, so every choice can be seen.
-        b.source != Source::Off && self.route == crate::state::Route::Chat && !self.onboarding.is_open() && !self.board_showing()
-            && (self.backdrop_preview.is_some() || b.scope == Scope::All || self.current_thread().is_none_or(|t| t.items.is_empty()))
+        b.source != Source::Off
+            && self.route == crate::state::Route::Chat
+            && !self.onboarding.is_open()
+            && !self.board_showing()
+            && (self.backdrop_preview.is_some()
+                || b.scope == Scope::All
+                || self.current_thread().is_none_or(|t| t.items.is_empty()))
     }
 }
 
@@ -1026,8 +1183,14 @@ impl crate::state::Molly {
 /// veils (which keep text at AA) are what's under the text; the card's colour otherwise.
 pub fn page_fill(s: &crate::state::Molly, card: Color) -> Color {
     // The card itself comes in with the end of setup, and the page must not be there before it.
-    if s.arriving() { return Color::TRANSPARENT; }
-    if s.backdrop_shown() && s.settings.backdrop_prepared.iter().any(Option::is_some) { Color::TRANSPARENT } else { card }
+    if s.arriving() {
+        return Color::TRANSPARENT;
+    }
+    if s.backdrop_shown() && s.settings.backdrop_prepared.iter().any(Option::is_some) {
+        Color::TRANSPARENT
+    } else {
+        card
+    }
 }
 
 /// The picture `layers` would draw for this theme, asked for before the chat is on screen.
@@ -1066,14 +1229,17 @@ pub fn layers(
         _ => {
             let shown = s.backdrop_shown_last[i].as_ref()?;
             let img = s.picture(&shown.path, size);
-            if !img.is_ready() { return None; }
+            if !img.is_ready() {
+                return None;
+            }
             (shown, img)
         }
     };
     let b = &s.settings.backdrop;
     *s.backdrop_drawn.borrow_mut() = Some(b.clone());
     // The examples for a first chat stand on the picture too, over more of it than the heading.
-    let roomy = landing && height >= HEADING_MIN_H && (b.effect == Effect::Dots || !crate::pages::launch::offers_asks(s));
+    let roomy =
+        landing && height >= HEADING_MIN_H && (b.effect == Effect::Dots || !crate::pages::launch::offers_asks(s));
     let light = prepared.heading.filter(|_| roomy).unwrap_or(prepared.tone);
     let mut v = veils(light, b.visibility, card, ink, target);
     // Dots leave a new chat's heading on the bare card: with nothing else needing a veil, the
@@ -1086,17 +1252,28 @@ pub fn layers(
     let fade = if reduced_motion { rune::Transition::none() } else { rune::Transition::opacity() };
     // Keyed by its file, so a new effect, blur or picture crossfades over the last (the old
     // one leaves with the same fade as the new one arrives): Stipple melts into Mosaic.
-    let crossfade = if reduced_motion { rune::Transition::none() } else {
-        rune::Transition { springs: rune::SpringPair::new(rune::Spring::new(0.6, 0.0), rune::Spring::new(0.6, 0.0)), ..rune::Transition::opacity() }
+    let crossfade = if reduced_motion {
+        rune::Transition::none()
+    } else {
+        rune::Transition {
+            springs: rune::SpringPair::new(rune::Spring::new(0.6, 0.0), rune::Spring::new(0.6, 0.0)),
+            ..rune::Transition::opacity()
+        }
     };
-    let picture = el().key(format!("backdrop-picture-{:016x}", prepared.stamp)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .pixels_fit(image.pixels(), rune::SurfaceFit::Fill).transition(crossfade);
+    let picture = el()
+        .key(format!("backdrop-picture-{:016x}", prepared.stamp))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .pixels_fit(image.pixels(), rune::SurfaceFit::Fill)
+        .transition(crossfade);
     // A sidebar pulled past its limit widens the card a little, and the picture goes with it.
     let picture = s.grips.chat_part(picture);
     // While the next one is being prepared, a soft light passes over the picture now shown, so
     // the change is felt as it's made.
     let preparing = s.backdrop_job.running[i].is_some();
-    let picture = col().key("backdrop-pictures").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(picture)
+    let picture = col()
+        .key("backdrop-pictures")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .child(picture)
         .children((preparing && !reduced_motion).then(|| shimmer(card, dark)));
     // The picture and its edge veil are drawn together, so the live shader (when anything is
     // live) can move, tint and light the picture and open the edge veil under the pointer. The
@@ -1105,9 +1282,15 @@ pub fn layers(
     let edge = s.grips.chat_part(edge);
     let lit = col().key("backdrop-lit").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(picture);
     let lit = s.grips.chat_part(lit);
-    let lit = if b.shaded() { lit.shader(shader(s, b, dark, card, v.edge, landing, arriving)) } else { lit.child(edge) };
+    let lit =
+        if b.shaded() { lit.shader(shader(s, b, dark, card, v.edge, landing, arriving)) } else { lit.child(edge) };
     // Under the page even as it leaves, or it would fade away over what comes.
-    let mut root = col().key("backdrop").paint_order(-1).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().transition(fade)
+    let mut root = col()
+        .key("backdrop")
+        .paint_order(-1)
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .a11y_hidden()
+        .transition(fade)
         .child(lit);
     // The pointer is watched over the whole card without taking it: hover and presses still
     // reach the chat, and a press that no control handled (empty space) starts a ripple.
@@ -1131,7 +1314,9 @@ pub fn layers(
 /// preparing state, on the picture itself instead of in words.
 pub fn shimmer(card: Color, dark: bool) -> rune::El {
     let glow = if dark { Color::WHITE.alpha(0.10) } else { card.alpha(0.55) };
-    rune::el().key("backdrop-shimmer").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+    rune::el()
+        .key("backdrop-shimmer")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .shader(rune::ElementShader::new(SHIMMER.with(Clone::clone)).with_clock().uniform_color(glow))
         .transition(rune::Transition::opacity())
 }
@@ -1153,7 +1338,13 @@ thread_local! {
 }
 
 const SHADER_SRC: &str = include_str!("backdrop.wgsl");
-const ARRIVING_SRC: &str = concat!(include_str!("backdrop.wgsl"), "\n", include_str!("onboarding/wave.wgsl"), "\n", include_str!("backdrop_arriving.wgsl"));
+const ARRIVING_SRC: &str = concat!(
+    include_str!("backdrop.wgsl"),
+    "\n",
+    include_str!("onboarding/wave.wgsl"),
+    "\n",
+    include_str!("backdrop_arriving.wgsl")
+);
 
 thread_local! {
     static SPEC: rune::ShaderSpec = rune::ShaderSpec::new(SHADER_SRC);
@@ -1161,40 +1352,54 @@ thread_local! {
 }
 
 /// What the background is drawn with, at rest and as setup brings it in.
-pub(crate) fn specs() -> [rune::ShaderSpec; 2] { [SPEC.with(Clone::clone), ARRIVING.with(Clone::clone)] }
+pub(crate) fn specs() -> [rune::ShaderSpec; 2] {
+    [SPEC.with(Clone::clone), ARRIVING.with(Clone::clone)]
+}
 
 /// The live shader for these settings: the static values packed in its param order
 /// (`backdrop.wgsl`), with time, pointer, presence and ripple bound live.
-fn shader(s: &crate::state::Molly, b: &Settings, dark: bool, card: Color, edge: f32, landing: bool, arriving: Option<&crate::onboarding::arrival::Veil>) -> rune::ElementShader {
+fn shader(
+    s: &crate::state::Molly,
+    b: &Settings,
+    dark: bool,
+    card: Color,
+    edge: f32,
+    landing: bool,
+    arriving: Option<&crate::onboarding::arrival::Veil>,
+) -> rune::ElementShader {
     let (tint, shadow, light) = b.tint.colours(dark);
     let hex = |h: &str| rune::color::hex(h).unwrap_or(Color::BLACK);
     let (shadow, light) = (hex(shadow), hex(light));
     let [spec, behind] = specs();
     let live = &s.backdrop_live;
     let shader = rune::ElementShader::new(if arriving.is_some() { &behind } else { &spec })
-        .live_f32(&live.time)                                     // 0
-        .uniform_f32(b.motion.code())                             // 1
-        .uniform_f32(1.0)                                         // 2
-        .live_vec2(&live.pointer)                                 // 3, 4
-        .uniform_f32(b.pointer.code())                            // 5
-        .live_f32(&live.presence)                                 // 6
-        .uniform_f32(POINTER_RADIUS)                              // 7
-        .uniform_f32(b.grain.clamp(0.0, 1.0) * 0.14)             // 8
-        .uniform_f32(tint)                                        // 9
-        .uniform_vec4([shadow.r, shadow.g, shadow.b, light.r])    // 10..13
-        .uniform_vec2([light.g, light.b])                         // 14, 15
-        .uniform_f32(b.vignette.clamp(0.0, 1.0) * 0.8)            // 16
-        .live_vec4(&live.ripple)                                  // 17..20 (life, x, y, -)
-        .uniform_f32(if dark { 1.0 } else { 0.0 })                // 21
-        .uniform_vec4([card.r, card.g, card.b, edge])             // 22..25
-        .uniform_f32(column_reach())                              // 26
-        .uniform_f32(match (b.effect, landing) {                  // 27
+        .live_f32(&live.time) // 0
+        .uniform_f32(b.motion.code()) // 1
+        .uniform_f32(1.0) // 2
+        .live_vec2(&live.pointer) // 3, 4
+        .uniform_f32(b.pointer.code()) // 5
+        .live_f32(&live.presence) // 6
+        .uniform_f32(POINTER_RADIUS) // 7
+        .uniform_f32(b.grain.clamp(0.0, 1.0) * 0.14) // 8
+        .uniform_f32(tint) // 9
+        .uniform_vec4([shadow.r, shadow.g, shadow.b, light.r]) // 10..13
+        .uniform_vec2([light.g, light.b]) // 14, 15
+        .uniform_f32(b.vignette.clamp(0.0, 1.0) * 0.8) // 16
+        .live_vec4(&live.ripple) // 17..20 (life, x, y, -)
+        .uniform_f32(if dark { 1.0 } else { 0.0 }) // 21
+        .uniform_vec4([card.r, card.g, card.b, edge]) // 22..25
+        .uniform_f32(column_reach()) // 26
+        .uniform_f32(match (b.effect, landing) {
+            // 27
             (Effect::Dots, true) => 2.0,
             (Effect::Dots, false) => 1.0,
             _ => 0.0,
         })
-        .uniform_f32(DOT_PITCH);                                  // 28
-    match arriving { Some(veil) => veil.on(shader), None => shader }  // 29..38
+        .uniform_f32(DOT_PITCH); // 28
+    match arriving {
+        Some(veil) => veil.on(shader),
+        None => shader,
+    } // 29..38
 }
 
 /// The dots' pitch, in points.
@@ -1203,7 +1408,9 @@ pub(crate) const DOT_PITCH: f32 = 4.0;
 /// A small, still preview of a picture, in dots when `dots`, over `card`.
 pub fn preview(picture: rune::El, dots: bool, dark: bool, card: Color) -> rune::El {
     let picture = picture.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-    if !dots { return picture; }
+    if !dots {
+        return picture;
+    }
     rune::el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(picture).shader(dots_preview(dark, card))
 }
 
@@ -1211,14 +1418,14 @@ pub fn preview(picture: rune::El, dots: bool, dark: bool, card: Color) -> rune::
 fn dots_preview(dark: bool, card: Color) -> rune::ElementShader {
     let spec = SPEC.with(Clone::clone);
     rune::ElementShader::new(&spec)
-        .uniform_vec4([0.0, 0.0, 0.0, -1.0])                      // 0..3: still, no pointer
-        .uniform_vec4([-1.0, 0.0, 0.0, 1.0])                      // 4..7
-        .uniform_vec4([0.0; 4])                                   // 8..11: no grain, no tint
-        .uniform_vec4([0.0; 4])                                   // 12..15
-        .uniform_vec4([0.0, -1.0, 0.0, 0.0])                      // 16..19: no vignette or ripple
+        .uniform_vec4([0.0, 0.0, 0.0, -1.0]) // 0..3: still, no pointer
+        .uniform_vec4([-1.0, 0.0, 0.0, 1.0]) // 4..7
+        .uniform_vec4([0.0; 4]) // 8..11: no grain, no tint
+        .uniform_vec4([0.0; 4]) // 12..15
+        .uniform_vec4([0.0, -1.0, 0.0, 0.0]) // 16..19: no vignette or ripple
         .uniform_vec4([0.0, if dark { 1.0 } else { 0.0 }, card.r, card.g]) // 20..23
-        .uniform_vec4([card.b, 0.0, 1.0, 3.0])                    // 24..27
-        .uniform_f32(2.0)                                         // 28
+        .uniform_vec4([card.b, 0.0, 1.0, 3.0]) // 24..27
+        .uniform_f32(2.0) // 28
 }
 
 /// The reading column's half-width plus its feather, as a share of the card's width: where the
@@ -1237,7 +1444,6 @@ thread_local! {
     pub static COLUMN_SHARE: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
 }
 
-
 // ── Molly's own pictures ─────────────────────────────────────────────────────────────────
 
 const PRESET_W: u32 = 1600;
@@ -1252,8 +1458,9 @@ const SHORE_NIGHT: &[u8] = include_bytes!("../packaging/backgrounds/heade-point-
 
 /// Molly's pictures: the shore as painted, day or night with the theme.
 pub fn preset_pixels(preset: Preset, dark: bool) -> RgbaImage {
-    let open = |bytes: &[u8]| image::load_from_memory(bytes).map(|i| i.to_rgba8())
-        .unwrap_or_else(|_| RgbaImage::new(PRESET_W, PRESET_H));
+    let open = |bytes: &[u8]| {
+        image::load_from_memory(bytes).map(|i| i.to_rgba8()).unwrap_or_else(|_| RgbaImage::new(PRESET_W, PRESET_H))
+    };
     match preset {
         Preset::Shore => open(if dark { SHORE_NIGHT } else { SHORE_DAY }),
     }
@@ -1319,8 +1526,14 @@ mod tests {
 
     #[test]
     fn saves_naming_a_retired_texture_or_motion_load_as_what_took_its_place() {
-        for (name, now) in [("Dither", Effect::Stipple), ("Scanlines", Effect::Engraving), ("Halftone", Effect::Mosaic), ("Ascii", Effect::Stitch)] {
-            let s: Settings = serde_json::from_str(&format!(r#"{{"effect":"{name}","motion":"Drift","ripple":true}}"#)).expect("loads");
+        for (name, now) in [
+            ("Dither", Effect::Stipple),
+            ("Scanlines", Effect::Engraving),
+            ("Halftone", Effect::Mosaic),
+            ("Ascii", Effect::Stitch),
+        ] {
+            let s: Settings = serde_json::from_str(&format!(r#"{{"effect":"{name}","motion":"Drift","ripple":true}}"#))
+                .expect("loads");
             assert_eq!((s.effect, s.motion, s.ripple), (now, Motion::Mist, true), "{name}");
         }
     }
@@ -1368,7 +1581,8 @@ mod tests {
         again.introduce();
         assert_eq!(again.source, Source::Off, "None chosen since is kept");
         // Molly's picture shown plain gets its dots once; a texture chosen since is kept.
-        let mut plain: Settings = serde_json::from_str(r#"{"source":{"Preset":"Shore"},"effect":"None","scope":"Empty"}"#).unwrap();
+        let mut plain: Settings =
+            serde_json::from_str(r#"{"source":{"Preset":"Shore"},"effect":"None","scope":"Empty"}"#).unwrap();
         plain.introduce();
         assert_eq!(plain.effect, Effect::Dots);
         plain.effect = Effect::None;

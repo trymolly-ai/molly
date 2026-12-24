@@ -106,7 +106,9 @@ impl Node {
             Node::Pane(id) => keep(id).then_some(Node::Pane(id)),
             Node::Split(axis, kids, weights) => {
                 let weighted = weights.len() == kids.len();
-                let (mut kids, weights): (Vec<_>, Vec<_>) = kids.into_iter().enumerate()
+                let (mut kids, weights): (Vec<_>, Vec<_>) = kids
+                    .into_iter()
+                    .enumerate()
                     .filter_map(|(i, k)| k.pruned(keep).map(|k| (k, weights.get(i).copied().unwrap_or(DEFAULT_WEIGHT))))
                     .unzip();
                 match kids.len() {
@@ -124,15 +126,23 @@ impl Node {
 
     pub fn minimum(&self, along: Axis) -> f32 {
         match self {
-            Node::Pane(_) => if along == Axis::Row { crate::theme::PANE_MIN_W } else { crate::theme::PANE_MIN_H },
-            Node::Split(axis, kids, _) if *axis == along =>
-                kids.iter().map(|k| k.minimum(along)).sum::<f32>() + kids.len().saturating_sub(1) as f32 * DIVIDER,
+            Node::Pane(_) => {
+                if along == Axis::Row {
+                    crate::theme::PANE_MIN_W
+                } else {
+                    crate::theme::PANE_MIN_H
+                }
+            }
+            Node::Split(axis, kids, _) if *axis == along => {
+                kids.iter().map(|k| k.minimum(along)).sum::<f32>() + kids.len().saturating_sub(1) as f32 * DIVIDER
+            }
             Node::Split(_, kids, _) => kids.iter().map(|k| k.minimum(along)).fold(0.0, f32::max),
         }
     }
 
     pub fn weights(kids: &[Node], weights: &[u32]) -> Vec<u32> {
-        if weights.len() == kids.len() && weights.iter().any(|&w| w != 0)
+        if weights.len() == kids.len()
+            && weights.iter().any(|&w| w != 0)
             && weights.iter().all(|&w| w <= MAX_PANES as u32 * DEFAULT_WEIGHT)
         {
             weights.to_vec()
@@ -301,7 +311,9 @@ impl Molly {
     pub(crate) fn place_fork_in_split(&mut self, source: usize, fork: usize) {
         let Some(mut tree) = self.live_tree() else { return };
         let open = tree.ids();
-        if !open.contains(&source) { return; }
+        if !open.contains(&source) {
+            return;
+        }
         if open.len() < MAX_PANES {
             if let Some(d) = self.docked(source, &[fork], Edge::Right) {
                 self.panes.tree = Some(d.tree);
@@ -316,11 +328,12 @@ impl Molly {
     /// What was typed in a pane stays with the chat when the pane closes.
     fn stash_pane_text(&mut self, id: usize) {
         if let Some(edit) = self.window_text.remove(&text_key(id))
-            && !edit.text.is_empty() {
-                let draft = self.drafts.entry(Some(id)).or_default();
-                draft.text = edit.text.clone();
-                draft.thread = Some(id);
-            }
+            && !edit.text.is_empty()
+        {
+            let draft = self.drafts.entry(Some(id)).or_default();
+            draft.text = edit.text.clone();
+            draft.thread = Some(id);
+        }
     }
 
     /// Closes a pane. Closing the focused one hands focus to its neighbour.
@@ -424,7 +437,12 @@ pub mod scenes {
         ];
         for (i, (title, reply)) in rows.iter().enumerate() {
             let mut t = Thread::new(i + 1, (*title).into(), None);
-            t.push(Item::User { text: (*title).into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+            t.push(Item::User {
+                text: (*title).into(),
+                attachments: Vec::new(),
+                context: Vec::new(),
+                checkpoint: None,
+            });
             t.push(Item::Assistant { text: (*reply).into() });
             t.updated_at = crate::thread::now_secs().saturating_sub(600 * (i as u64 + 1));
             s.threads.push(t);
@@ -509,7 +527,12 @@ pub mod scenes {
 
     fn markdown_part(s: &mut Molly, body: &str) {
         let mut t = Thread::new(1, "Markdown test".into(), None);
-        t.push(Item::User { text: "stream a markdown test in chat everything markdown related".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.push(Item::User {
+            text: "stream a markdown test in chat everything markdown related".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         t.push(Item::Assistant { text: body.into() });
         s.threads.push(t);
         s.next_thread_id = 2;
@@ -521,26 +544,55 @@ pub mod scenes {
     pub fn above_box(s: &mut Molly) {
         use crate::thread::{Attachment, ContextKind, ContextRef, PlanEntry, PlanStatus};
         let mut t = Thread::new(1, "Search box tweaks".into(), None);
-        t.push(Item::User { text: "Make the search box wider".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.push(Item::User {
+            text: "Make the search box wider".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
         t.push(Item::Assistant { text: "Working on it.".into() });
-        t.push(Item::Plan { entries: vec![
-            PlanEntry { content: "Find the box".into(), status: PlanStatus::Completed },
-            PlanEntry { content: "Widen it".into(), status: PlanStatus::Pending },
-        ] });
-        t.followups.push(crate::drafts::Draft { thread: Some(1), text: "Then add a clear button".into(), ..Default::default() });
+        t.push(Item::Plan {
+            entries: vec![
+                PlanEntry { content: "Find the box".into(), status: PlanStatus::Completed },
+                PlanEntry { content: "Widen it".into(), status: PlanStatus::Pending },
+            ],
+        });
+        t.followups.push(crate::drafts::Draft {
+            thread: Some(1),
+            text: "Then add a clear button".into(),
+            ..Default::default()
+        });
         s.threads.push(t);
         s.next_thread_id = 2;
         s.open_chat(1);
         s.draft_thread = Some(1);
-        let mut pick = ContextRef::new(ContextKind::Element, "textarea \"Search\"", "google.com", "Browser page: google - Google Search (https://www.google.com/search?q=molly&oq=molly&gs_lcrp=EgZjaHJvbWUyBggAEEUYOQ)\nElement: textarea \"Search\" (`textarea#APjFqb`)\nText: \"google\"");
+        let mut pick = ContextRef::new(
+            ContextKind::Element,
+            "textarea \"Search\"",
+            "google.com",
+            "Browser page: google - Google Search (https://www.google.com/search?q=molly&oq=molly&gs_lcrp=EgZjaHJvbWUyBggAEEUYOQ)\nElement: textarea \"Search\" (`textarea#APjFqb`)\nText: \"google\"",
+        );
         pick.note = "testing testing testing".into();
-        let mut region = ContextRef::new(ContextKind::Annotation, "Marked region", "google.com", "Browser page: google - Google Search (https://www.google.com/)\nThe person marked a region of the page and drew 2 marks on it. The screenshot is attached as annotation-1797114433751.png.");
+        let mut region = ContextRef::new(
+            ContextKind::Annotation,
+            "Marked region",
+            "google.com",
+            "Browser page: google - Google Search (https://www.google.com/)\nThe person marked a region of the page and drew 2 marks on it. The screenshot is attached as annotation-1797114433751.png.",
+        );
         region.note = "testing testing testing".into();
         let drawing = ContextRef::new(ContextKind::Annotation, "1 drawing", "google.com", "drawing");
         let page = ContextRef::new(ContextKind::Selection, "Selected text", "docs.rs", "the selection");
         s.composer_context = vec![pick, region, drawing, page];
-        let file = |name: &str, image: bool| Attachment { path: format!("/tmp/{name}"), name: name.into(), image: image.then(|| "image/png".into()) };
-        s.composer_files = vec![file("annotation-1797114433751.png", true), file("annotation-1797114445631.png", true), file("notes.md", false)];
+        let file = |name: &str, image: bool| Attachment {
+            path: format!("/tmp/{name}"),
+            name: name.into(),
+            image: image.then(|| "image/png".into()),
+        };
+        s.composer_files = vec![
+            file("annotation-1797114433751.png", true),
+            file("annotation-1797114445631.png", true),
+            file("notes.md", false),
+        ];
     }
 
     /// The same chat with its first chip open to edit.

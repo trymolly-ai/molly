@@ -11,10 +11,18 @@ fn shown(dir: &str, base: Option<&str>) -> Vec<FileDiff> {
 /// A discard of the file at `path`, or of the change in it that has a line saying `line`.
 fn pick(r: &Repo, base: Option<&str>, path: &str, line: Option<&str>) -> Discard {
     let files = shown(r.d(), base);
-    let f = files.iter().find(|f| f.path() == path).unwrap_or_else(|| panic!("{path} in {:?}", files.iter().map(FileDiff::path).collect::<Vec<_>>()));
+    let f = files
+        .iter()
+        .find(|f| f.path() == path)
+        .unwrap_or_else(|| panic!("{path} in {:?}", files.iter().map(FileDiff::path).collect::<Vec<_>>()));
     let change = line.map(|said| {
-        let (h, i) = f.hunks.iter().enumerate()
-            .find_map(|(h, hunk)| Some((h, hunk.lines.iter().position(|l| l.kind != LineKind::Context && l.text == said)?)))
+        let (h, i) = f
+            .hunks
+            .iter()
+            .enumerate()
+            .find_map(|(h, hunk)| {
+                Some((h, hunk.lines.iter().position(|l| l.kind != LineKind::Context && l.text == said)?))
+            })
             .unwrap_or_else(|| panic!("no changed line {said}"));
         Change::of(f, h, i).unwrap()
     });
@@ -23,10 +31,12 @@ fn pick(r: &Repo, base: Option<&str>, path: &str, line: Option<&str>) -> Discard
 }
 
 fn numbered(change: &[(usize, &str)]) -> String {
-    (1..=30).map(|n| match change.iter().find(|(at, _)| *at == n) {
-        Some((_, said)) => (*said).to_owned(),
-        None => format!("line {n}\n"),
-    }).collect()
+    (1..=30)
+        .map(|n| match change.iter().find(|(at, _)| *at == n) {
+            Some((_, said)) => (*said).to_owned(),
+            None => format!("line {n}\n"),
+        })
+        .collect()
 }
 
 #[test]
@@ -121,7 +131,9 @@ fn whole_files_go_and_come_back_whatever_happened_to_them() {
     assert_eq!(r.run(&["status", "--porcelain"]), "", "nothing discarded is left staged");
     assert_eq!(r.read("moved from.txt").unwrap(), long);
     assert!(!Path::new(r.d()).join("new").exists(), "folders left empty go too");
-    for back in backs.iter().rev() { bring_back(back).unwrap(); }
+    for back in backs.iter().rev() {
+        bring_back(back).unwrap();
+    }
     assert_eq!(r.read("new/deep/file.txt").unwrap(), "new\n");
     assert_eq!(std::fs::read(Path::new(r.d()).join("picture.bin")).unwrap(), [0, 1, 2]);
     assert!(r.read("gone.txt").is_none() && r.read("moved from.txt").is_none());
@@ -232,7 +244,9 @@ fn what_was_staged_comes_back_staged() {
 fn old_copies_are_dropped() {
     let r = Repo::new("discard-prune");
     let head = r.run(&["rev-parse", "HEAD"]);
-    for n in 0..KEPT + 5 { r.run(&["update-ref", &format!("{PREFIX}/{n}"), head.trim()]); }
+    for n in 0..KEPT + 5 {
+        r.run(&["update-ref", &format!("{PREFIX}/{n}"), head.trim()]);
+    }
     prune(r.d(), PREFIX);
     assert_eq!(r.run(&["for-each-ref", PREFIX]).lines().count(), KEPT);
 }
@@ -332,7 +346,8 @@ fn a_link_goes_and_comes_back_without_what_it_leads_to() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let r = Repo::new("discard-links");
     let at = |path: &str| Path::new(r.d()).join(path);
-    let leads = |path: &str| std::fs::read_link(at(path)).map(|to| to.to_string_lossy().into_owned()).unwrap_or_default();
+    let leads =
+        |path: &str| std::fs::read_link(at(path)).map(|to| to.to_string_lossy().into_owned()).unwrap_or_default();
     let runs = |path: &str| std::fs::metadata(at(path)).unwrap().permissions().mode() & 0o111 != 0;
     r.write("real/a.txt", "a\n");
     r.write("b.txt", "b\n");
@@ -351,12 +366,23 @@ fn a_link_goes_and_comes_back_without_what_it_leads_to() {
 
     let mut backs = Vec::new();
     for path in ["folder", "broken", "old", "b.txt", "run.sh"] {
-        backs.push(discard(&Discard { dir: r.d().into(), base: None, path: path.into(), old_path: None, change: None }, PREFIX).unwrap_or_else(|e| panic!("{path}: {e}")));
+        backs.push(
+            discard(
+                &Discard { dir: r.d().into(), base: None, path: path.into(), old_path: None, change: None },
+                PREFIX,
+            )
+            .unwrap_or_else(|e| panic!("{path}: {e}")),
+        );
     }
     assert_eq!(r.run(&["status", "--porcelain"]), "");
-    assert_eq!((r.read("real/a.txt").as_deref(), r.read("b.txt").as_deref(), r.read("run.sh").as_deref()), (Some("a\n"), Some("b\n"), Some("echo\n")));
+    assert_eq!(
+        (r.read("real/a.txt").as_deref(), r.read("b.txt").as_deref(), r.read("run.sh").as_deref()),
+        (Some("a\n"), Some("b\n"), Some("echo\n"))
+    );
     assert!(leads("old") == "b.txt" && leads("b.txt").is_empty() && !runs("run.sh"));
-    for back in backs.iter().rev() { bring_back(back).unwrap(); }
+    for back in backs.iter().rev() {
+        bring_back(back).unwrap();
+    }
     assert_eq!(["folder", "broken", "old", "b.txt"].map(leads), ["real", "nowhere", "real/a.txt", "run.sh"]);
     assert!(runs("run.sh"));
     assert_eq!(r.read("real/a.txt").as_deref(), Some("a\n"));
@@ -370,15 +396,21 @@ fn a_repository_inside_the_folder_is_never_taken_away() {
     r.run(&["commit", "-qm", "files"]);
     r.write("with/a.txt", "work\n");
     r.write("empty/a.txt", "work\n");
-    let inside = |dir: &str, args: &[&str]| r.run(&[&["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"], args].concat());
-    for dir in ["with", "empty"] { inside(dir, &["init", "-q"]); }
+    let inside =
+        |dir: &str, args: &[&str]| r.run(&[&["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"], args].concat());
+    for dir in ["with", "empty"] {
+        inside(dir, &["init", "-q"]);
+    }
     inside("with", &["add", "."]);
     inside("with", &["commit", "-qm", "inside"]);
     r.write("with/later.txt", "not committed\n");
     let refused = |listed: &[&str], paths: [&str; 2]| {
         assert_eq!(shown(r.d(), None).iter().map(|f| f.path().to_owned()).collect::<Vec<_>>(), listed);
         for path in paths {
-            let done = discard(&Discard { dir: r.d().into(), base: None, path: path.into(), old_path: None, change: None }, PREFIX);
+            let done = discard(
+                &Discard { dir: r.d().into(), base: None, path: path.into(), old_path: None, change: None },
+                PREFIX,
+            );
             assert!(done.unwrap_err().contains("is a repository of its own"));
         }
     };
@@ -406,7 +438,13 @@ fn written_before<R>(r: &Repo, path: &str, step: &str, f: impl FnOnce() -> R) ->
     use std::os::unix::fs::PermissionsExt;
     let tools = Repo::empty("discard-tools");
     let paths = std::env::var("PATH").unwrap();
-    tools.write("git", &format!("#!/bin/sh\n[ \"$1\" != {step} ] || printf 'just now\\n' > '{}/{path}'\nPATH='{paths}' exec git \"$@\"\n", r.d()));
+    tools.write(
+        "git",
+        &format!(
+            "#!/bin/sh\n[ \"$1\" != {step} ] || printf 'just now\\n' > '{}/{path}'\nPATH='{paths}' exec git \"$@\"\n",
+            r.d()
+        ),
+    );
     std::fs::set_permissions(Path::new(tools.d()).join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
     crate::agent::with_test_paths(Some(tools.d()), &paths, f)
 }
@@ -421,7 +459,8 @@ fn a_copy_is_made_even_when_git_crashes_at_first() {
     let paths = std::env::var("PATH").unwrap();
     tools.write("git", &format!("#!/bin/sh\n[ \"$1\" != add ] || [ -e '{0}/once' ] || {{ : > '{0}/once'; : > \"$GIT_INDEX_FILE.lock\"; kill -BUS $$; }}\nPATH='{paths}' exec git \"$@\"\n", tools.d()));
     std::fs::set_permissions(Path::new(tools.d()).join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let start = crate::agent::with_test_paths(Some(tools.d()), &paths, || snapshot(r.d(), PREFIX, &Allow::default())).unwrap();
+    let start =
+        crate::agent::with_test_paths(Some(tools.d()), &paths, || snapshot(r.d(), PREFIX, &Allow::default())).unwrap();
     assert!(tools.read("once").is_some());
     r.write("kept.txt", "later\n");
     restore(r.d(), PREFIX, &start).unwrap();
@@ -437,7 +476,9 @@ fn what_is_written_meanwhile_is_never_taken_away() {
     let change = pick(&r, None, "kept.txt", Some("mine"));
     for d in [&whole, &change] {
         r.write("kept.txt", "mine\n");
-        assert!(while_written(&r, "kept.txt", || discard(d, PREFIX)).unwrap_err().contains("changed since it was shown"));
+        assert!(
+            while_written(&r, "kept.txt", || discard(d, PREFIX)).unwrap_err().contains("changed since it was shown")
+        );
         assert_eq!(r.read("kept.txt").unwrap(), "just now\n");
     }
     // Even in the last moment, when Git itself finds that the change is no longer there.

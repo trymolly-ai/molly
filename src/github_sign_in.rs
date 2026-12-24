@@ -20,7 +20,11 @@ pub enum Step {
     /// Asking GitHub for a code.
     Starting,
     /// The code to enter on GitHub's page, and whether that page was opened.
-    Code { code: String, url: String, opened: bool },
+    Code {
+        code: String,
+        url: String,
+        opened: bool,
+    },
     Failed(String),
 }
 
@@ -39,7 +43,9 @@ fn code_in(line: &str) -> Option<&str> {
 
 /// The page to enter it on.
 fn page_in(line: &str) -> Option<&str> {
-    line.contains("Open this URL").then(|| line.split_whitespace().rev().find(|word| word.starts_with("https://"))).flatten()
+    line.contains("Open this URL")
+        .then(|| line.split_whitespace().rev().find(|word| word.starts_with("https://")))
+        .flatten()
 }
 
 /// The GitHub a folder's `origin` is on: github.com, or a company's own server.
@@ -61,7 +67,8 @@ fn why(said: &str) -> String {
     } else if low.contains("access_denied") || low.contains("denied") {
         "GitHub says the sign-in was cancelled.".into()
     } else if low.contains("environment variable") {
-        "GitHub CLI uses a token from your shell settings, GH_TOKEN or GITHUB_TOKEN. Remove it there to sign in here.".into()
+        "GitHub CLI uses a token from your shell settings, GH_TOKEN or GITHUB_TOKEN. Remove it there to sign in here."
+            .into()
     } else {
         let last = said.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or_default();
         if last.is_empty() { "GitHub CLI stopped without saying why.".into() } else { last.to_owned() }
@@ -72,13 +79,20 @@ fn why(said: &str) -> String {
 fn sign_in(gh: &Path, host: &str, ready: impl Fn(String, String)) -> Result<(), String> {
     let mut child = crate::agent::tool_env(&mut crate::desktop::command(gh))
         .args(["auth", "login", "--hostname", host, "--git-protocol", "https", "--web", "--scopes", "workflow"])
-        .env("GH_PROMPT_DISABLED", "1").env("GH_NO_UPDATE_NOTIFIER", "1").env("NO_COLOR", "1")
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped())
-        .spawn().map_err(|e| e.to_string())?;
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GH_NO_UPDATE_NOTIFIER", "1")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
     let (mut said, mut code) = (String::new(), None);
     for line in child.stderr.take().map(BufReader::new).into_iter().flat_map(BufRead::lines).map_while(Result::ok) {
         code = code.or_else(|| code_in(&line).map(str::to_owned));
-        if let Some(url) = page_in(&line) && let Some(code) = &code {
+        if let Some(url) = page_in(&line)
+            && let Some(code) = &code
+        {
             ready(code.clone(), url.to_owned());
         }
         said.push_str(&line);
@@ -99,8 +113,13 @@ fn sign_in(gh: &Path, host: &str, ready: impl Fn(String, String)) -> Result<(), 
 fn git_can_sign_in(host: &str) -> bool {
     let child = crate::agent::tool_env(&mut crate::desktop::command("git"))
         .args(["-c", "core.askPass=", "credential", "fill"])
-        .env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never").env_remove("GIT_ASKPASS").env_remove("SSH_ASKPASS")
-        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .env_remove("GIT_ASKPASS")
+        .env_remove("SSH_ASKPASS")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .spawn();
     let Ok(mut child) = child else { return true };
     if let Some(mut stdin) = child.stdin.take() {
@@ -140,11 +159,15 @@ impl Molly {
         let started = self.try_spawn_job(move || {
             let origin = dir.and_then(|dir| crate::git_actions::git(&dir, &["remote", "get-url", "origin"]));
             let done = sign_in(&gh, &host(origin.as_deref()), |code, url| {
-                deliver(&tx, &waker, Box::new(move |s: &mut Molly| {
-                    if s.github_sign_in.step == Step::Starting {
-                        s.github_sign_in.step = Step::Code { code, url, opened: false };
-                    }
-                }));
+                deliver(
+                    &tx,
+                    &waker,
+                    Box::new(move |s: &mut Molly| {
+                        if s.github_sign_in.step == Step::Starting {
+                            s.github_sign_in.step = Step::Code { code, url, opened: false };
+                        }
+                    }),
+                );
             });
             Box::new(move |s: &mut Molly| s.github_signed_in(done))
         });
@@ -211,7 +234,10 @@ mod tests {
         assert_eq!(code_in("! First copy your one-time code: 7F3A-91CD"), Some("7F3A-91CD"));
         assert_eq!(code_in("! First copy your one-time code: <b>"), None);
         assert_eq!(code_in("Something else"), None);
-        assert_eq!(page_in("Open this URL to continue in your web browser: https://github.com/login/device"), Some("https://github.com/login/device"));
+        assert_eq!(
+            page_in("Open this URL to continue in your web browser: https://github.com/login/device"),
+            Some("https://github.com/login/device")
+        );
         assert_eq!(page_in("Open this URL to continue in your web browser: file:///etc"), None);
         assert_eq!(page_in("See https://example.com"), None);
     }
@@ -233,8 +259,14 @@ mod tests {
 
     #[test]
     fn a_sign_in_that_ends_early_says_why() {
-        assert_eq!(why("failed to authenticate via web browser: This 'device_code' has expired.\n"), "The code ran out before it was used.");
-        assert!(why("The value of the GH_TOKEN environment variable is being used for authentication.").contains("Remove it"));
+        assert_eq!(
+            why("failed to authenticate via web browser: This 'device_code' has expired.\n"),
+            "The code ran out before it was used."
+        );
+        assert!(
+            why("The value of the GH_TOKEN environment variable is being used for authentication.")
+                .contains("Remove it")
+        );
         assert_eq!(why("dial tcp: no such host\n\n"), "dial tcp: no such host");
         assert!(!why("").is_empty());
     }
@@ -244,7 +276,12 @@ mod tests {
         let mut s = crate::tests::hermetic();
         s.github_sign_in.step = sample(false);
         let mut chat = crate::thread::Thread::new(1, "Chat".into(), s.active_project);
-        let mut link = crate::links::placeholder(crate::thread::LinkKind::PullRequest, "acme/rocket", 412, "https://github.com/acme/rocket/pull/412");
+        let mut link = crate::links::placeholder(
+            crate::thread::LinkKind::PullRequest,
+            "acme/rocket",
+            412,
+            "https://github.com/acme/rocket/pull/412",
+        );
         link.refresh = crate::links::Refresh::Failed(crate::links::SIGNED_OUT);
         chat.links.push(link);
         s.threads.push(chat);
@@ -267,12 +304,17 @@ mod tests {
             std::fs::write(&gh, format!("#!/bin/sh\n{script}\n")).unwrap();
             std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
         };
-        write("[ \"$1\" = auth ] || exit 4; echo '! First copy your one-time code: 7F3A-91CD' >&2; echo 'Open this URL to continue in your web browser: https://github.com/login/device' >&2; echo \"This 'device_code' has expired.\" >&2; exit 1");
+        write(
+            "[ \"$1\" = auth ] || exit 4; echo '! First copy your one-time code: 7F3A-91CD' >&2; echo 'Open this URL to continue in your web browser: https://github.com/login/device' >&2; echo \"This 'device_code' has expired.\" >&2; exit 1",
+        );
         crate::pull_requests::TEST_GH.set(Some(gh.clone()));
         let mut s = crate::tests::hermetic();
         s.overlay = Some(Overlay::CreatePr);
         s.sign_in_to_github();
-        assert_eq!((s.overlay, &s.github_sign_in.step), (Some(Overlay::GitHubSignIn), &Step::Failed("The code ran out before it was used.".into())));
+        assert_eq!(
+            (s.overlay, &s.github_sign_in.step),
+            (Some(Overlay::GitHubSignIn), &Step::Failed("The code ran out before it was used.".into()))
+        );
         s.github_sign_in.step = sample(false);
         s.sign_in_to_github();
         assert_eq!(s.github_sign_in.step, sample(false), "one under way isn't started again");

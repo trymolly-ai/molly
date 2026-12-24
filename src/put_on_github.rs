@@ -66,7 +66,8 @@ fn holds_secrets(path: &str) -> bool {
     let example = ["example", "sample", "template", "dist"].iter().any(|word| name.contains(word));
     let env = name == ".env" || name.starts_with(".env.") || name.ends_with(".env");
     let key = [".pem", ".p12", ".pfx", ".keystore", ".jks"].iter().any(|end| name.ends_with(end))
-        || ["id_rsa", "id_ed25519", "id_ecdsa", "credentials.json", ".npmrc", ".pypirc", ".netrc"].contains(&name.as_str());
+        || ["id_rsa", "id_ed25519", "id_ecdsa", "credentials.json", ".npmrc", ".pypirc", ".netrc"]
+            .contains(&name.as_str());
     (env && !example) || key
 }
 
@@ -111,7 +112,8 @@ fn look(dir: &str) -> Result<Plan, String> {
         git(dir, &list)
     } else {
         // Git only lists by a project's own rules inside a repository, so it borrows an empty one.
-        let at = std::env::temp_dir().join(format!("molly-look-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let at =
+            std::env::temp_dir().join(format!("molly-look-{}-{:?}", std::process::id(), std::thread::current().id()));
         let at = at.to_string_lossy().into_owned();
         let made = git(dir, &["init", "-q", "--bare", &at]);
         let listed = made.and_then(|_| git(dir, &[&["--git-dir", &at, "--work-tree", "."][..], &list].concat()));
@@ -135,13 +137,17 @@ fn keep_out(dir: &str, paths: &[String]) -> Result<(), String> {
     for path in paths {
         rules.push('/');
         for c in path.chars() {
-            if "\\*?[ ".contains(c) { rules.push('\\'); }
+            if "\\*?[ ".contains(c) {
+                rules.push('\\');
+            }
             rules.push(c);
         }
         rules.push('\n');
     }
     let write = || {
-        if let Some(parent) = at.parent() { std::fs::create_dir_all(parent)?; }
+        if let Some(parent) = at.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
         std::fs::OpenOptions::new().create(true).append(true).open(&at)?.write_all(rules.as_bytes())
     };
     write().map_err(|e| e.to_string())?;
@@ -173,7 +179,9 @@ fn put(dir: &str, name: &str, public: bool) -> Result<(), String> {
         }
         if plan.commits == 0 {
             // Git won't commit without a name. GitHub has one that keeps the person's address to themselves.
-            if git(dir, &["config", "user.email"]).is_none() && let Some((login, id)) = who.split_once(' ') {
+            if git(dir, &["config", "user.email"]).is_none()
+                && let Some((login, id)) = who.split_once(' ')
+            {
                 git_actions::run(dir, &["config", "user.email", &format!("{id}+{login}@users.noreply.github.com")])?;
                 if git(dir, &["config", "user.name"]).is_none() {
                     git_actions::run(dir, &["config", "user.name", login])?;
@@ -182,11 +190,22 @@ fn put(dir: &str, name: &str, public: bool) -> Result<(), String> {
             keep_out(dir, &plan.kept)?;
             git_actions::commit(dir, "First version", None, &Cancel::default())?;
         }
-        ask(&["repo", "create", name, if public { "--public" } else { "--private" }, "--source", ".", "--remote", "origin"])?;
+        ask(&[
+            "repo",
+            "create",
+            name,
+            if public { "--public" } else { "--private" },
+            "--source",
+            ".",
+            "--remote",
+            "origin",
+        ])?;
     }
-    let on = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"]).ok_or("You’re not on a branch. Switch to one, then try again.")?;
+    let on = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"])
+        .ok_or("You’re not on a branch. Switch to one, then try again.")?;
     // The first branch there becomes the one that work is merged into.
-    let main = ["main", "master"].into_iter()
+    let main = ["main", "master"]
+        .into_iter()
         .find(|name| git(dir, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{name}")]).is_some());
     git_actions::run_long(dir, &["push", "-q", "-u", "origin", main.unwrap_or(&on)])?;
     Ok(())
@@ -215,14 +234,19 @@ impl Molly {
         }
         let req = self.put_on_github.req + 1;
         if self.put_on_github.dir != dir {
-            self.put_on_github = PutOnGitHub { dir: dir.clone(), name: TextEdit::new(repo_name(&name)), ..Default::default() };
+            self.put_on_github =
+                PutOnGitHub { dir: dir.clone(), name: TextEdit::new(repo_name(&name)), ..Default::default() };
         }
         let p = &mut self.put_on_github;
         (p.req, p.plan, p.error) = (req, None, None);
         self.pending_focus = Some(NAME_KEY);
         let started = self.try_spawn_job(move || {
             let plan = look(&dir);
-            Box::new(move |s: &mut Molly| if s.put_on_github.req == req { s.put_on_github.plan = Some(plan) })
+            Box::new(move |s: &mut Molly| {
+                if s.put_on_github.req == req {
+                    s.put_on_github.plan = Some(plan)
+                }
+            })
         });
         if !started {
             self.put_on_github.plan = Some(Err(NOT_STARTED.into()));
@@ -315,7 +339,9 @@ mod tests {
 
     #[test]
     fn the_plan_says_what_goes_and_what_stays() {
-        let files = |files, kept: &[&str]| Plan { files, kept: kept.iter().map(|k| (*k).to_owned()).collect(), ..Default::default() }.words();
+        let files = |files, kept: &[&str]| {
+            Plan { files, kept: kept.iter().map(|k| (*k).to_owned()).collect(), ..Default::default() }.words()
+        };
         assert_eq!(files(1, &[]), "Sends 1 file");
         assert_eq!(files(14, &[".env"]), "Sends 14 files. Keeps .env on this computer");
         assert_eq!(files(14, &[".env", "a.pem"]), "Sends 14 files. Keeps 2 files with passwords on this computer");
@@ -395,7 +421,10 @@ esac
         let mut s = f.molly();
         s.open_put_on_github();
         assert_eq!(s.put_on_github.name.text, "rocket");
-        assert_eq!(s.put_on_github.plan, Some(Ok(Plan { files: 3, kept: vec!["server/.env".into()], ..Default::default() })));
+        assert_eq!(
+            s.put_on_github.plan,
+            Some(Ok(Plan { files: 3, kept: vec!["server/.env".into()], ..Default::default() }))
+        );
         assert!(!f.0.join("work/.git").exists(), "looking changes nothing");
         s.put_on_github();
         assert_eq!((s.put_on_github.error.as_deref(), s.overlay), (None, None));
@@ -447,7 +476,10 @@ esac
         std::fs::remove_file(f.0.join("signed-out")).unwrap();
         s.put_on_github.name = TextEdit::new("taken");
         s.put_on_github();
-        assert_eq!(s.put_on_github.error.as_deref(), Some("You already have a repository called taken. Choose another name."));
+        assert_eq!(
+            s.put_on_github.error.as_deref(),
+            Some("You already have a repository called taken. Choose another name.")
+        );
         assert_eq!(s.overlay, Some(Overlay::PutOnGitHub));
         // GitHub made it, and then the work didn't arrive.
         std::fs::write(f.0.join("no-server"), "").unwrap();

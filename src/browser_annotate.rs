@@ -61,7 +61,8 @@ fn annotations_dir() -> Option<PathBuf> {
 }
 
 fn annotation_filename(file: &str) -> bool {
-    file.strip_prefix("annotation-").and_then(|file| file.strip_suffix(".png"))
+    file.strip_prefix("annotation-")
+        .and_then(|file| file.strip_suffix(".png"))
         .is_some_and(|stamp| !stamp.is_empty() && stamp.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
@@ -96,7 +97,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("annotation-1.png");
         std::fs::write(&path, b"fixture").unwrap();
-        let attachment = Attachment { path: path.to_string_lossy().into_owned(), name: "annotation-1.png".into(), image: None };
+        let attachment =
+            Attachment { path: path.to_string_lossy().into_owned(), name: "annotation-1.png".into(), image: None };
         let chip = context_ref(&region(1, "Look"), Some(&attachment.name));
 
         let mut s = crate::tests::hermetic();
@@ -115,7 +117,12 @@ mod tests {
 
         std::fs::write(&path, b"fixture").unwrap();
         let mut t = Thread::new(1, "Original".into(), None);
-        t.push(Item::User { text: "Look".into(), attachments: vec![attachment], context: vec![chip.clone()], checkpoint: None });
+        t.push(Item::User {
+            text: "Look".into(),
+            attachments: vec![attachment],
+            context: vec![chip.clone()],
+            checkpoint: None,
+        });
         s.threads.push(t);
         s.next_thread_id = 2;
         let fork = s.fork_thread(1, 0).unwrap();
@@ -134,14 +141,27 @@ mod tests {
     #[test]
     fn a_comment_says_what_it_is_on() {
         let on = context_ref(&element(1, "Make this friendlier"), None);
-        assert_eq!((on.kind, on.title.as_str(), on.source.as_str()), (ContextKind::Element, "button \"Sign in\"", "localhost:5173"));
-        assert_eq!(on.body, "Browser page: My app (http://localhost:5173/)\nElement: button \"Sign in\" (`main > button.primary`)");
+        assert_eq!(
+            (on.kind, on.title.as_str(), on.source.as_str()),
+            (ContextKind::Element, "button \"Sign in\"", "localhost:5173")
+        );
+        assert_eq!(
+            on.body,
+            "Browser page: My app (http://localhost:5173/)\nElement: button \"Sign in\" (`main > button.primary`)"
+        );
         let marked = context_ref(&region(2, ""), Some("annotation-1.png"));
         assert_eq!((marked.kind, marked.title.as_str()), (ContextKind::Annotation, "Region with 2 drawings"));
-        assert!(marked.body.ends_with("drew 2 lines on it. The screenshot is attached as annotation-1.png."), "{}", marked.body);
+        assert!(
+            marked.body.ends_with("drew 2 lines on it. The screenshot is attached as annotation-1.png."),
+            "{}",
+            marked.body
+        );
         assert!(annotation_path(&marked).is_some_and(|path| is_annotation(&path)), "its picture is cleaned up with it");
         let words = context_ref(&region(2, ""), None);
-        assert!(!words.body.contains("screenshot") && annotation_path(&words).is_none(), "no picture, no mention of one");
+        assert!(
+            !words.body.contains("screenshot") && annotation_path(&words).is_none(),
+            "no picture, no mention of one"
+        );
     }
 
     #[test]

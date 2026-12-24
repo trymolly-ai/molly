@@ -61,29 +61,50 @@ fn text_of(content: &Value) -> String {
 /// Said to the model in the person's name by Codex itself.
 fn set_up(text: &str) -> bool {
     let start = text.trim_start();
-    ["<environment_context>", "<user_instructions>", "<turn_aborted>", "<skill>", "<user_shell_command>", "<subagent_notification>",
-        "<permissions instructions>", "# AGENTS.md instructions"].iter().any(|tag| start.starts_with(tag))
+    [
+        "<environment_context>",
+        "<user_instructions>",
+        "<turn_aborted>",
+        "<skill>",
+        "<user_shell_command>",
+        "<subagent_notification>",
+        "<permissions instructions>",
+        "# AGENTS.md instructions",
+    ]
+    .iter()
+    .any(|tag| start.starts_with(tag))
 }
 
 /// What the person asked, in a finished item or an event.
 fn asked(payload: &Value) -> Option<String> {
     let (text, picture) = match payload["type"].as_str()? {
-        "user_message" => (payload["message"].as_str().unwrap_or("").to_owned(),
-            ["images", "local_images"].iter().any(|k| payload[k].as_array().is_some_and(|a| !a.is_empty()))),
+        "user_message" => (
+            payload["message"].as_str().unwrap_or("").to_owned(),
+            ["images", "local_images"].iter().any(|k| payload[k].as_array().is_some_and(|a| !a.is_empty())),
+        ),
         "item_completed" if payload["item"]["type"] == "UserMessage" => {
             let content = &payload["item"]["content"];
-            (text_of(content), content.as_array().is_some_and(|parts| parts.iter().any(|p| p["type"].as_str().is_some_and(|t| t.contains("image")))))
+            (
+                text_of(content),
+                content
+                    .as_array()
+                    .is_some_and(|parts| parts.iter().any(|p| p["type"].as_str().is_some_and(|t| t.contains("image")))),
+            )
         }
         _ => return None,
     };
     let text = text.trim();
-    if text.is_empty() { return picture.then(|| "(A picture)".to_owned()); }
+    if text.is_empty() {
+        return picture.then(|| "(A picture)".to_owned());
+    }
     (!set_up(text)).then(|| text.to_owned())
 }
 
 /// What the person asked, as the model was sent it.
 fn sent(payload: &Value) -> Option<String> {
-    if payload["type"] != "message" || payload["role"] != "user" { return None; }
+    if payload["type"] != "message" || payload["role"] != "user" {
+        return None;
+    }
     let text = text_of(&payload["content"]);
     let text = text.trim();
     (!text.is_empty() && !set_up(text)).then(|| text.to_owned())
@@ -94,8 +115,14 @@ pub fn files(home: &Path) -> Vec<PathBuf> {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
             if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                if deep > 0 { walk(&path, deep - 1, out); }
-            } else if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("rollout-") && (n.ends_with(".jsonl") || n.ends_with(".jsonl.zst"))) {
+                if deep > 0 {
+                    walk(&path, deep - 1, out);
+                }
+            } else if path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("rollout-") && (n.ends_with(".jsonl") || n.ends_with(".jsonl.zst")))
+            {
                 out.push(path);
             }
         }
@@ -104,7 +131,8 @@ pub fn files(home: &Path) -> Vec<PathBuf> {
     walk(&home.join("sessions"), 3, &mut out);
     walk(&home.join("archived_sessions"), 3, &mut out);
     // While Codex packs a chat both files can be there: the plain one is whole.
-    let plain: std::collections::HashSet<PathBuf> = out.iter().filter(|p| p.extension().is_some_and(|e| e == "jsonl")).cloned().collect();
+    let plain: std::collections::HashSet<PathBuf> =
+        out.iter().filter(|p| p.extension().is_some_and(|e| e == "jsonl")).cloned().collect();
     out.retain(|p| p.extension().is_none_or(|e| e != "zst") || !plain.contains(&p.with_extension("")));
     out
 }
@@ -139,9 +167,12 @@ pub fn glance(path: &Path, names: &HashMap<String, String>) -> Glance {
             // One continued from another used to hold the other's records, its first line too.
             if meta.is_none() {
                 // `codex exec`, run by a script, and the helpers Codex starts for itself.
-                let own = payload["source"].as_str().is_none_or(|s| s != "exec") && payload["source"].get("subagent").is_none()
+                let own = payload["source"].as_str().is_none_or(|s| s != "exec")
+                    && payload["source"].get("subagent").is_none()
                     && payload["thread_source"] != "subagent";
-                if !own { return Glance::Nothing; }
+                if !own {
+                    return Glance::Nothing;
+                }
                 cwd = payload["cwd"].as_str().map(str::to_owned);
                 meta = payload["id"].as_str().map(str::to_owned);
             }
@@ -149,10 +180,15 @@ pub fn glance(path: &Path, names: &HashMap<String, String>) -> Glance {
         }
         if cwd.is_none() && payload["role"] == "user" {
             let text = text_of(&payload["content"]);
-            cwd = text.split_once("<cwd>").and_then(|(_, rest)| rest.split_once("</cwd>")).map(|(dir, _)| dir.trim().to_owned());
+            cwd = text
+                .split_once("<cwd>")
+                .and_then(|(_, rest)| rest.split_once("</cwd>"))
+                .map(|(dir, _)| dir.trim().to_owned());
         }
         first = asked(&payload).or_else(|| sent(&payload));
-        if first.is_some() { break; }
+        if first.is_some() {
+            break;
+        }
     }
     let Some(id) = meta else { return if any { Glance::Unreadable } else { Glance::Nothing } };
     let Some(first) = first else { return Glance::Nothing };
@@ -178,17 +214,25 @@ pub fn read(chat: &Chat) -> Option<Timeline> {
     let mut parts = vec![(chat.file.clone(), u64::MAX)];
     while parts.len() < FORKS {
         let Some((id, bytes)) = base(&parts.last()?.0) else { break };
-        let Some(file) = files(&chat.home).into_iter().find(|p| p.file_name().is_some_and(|name| name.to_string_lossy().contains(&id))) else {
+        let Some(file) = files(&chat.home)
+            .into_iter()
+            .find(|p| p.file_name().is_some_and(|name| name.to_string_lossy().contains(&id)))
+        else {
             t.cut = true;
             break;
         };
-        if parts.iter().any(|(seen, _)| *seen == file) { break; }
+        if parts.iter().any(|(seen, _)| *seen == file) {
+            break;
+        }
         parts.push((file, bytes));
     }
     let mut read = false;
     for (file, bytes) in parts.iter().rev() {
         let told = tells(file, *bytes);
-        let Ok(lines) = Lines::open(file) else { t.cut = true; continue };
+        let Ok(lines) = Lines::open(file) else {
+            t.cut = true;
+            continue;
+        };
         let mut lines = lines.up_to(*bytes);
         while let Some(line) = lines.next() {
             let Some((kind, payload, at)) = record(line) else { continue };
@@ -219,8 +263,12 @@ fn tells(file: &Path, bytes: u64) -> bool {
     let Ok(lines) = Lines::open(file) else { return false };
     let mut lines = lines.up_to(bytes);
     while let Some(line) = lines.next() {
-        if memchr::memmem::find(line, b"\"event_msg\"").is_none() { continue; }
-        if record(line).is_some_and(|(kind, payload, _)| kind == "event_msg" && asked(&payload).is_some()) { return true; }
+        if memchr::memmem::find(line, b"\"event_msg\"").is_none() {
+            continue;
+        }
+        if record(line).is_some_and(|(kind, payload, _)| kind == "event_msg" && asked(&payload).is_some()) {
+            return true;
+        }
     }
     false
 }
@@ -233,10 +281,12 @@ fn response(t: &mut Timeline, n: usize, p: &Value, at: Option<i64>, told: bool, 
             t.at(at);
             t.assistant(n, &text_of(&p["content"]));
         }
-        "message" if !told => if let Some(text) = sent(p) {
-            t.at(at);
-            t.user(n, text);
-        },
+        "message" if !told => {
+            if let Some(text) = sent(p) {
+                t.at(at);
+                t.user(n, text);
+            }
+        }
         "reasoning" => t.thought(n, &text_of(&p["summary"])),
         "function_call" => {
             let input: Value = p["arguments"].as_str().and_then(|a| serde_json::from_str(a).ok()).unwrap_or_default();
@@ -253,7 +303,11 @@ fn response(t: &mut Timeline, n: usize, p: &Value, at: Option<i64>, told: bool, 
                     }
                 }
                 name => {
-                    let about = input.as_object().and_then(|o| o.values().find_map(Value::as_str)).map(first_line).unwrap_or_default();
+                    let about = input
+                        .as_object()
+                        .and_then(|o| o.values().find_map(Value::as_str))
+                        .map(first_line)
+                        .unwrap_or_default();
                     // An MCP server's tool: `mcp__server__tool`.
                     let name = match name.strip_prefix("mcp__").and_then(|n| n.split_once("__")) {
                         Some((server, tool)) => format!("{server} · {tool}"),
@@ -298,24 +352,41 @@ fn event(t: &mut Timeline, n: usize, p: &Value, at: Option<i64>, cwd: &str) {
     let kind = if p["type"] == "item_completed" { item["type"].as_str() } else { p["type"].as_str() };
     let p = if p["type"] == "item_completed" { item } else { p };
     let id = p["call_id"].as_str().or(p["id"].as_str()).unwrap_or("");
-    let ok = p["status"].as_str().is_none_or(|s| s == "completed") && p["success"] != false && p["exit_code"].as_i64().unwrap_or(0) == 0;
+    let ok = p["status"].as_str().is_none_or(|s| s == "completed")
+        && p["success"] != false
+        && p["exit_code"].as_i64().unwrap_or(0) == 0;
     match kind.unwrap_or("") {
         "CommandExecution" | "exec_command_end" => {
             let command = first_line(&shell(&p["command"]));
-            if t.has_tool(id) { t.retell(id, "Shell", command, Vec::new()); } else { t.tool(n, id, "Shell".into(), command, Vec::new()); }
+            if t.has_tool(id) {
+                t.retell(id, "Shell", command, Vec::new());
+            } else {
+                t.tool(n, id, "Shell".into(), command, Vec::new());
+            }
             t.tool_done(id, ok, p["aggregated_output"].as_str().map(str::to_owned));
         }
         "FileChange" | "patch_apply_end" => {
             let diffs = changes(&p["changes"], cwd);
-            if diffs.is_empty() { return; }
+            if diffs.is_empty() {
+                return;
+            }
             changed(t, n, id, diffs);
             t.tool_done(id, ok, None);
         }
         "McpToolCall" | "mcp_tool_call_end" => {
             let call = if p["invocation"].is_object() { &p["invocation"] } else { p };
-            let name = format!("{} · {}", call["server"].as_str().unwrap_or("MCP"), call["tool"].as_str().unwrap_or("tool"));
-            let about = call["arguments"].as_object().and_then(|o| o.values().find_map(Value::as_str)).map(first_line).unwrap_or_default();
-            if t.has_tool(id) { t.retell(id, &name, about, Vec::new()); } else { t.tool(n, id, name, about, Vec::new()); }
+            let name =
+                format!("{} · {}", call["server"].as_str().unwrap_or("MCP"), call["tool"].as_str().unwrap_or("tool"));
+            let about = call["arguments"]
+                .as_object()
+                .and_then(|o| o.values().find_map(Value::as_str))
+                .map(first_line)
+                .unwrap_or_default();
+            if t.has_tool(id) {
+                t.retell(id, &name, about, Vec::new());
+            } else {
+                t.tool(n, id, name, about, Vec::new());
+            }
             let result = if p["result"]["Ok"].is_object() { &p["result"]["Ok"] } else { &p["result"] };
             let failed = !ok || !p["error"].is_null() || !p["result"]["Err"].is_null() || result["isError"] == true;
             t.tool_done(id, !failed, Some(text_of(&result["content"])).filter(|s| !s.is_empty()));
@@ -329,7 +400,11 @@ fn event(t: &mut Timeline, n: usize, p: &Value, at: Option<i64>, cwd: &str) {
 
 fn changed(t: &mut Timeline, n: usize, id: &str, diffs: Vec<FileDiff>) {
     let about = diffs.iter().map(|d| d.path.as_str()).collect::<Vec<_>>().join(", ");
-    if t.has_tool(id) { t.retell(id, "Edit", about, diffs); } else { t.tool(n, id, "Edit".into(), about, diffs); }
+    if t.has_tool(id) {
+        t.retell(id, "Edit", about, diffs);
+    } else {
+        t.tool(n, id, "Edit".into(), about, diffs);
+    }
 }
 
 /// A command as typed: Codex runs it as `["bash", "-lc", "<command>"]`.
@@ -339,7 +414,11 @@ fn shell(command: &Value) -> String {
         Value::Array(parts) => {
             let parts: Vec<&str> = parts.iter().filter_map(Value::as_str).collect();
             match parts.as_slice() {
-                [_, flag, command] if matches!(flag.to_ascii_lowercase().as_str(), "-lc" | "-c" | "-command" | "/c") => (*command).to_owned(),
+                [_, flag, command]
+                    if matches!(flag.to_ascii_lowercase().as_str(), "-lc" | "-c" | "-command" | "/c") =>
+                {
+                    (*command).to_owned()
+                }
                 _ => parts.join(" "),
             }
         }
@@ -350,51 +429,73 @@ fn shell(command: &Value) -> String {
 /// A tool's answer, without what Codex put before it for the model.
 fn printed(output: &Value) -> (bool, String) {
     let text = if output["content"].is_null() { text_of(output) } else { text_of(&output["content"]) };
-    if let Some(v) = text.starts_with('{').then(|| serde_json::from_str::<Value>(&text).ok()).flatten().filter(|v| v["output"].is_string()) {
+    if let Some(v) = text
+        .starts_with('{')
+        .then(|| serde_json::from_str::<Value>(&text).ok())
+        .flatten()
+        .filter(|v| v["output"].is_string())
+    {
         return (v["metadata"]["exit_code"].as_i64().unwrap_or(0) == 0, v["output"].as_str().unwrap_or("").to_owned());
     }
     let head = ["Chunk ID:", "Exit code:", "Wall time:", "Script "].iter().any(|h| text.starts_with(h));
     let Some((about, rest)) = head.then(|| text.split_once("\nOutput:\n")).flatten() else {
         return (output["success"] != false && !text.starts_with("patch rejected"), text);
     };
-    let code = about.lines().find_map(|l| l.strip_prefix("Exit code: ").or_else(|| l.strip_prefix("Process exited with code ")));
+    let code = about
+        .lines()
+        .find_map(|l| l.strip_prefix("Exit code: ").or_else(|| l.strip_prefix("Process exited with code ")));
     (code.is_none_or(|c| c.trim() == "0"), rest.to_owned())
 }
 
 fn plan(input: &Value) -> Vec<PlanEntry> {
-    input["plan"].as_array().into_iter().flatten().map(|step| PlanEntry {
-        content: step["step"].as_str().unwrap_or("").to_owned(),
-        status: match step["status"].as_str() {
-            Some("completed") => PlanStatus::Completed,
-            Some("in_progress") => PlanStatus::InProgress,
-            _ => PlanStatus::Pending,
-        },
-    }).collect()
+    input["plan"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|step| PlanEntry {
+            content: step["step"].as_str().unwrap_or("").to_owned(),
+            status: match step["status"].as_str() {
+                Some("completed") => PlanStatus::Completed,
+                Some("in_progress") => PlanStatus::InProgress,
+                _ => PlanStatus::Pending,
+            },
+        })
+        .collect()
 }
 
 /// What changed in each file, as Codex recorded it once it was done.
 fn changes(files: &Value, cwd: &str) -> Vec<FileDiff> {
-    files.as_object().into_iter().flatten().map(|(path, change)| {
-        // Older ones are named by what happened: `{"add": {"content": …}}`.
-        let (kind, change) = match change["type"].as_str() {
-            Some(kind) => (kind, change),
-            None => change.as_object().and_then(|o| o.iter().next()).map_or(("", change), |(kind, change)| (kind.as_str(), change)),
-        };
-        let path = relative(path, cwd);
-        let content = change["content"].as_str().unwrap_or("");
-        match kind {
-            "add" => diff::file_diff(&path, "", content),
-            "delete" => diff::file_diff(&path, content, ""),
-            _ => diff::from_unified(&path, change["unified_diff"].as_str().unwrap_or("")),
-        }
-    }).collect()
+    files
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(path, change)| {
+            // Older ones are named by what happened: `{"add": {"content": …}}`.
+            let (kind, change) = match change["type"].as_str() {
+                Some(kind) => (kind, change),
+                None => change
+                    .as_object()
+                    .and_then(|o| o.iter().next())
+                    .map_or(("", change), |(kind, change)| (kind.as_str(), change)),
+            };
+            let path = relative(path, cwd);
+            let content = change["content"].as_str().unwrap_or("");
+            match kind {
+                "add" => diff::file_diff(&path, "", content),
+                "delete" => diff::file_diff(&path, content, ""),
+                _ => diff::from_unified(&path, change["unified_diff"].as_str().unwrap_or("")),
+            }
+        })
+        .collect()
 }
 
 /// What changed in each file, from the patch Codex wrote.
 fn patched(patch: &str, cwd: &str) -> Vec<FileDiff> {
     let mut files: Vec<(String, String)> = Vec::new();
     for line in patch.lines() {
-        let path = ["*** Add File: ", "*** Update File: ", "*** Delete File: "].iter().find_map(|head| line.strip_prefix(head));
+        let path = ["*** Add File: ", "*** Update File: ", "*** Delete File: "]
+            .iter()
+            .find_map(|head| line.strip_prefix(head));
         if let Some(path) = path {
             files.push((relative(path.trim(), cwd), String::new()));
         } else if line.starts_with("*** End Patch") {

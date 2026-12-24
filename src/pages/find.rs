@@ -57,12 +57,16 @@ impl Marks<'_> {
     pub fn over(self, message: El, k: &Kit) -> El {
         let mut n = 0;
         message.highlight_texts(|said| {
-            Fold::default().find(said, self.query).into_iter().map(|range| {
-                let now = self.now == Some(n);
-                n += 1;
-                let mark: TextHighlight = k.find_highlight(range, now);
-                if now { mark.key(NOW) } else { mark }
-            }).collect::<Vec<_>>()
+            Fold::default()
+                .find(said, self.query)
+                .into_iter()
+                .map(|range| {
+                    let now = self.now == Some(n);
+                    n += 1;
+                    let mark: TextHighlight = k.find_highlight(range, now);
+                    if now { mark.key(NOW) } else { mark }
+                })
+                .collect::<Vec<_>>()
         })
     }
 }
@@ -78,9 +82,22 @@ fn said(item: &Item) -> &str {
 /// How often what `item` shows says `query`.
 fn count(item: &Item, query: &str) -> usize {
     match item {
-        Item::User { text, .. } => parts(text).into_iter()
-            .map(|part| Fold::default().find(match part { Part::Words(said) | Part::Code(said, _) => said }, query).len()).sum(),
-        Item::Assistant { text } => markdown::find(&crate::md_prep::prepare(text), query, Case::Folded(Fold::default())).len(),
+        Item::User { text, .. } => parts(text)
+            .into_iter()
+            .map(|part| {
+                Fold::default()
+                    .find(
+                        match part {
+                            Part::Words(said) | Part::Code(said, _) => said,
+                        },
+                        query,
+                    )
+                    .len()
+            })
+            .sum(),
+        Item::Assistant { text } => {
+            markdown::find(&crate::md_prep::prepare(text), query, Case::Folded(Fold::default())).len()
+        }
         _ => 0,
     }
 }
@@ -91,18 +108,26 @@ impl Find {
     fn look(&mut self, t: &Thread) {
         let query = self.field.text.trim().to_owned();
         let new = query != self.query;
-        if !new && self.rev == t.rev { return; }
+        if !new && self.rev == t.rev {
+            return;
+        }
         let was = self.now();
         // What didn't say the start of a word doesn't say more of it.
         let more = new && !self.query.is_empty() && query.starts_with(&self.query);
         (self.query, self.rev) = (query, t.rev);
         let told = std::mem::take(&mut self.told);
-        self.told = if self.query.is_empty() { Vec::new() } else {
-            t.items.iter().enumerate().map(|(i, item)| {
-                let long = said(item).len();
-                let known = told.get(i).filter(|(was, n)| *was == long && (!new || (more && *n == 0)));
-                (long, known.map_or_else(|| count(item, &self.query), |(_, n)| *n))
-            }).collect()
+        self.told = if self.query.is_empty() {
+            Vec::new()
+        } else {
+            t.items
+                .iter()
+                .enumerate()
+                .map(|(i, item)| {
+                    let long = said(item).len();
+                    let known = told.get(i).filter(|(was, n)| *was == long && (!new || (more && *n == 0)));
+                    (long, known.map_or_else(|| count(item, &self.query), |(_, n)| *n))
+                })
+                .collect()
         };
         self.hits = self.told.iter().enumerate().filter(|(_, (_, n))| *n > 0).map(|(i, (_, n))| (i, *n)).collect();
         self.total = self.hits.iter().map(|(_, n)| n).sum();
@@ -110,14 +135,17 @@ impl Find {
         self.at = match was.filter(|_| !new) {
             Some((item, n)) => before(item) + n,
             None => before(self.from),
-        }.min(self.total.saturating_sub(1));
+        }
+        .min(self.total.saturating_sub(1));
     }
 
     /// The item that has the match being looked at, and which of its matches that is.
     fn now(&self) -> Option<(usize, usize)> {
         let mut left = self.at;
         for &(item, n) in &self.hits {
-            if left < n { return Some((item, left)); }
+            if left < n {
+                return Some((item, left));
+            }
             left -= n;
         }
         None
@@ -127,7 +155,9 @@ impl Find {
 impl Molly {
     /// Finding in chat `id`, while that's the chat on screen.
     fn finding(&self, id: usize) -> Option<&Find> {
-        self.find.as_ref().filter(|f| f.chat == id && self.active_thread == Some(id) && self.route == Route::Chat && !self.board_showing())
+        self.find.as_ref().filter(|f| {
+            f.chat == id && self.active_thread == Some(id) && self.route == Route::Chat && !self.board_showing()
+        })
     }
 
     /// The room to leave over chat `id` for the field.
@@ -137,7 +167,9 @@ impl Molly {
 
     /// The item a search brought into view, which opens the steps around it.
     pub(super) fn item_found(&self, id: usize) -> Option<usize> {
-        self.message_match().filter(|hit| hit.chat == id).map(|hit| hit.item)
+        self.message_match()
+            .filter(|hit| hit.chat == id)
+            .map(|hit| hit.item)
             .or_else(|| self.finding(id)?.now().map(|(item, _)| item))
     }
 
@@ -149,13 +181,21 @@ impl Molly {
     /// Opens the field over the chat on screen, or takes the caret back to it. `false` when there's
     /// no chat to look through.
     pub(crate) fn find_in_chat(&mut self, tx: &mut Tx) -> bool {
-        let Some(t) = self.current_thread().filter(|t| self.route == Route::Chat && !self.board_showing() && !t.items.is_empty()) else { return false };
+        let Some(t) =
+            self.current_thread().filter(|t| self.route == Route::Chat && !self.board_showing() && !t.items.is_empty())
+        else {
+            return false;
+        };
         let id = t.id;
-        let picked = tx.text_selection().map(|words| words.text().trim().to_owned())
+        let picked = tx
+            .text_selection()
+            .map(|words| words.text().trim().to_owned())
             .filter(|words| !words.is_empty() && !words.contains('\n') && words.chars().count() <= PICKED);
         self.search = Default::default();
         if self.finding(id).is_some() {
-            if let (Some(find), Some(words)) = (&mut self.find, picked) { find.field = TextEdit::new(&words); }
+            if let (Some(find), Some(words)) = (&mut self.find, picked) {
+                find.field = TextEdit::new(&words);
+            }
             tx.focus(FIELD, false);
             tx.select_all_text(FIELD);
             self.found(tx);
@@ -166,7 +206,17 @@ impl Molly {
         super::place::at_top(self, id, tx, move |s, item, tx| {
             super::place::keeping(s, id, tx, move |s, tx| {
                 let from = if end { usize::MAX } else { item };
-                s.find = Some(Find { chat: id, field: TextEdit::new(picked.unwrap_or_default()), hits: Vec::new(), told: Vec::new(), total: 0, at: 0, from, rev: 0, query: String::new() });
+                s.find = Some(Find {
+                    chat: id,
+                    field: TextEdit::new(picked.unwrap_or_default()),
+                    hits: Vec::new(),
+                    told: Vec::new(),
+                    total: 0,
+                    at: 0,
+                    from,
+                    rev: 0,
+                    query: String::new(),
+                });
                 tx.focus_when_shown(FIELD, false);
                 s.found(tx);
             });
@@ -176,7 +226,9 @@ impl Molly {
 
     fn close_find(&mut self, tx: &mut Tx) {
         let Some(chat) = self.find.as_ref().map(|f| f.chat) else { return };
-        if tx.focus_within("chat-find-bar") { tx.focus(crate::browser::COMPOSER_KEY, false); }
+        if tx.focus_within("chat-find-bar") {
+            tx.focus(crate::browser::COMPOSER_KEY, false);
+        }
         super::place::keeping(self, chat, tx, |s, _| s.find = None);
     }
 
@@ -193,7 +245,9 @@ impl Molly {
         let Some(id) = self.active_thread.filter(|&id| self.finding(id).is_some()) else { return false };
         let (Some(find), Some(t)) = (&mut self.find, self.threads.iter().find(|t| t.id == id)) else { return false };
         find.look(t);
-        if find.total > 0 { find.at = (find.at + if back { find.total - 1 } else { 1 }) % find.total; }
+        if find.total > 0 {
+            find.at = (find.at + if back { find.total - 1 } else { 1 }) % find.total;
+        }
         self.show_found(tx);
         true
     }
@@ -212,10 +266,17 @@ impl Molly {
 
     /// Each poll: the chat's menu asked for the field, or more was said in the chat, or it's gone.
     pub fn sync_find(&mut self, tx: &mut Tx) -> bool {
-        if std::mem::take(&mut self.find_asked) { return self.find_in_chat(tx); }
+        if std::mem::take(&mut self.find_asked) {
+            return self.find_in_chat(tx);
+        }
         let Some(find) = &mut self.find else { return false };
-        let Some(t) = self.threads.iter().find(|t| t.id == find.chat) else { self.find = None; return true };
-        if find.rev == t.rev { return false; }
+        let Some(t) = self.threads.iter().find(|t| t.id == find.chat) else {
+            self.find = None;
+            return true;
+        };
+        if find.rev == t.rev {
+            return false;
+        }
         find.look(t);
         true
     }
@@ -223,9 +284,14 @@ impl Molly {
 
 /// Before the field sees it: Esc puts it away, and ⇧ turns Enter round.
 pub(crate) fn on_key(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.find.is_none() || s.overlay.is_some() || !tx.focus_within("chat-find-bar") { return false; }
+    if s.find.is_none() || s.overlay.is_some() || !tx.focus_within("chat-find-bar") {
+        return false;
+    }
     match ev.key {
-        Key::Escape if ev.mods == Mods::default() => { s.close_find(tx); true }
+        Key::Escape if ev.mods == Mods::default() => {
+            s.close_find(tx);
+            true
+        }
         Key::Enter if ev.mods == (Mods { shift: true, ..Mods::default() }) => s.step_find(true, tx),
         _ => false,
     }
@@ -234,23 +300,45 @@ pub(crate) fn on_key(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// Esc from anywhere else in the chat.
 pub(crate) fn escape(s: &mut Molly, tx: &mut Tx) -> bool {
     let open = s.active_thread.is_some_and(|id| s.finding(id).is_some());
-    if open { s.close_find(tx); }
+    if open {
+        s.close_find(tx);
+    }
     open
 }
 
 pub(super) fn bar(s: &Molly, t: &Thread, k: &Kit, mc: &MollyColors) -> Option<El> {
     let find = s.finding(t.id)?;
     let found = (!find.query.is_empty()).then_some(Found { at: Some(find.at), total: find.total });
-    let field = crate::rail::search_input(&find.field).label("Find in this chat").placeholder("Find in this chat")
+    let field = crate::rail::search_input(&find.field)
+        .label("Find in this chat")
+        .placeholder("Find in this chat")
         .on_edit(|s: &mut Molly| &mut s.find.as_mut().expect("the field shows while finding").field)
         .on_change(|s: &mut Molly, tx| s.found(tx))
-        .on_submit(|s: &mut Molly, tx| { s.step_find(false, tx); })
-        .build(k).key(FIELD);
+        .on_submit(|s: &mut Molly, tx| {
+            s.step_find(false, tx);
+        })
+        .build(k)
+        .key(FIELD);
     // Over the chat it is a small card, so the bar itself is the field.
-    let bar = find_bar::bar("chat-find", field, found, k, mc, |s, on, tx| { s.step_find(!on, tx); }, Molly::close_find);
+    let bar = find_bar::bar(
+        "chat-find",
+        field,
+        found,
+        k,
+        mc,
+        |s, on, tx| {
+            s.step_find(!on, tx);
+        },
+        Molly::close_find,
+    );
     let bar = crate::motion::piece(find_bar::floating(bar, mc)).key("chat-find-card").max_w(WIDTH);
-    Some(col().key("chat-find-dock").pin(Some(0.0), Some(theme::GUTTER), Some(0.0), None).items_center()
-        .child(row().w_full().max_w(COLUMN_W).px(timeline::SIDE_INSET).justify_end().child(bar)))
+    Some(
+        col()
+            .key("chat-find-dock")
+            .pin(Some(0.0), Some(theme::GUTTER), Some(0.0), None)
+            .items_center()
+            .child(row().w_full().max_w(COLUMN_W).px(timeline::SIDE_INSET).justify_end().child(bar)),
+    )
 }
 
 #[cfg(test)]
@@ -266,8 +354,17 @@ mod tests {
         crate::tests::agents_on(&mut s);
         let mut t = Thread::new(1, "Fruit".into(), None);
         for n in 0..turns {
-            t.push(Item::User { text: format!("Is apple {n} ripe?"), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
-            t.push(Item::Assistant { text: format!("It is. The **pear** beside `pear_{n}` isn't:\n\n- one\n- two\n\n```rust\nlet pear = {n};\n```") });
+            t.push(Item::User {
+                text: format!("Is apple {n} ripe?"),
+                attachments: Vec::new(),
+                context: Vec::new(),
+                checkpoint: None,
+            });
+            t.push(Item::Assistant {
+                text: format!(
+                    "It is. The **pear** beside `pear_{n}` isn't:\n\n- one\n- two\n\n```rust\nlet pear = {n};\n```"
+                ),
+            });
         }
         s.threads.push(t);
         s.active_thread = Some(1);
@@ -278,7 +375,11 @@ mod tests {
         rt
     }
 
-    fn rest(rt: &mut Runtime<Molly>) { for _ in 0..8 { rt.frame(0.05); } }
+    fn rest(rt: &mut Runtime<Molly>) {
+        for _ in 0..8 {
+            rt.frame(0.05);
+        }
+    }
 
     /// As the window hands Molly a key: before the field, then to it.
     fn press(rt: &mut Runtime<Molly>, key: Key, mods: Mods) {
@@ -286,23 +387,36 @@ mod tests {
         let taken = std::rc::Rc::new(std::cell::Cell::new(false));
         let (took, first) = (taken.clone(), ev.clone());
         rt.update(move |s, tx| took.set(crate::shell::on_key_capture(s, &first, tx)));
-        if !taken.get() { rt.key(ev); }
+        if !taken.get() {
+            rt.key(ev);
+        }
         rest(rt);
     }
 
-    fn write(rt: &mut Runtime<Molly>, words: &str) { press(rt, Key::Text(words.into()), Mods::default()); }
-
-    fn count(rt: &Runtime<Molly>) -> String {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("chat-find-count")).and_then(|e| e.text.clone()).unwrap_or_default()
+    fn write(rt: &mut Runtime<Molly>, words: &str) {
+        press(rt, Key::Text(words.into()), Mods::default());
     }
 
-    fn at(rt: &Runtime<Molly>) -> (usize, usize) { rt.state.find.as_ref().unwrap().now().unwrap() }
+    fn count(rt: &Runtime<Molly>) -> String {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("chat-find-count"))
+            .and_then(|e| e.text.clone())
+            .unwrap_or_default()
+    }
+
+    fn at(rt: &Runtime<Molly>) -> (usize, usize) {
+        rt.state.find.as_ref().unwrap().now().unwrap()
+    }
 
     /// Whether item `i` is on the page and clear of the field.
     fn seen(rt: &Runtime<Molly>, i: usize) -> bool {
         let page = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(timeline_key(1).as_str())).unwrap().rect;
         let key = [format!("item-1-{i}"), format!("history-1-{i}")];
-        rt.elements().into_iter().filter(|e| key.iter().any(|key| e.path.contains(key))).any(|e| e.rect[1] >= page[1] + ROOM - theme::GUTTER && e.rect[1] < page[1] + page[3])
+        rt.elements()
+            .into_iter()
+            .filter(|e| key.iter().any(|key| e.path.contains(key)))
+            .any(|e| e.rect[1] >= page[1] + ROOM - theme::GUTTER && e.rect[1] < page[1] + page[3])
     }
 
     #[test]
@@ -355,7 +469,10 @@ mod tests {
         write(&mut rt, "pear");
         press(&mut rt, Key::Enter, Mods::default());
         press(&mut rt, Key::Enter, Mods::default());
-        rt.update(|s, tx| { s.threads[0].push(Item::Assistant { text: "One more pear.".into() }); s.sync_find(tx); });
+        rt.update(|s, tx| {
+            s.threads[0].push(Item::Assistant { text: "One more pear.".into() });
+            s.sync_find(tx);
+        });
         rest(&mut rt);
         assert_eq!((count(&rt), at(&rt)), ("2 of 10".into(), (1, 1)));
     }
@@ -376,7 +493,10 @@ mod tests {
     #[test]
     fn the_chats_menu_opens_it_too() {
         let mut rt = molly(3);
-        rt.update(|s, tx| { s.find_asked = true; assert!(s.sync_find(tx)); });
+        rt.update(|s, tx| {
+            s.find_asked = true;
+            assert!(s.sync_find(tx));
+        });
         rest(&mut rt);
         write(&mut rt, "apple 1");
         assert_eq!(count(&rt), "1 of 1");
@@ -389,7 +509,12 @@ mod tests {
             rt.wheel(740.0, 300.0, 900.0);
             rest(&mut rt);
             let place = |rt: &Runtime<Molly>| {
-                let mut on: Vec<_> = rt.elements().into_iter().filter(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Is apple"))).map(|e| (e.text.clone(), e.rect[1])).collect();
+                let mut on: Vec<_> = rt
+                    .elements()
+                    .into_iter()
+                    .filter(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Is apple")))
+                    .map(|e| (e.text.clone(), e.rect[1]))
+                    .collect();
                 on.sort_by(|a, b| a.1.total_cmp(&b.1));
                 on.into_iter().find(|(_, y)| *y > 200.0)
             };

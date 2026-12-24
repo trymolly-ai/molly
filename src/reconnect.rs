@@ -31,25 +31,38 @@ pub struct Wait {
 }
 
 impl Wait {
-    pub fn waits(&self) -> bool { self.at.is_some() }
+    pub fn waits(&self) -> bool {
+        self.at.is_some()
+    }
 }
 
 impl Thread {
     /// Whether the chat waits for its connection, or tries it and has heard nothing yet.
-    pub fn reconnecting(&self) -> bool { self.reconnect.as_ref().is_some_and(|w| w.at.is_some() || !w.heard) }
+    pub fn reconnecting(&self) -> bool {
+        self.reconnect.as_ref().is_some_and(|w| w.at.is_some() || !w.heard)
+    }
 
     /// The turn ended with `said`. Whether a dropped connection did that, and Molly tries again;
     /// `step`: it was a workflow's.
     pub(crate) fn connection_lost(&mut self, said: &str, step: bool, now: i64) -> bool {
         let before = self.reconnect.take();
-        if self.archived || self.host.is_some() || !crate::trouble::is_offline(said) || crate::trouble::signed_out(said) { return false; }
+        if self.archived || self.host.is_some() || !crate::trouble::is_offline(said) || crate::trouble::signed_out(said)
+        {
+            return false;
+        }
         let mut wait = before.clone().unwrap_or(Wait { access: self.turn_access, step, ..Wait::default() });
-        if wait.heard { (wait.tries, wait.cuts, wait.heard) = (0, wait.cuts + 1, false); }
+        if wait.heard {
+            (wait.tries, wait.cuts, wait.heard) = (0, wait.cuts + 1, false);
+        }
         // However many tries got nowhere, one notice says so.
-        if before.is_some() && matches!(self.items.last(), Some(Item::Notice { text, error: true, action: None }) if crate::trouble::is_offline(text)) {
+        if before.is_some()
+            && matches!(self.items.last(), Some(Item::Notice { text, error: true, action: None }) if crate::trouble::is_offline(text))
+        {
             self.items.pop();
         }
-        if wait.tries >= MAX_TRIES || wait.cuts >= MAX_CUTS { return false; }
+        if wait.tries >= MAX_TRIES || wait.cuts >= MAX_CUTS {
+            return false;
+        }
         wait.at = Some(now + PAUSES[usize::from(wait.tries.max(wait.cuts)).min(PAUSES.len() - 1)]);
         self.reconnect = Some(wait);
         true
@@ -57,7 +70,9 @@ impl Thread {
 
     /// The agent is at work again.
     pub(crate) fn connection_back(&mut self) {
-        if let Some(wait) = self.reconnect.as_mut().filter(|w| w.at.is_none()) { wait.heard = true; }
+        if let Some(wait) = self.reconnect.as_mut().filter(|w| w.at.is_none()) {
+            wait.heard = true;
+        }
     }
 }
 
@@ -72,10 +87,15 @@ impl Molly {
         }
         // A clock set back doesn't make anyone wait longer.
         let soon = |at: i64| at <= now || at > now + PAUSES[PAUSES.len() - 1];
-        let due: Vec<usize> = self.threads.iter()
+        let due: Vec<usize> = self
+            .threads
+            .iter()
             .filter(|t| !self.agents.is_running(t.id) && t.reconnect.as_ref().and_then(|w| w.at).is_some_and(soon))
-            .map(|t| t.id).collect();
-        for &id in &due { self.reconnect_now(id, now); }
+            .map(|t| t.id)
+            .collect();
+        for &id in &due {
+            self.reconnect_now(id, now);
+        }
         !due.is_empty()
     }
 
@@ -94,13 +114,19 @@ impl Molly {
         if !saved || !self.can_send_again(t, NoticeAction::SendAgain) {
             wait.at = Some(now + PAUSES[PAUSES.len() - 1]);
             wait.tries = wait.tries.saturating_add(1);
-            if wait.tries < MAX_TRIES { self.threads.iter_mut().find(|t| t.id == thread_id).unwrap().reconnect = Some(wait); }
+            if wait.tries < MAX_TRIES {
+                self.threads.iter_mut().find(|t| t.id == thread_id).unwrap().reconnect = Some(wait);
+            }
             return self.refresh_thread_status(thread_id);
         }
         let active = t.updated_at;
         let step = wait.step && t.workflow.as_ref().is_some_and(|w| w.phase == Phase::Interrupted);
         if step {
-            if let Item::Notice { action, .. } = &mut self.threads.iter_mut().find(|t| t.id == thread_id).unwrap().items[notice] { *action = None; }
+            if let Item::Notice { action, .. } =
+                &mut self.threads.iter_mut().find(|t| t.id == thread_id).unwrap().items[notice]
+            {
+                *action = None;
+            }
             self.resume_step(thread_id);
         } else if crate::trouble::cut_short(t, notice) {
             self.carry_on(thread_id, notice, wait.access);
@@ -117,7 +143,9 @@ impl Molly {
 
     /// Ends the wait, and the notice offers its button. Whether there was one.
     pub(crate) fn stop_reconnecting(&mut self, thread_id: usize) -> bool {
-        self.threads.iter_mut().find(|t| t.id == thread_id)
+        self.threads
+            .iter_mut()
+            .find(|t| t.id == thread_id)
             .is_some_and(|t| t.reconnect.take_if(|w| w.at.is_some()).is_some())
     }
 }

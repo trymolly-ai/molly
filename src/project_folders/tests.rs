@@ -39,7 +39,9 @@ fn only_a_folder_deleted_from_a_drive_that_is_there_is_gone() {
     // On the startup disk.
     let home = folder("rule-home");
     assert_eq!(find(&home.join("work"), &[]), Found::Gone);
-    for dir in [at, home] { let _ = std::fs::remove_dir_all(dir); }
+    for dir in [at, home] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 #[test]
@@ -66,7 +68,9 @@ fn a_drive_plugged_in_or_out_during_a_look_is_never_a_deleted_folder() {
     std::fs::create_dir_all(at.join("elsewhere/work")).unwrap();
     let asked = std::cell::Cell::new(0);
     let coming = || {
-        if asked.replace(asked.get() + 1) == 0 { plug_in(&at); }
+        if asked.replace(asked.get() + 1) == 0 {
+            plug_in(&at);
+        }
         drives(&at, &["Archive"])
     };
     assert_eq!(find(&work, None, coming), Found::There);
@@ -83,7 +87,11 @@ fn a_folder_of_ones_own_beside_drives_can_be_deleted() {
     let at = folder("shared");
     std::fs::create_dir_all(at.join("own/other")).unwrap();
     std::fs::create_dir_all(at.join("usb")).unwrap();
-    let shared = || Drives { places: vec![Place { at: at.clone(), only_drives: false }], listed: Vec::new(), mounted: vec!["/".into()] };
+    let shared = || Drives {
+        places: vec![Place { at: at.clone(), only_drives: false }],
+        listed: Vec::new(),
+        mounted: vec!["/".into()],
+    };
     assert_eq!(find(&at.join("own/work"), None, shared), Found::Gone);
     assert_eq!(find(&at.join("usb/work"), None, shared), UNPLUGGED, "an empty one waits for its drive");
     assert_eq!(find(&at.join("own"), None, shared), Found::There);
@@ -104,13 +112,19 @@ fn a_link_to_a_drive_goes_with_the_drive() {
     std::fs::remove_dir_all(at.join("Archive")).unwrap();
     // By way of another link, and one that leads to itself.
     std::fs::remove_file(&link).unwrap();
-    std::os::unix::fs::symlink("../".to_owned() + at.file_name().unwrap().to_str().unwrap() + "/Archive", home.join("drive")).unwrap();
+    std::os::unix::fs::symlink(
+        "../".to_owned() + at.file_name().unwrap().to_str().unwrap() + "/Archive",
+        home.join("drive"),
+    )
+    .unwrap();
     std::os::unix::fs::symlink("drive/work", &link).unwrap();
     assert_eq!(find(&[]), UNPLUGGED);
     let round = home.join("round");
     std::os::unix::fs::symlink(&round, &round).unwrap();
     assert_eq!(resolved(&round.join("a")).file_name().unwrap(), "a", "it ends");
-    for dir in [at, home] { let _ = std::fs::remove_dir_all(dir); }
+    for dir in [at, home] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 #[test]
@@ -152,9 +166,13 @@ fn on_a_drive(name: &str) -> (Molly, PathBuf) {
     (s, at)
 }
 
-fn unplug(at: &Path) { std::fs::rename(at.join("Archive"), at.join("elsewhere")).unwrap(); }
+fn unplug(at: &Path) {
+    std::fs::rename(at.join("Archive"), at.join("elsewhere")).unwrap();
+}
 
-fn plug_in(at: &Path) { std::fs::rename(at.join("elsewhere"), at.join("Archive")).unwrap(); }
+fn plug_in(at: &Path) {
+    std::fs::rename(at.join("elsewhere"), at.join("Archive")).unwrap();
+}
 
 #[test]
 fn a_project_whose_drive_is_unplugged_stays_and_works_again_once_it_is_back() {
@@ -239,7 +257,12 @@ fn a_message_sent_by_itself_waits_in_the_chat() {
     plug_in(&at);
     s.look_at_projects(|| drives(&at, &["Archive"]));
     assert!(s.threads[0].held.is_empty(), "it went out");
-    assert!(!s.threads[0].items.iter().any(|item| matches!(item, Item::Notice { action: Some(NoticeAction::FolderMissing), .. })));
+    assert!(
+        !s.threads[0]
+            .items
+            .iter()
+            .any(|item| matches!(item, Item::Notice { action: Some(NoticeAction::FolderMissing), .. }))
+    );
     let _ = std::fs::remove_dir_all(at);
 }
 
@@ -254,10 +277,14 @@ fn a_waiting_message_goes_out_after_a_restart_with_the_drive_there() {
     let saved = std::mem::take(&mut s.project_folders);
     s.project_folders = ProjectFolders { left: saved.left, drives: saved.drives, ..Default::default() };
     s.threads[0].provider = "claude".into();
-    for p in &mut s.providers { (p.path, p.enabled) = (None, true); }
+    for p in &mut s.providers {
+        (p.path, p.enabled) = (None, true);
+    }
     s.look_at_projects(|| drives(&at, &["Archive"]));
     assert!(keeps_message(&s.threads[0]), "its agent hasn't been found yet");
-    for p in &mut s.providers { (p.path, p.installed) = (Some("/nonexistent/agent".into()), true); }
+    for p in &mut s.providers {
+        (p.path, p.installed) = (Some("/nonexistent/agent".into()), true);
+    }
     s.look_at_projects(|| drives(&at, &["Archive"]));
     assert!(!s.threads[0].waiting_for_folder());
     let _ = std::fs::remove_dir_all(at);
@@ -300,15 +327,24 @@ fn a_look_stuck_on_one_drive_lets_the_next_go_on_without_it() {
     assert_eq!(waiting, [41]);
     assert_eq!(asks.iter().map(|ask| ask.id).collect::<Vec<_>>(), [42]);
     let drive = &s.project_folders.stuck[0];
-    assert!(drive.holds_up(&at.join("Archive/other").to_string_lossy(), &here(), Duration::ZERO), "what else is on it waits too");
+    assert!(
+        drive.holds_up(&at.join("Archive/other").to_string_lossy(), &here(), Duration::ZERO),
+        "what else is on it waits too"
+    );
     assert!(!drive.holds_up(&home.to_string_lossy(), &here(), Duration::ZERO));
     assert!(s.folder_is_away(41, Away::Silent));
 
     // It answers after all.
     let answer = s.project_folders.stuck[0].asks[0].look(here);
-    { let mut desk = s.project_folders.stuck[0].desk(); desk.seen.push(answer); desk.done = true; }
+    {
+        let mut desk = s.project_folders.stuck[0].desk();
+        desk.seen.push(answer);
+        desk.done = true;
+    }
     assert!(s.land_looks(PATIENCE));
     assert_eq!(s.project_away(41), None);
     assert!(s.project_folders.stuck.is_empty());
-    for dir in [at, home] { let _ = std::fs::remove_dir_all(dir); }
+    for dir in [at, home] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

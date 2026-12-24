@@ -16,9 +16,7 @@ const TIMES: WakeKey = WakeKey::new(0x5c4e_d023);
 
 /// Seconds since the Unix epoch.
 pub fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 /// A wall-clock reading. `day` may run past the month's end; `Zone::time` normalizes it.
@@ -108,10 +106,28 @@ pub fn tick(s: &mut Molly, tx: &mut Tx) -> bool {
         return false;
     }
     let now = now();
-    let ran = s.reconnect_due(now, s.just_woke(now)) | s.resume_tick(now, &Local) | s.wake_due(now) | s.watch_links(now) | s.watch_pr(now) | s.watch_prs(now) | s.workflow_tick(now);
+    let ran = s.reconnect_due(now, s.just_woke(now))
+        | s.resume_tick(now, &Local)
+        | s.wake_due(now)
+        | s.watch_links(now)
+        | s.watch_pr(now)
+        | s.watch_prs(now)
+        | s.workflow_tick(now);
     // A workflow waiting for its chat goes on with the event that frees it; this is a fallback.
     let waiting = s.workflow_waits(now).then(|| s.next_workflow_look(now));
-    let next = [s.next_reconnect(), s.next_resume_due(), s.next_wake(), s.next_links_wake(now), s.next_pr_wake(now), s.next_prs_wake(now), s.next_workflow(now), waiting].into_iter().flatten().min();
+    let next = [
+        s.next_reconnect(),
+        s.next_resume_due(),
+        s.next_wake(),
+        s.next_links_wake(now),
+        s.next_pr_wake(now),
+        s.next_prs_wake(now),
+        s.next_workflow(now),
+        waiting,
+    ]
+    .into_iter()
+    .flatten()
+    .min();
     match next {
         Some(next) => tx.wake_after_key(WAKE, Duration::from_secs((next - now).clamp(1, MAX_WAIT) as u64)),
         None => tx.cancel_wake(WAKE),
@@ -136,9 +152,12 @@ impl Molly {
     fn times_tick(&mut self, now: i64) -> bool {
         let (list, board) = (self.sidebar_visible(), self.board_showing());
         let changed = (list || board) && self.times_change.is_some_and(|at| now >= at);
-        self.times_change = self.threads.iter()
+        self.times_change = self
+            .threads
+            .iter()
             .filter(|t| !t.archived && (board || list && self.chat_rows_seen.contains(&t.id)))
-            .filter_map(|t| crate::sidebar::time_changes(t, now)).min();
+            .filter_map(|t| crate::sidebar::time_changes(t, now))
+            .min();
         changed
     }
 
@@ -163,7 +182,9 @@ impl Molly {
 pub fn watch_agents(s: &mut Molly, tx: &mut Tx) -> bool {
     let (ended, next) = s.watch_agents(std::time::Instant::now());
     match next {
-        Some(next) => tx.wake_after_key(WATCH, next.clamp(Duration::from_millis(50), Duration::from_secs(MAX_WAIT as u64))),
+        Some(next) => {
+            tx.wake_after_key(WATCH, next.clamp(Duration::from_millis(50), Duration::from_secs(MAX_WAIT as u64)))
+        }
         None => tx.cancel_wake(WATCH),
     }
     ended
@@ -189,7 +210,10 @@ mod tests {
 
     #[test]
     fn a_time_is_known_to_change_exactly_when_it_does() {
-        use crate::{chat_org::{wakes_in, wakes_in_changes}, pull_requests::{ago, ago_changes}};
+        use crate::{
+            chat_org::{wakes_in, wakes_in_changes},
+            pull_requests::{ago, ago_changes},
+        };
         let check = |says: &dyn Fn(i64) -> String, next: &dyn Fn(i64) -> Option<i64>, from: i64, to: i64| {
             let mut now = from;
             while let Some(at) = next(now).filter(|at| *at < to) {
@@ -202,7 +226,8 @@ mod tests {
         };
         let start = 1_790_000_000;
         assert_eq!(check(&|now| ago(start, now), &|now| ago_changes(start, now), start, i64::MAX), start + 604_800);
-        let last = check(&|now| wakes_in(start, now), &|now| wakes_in_changes(start, now), start - 3 * 86_400 - 17, i64::MAX);
+        let last =
+            check(&|now| wakes_in(start, now), &|now| wakes_in_changes(start, now), start - 3 * 86_400 - 17, i64::MAX);
         assert_eq!((wakes_in(start, last), wakes_in(start, start)), ("in 1m".into(), "in 1m".into()));
     }
 

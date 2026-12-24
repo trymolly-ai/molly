@@ -102,9 +102,30 @@ mod tests {
         let taffy = std::fs::read_to_string(root.join("crates/LICENSE-rune-taffy")).unwrap();
         let notify = std::fs::read_to_string(root.join("crates/LICENSE-rune-notify")).unwrap();
         let mono = std::fs::read_to_string(root.join("packaging/fonts/GeistMono-LICENSE.txt")).unwrap();
-        let text = third_party_notices::render("Molly", &graph, &[("LICENSE-opencode-rune".to_owned(), vendored), ("LICENSE-rune-kit".to_owned(), kit), ("LICENSE-rune-taffy".to_owned(), taffy), ("LICENSE-rune-notify".to_owned(), notify), ("GeistMono-LICENSE.txt".to_owned(), mono)])
-            .expect("every shipped crate has a licence text");
-        for needle in ["opencode-rune", "\nrune ", "LICENSE-rune-kit", "LICENSE-rune-taffy", "LICENSE-rune-notify", "\nalacritty_terminal ", "Inter-LICENSE.txt", "IBMPlexMono-LICENSE.txt", "GeistMono-LICENSE.txt", "SIL Open Font License"] {
+        let text = third_party_notices::render(
+            "Molly",
+            &graph,
+            &[
+                ("LICENSE-opencode-rune".to_owned(), vendored),
+                ("LICENSE-rune-kit".to_owned(), kit),
+                ("LICENSE-rune-taffy".to_owned(), taffy),
+                ("LICENSE-rune-notify".to_owned(), notify),
+                ("GeistMono-LICENSE.txt".to_owned(), mono),
+            ],
+        )
+        .expect("every shipped crate has a licence text");
+        for needle in [
+            "opencode-rune",
+            "\nrune ",
+            "LICENSE-rune-kit",
+            "LICENSE-rune-taffy",
+            "LICENSE-rune-notify",
+            "\nalacritty_terminal ",
+            "Inter-LICENSE.txt",
+            "IBMPlexMono-LICENSE.txt",
+            "GeistMono-LICENSE.txt",
+            "SIL Open Font License",
+        ] {
             assert!(text.contains(needle), "the notices should name {needle:?}");
         }
         assert!(!text.contains("\nmolly "), "Molly itself isn't a third party");

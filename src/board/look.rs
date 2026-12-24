@@ -70,11 +70,18 @@ pub(crate) fn tool() -> Value {
 /// The longest side of a picture, the most pixels in it, and the most to a point when it's of all
 /// of the board.
 #[derive(Clone, Copy)]
-struct Room { side: f32, pixels: f32, whole: f32 }
+struct Room {
+    side: f32,
+    pixels: f32,
+    whole: f32,
+}
 
 /// The part of the board a picture shows, in its points, and how many pixels a point gets.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-struct Shot { area: [f32; 4], scale: f32 }
+struct Shot {
+    area: [f32; 4],
+    scale: f32,
+}
 
 impl Shot {
     fn of([x, y, w, h]: [f32; 4], most: f32, room: Room) -> Shot {
@@ -85,7 +92,9 @@ impl Shot {
         Shot { area: [x - by, y - by, w, h], scale: scale([w, h]) }
     }
 
-    fn pixels(self) -> [u32; 2] { [self.area[2], self.area[3]].map(|v| (v * self.scale).round().max(1.0) as u32) }
+    fn pixels(self) -> [u32; 2] {
+        [self.area[2], self.area[3]].map(|v| (v * self.scale).round().max(1.0) as u32)
+    }
 }
 
 /// The ids a call names that are on the board, and what it names that isn't. `None`: it's a look
@@ -93,11 +102,18 @@ impl Shot {
 fn named(board: &Board, args: &Value) -> Option<(BTreeSet<CardId>, Vec<String>)> {
     let ids = args.get("ids").filter(|v| !v.is_null())?;
     let ids = ids.as_array().map_or(std::slice::from_ref(ids), Vec::as_slice);
-    if ids.is_empty() { return None; }
+    if ids.is_empty() {
+        return None;
+    }
     let (mut there, mut missing) = (BTreeSet::new(), Vec::new());
     for v in ids {
         let said = v.as_str().map_or_else(|| v.to_string(), |v| v.trim().to_owned());
-        match said.parse().ok().filter(|id| board.get(*id).is_some()) { Some(id) => { there.insert(id); } None => missing.push(said) }
+        match said.parse().ok().filter(|id| board.get(*id).is_some()) {
+            Some(id) => {
+                there.insert(id);
+            }
+            None => missing.push(said),
+        }
     }
     Some((there, missing))
 }
@@ -105,7 +121,10 @@ fn named(board: &Board, args: &Value) -> Option<(BTreeSet<CardId>, Vec<String>)>
 /// `ids` with what the groups among them hold, what the arrows among them join, and every arrow
 /// that joins two of them.
 pub(super) fn with_arrows(board: &Board, ids: &BTreeSet<CardId>) -> BTreeSet<CardId> {
-    let ends = |c: &Card| match &c.kind { Kind::Arrow { from, to, .. } => Some([from.card(), to.card()]), _ => None };
+    let ends = |c: &Card| match &c.kind {
+        Kind::Arrow { from, to, .. } => Some([from.card(), to.card()]),
+        _ => None,
+    };
     let joined = board.cards.iter().filter(|c| ids.contains(&c.id)).filter_map(ends).flatten().flatten();
     let mut all = board.with_held(&ids.iter().copied().chain(joined).collect());
     let joins = |c: &&Card| ends(c).is_some_and(|ends| ends.iter().all(|end| end.is_some_and(|id| all.contains(&id))));
@@ -134,23 +153,39 @@ impl Shown {
         let board = s.board(key).ok_or("That chat is gone.")?;
         let (ids, of, missing) = match named(board, args) {
             None => (board.cards.iter().map(|c| c.id).collect(), None, Vec::new()),
-            Some((ids, _)) if ids.is_empty() => return Err("None of those ids are on the board. board_read lists them.".into()),
+            Some((ids, _)) if ids.is_empty() => {
+                return Err("None of those ids are on the board. board_read lists them.".into());
+            }
             Some((ids, missing)) => (with_arrows(board, &ids), Some(board.cards.len()), missing),
         };
         let cards: Vec<&Card> = board.cards.iter().filter(|c| ids.contains(&c.id)).collect();
         let drawn = |c: &Card| [c.x, c.y, c.w, cards::shown_height(s, key, c)];
         let wires = board.wires();
-        let area = bounds(cards.iter().filter_map(|c| match c.kind { Kind::Arrow { .. } => wires.of(c, drawn).map(|wire| wire.bounds()), _ => Some(drawn(c)) }));
+        let area = bounds(cards.iter().filter_map(|c| match c.kind {
+            Kind::Arrow { .. } => wires.of(c, drawn).map(|wire| wire.bounds()),
+            _ => Some(drawn(c)),
+        }));
         let shot = Shot::of(area.ok_or("The board is empty.")?, if of.is_some() { CLOSE } else { room.whole }, room);
         let store = &s.designs.store;
-        let undrawn = cards.iter().filter_map(|c| match &c.kind {
-            Kind::Design { page: Some(page), .. } if store.html(page).is_some() => Some((c.id, page.clone(), [c.w, c.h])),
-            _ => None,
-        }).filter(|(_, page, size)| store.pictured(page, *size).is_none_or(|(_, there)| there != size.map(f32::round))).collect();
-        let trouble = cards.iter().filter_map(|c| match &c.kind {
-            Kind::Design { page: Some(page), .. } => Some((c.id, s.design_trouble(page)?)),
-            _ => None,
-        }).collect();
+        let undrawn = cards
+            .iter()
+            .filter_map(|c| match &c.kind {
+                Kind::Design { page: Some(page), .. } if store.html(page).is_some() => {
+                    Some((c.id, page.clone(), [c.w, c.h]))
+                }
+                _ => None,
+            })
+            .filter(|(_, page, size)| {
+                store.pictured(page, *size).is_none_or(|(_, there)| there != size.map(f32::round))
+            })
+            .collect();
+        let trouble = cards
+            .iter()
+            .filter_map(|c| match &c.kind {
+                Kind::Design { page: Some(page), .. } => Some((c.id, s.design_trouble(page)?)),
+                _ => None,
+            })
+            .collect();
         let chats = cards.iter().any(|c| matches!(c.kind, Kind::Chat { .. }));
         Ok(Shown { of, missing, shot, undrawn, trouble, chats, ids })
     }
@@ -159,16 +194,33 @@ impl Shown {
     fn said(&self, size: [u32; 2], path: &Path) -> String {
         let [x, y, w, h] = self.shot.area.map(|v| v.round() as i32);
         let scale = size[0] as f32 / self.shot.area[2];
-        let what = match self.of { None => format!("Everything on the board ({})", self.ids.len()), Some(all) => format!("{} of the {all} things on the board", self.ids.len()) };
-        let mut out = format!("{what}. The top left is {x},{y} on the board, the picture is {w}×{h} points at {} px a point.", (scale * 1_000.0).round() / 1_000.0);
-        if !self.missing.is_empty() { out.push_str(&format!(" Not on the board: {}.", self.missing.join(", "))); }
-        if scale < FAR { out.push_str(" That small, things show only their first line. Give ids to see some close up."); }
-        if self.chats { out.push_str(" Chats are shown without their messages."); }
+        let what = match self.of {
+            None => format!("Everything on the board ({})", self.ids.len()),
+            Some(all) => format!("{} of the {all} things on the board", self.ids.len()),
+        };
+        let mut out = format!(
+            "{what}. The top left is {x},{y} on the board, the picture is {w}×{h} points at {} px a point.",
+            (scale * 1_000.0).round() / 1_000.0
+        );
+        if !self.missing.is_empty() {
+            out.push_str(&format!(" Not on the board: {}.", self.missing.join(", ")));
+        }
+        if scale < FAR {
+            out.push_str(" That small, things show only their first line. Give ids to see some close up.");
+        }
+        if self.chats {
+            out.push_str(" Chats are shown without their messages.");
+        }
         if !self.undrawn.is_empty() {
             let ids: Vec<String> = self.undrawn.iter().map(|(id, ..)| id.to_string()).collect();
-            out.push_str(&format!(" Not drawn yet, or drawn at an earlier size: design {}. Look again later.", ids.join(", ")));
+            out.push_str(&format!(
+                " Not drawn yet, or drawn at an earlier size: design {}. Look again later.",
+                ids.join(", ")
+            ));
         }
-        for (id, trouble) in &self.trouble { out.push_str(&format!("\nDesign {id}: {trouble}")); }
+        for (id, trouble) in &self.trouble {
+            out.push_str(&format!("\nDesign {id}: {trouble}"));
+        }
         out.push_str(&format!("\nThe picture: {}", path.display()));
         out
     }
@@ -178,7 +230,12 @@ impl Shown {
 
 /// A chat as another chat's agent may see it: `board_read` says no more.
 #[derive(Debug, Serialize, Deserialize)]
-struct Chat { id: usize, title: String, agent: String, status: String }
+struct Chat {
+    id: usize,
+    title: String,
+    agent: String,
+    status: String,
+}
 
 impl Chat {
     fn of(t: &Thread) -> Chat {
@@ -217,7 +274,11 @@ impl Request {
         let board = s.board(key)?;
         let mut cards: Vec<Card> = board.cards.iter().filter(|c| shown.ids.contains(&c.id)).cloned().collect();
         // A note's tile has the name of what came with it, not what's in it.
-        for c in &mut cards { if let Kind::Note { context, .. } = &mut c.kind { context.iter_mut().for_each(|ctx| ctx.body.clear()); } }
+        for c in &mut cards {
+            if let Kind::Note { context, .. } = &mut c.kind {
+                context.iter_mut().for_each(|ctx| ctx.body.clear());
+            }
+        }
         let on_it = |t: &&Thread| cards.iter().any(|c| matches!(c.kind, Kind::Chat { chat } if chat == t.id));
         let dark = s.is_dark(s.theme_reveal.seen.get().is_some_and(|seen| seen.system_dark));
         Some(Request {
@@ -235,13 +296,17 @@ impl Request {
     /// A Molly with this board as its new chat's, and nothing else.
     fn open(self) -> Molly {
         let mut s = Molly::default();
-        for p in &mut s.providers { p.path = None; }
+        for p in &mut s.providers {
+            p.path = None;
+        }
         s.settings.color_mode = if self.dark { ColorMode::Dark } else { ColorMode::Light };
         s.settings.contrast = self.contrast;
         s.settings.streamer_mode = self.streamer_mode;
         s.settings.themes[usize::from(self.dark)] = self.theme.as_ref().map(|theme| theme.id.clone());
         s.vsx_themes.installed = self.theme.into_iter().collect();
-        if let Some(dir) = self.designs { s.designs.store = Store::at(dir); }
+        if let Some(dir) = self.designs {
+            s.designs.store = Store::at(dir);
+        }
         s.threads = self.chats.into_iter().map(Chat::stand_in).collect();
         s.new_board = self.board;
         s.boards.insert(None, BoardUi::default());
@@ -254,7 +319,9 @@ impl Request {
 static SHOT: OnceLock<Shot> = OnceLock::new();
 
 /// The data folder of the drawing Molly that is process `pid`.
-fn root(pid: u32) -> PathBuf { std::env::temp_dir().join(format!("molly-look-{pid}")) }
+fn root(pid: u32) -> PathBuf {
+    std::env::temp_dir().join(format!("molly-look-{pid}"))
+}
 
 /// `molly --board-picture --snap FILE --settle --size WxH --scale 1`: draws the board on stdin to
 /// FILE and ends. Rune reads its own part of that line. Called before any thread exists.
@@ -264,15 +331,26 @@ pub(crate) fn draw() -> i32 {
     unsafe { std::env::set_var(rune::dirs::ROOT_ENV, &root) };
     let mut said = String::new();
     let read = std::io::stdin().read_to_string(&mut said).map_err(|e| e.to_string());
-    let done = read.and_then(|_| serde_json::from_str::<Request>(&said).map_err(|e| e.to_string())).and_then(|request| {
-        SHOT.set(request.shot).ok();
-        App::new(AppSpec { setup: Some(setup), poll: Some(poll), ..AppSpec::new("Board", (800.0, 600.0), Molly::default, page) })
+    let done =
+        read.and_then(|_| serde_json::from_str::<Request>(&said).map_err(|e| e.to_string())).and_then(|request| {
+            SHOT.set(request.shot).ok();
+            App::new(AppSpec {
+                setup: Some(setup),
+                poll: Some(poll),
+                ..AppSpec::new("Board", (800.0, 600.0), Molly::default, page)
+            })
             .init(move || request.open())
             .settle_ready(PICTURES, Molly::pictures_landed)
             .try_run()
-    });
+        });
     let _ = std::fs::remove_dir_all(&root);
-    match done { Ok(()) => 0, Err(why) => { eprintln!("molly {FLAG}: {why}"); 1 } }
+    match done {
+        Ok(()) => 0,
+        Err(why) => {
+            eprintln!("molly {FLAG}: {why}");
+            1
+        }
+    }
 }
 
 fn setup(s: &mut Molly, waker: Waker) {
@@ -294,8 +372,20 @@ fn page(s: &Molly, cx: &mut Cx<Molly>) -> El {
         let dark = s.is_dark(cx.system_dark());
         let k = theme::kit(dark, true);
         ui.size.set([size.0, size.1]);
-        let at = view::Place { scale: shot.scale, zero: [-shot.area[0] * shot.scale, -shot.area[1] * shot.scale], picture: true };
-        col().w_full().h_full().fill(theme::board_ground(&theme::colors(dark))).child(view::canvas(s, None, &s.new_board, ui, at, &k, dark))
+        let at = view::Place {
+            scale: shot.scale,
+            zero: [-shot.area[0] * shot.scale, -shot.area[1] * shot.scale],
+            picture: true,
+        };
+        col().w_full().h_full().fill(theme::board_ground(&theme::colors(dark))).child(view::canvas(
+            s,
+            None,
+            &s.new_board,
+            ui,
+            at,
+            &k,
+            dark,
+        ))
     })
 }
 
@@ -307,16 +397,24 @@ const NO: &str = "Molly couldn't draw the board.";
 /// Never on the UI thread.
 fn drawn(request: &Request, time: Duration) -> Result<(PathBuf, [u32; 2]), String> {
     // The program that runs the tests isn't Molly.
-    if cfg!(test) { return Err(NO.into()); }
+    if cfg!(test) {
+        return Err(NO.into());
+    }
     let handed = serde_json::to_vec(request).map_err(|_| NO)?;
     let path = browser_agent::shot_path("board").ok_or("Molly has nowhere to keep the picture.")?;
     let [w, h] = request.shot.pixels();
     let mut child = crate::desktop::command(std::env::current_exe().map_err(|_| NO)?)
-        .args([FLAG, "--settle", "--scale", "1", "--size", &format!("{w}x{h}"), "--snap"]).arg(&path)
-        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
-        .spawn().map_err(|_| NO)?;
+        .args([FLAG, "--settle", "--scale", "1", "--size", &format!("{w}x{h}"), "--snap"])
+        .arg(&path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| NO)?;
     // Written beside the wait: one that never reads would hold a large board up for good.
-    if let Some(mut to) = child.stdin.take() { std::thread::spawn(move || to.write_all(&handed)); }
+    if let Some(mut to) = child.stdin.take() {
+        std::thread::spawn(move || to.write_all(&handed));
+    }
     let began = Instant::now();
     let ended = loop {
         match child.try_wait() {
@@ -332,7 +430,9 @@ fn drawn(request: &Request, time: Duration) -> Result<(PathBuf, [u32; 2]), Strin
         let _ = std::fs::remove_file(&path);
         return Err("Drawing the board took too long. Try less of it.".into());
     }
-    if !path.exists() { return Err(NO.into()); }
+    if !path.exists() {
+        return Err(NO.into());
+    }
     forget_old(&path);
     Ok((path, [w, h]))
 }
@@ -341,17 +441,24 @@ fn drawn(request: &Request, time: Duration) -> Result<(PathBuf, [u32; 2]), Strin
 fn drawn_small(request: &Request) -> Result<(PathBuf, [u32; 2]), String> {
     let (path, drawn) = drawn(request, DRAWING)?;
     let (png, size) = std::fs::read(&path).ok().and_then(browser_agent::fitted).ok_or(NO)?;
-    if size != drawn { std::fs::write(&path, png).map_err(|_| NO)?; }
+    if size != drawn {
+        std::fs::write(&path, png).map_err(|_| NO)?;
+    }
     Ok((path, size))
 }
 
 /// Removes all but the newest pictures beside `path`. Their names go by time.
 fn forget_old(path: &Path) {
     let Some(files) = path.parent().and_then(|dir| std::fs::read_dir(dir).ok()) else { return };
-    let mut all: Vec<PathBuf> = files.flatten().map(|f| f.path())
-        .filter(|p| p.file_name().is_some_and(|name| name.to_string_lossy().starts_with("board-"))).collect();
+    let mut all: Vec<PathBuf> = files
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| p.file_name().is_some_and(|name| name.to_string_lossy().starts_with("board-")))
+        .collect();
     all.sort();
-    for old in all.iter().rev().skip(KEPT) { let _ = std::fs::remove_file(old); }
+    for old in all.iter().rev().skip(KEPT) {
+        let _ = std::fs::remove_file(old);
+    }
 }
 
 /// Keeps a picture for as long as a chat, draft or board has it, like one pasted there.
@@ -365,11 +472,20 @@ fn keep(shot: &Path) -> Option<String> {
 
 /// What a person attached from the board `from`, on its way to the draft that waits for `picture`.
 #[derive(Clone)]
-struct Attached { picture: uuid::Uuid, from: BoardKey, ids: Value, about: ContextRef }
+struct Attached {
+    picture: uuid::Uuid,
+    from: BoardKey,
+    ids: Value,
+    about: ContextRef,
+}
 
 /// A picture a person takes of a board, or of `ids` on it: to a file, or else the clipboard.
 #[derive(Clone)]
-struct Taken { from: BoardKey, ids: Value, to: Option<PathBuf> }
+struct Taken {
+    from: BoardKey,
+    ids: Value,
+    to: Option<PathBuf>,
+}
 
 impl Taken {
     /// Puts the picture `made` where it goes. Never on the UI thread.
@@ -377,8 +493,9 @@ impl Taken {
         let (path, _) = made?;
         let put = match &self.to {
             Some(to) => std::fs::copy(&path, to).map(|_| None).map_err(|e| e.to_string()),
-            None => std::fs::read(&path).map_err(|e| e.to_string())
-                .and_then(|png| rune::ClipboardImage::from_png(png).ok_or_else(|| "It’s too large to copy.".into()).map(Some)),
+            None => std::fs::read(&path).map_err(|e| e.to_string()).and_then(|png| {
+                rune::ClipboardImage::from_png(png).ok_or_else(|| "It’s too large to copy.".into()).map(Some)
+            }),
         };
         let _ = std::fs::remove_file(&path);
         put
@@ -388,20 +505,36 @@ impl Taken {
         match put {
             Ok(Some(picture)) => s.pending_picture = Some(picture),
             Ok(None) => s.notify("Picture saved"),
-            Err(why) => s.notify(format!("Couldn’t {} the picture. {why}", if self.to.is_some() { "save" } else { "copy" })),
+            Err(why) => {
+                s.notify(format!("Couldn’t {} the picture. {why}", if self.to.is_some() { "save" } else { "copy" }))
+            }
         }
     }
 }
 
 /// Who a look is for.
 #[derive(Clone)]
-enum For { Agent(Call), Draft(Box<Attached>), Person(Box<Taken>) }
+enum For {
+    Agent(Call),
+    Draft(Box<Attached>),
+    Person(Box<Taken>),
+}
 
 impl For {
-    fn board(&self) -> BoardKey { match self { For::Agent(call) => Some(call.thread), For::Draft(it) => it.from, For::Person(it) => it.from } }
+    fn board(&self) -> BoardKey {
+        match self {
+            For::Agent(call) => Some(call.thread),
+            For::Draft(it) => it.from,
+            For::Person(it) => it.from,
+        }
+    }
 
     fn shown(&self, s: &Molly) -> Result<Shown, String> {
-        let (args, room) = match self { For::Agent(call) => (&call.args, FOR_AGENT), For::Draft(it) => (&it.ids, FOR_AGENT), For::Person(it) => (&it.ids, FOR_PERSON) };
+        let (args, room) = match self {
+            For::Agent(call) => (&call.args, FOR_AGENT),
+            For::Draft(it) => (&it.ids, FOR_AGENT),
+            For::Person(it) => (&it.ids, FOR_PERSON),
+        };
         Shown::new(s, self.board(), args, room)
     }
 
@@ -432,11 +565,20 @@ impl Looks {
         for (whose, since) in std::mem::take(&mut self.waiting) {
             let shown = match whose.shown(s) {
                 Ok(shown) => shown,
-                Err(why) => { whose.fail(s, why); continue; }
+                Err(why) => {
+                    whose.fail(s, why);
+                    continue;
+                }
             };
             let ready = shown.undrawn.is_empty() || since.elapsed() >= DESIGNS;
-            if !ready { self.wanted.extend(shown.undrawn.iter().map(|(_, page, size)| (page.clone(), *size))); }
-            if ready && !self.drawing && next.is_none() { next = Some((whose, shown)); } else { self.waiting.push((whose, since)); }
+            if !ready {
+                self.wanted.extend(shown.undrawn.iter().map(|(_, page, size)| (page.clone(), *size)));
+            }
+            if ready && !self.drawing && next.is_none() {
+                next = Some((whose, shown));
+            } else {
+                self.waiting.push((whose, since));
+            }
         }
         next
     }
@@ -444,7 +586,9 @@ impl Looks {
 
 impl Molly {
     /// `board_look`: answered once its picture is drawn.
-    pub(crate) fn agent_board_look(&mut self, call: Call) { self.wait_for_look(For::Agent(call)); }
+    pub(crate) fn agent_board_look(&mut self, call: Call) {
+        self.wait_for_look(For::Agent(call));
+    }
 
     /// Attaches `ids` of a board to the draft in the chat box: `about` says what they are, and a
     /// picture of them is drawn to go with it.
@@ -466,20 +610,38 @@ impl Molly {
         if let Some((_, context)) = self.draft_waiting_for(it.picture) {
             match context.iter_mut().find(|c| c.same_target(&it.about)) {
                 // Attached again: one is enough, with the picture as it is now.
-                Some(there) => if picture.is_some() { spare = std::mem::replace(&mut there.picture, picture.clone()); },
-                None => { context.push(ContextRef { picture: picture.clone(), ..it.about }); spare = None; }
+                Some(there) => {
+                    if picture.is_some() {
+                        spare = std::mem::replace(&mut there.picture, picture.clone());
+                    }
+                }
+                None => {
+                    context.push(ContextRef { picture: picture.clone(), ..it.about });
+                    spare = None;
+                }
             }
-            if picture.is_none() { self.notify("Molly couldn’t draw this part of the board, so it was added without its picture."); }
+            if picture.is_none() {
+                self.notify("Molly couldn’t draw this part of the board, so it was added without its picture.");
+            }
         }
-        if let Some(path) = spare { self.discard_unused_image(&path); }
+        if let Some(path) = spare {
+            self.discard_unused_image(&path);
+        }
     }
 
     fn wait_for_look(&mut self, whose: For) {
         self.browser_agent.looks.waiting.push((whose, Instant::now()));
         self.step_looks();
-        if self.browser_agent.looks.wanted.is_empty() { return; }
+        if self.browser_agent.looks.wanted.is_empty() {
+            return;
+        }
         // Nothing else may wake Molly once it has waited long enough.
-        if let (_, Some(wake)) = self.jobs.sender() { std::thread::spawn(move || { std::thread::sleep(DESIGNS); wake(); }); }
+        if let (_, Some(wake)) = self.jobs.sender() {
+            std::thread::spawn(move || {
+                std::thread::sleep(DESIGNS);
+                wake();
+            });
+        }
     }
 
     /// Moves the looks along, on every poll. Whether one began.
@@ -487,7 +649,9 @@ impl Molly {
         let mut looks = std::mem::take(&mut self.browser_agent.looks);
         let before = looks.wanted.clone();
         let next = looks.next(self);
-        for (page, size) in looks.wanted.iter().filter(|want| !before.contains(want)) { self.designs.live.picture_of(page.clone(), *size); }
+        for (page, size) in looks.wanted.iter().filter(|want| !before.contains(want)) {
+            self.designs.live.picture_of(page.clone(), *size);
+        }
         self.browser_agent.looks = looks;
         let Some((whose, shown)) = next else { return false };
         let Some(request) = Request::new(self, whose.board(), &shown) else { return false };
@@ -538,17 +702,29 @@ mod tests {
         s
     }
 
-    fn note(s: &mut Molly, words: &str, x: f32) -> CardId { mine(s, Kind::note(words), [x, 0.0, 240.0, 40.0]) }
-
-    fn arrow(s: &mut Molly, from: CardId, to: CardId) -> CardId {
-        mine(s, Kind::Arrow { from: End::Card(from), to: End::Card(to), text: String::new(), heads: Heads::default() }, [0.0, 0.0, 40.0, 40.0])
+    fn note(s: &mut Molly, words: &str, x: f32) -> CardId {
+        mine(s, Kind::note(words), [x, 0.0, 240.0, 40.0])
     }
 
-    fn look(s: &mut Molly, args: Value) -> Answer { call(s, NAME, args) }
+    fn arrow(s: &mut Molly, from: CardId, to: CardId) -> CardId {
+        mine(
+            s,
+            Kind::Arrow { from: End::Card(from), to: End::Card(to), text: String::new(), heads: Heads::default() },
+            [0.0, 0.0, 40.0, 40.0],
+        )
+    }
 
-    fn shown(s: &Molly, args: Value) -> Shown { Shown::new(s, Some(1), &args, FOR_AGENT).expect("something to look at") }
+    fn look(s: &mut Molly, args: Value) -> Answer {
+        call(s, NAME, args)
+    }
 
-    fn ids(s: &Molly, args: Value) -> Vec<CardId> { shown(s, args).ids.into_iter().collect() }
+    fn shown(s: &Molly, args: Value) -> Shown {
+        Shown::new(s, Some(1), &args, FOR_AGENT).expect("something to look at")
+    }
+
+    fn ids(s: &Molly, args: Value) -> Vec<CardId> {
+        shown(s, args).ids.into_iter().collect()
+    }
 
     #[test]
     fn a_picture_is_never_larger_than_who_its_for_can_use() {
@@ -563,7 +739,10 @@ mod tests {
                 assert!(around >= AROUND && around * shot.scale >= 22.0, "{size:?}: {around} around at {}", shot.scale);
             }
         }
-        assert_eq!(Shot::of([0.0, 0.0, 200.0, 100.0], CLOSE, FOR_AGENT), Shot { area: [-24.0, -24.0, 248.0, 148.0], scale: 2.0 });
+        assert_eq!(
+            Shot::of([0.0, 0.0, 200.0, 100.0], CLOSE, FOR_AGENT),
+            Shot { area: [-24.0, -24.0, 248.0, 148.0], scale: 2.0 }
+        );
     }
 
     #[test]
@@ -600,7 +779,10 @@ mod tests {
         let whole = shown(&s, json!({}));
         let said = whole.said(whole.shot.pixels(), Path::new("/shots/board-1.png"));
         assert!(said.starts_with("Everything on the board (2). The top left is -"), "{said}");
-        assert!(said.contains("only their first line") && said.ends_with("\nThe picture: /shots/board-1.png"), "{said}");
+        assert!(
+            said.contains("only their first line") && said.ends_with("\nThe picture: /shots/board-1.png"),
+            "{said}"
+        );
         assert!(!said.contains("Chats"), "{said}");
         let one = shown(&s, json!({ "ids": [a, 77] }));
         let said = one.said(one.shot.pixels(), Path::new("/shots/board-2.png"));
@@ -621,8 +803,14 @@ mod tests {
         t.items.extend([
             Item::Assistant { text: "THE-LAST-ANSWER".into() },
             Item::Approval {
-                request_id: "REQUEST".into(), tool: "Bash".into(), summary: "THE-QUESTION".into(), detail: "ITS-COMMAND".into(),
-                state: ApprovalState::Pending, options: Vec::new(), diffs: Vec::new(), choice: None,
+                request_id: "REQUEST".into(),
+                tool: "Bash".into(),
+                summary: "THE-QUESTION".into(),
+                detail: "ITS-COMMAND".into(),
+                state: ApprovalState::Pending,
+                options: Vec::new(),
+                diffs: Vec::new(),
+                choice: None,
             },
         ]);
         s.window_text.insert(crate::panes::text_key(2), rune::TextEdit::new("A-DRAFT"));
@@ -630,12 +818,26 @@ mod tests {
         mine(&mut s, Kind::Chat { chat: 2 }, [0.0, 0.0, 320.0, 248.0]);
         let one = shown(&s, json!({}));
         let request = serde_json::to_string(&Request::new(&s, Some(1), &one).unwrap()).unwrap();
-        for private in ["HALF-AN-ANSWER", "PREPARING", "BUSY-WITH", "THE-LAST-ANSWER", "REQUEST", "Bash", "THE-QUESTION", "ITS-COMMAND", "A-DRAFT", "NOT-ON-THE-BOARD"] {
+        for private in [
+            "HALF-AN-ANSWER",
+            "PREPARING",
+            "BUSY-WITH",
+            "THE-LAST-ANSWER",
+            "REQUEST",
+            "Bash",
+            "THE-QUESTION",
+            "ITS-COMMAND",
+            "A-DRAFT",
+            "NOT-ON-THE-BOARD",
+        ] {
             assert!(!request.contains(private), "{private} in {request}");
         }
         assert!(one.said([10, 10], Path::new("p")).contains("Chats are shown without their messages."));
         let part = s.board_part(Some(1), &one.ids, true);
-        assert!(part.contains("“Fix the cart” (chat 2, ") && !part.contains("BUSY-WITH") && !part.contains("Bash"), "{part}");
+        assert!(
+            part.contains("“Fix the cart” (chat 2, ") && !part.contains("BUSY-WITH") && !part.contains("Bash"),
+            "{part}"
+        );
         // What's drawn from it says what `board_read` says.
         let drawn = serde_json::from_str::<Request>(&request).unwrap().open();
         let [t] = &drawn.threads[..] else { panic!("one chat") };
@@ -649,7 +851,11 @@ mod tests {
         let mut s = board();
         let page = s.designs.store.keep("<h1>Hello</h1>").unwrap();
         let size = [390.0, 844.0];
-        let design = mine(&mut s, Kind::Design { page: Some(page.clone()), title: String::new(), was: Vec::new() }, [0.0, 0.0, size[0], size[1]]);
+        let design = mine(
+            &mut s,
+            Kind::Design { page: Some(page.clone()), title: String::new(), was: Vec::new() },
+            [0.0, 0.0, size[0], size[1]],
+        );
         let a = note(&mut s, "a", 600.0);
         let answer = look(&mut s, json!({}));
         assert_eq!(s.browser_agent.looks.wanted, [(page.clone(), size)]);
@@ -670,9 +876,15 @@ mod tests {
     fn a_picture_a_person_takes_goes_to_the_clipboard_or_their_file() {
         let mut s = board();
         let (a, _) = (note(&mut s, "a", 0.0), note(&mut s, "b", 3_000.0));
-        let of = |s: &Molly, ids: Value| For::Person(Box::new(Taken { from: Some(1), ids: json!({ "ids": ids }), to: None })).shown(s).unwrap();
+        let of = |s: &Molly, ids: Value| {
+            For::Person(Box::new(Taken { from: Some(1), ids: json!({ "ids": ids }), to: None })).shown(s).unwrap()
+        };
         let (one, all) = (of(&s, json!([a])), of(&s, json!([])));
-        assert_eq!((one.ids.len(), one.shot.scale, all.ids.len(), all.shot.scale), (1, 2.0, 2, 2.0), "sharp, even all of it");
+        assert_eq!(
+            (one.ids.len(), one.shot.scale, all.ids.len(), all.shot.scale),
+            (1, 2.0, 2, 2.0),
+            "sharp, even all of it"
+        );
         s.take_picture(Some(1), &BTreeSet::new(), None);
         assert!(s.browser_agent.looks.drawing, "it's being drawn");
 
@@ -693,10 +905,15 @@ mod tests {
         let to = dir.join("Launch.png");
         let (it, put) = drawn(Some(to.clone()));
         it.landed(&mut s, put);
-        assert_eq!((std::fs::read(&to).unwrap(), s.toast.take().unwrap().message), (png.clone(), "Picture saved".into()));
+        assert_eq!(
+            (std::fs::read(&to).unwrap(), s.toast.take().unwrap().message),
+            (png.clone(), "Picture saved".into())
+        );
         let (it, put) = drawn(Some(dir.join("gone/Launch.png")));
         it.landed(&mut s, put);
-        assert!(s.pending_picture.is_none() && s.toast.take().unwrap().message.starts_with("Couldn’t save the picture. "));
+        assert!(
+            s.pending_picture.is_none() && s.toast.take().unwrap().message.starts_with("Couldn’t save the picture. ")
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -704,7 +921,11 @@ mod tests {
     fn a_look_stops_waiting_for_designs_that_never_come() {
         let mut s = board();
         let page = s.designs.store.keep("<p>Slow</p>").unwrap();
-        mine(&mut s, Kind::Design { page: Some(page), title: String::new(), was: Vec::new() }, [0.0, 0.0, 390.0, 844.0]);
+        mine(
+            &mut s,
+            Kind::Design { page: Some(page), title: String::new(), was: Vec::new() },
+            [0.0, 0.0, 390.0, 844.0],
+        );
         let _answer = look(&mut s, json!({}));
         assert!(!s.step_looks());
         s.browser_agent.looks.waiting[0].1 -= DESIGNS;
@@ -738,14 +959,22 @@ mod tests {
             std::fs::write(&path, b"png").unwrap();
             keep(&path).unwrap()
         };
-        let land = |s: &mut Molly, picture: uuid::Uuid, path: Option<String>| s.land_attached(Attached { picture, from: Some(1), ids: json!({}), about: about() }, path);
+        let land = |s: &mut Molly, picture: uuid::Uuid, path: Option<String>| {
+            s.land_attached(Attached { picture, from: Some(1), ids: json!({}), about: about() }, path)
+        };
         let first = shot(1);
         let due = s.preparing_attachments[0];
         land(&mut s, due, Some(first.clone()));
         assert_eq!((s.preparing_attachments.len(), s.composer_context.len()), (0, 1));
         let sent = crate::thread::Prompt::of("Build it", &s.composer_files, &s.composer_context);
         assert_eq!(sent.files.iter().map(|f| &f.path).collect::<Vec<_>>(), [&first]);
-        assert!(sent.files[0].image.is_some() && sent.text.contains(&format!("attached as {}.", sent.files[0].name)) && sent.text.ends_with("Build it"), "{}", sent.text);
+        assert!(
+            sent.files[0].image.is_some()
+                && sent.text.contains(&format!("attached as {}.", sent.files[0].name))
+                && sent.text.ends_with("Build it"),
+            "{}",
+            sent.text
+        );
 
         // The same again is one attachment with the newer picture, and none is left behind.
         let second = shot(2);
@@ -772,10 +1001,13 @@ mod tests {
     fn only_the_newest_pictures_are_kept() {
         let dir = std::env::temp_dir().join(format!("molly-looks-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&dir).unwrap();
-        for n in 100..100 + KEPT + 3 { std::fs::write(dir.join(format!("board-{n}.png")), "").unwrap(); }
+        for n in 100..100 + KEPT + 3 {
+            std::fs::write(dir.join(format!("board-{n}.png")), "").unwrap();
+        }
         std::fs::write(dir.join("shot-1.png"), "").unwrap();
         forget_old(&dir.join("board-122.png"));
-        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+        let mut left: Vec<String> =
+            std::fs::read_dir(&dir).unwrap().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
         left.sort();
         assert_eq!((left.len(), &*left[0], &*left[KEPT]), (KEPT + 1, "board-103.png", "shot-1.png"));
         let _ = std::fs::remove_dir_all(&dir);
