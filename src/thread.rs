@@ -1149,11 +1149,12 @@ impl Thread {
         self.touch();
     }
 
-    /// Marks the timeline changed (for saving) and the thread recently active (for sorting).
+    /// Marks the timeline changed (for saving) and the thread recently active (for sorting). Trying
+    /// a lost connection again is no activity, or the chats that do would keep changing places.
     pub fn touch(&mut self) {
         self.history.take();
         self.rev += 1;
-        self.updated_at = now_secs();
+        if !self.reconnecting() { self.updated_at = now_secs(); }
     }
 
     /// The agent is waiting on the user: an approval or a form is open.

@@ -1545,12 +1545,15 @@ fn a_wait_for_a_connection_ends_with_stop_a_quit_or_too_many_tries() {
 
     // One notice from before the button was pressed, one since.
     let mut tries = 0;
+    s.threads[0].updated_at = 7;
     while let Some(at) = s.next_reconnect() {
+        assert_eq!(s.threads[0].updated_at, 7, "a chat that only tries again keeps its place in the sidebar");
         assert!(s.reconnect_due(at.max(morning + 5), false));
         wait_until(&mut s, "that try to fail", |s| !s.agents.is_running(tid) && s.agents.pending_threads().is_empty());
         tries += 1;
         assert!(tries <= 120);
     }
+    assert!(s.threads[0].updated_at > 7, "that it gave up is news");
     assert!(tries == 120 && again(&s) && notices(&s) == 2 && !s.turn_running(tid), "{tries} {:?}", s.threads[0].items);
     s.agents.close(tid);
 }

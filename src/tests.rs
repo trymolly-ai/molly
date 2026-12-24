@@ -3587,6 +3587,19 @@ fn a_notice_is_on_the_chat_box_else_at_the_foot_of_the_page_and_leaves_at_the_ri
 
 
 #[test]
+fn choosing_the_terminal_is_to_type_in_it() {
+    let mut rt = Runtime::new(hermetic(), view, (1240.0, 780.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    click(&mut rt, "rail-toggle");
+    rt.settle_all();
+    rt.update(|s, _| s.new_terminal());
+    rt.settle_all();
+    click(&mut rt, "rail-tab-terminal");
+    for _ in 0..12 { rt.frame(0.05); }
+    assert!(rt.state.term_focused);
+}
+
+#[test]
 fn an_exited_terminal_keeps_restart_inside_the_rail() {
     let mut rt = Runtime::new(hermetic(), view, (560.0, 480.0), Env::new(false, 1.0));
     rt.frame(0.0);

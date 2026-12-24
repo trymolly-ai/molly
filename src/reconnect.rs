@@ -97,6 +97,7 @@ impl Molly {
             if wait.tries < MAX_TRIES { self.threads.iter_mut().find(|t| t.id == thread_id).unwrap().reconnect = Some(wait); }
             return self.refresh_thread_status(thread_id);
         }
+        let active = t.updated_at;
         let step = wait.step && t.workflow.as_ref().is_some_and(|w| w.phase == Phase::Interrupted);
         if step {
             if let Item::Notice { action, .. } = &mut self.threads.iter_mut().find(|t| t.id == thread_id).unwrap().items[notice] { *action = None; }
@@ -108,7 +109,8 @@ impl Molly {
         }
         (wait.at, wait.tries) = (None, wait.tries.saturating_add(1));
         if self.turn_running(thread_id) {
-            self.threads.iter_mut().find(|t| t.id == thread_id).unwrap().reconnect = Some(wait);
+            let t = self.threads.iter_mut().find(|t| t.id == thread_id).unwrap();
+            (t.reconnect, t.updated_at) = (Some(wait), active);
         }
         self.refresh_thread_status(thread_id);
     }

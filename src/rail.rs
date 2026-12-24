@@ -99,7 +99,11 @@ fn tab_button(
         .fill(if active { mc.selected } else { mc.transparent }).border(1.0, if active { mc.chosen_edge } else { mc.transparent })
         .hover(mc.hover)
         .press(mc.press)
-        .on_press(move |s: &mut Molly| select_tool(s, tab))
+        .on_press_tx(move |s: &mut Molly, tx| {
+            select_tool(s, tab);
+            // Choosing the terminal is to type in it.
+            if tab == RailTab::Terminal { tx.focus_when_shown("terminal-screen", false); }
+        })
         .child(if compact {
             icon(glyph, theme::ICON_TOOL).color(ink)
         } else {

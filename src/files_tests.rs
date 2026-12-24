@@ -588,3 +588,17 @@ fn measure_a_guess_in_a_large_folder() {
         eprintln!("{query}: {found} in {:?}", start.elapsed());
     }
 }
+
+#[test]
+fn the_list_ends_as_far_from_the_panel_s_edge_as_it_starts_at_any_width() {
+    let dir = scratch("widths");
+    for n in 0..60 { write(&dir.join(format!("a-rather-long-name-for-one-file-{n}.rs")), "one\n"); }
+    let mut rt = Runtime::new(molly(&[&dir]), crate::shell::view, (1700.0, 780.0), Env::new(true, 1.0));
+    for width in [360.0, 440.0, 460.0, 480.0, 700.0] {
+        rt.update(move |s, _| s.rail.set_width(width));
+        for _ in 0..12 { rt.frame(0.1); }
+        let ends = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| [e.rect[0], e.rect[0] + e.rect[2]]).unwrap();
+        let (sheet, row) = (ends("rail-sheet"), ends("tree-node-0"));
+        assert_eq!(row[0] - sheet[0], sheet[1] - row[1], "at {width}: {row:?} in {sheet:?}");
+    }
+}
