@@ -234,8 +234,6 @@ impl BrowserHost {
             }
         };
         let profile = profile::for_spawn(self.profile_dir.as_deref());
-        self.record_launched_extensions();
-        let extension_args = self.startup_extension_args();
         let link = Link {
             generation,
             shared: self.shared.clone(),
@@ -249,7 +247,6 @@ impl BrowserHost {
             software_rendering: *self.windows_rendering.get_or_insert_with(WindowsRendering::detected)
                 == WindowsRendering::Warp,
             opens: self.pending_open_msgs(),
-            extension_args,
             profile_permissions: self.site_permissions.list().to_vec(),
             preview_chunk_budget: self.preview_chunk_budget.clone(),
             #[cfg(target_os = "linux")]

@@ -70,8 +70,6 @@ pub(crate) struct Link {
     /// held them for 20-650 ms); stored into `Connected::early` on attach so that turn doesn't
     /// send them again and corrects what changed meanwhile.
     pub opens: Vec<(u64, HostMsg)>,
-    /// Verified `<id>:<sha256>:<dir>` specs passed as `--extension` arguments when spawning.
-    pub extension_args: Vec<String>,
     pub profile_permissions: Vec<crate::prompts::SiteDecision>,
     pub preview_chunk_budget: Arc<crate::preview::PreviewChunkBudget>,
     #[cfg(target_os = "linux")]
@@ -121,12 +119,9 @@ impl Link {
 /// The engine at `bin`, serving `sock` and keeping its sign-ins in `profile`, in the system's
 /// language. On Windows it renders on the GPU Rune draws this app's windows with, so its frames
 /// open there.
-fn engine_command(bin: &Path, sock: &Path, profile: &Path, extension_args: &[String], #[cfg(windows)] software: bool) -> Command {
+fn engine_command(bin: &Path, sock: &Path, profile: &Path, #[cfg(windows)] software: bool) -> Command {
     let mut cmd = Command::new(bin);
     cmd.arg("--socket").arg(sock).env(profile::PROFILE_ENV, profile);
-    for spec in extension_args {
-        cmd.arg("--extension").arg(spec);
-    }
     // Pipe stderr to a bounded host drain thread (or inherit when tracing) so panics, bind errors,
     // and Chromium fatal messages are preserved without leaking a writable file handle to children.
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(engine_log::stderr_stdio());
@@ -275,7 +270,7 @@ pub(crate) fn spawn_and_attach(engine: &Installed, sock: &Path, profile: &Path, 
         &format!("gen={} spawn bin={} sock={}", link.generation, engine.bin.display(), spawn_sock.display()),
     );
     let mut child = match proc::spawn(&mut engine_command(
-        &engine.bin, &spawn_sock, profile, &link.extension_args,
+        &engine.bin, &spawn_sock, profile,
         #[cfg(windows)]
         link.software_rendering,
     )) {

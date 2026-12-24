@@ -83,8 +83,6 @@ pub struct BrowserTab {
     pub view_zoom: f32,
     /// Storage/cookie/extension isolation context (`Default`, `Preview`, `Artifact`, `Private`, or `RemoteServer`).
     pub context: crate::protocol::ContextKind,
-    /// User-opened tab allowed to host loaded `chrome-extension://` pages (never agent/isolated).
-    pub allow_extension_pages: bool,
     pub(crate) file_roots: Vec<String>,
     pub(crate) viewport_pt: (f32, f32),
     pub(crate) scale: f32,
@@ -233,8 +231,6 @@ pub struct BrowserHost {
     pub(crate) context_menus: VecDeque<(u64, crate::protocol::PageContextMenu)>,
     pub(crate) download_save_requests: VecDeque<crate::protocol::DownloadSaveRequest>,
     pub(crate) diagnostics: VecDeque<crate::find::PageDiagnostic>,
-    pub(crate) profile_events: VecDeque<crate::cookies::ProfileEvent>,
-    pub(crate) share_sign_ins: bool,
     /// Tab IDs closed by the engine (`EngineMsg::TabClosed`) paired with `fatal_close` (`true` only
     /// on unrecoverable proxy/context failure, never explicit `DropContext` of a suspended tab).
     pub(crate) closed_tabs: VecDeque<(u64, bool)>,
@@ -268,12 +264,9 @@ pub struct BrowserHost {
     pub(crate) opened: Arc<std::sync::atomic::AtomicU64>,
     #[cfg(feature = "engine")]
     pub(crate) prepared: Arc<std::sync::atomic::AtomicU64>,
-    pub(crate) extensions: crate::extensions::BrowserExtensionsState,
     /// Per-tab `(last_engine_favicon, url -> favicon)` cache (bounded to 32 URLs/tab) so same-origin
     /// bfcache Back/Forward restores each page's icon when CEF omits `on_favicon_urlchange`.
     pub(crate) tab_favicons: HashMap<u64, (Option<String>, HashMap<String, String>)>,
-    /// Extension wake requests (`EngineMsg::ExtensionWakeTab`) drained by desktop's `poll_browser`.
-    pub(crate) pending_ext_wakes: VecDeque<crate::residency::ExtensionWakeRequest>,
 }
 
 impl Default for BrowserHost {
@@ -326,8 +319,6 @@ impl BrowserHost {
             context_menus: VecDeque::new(),
             download_save_requests: VecDeque::new(),
             diagnostics: VecDeque::new(),
-            profile_events: VecDeque::new(),
-            share_sign_ins: false,
             closed_tabs: VecDeque::new(),
             just_closed: VecDeque::new(),
             remote_proxies: HashMap::new(),
@@ -348,9 +339,7 @@ impl BrowserHost {
             opened: Arc::default(),
             #[cfg(feature = "engine")]
             prepared: Arc::default(),
-            extensions: Default::default(),
             tab_favicons: HashMap::new(),
-            pending_ext_wakes: VecDeque::new(),
         }
     }
 
@@ -453,7 +442,7 @@ impl BrowserHost {
 
     /// Sends plain text read from Rune's host clipboard to `tab_id` without reading CEF's clipboard.
     pub fn paste_host_clipboard(&mut self, tab_id: u64, text: &str) {
-        let known = self.tabs.iter().any(|t| t.id == tab_id) || self.popup_tab_id() == Some(tab_id);
+        let known = self.tabs.iter().any(|t| t.id == tab_id);
         if text.is_empty() || !known {
             return;
         }
@@ -520,9 +509,6 @@ impl BrowserHost {
         for tab in &self.tabs {
             frame::wake_window(&tab.surface, &waker);
         }
-        if let crate::extensions::PopupState::Open { surface, .. } = &self.extensions.popup {
-            frame::wake_window(surface, &waker);
-        }
         self.waker = Some(waker);
     }
 
@@ -575,7 +561,7 @@ impl BrowserHost {
         from_address: bool,
         agent_driven: bool,
     ) -> u64 {
-        self.open_tab_full(raw_url, file_roots, context, from_address, agent_driven, false, None)
+        self.open_tab_full(raw_url, file_roots, context, from_address, agent_driven)
     }
 
     pub fn set_tab_policy(&mut self, tab_id: u64, _file_roots: Vec<String>) {
@@ -593,7 +579,6 @@ impl BrowserHost {
         if !self.tabs.iter().any(|t| t.id == id) { return false; }
         let changed = self.focused_tab != Some(id);
         if changed {
-            self.close_extension_popup_inner(true, false);
             self.rearm_tab_prompts(id);
             self.focused_tab = Some(id);
         }
@@ -613,7 +598,6 @@ impl BrowserHost {
             removed.surface.clear();
             self.surfaces.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
             self.pending_opens.retain(|(tid, _)| *tid != id);
-            self.on_tab_closed_extensions(id);
             self.cancel_download_save_requests(id);
             self.send(HostMsg::CloseTab { tab_id: id });
             self.just_closed.truncate(15);
@@ -699,17 +683,12 @@ impl BrowserHost {
         let ready = self.status() == EngineStatus::Ready;
         let engine_partitions = self.engine_partitions();
         let engine_remote_proxy = self.engine_remote_proxy();
-        let loaded_ext = self.is_loaded_extension_url(&url) && (self.engine_extensions() || !connected);
         let had_engine_tabs = self.has_engine_tabs();
         let remote_proxies = &self.remote_proxies;
         let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) else {
             return;
         };
-        let allow_ext =
-            t.allow_extension_pages && !t.context.is_isolated() && !t.prompts.agent_driven && loaded_ext;
-        if !allow_ext
-            && let Some(why) = crate::policy::refusal(&url, &[])
-        {
+        if let Some(why) = crate::policy::refusal(&url, &[]) {
             t.loading = false;
             t.refusal = Some(why.code().to_owned());
             t.rejected += 1;
@@ -717,7 +696,7 @@ impl BrowserHost {
         }
         // If this tab never opened in the engine (e.g. `RemoteServer` opened before proxy was live),
         // either promote it now that a valid proxy exists or keep failing closed (never infinite spin).
-        let mut promote_open: Option<((f32, f32), f32, Vec<String>, crate::protocol::ContextKind, bool, bool)> = None;
+        let mut promote_open: Option<((f32, f32), f32, Vec<String>, crate::protocol::ContextKind, bool)> = None;
         if !t.has_engine_tab {
             if let crate::protocol::ContextKind::RemoteServer { server_id, proxy } = &mut t.context {
                 if proxy.is_none() {
@@ -753,7 +732,6 @@ impl BrowserHost {
                 t.file_roots.clone(),
                 t.context.clone(),
                 t.prompts.agent_driven,
-                t.allow_extension_pages,
             ));
         } else if matches!(t.context, crate::protocol::ContextKind::RemoteServer { proxy: None, .. }) {
             t.loading = false;
@@ -761,7 +739,6 @@ impl BrowserHost {
             t.rejected += 1;
             return;
         }
-        let tab_isolated = t.context.is_isolated() || t.preview.is_some();
         t.refusal = None;
         if from_address || !t.prompts.agent_driven {
             t.prompts.on_user_nav();
@@ -770,7 +747,7 @@ impl BrowserHost {
             t.url = url.clone();
         }
         t.loading = true;
-        if let Some(((width_pt, height_pt), scale, _file_roots, context, agent_driven, allow_ext_pages)) = promote_open {
+        if let Some(((width_pt, height_pt), scale, _file_roots, context, agent_driven)) = promote_open {
             if !had_engine_tabs {
                 self.clear_stale_fault();
             }
@@ -779,7 +756,7 @@ impl BrowserHost {
             let ready = status == EngineStatus::Ready;
             self.sync_has_tabs();
             if connected && (context.is_default() || ready) {
-                self.send_open_tab_with_ext(
+                self.send_open_tab(
                     tab_id,
                     url,
                     width_pt,
@@ -790,8 +767,6 @@ impl BrowserHost {
                     context,
                     None,
                     agent_driven,
-                    allow_ext_pages,
-                    None,
                 );
             } else if matches!(status, EngineStatus::Failed(_) | EngineStatus::Unsupported) {
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
@@ -815,13 +790,6 @@ impl BrowserHost {
         if let Some((_, pending_url)) = self.pending_opens.iter_mut().find(|(id, _)| *id == tab_id) {
             *pending_url = url;
         } else if connected {
-            if !tab_isolated && self.extensions.filter_gate.maybe_hold(tab_id, &url) {
-                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
-                    t.url = url;
-                }
-                return;
-            }
-            self.extensions.filter_gate.cancel_tab(tab_id);
             self.send(HostMsg::Navigate { tab_id, url });
         } else {
             self.pending_opens.push((tab_id, url));
@@ -851,12 +819,6 @@ impl BrowserHost {
     }
 
     pub fn stop(&mut self, tab_id: u64) {
-        if self.extensions.filter_gate.is_holding(tab_id) {
-            self.extensions.filter_gate.cancel_tab(tab_id);
-            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
-                t.loading = false;
-            }
-        }
         self.send(HostMsg::Stop { tab_id });
     }
 
@@ -996,16 +958,15 @@ impl BrowserHost {
         // one given another address or laid out at another size meanwhile gets them.
         for (&tab_id, (sent_url, sent_size)) in &early {
             let pending_url = self.pending_opens.iter().find(|(id, _)| *id == tab_id).map(|(_, u)| u.clone());
-            let (size, zoom, nav_url, agent_driven, isolated) = {
+            let (size, zoom, nav_url, agent_driven) = {
                 let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) else {
                     self.send(HostMsg::CloseTab { tab_id });
                     continue;
                 };
                 let size = (t.viewport_pt.0, t.viewport_pt.1, t.scale);
                 t.sent_resize = Some(size);
-                let held_same = self.extensions.filter_gate.held_url(tab_id) == pending_url.as_deref();
                 let nav = match pending_url {
-                    Some(url) if &url != sent_url && !held_same => {
+                    Some(url) if &url != sent_url => {
                         if crate::policy::is_file_scheme(&url) {
                             t.loading = false;
                             t.refusal = Some(crate::policy::Refusal::Workspace.code().to_owned());
@@ -1017,7 +978,7 @@ impl BrowserHost {
                     }
                     _ => None,
                 };
-                (size, t.zoom, nav, t.prompts.agent_driven, t.context.is_isolated() || t.preview.is_some())
+                (size, t.zoom, nav, t.prompts.agent_driven)
             };
             if agent_driven {
                 self.send(HostMsg::SetAgentDriven { tab_id, agent_driven: true });
@@ -1029,9 +990,6 @@ impl BrowserHost {
                 self.send(HostMsg::SetZoom { tab_id, factor: zoom });
             }
             if let Some(url) = nav_url {
-                if !isolated && self.extensions.filter_gate.maybe_hold(tab_id, &url) {
-                    continue;
-                }
                 self.send(HostMsg::Navigate { tab_id, url });
             }
         }
@@ -1039,18 +997,15 @@ impl BrowserHost {
         let engine_remote_proxy = self.engine_remote_proxy();
         let engine_preview = self.engine_preview();
         let mut deferred = Vec::new();
-        let engine_extensions = self.engine_extensions();
         for (tab_id, url) in std::mem::take(&mut self.pending_opens).into_iter().filter(|(id, _)| !early.contains_key(id)) {
-            let is_ext_url = crate::policy::extension_origin(&url);
             let needs_ready = crate::policy::is_file_scheme(&url)
-                || is_ext_url
                 || self.tabs.iter().any(|t| t.id == tab_id && (!t.context.is_default() || t.preview_spec.is_some()));
             if needs_ready && !ready {
                 deferred.push((tab_id, url));
                 continue;
             }
             let mut skip_open = false;
-            let (open_url, ((width_pt, height_pt), scale), context, preview, zoom, emulate, agent_driven, allow_ext_pages) =
+            let (open_url, ((width_pt, height_pt), scale), context, preview, zoom, emulate, agent_driven) =
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
                     t.sent_resize = Some((t.viewport_pt.0, t.viewport_pt.1, t.scale));
                     let (open_url, preview) = if let Some(spec) = t.preview_spec.clone() {
@@ -1107,12 +1062,6 @@ impl BrowserHost {
                             t.rejected += 1;
                             skip_open = true;
                             ("about:blank".into(), None)
-                        } else if !skip_open && is_ext_url && !engine_extensions {
-                            t.url = "about:blank".into();
-                            t.loading = false;
-                            t.refusal = Some(crate::policy::Refusal::Web.code().to_owned());
-                            t.rejected += 1;
-                            ("about:blank".into(), None)
                         } else if skip_open {
                             ("about:blank".into(), None)
                         } else {
@@ -1138,7 +1087,6 @@ impl BrowserHost {
                         t.zoom,
                         emulate,
                         t.prompts.agent_driven,
-                        t.allow_extension_pages,
                     )
                 } else {
                     // Tab was closed before flush: never synthesize a `ContextKind::Default` open!
@@ -1147,7 +1095,7 @@ impl BrowserHost {
             if skip_open {
                 continue;
             }
-            self.send_open_tab_with_ext(
+            self.send_open_tab(
                 tab_id,
                 open_url,
                 width_pt,
@@ -1158,8 +1106,6 @@ impl BrowserHost {
                 context,
                 preview,
                 agent_driven,
-                allow_ext_pages,
-                None,
             );
             if (zoom - 1.0).abs() > 0.001 {
                 self.send(HostMsg::SetZoom { tab_id, factor: zoom });
@@ -1174,7 +1120,7 @@ impl BrowserHost {
     }
 
     pub fn ime(&mut self, ime: &Ime) -> bool {
-        let Some(tab_id) = self.popup_tab_id().filter(|_| self.popup_focused()).or(self.focused_tab) else {
+        let Some(tab_id) = self.focused_tab else {
             return false;
         };
         match ime {
@@ -1196,7 +1142,6 @@ impl BrowserHost {
     /// Builds a focusable Rune `El` displaying `tab_id`'s zero-copy `NativeSurface` and forwarding
     /// layout resizes, pointer clicks/drags/wheel, cursor shapes, and non-shell keys.
     pub fn shutdown_sidecar(&mut self) {
-        self.close_extension_popup_inner(false, false);
         let effect = self.shared.lock().unwrap_or_else(PoisonError::into_inner).step(EngineEvent::Shutdown);
         #[cfg(feature = "engine")]
         {
@@ -1336,12 +1281,6 @@ impl BrowserHost {
             // Ignore late in-flight engine snapshots after a tab has been hibernated so it never
             // resurrects into a zombie with `has_engine_tab == true`.
             if t.residency.is_hibernated() && !t.has_engine_tab {
-                return false;
-            }
-            // While an `http(s)` navigation is held behind startup DNR filter readiness, the
-            // engine paints an initial `about:blank` shell; keep the tab showing its target URL
-            // and spinner so the address bar never flickers.
-            if self.extensions.filter_gate.is_holding(snap.tab_id) && snap.url == "about:blank" {
                 return false;
             }
             let blank_after_inherited = snap.url.eq_ignore_ascii_case("about:blank")
@@ -1532,7 +1471,6 @@ impl BrowserHost {
             surface_origin: (0.0, 0.0),
             view_zoom: 1.0,
             context: restored_ctx,
-            allow_extension_pages: false,
             file_roots: Vec::new(),
             viewport_pt: (800.0, 600.0),
             device: None,

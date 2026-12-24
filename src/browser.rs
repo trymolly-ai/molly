@@ -599,7 +599,7 @@ impl Browser {
             }
         }
         self.was_shown = shown;
-        let (quiet, _, _) = self.host.quiet_snapshot(now);
+        let (quiet, _, _) = self.host.quiet_snapshot();
         let mut changed = !quiet && self.host.poll();
         #[cfg(windows)]
         let drawing_wake = {

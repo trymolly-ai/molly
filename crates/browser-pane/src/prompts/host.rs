@@ -82,7 +82,6 @@ impl crate::BrowserHost {
     /// the engine if `agent_driven` was not yet enabled. `Agent` takes precedence over `Plugin`.
     pub fn set_tab_driver(&mut self, tab_id: u64, driver: TabDriver) {
         let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) else { return };
-        t.allow_extension_pages = false;
         if t.prompts.driver != Some(TabDriver::Agent) {
             t.prompts.driver = Some(driver);
         }
@@ -566,7 +565,7 @@ impl crate::BrowserHost {
                 true
             }
             EngineMsg::CopiedText { tab_id, text } => {
-                let known = self.tabs.iter().any(|t| t.id == tab_id) || self.popup_tab_id() == Some(tab_id);
+                let known = self.tabs.iter().any(|t| t.id == tab_id);
                 if known && !text.is_empty() && self.copied_texts.len() < 8 {
                     self.copied_texts.push_back(text);
                 }

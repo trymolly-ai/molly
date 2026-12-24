@@ -163,11 +163,3 @@ pub fn step(state: &mut TabResidency, event: ResidencyEvent) -> ResidencyEffects
     }
 }
 
-/// Engine request emitted when an extension targets a discarded (hibernated) tab.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExtensionWakeRequest {
-    pub tab_id: u64,
-    pub focus: bool,
-    pub url: Option<String>,
-    pub reload: bool,
-}

@@ -438,7 +438,7 @@ impl BrowserHost {
     }
 
     fn tab_alive_for_ime(&self, tab_id: u64) -> bool {
-        self.tabs.iter().any(|t| t.id == tab_id) || self.popup_tab_id() == Some(tab_id)
+        self.tabs.iter().any(|t| t.id == tab_id)
     }
 
     fn is_tab_replaced(&self, tid: u64) -> bool {
@@ -446,9 +446,6 @@ impl BrowserHost {
     }
 
     fn is_surface_ime_focused(&self, key: &str, tab_id: u64) -> bool {
-        if key == "browser-surface" && self.popup_focused() {
-            return false;
-        }
         with_host_ime(self.ime_host_key(), |st| {
             let Some((k, tid)) = st.and_then(|s| s.focused.as_ref()) else {
                 return false;
@@ -478,15 +475,6 @@ impl BrowserHost {
         })
     }
 
-    /// Whether a surface other than `key` (for example a plugin `ui.embed`) currently owns
-    /// Rune keyboard focus on this host.
-    pub(crate) fn has_focused_other_surface(&self, key: &str) -> bool {
-        with_host_ime(self.ime_host_key(), |st| {
-            st.and_then(|s| s.focused.as_ref())
-                .is_some_and(|(k, tid)| k != key && !self.is_tab_replaced(*tid))
-        })
-    }
-
     /// Snapshot of IME focus, click anchor, and live CEF caret rect for hashing inside plugin
     /// surface version stamps so updates rebuild the cached `El::ime_cursor`.
     pub fn surface_ime_stamp(&self, key: &str, tab_id: u64) -> SurfaceImeStamp {
@@ -496,29 +484,6 @@ impl BrowserHost {
             anchor: st.and_then(|s| s.anchors.get(&tab_id).copied()),
             rect: st.and_then(|s| s.rects.get(&tab_id).copied()),
         })
-    }
-
-    /// Version stamp for the open extension popup's IME focus, click anchor, and live caret rect.
-    pub fn popup_ime_stamp(&self) -> SurfaceImeStamp {
-        let focused = self.popup_focused();
-        let Some(tab_id) = self.popup_tab_id() else {
-            return SurfaceImeStamp { focused, anchor: None, rect: None };
-        };
-        with_host_ime(self.ime_host_key(), |st| SurfaceImeStamp {
-            focused,
-            anchor: st.and_then(|s| s.anchors.get(&tab_id).copied()),
-            rect: st.and_then(|s| s.rects.get(&tab_id).copied()),
-        })
-    }
-
-    /// Surface-local `(x, y, width, height)` in layout points for the open extension popup's
-    /// `El::ime_cursor` anchor (live CEF caret rect when available, else last pointer-down fallback).
-    pub fn popup_ime_rect(&self, view_zoom: f32) -> (f32, f32, f32, f32) {
-        let z = view_zoom.max(0.01);
-        let Some((tab_id, w_pt, h_pt)) = self.popup_layout_size() else {
-            return (0.0, 0.0, IME_CARET_W, IME_CARET_H);
-        };
-        self.surface_ime_rect(tab_id, (w_pt * z, h_pt * z), z)
     }
 
     fn set_surface_ime_focused(&mut self, key: &str, tab_id: u64, focused: bool) {
@@ -682,13 +647,7 @@ impl BrowserHost {
     }
 
     fn ime_target(&self, tab_id: u64) -> Option<u64> {
-        if let Some(popup_id) = self.popup_tab_id().filter(|_| self.popup_focused()) {
-            Some(popup_id)
-        } else if self.tab(tab_id).is_some() {
-            Some(tab_id)
-        } else {
-            None
-        }
+        self.tab(tab_id).map(|_| tab_id)
     }
 
     /// Whether forwarding `ime` to `tab_id` sends or clears composition state.
@@ -713,7 +672,7 @@ impl BrowserHost {
         self.ime_target(tab_id).is_some_and(|target| self.tab_ime_needs_dispatch(target, ime))
     }
 
-    /// Forwards IME composition/commit to the open focused extension popup, or else to `tab_id`.
+    /// Forwards IME composition/commit to `tab_id`.
     pub fn send_tab_ime(&mut self, tab_id: u64, ime: &rune::Ime) -> bool {
         let Some(target) = self.ime_target(tab_id) else {
             return false;

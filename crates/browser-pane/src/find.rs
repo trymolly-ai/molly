@@ -405,8 +405,6 @@ impl crate::BrowserHost {
         context: crate::protocol::ContextKind,
         from_address: bool,
         agent_driven: bool,
-        allow_extension_pages: bool,
-        ext_open_request_id: Option<u64>,
     ) -> u64 {
         rune::marks::mark("browser.tab.open");
         self.opened.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -417,19 +415,12 @@ impl crate::BrowserHost {
         } else {
             crate::policy::with_scheme(raw_url)
         };
-        let connected = self.is_connected();
         let ready = self.status() == crate::installer::EngineStatus::Ready;
         let ctx_ok = !ready || context.is_supported(self.engine_partitions(), self.engine_remote_proxy());
-        let allow_extension_pages = allow_extension_pages && !context.is_isolated() && !agent_driven;
-        let allowed_ext = allow_extension_pages
-            && self.is_loaded_extension_url(&candidate)
-            && (self.engine_extensions() || !connected);
         let refused = if let Some(err) = proxy_err {
             Some(err.to_owned())
         } else if !ctx_ok {
             Some("browser.partitions.unsupported".to_owned())
-        } else if allowed_ext {
-            None
         } else {
             crate::policy::refusal(&candidate, &[]).map(|r| r.code().to_owned())
         };
@@ -486,7 +477,6 @@ impl crate::BrowserHost {
             surface_origin: (0.0, 0.0),
             view_zoom: 1.0,
             context: context.clone(),
-            allow_extension_pages,
             file_roots: Vec::new(),
             viewport_pt: (width_pt, height_pt),
             device: None,
@@ -502,7 +492,7 @@ impl crate::BrowserHost {
 
         if can_open_in_engine {
             if connected && (context.is_default() || ready) {
-                self.send_open_tab_with_ext(
+                self.send_open_tab(
                     id,
                     url,
                     width_pt,
@@ -513,8 +503,6 @@ impl crate::BrowserHost {
                     context,
                     None,
                     agent_driven,
-                    allow_extension_pages,
-                    ext_open_request_id,
                 );
             } else if !engine_unavailable {
                 self.pending_opens.push((id, url));
@@ -535,56 +523,15 @@ impl crate::BrowserHost {
         height_pt: f32,
         scale: f32,
         focused: bool,
-        file_roots: Vec<String>,
-        context: crate::protocol::ContextKind,
-        preview: Option<crate::protocol::PreviewSpec>,
-        agent_driven: bool,
-    ) {
-        self.send_open_tab_with_ext(
-            tab_id,
-            url,
-            width_pt,
-            height_pt,
-            scale,
-            focused,
-            file_roots,
-            context,
-            preview,
-            agent_driven,
-            false,
-            None,
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn send_open_tab_with_ext(
-        &mut self,
-        tab_id: u64,
-        url: String,
-        width_pt: f32,
-        height_pt: f32,
-        scale: f32,
-        focused: bool,
         _file_roots: Vec<String>,
         context: crate::protocol::ContextKind,
         preview: Option<crate::protocol::PreviewSpec>,
         agent_driven: bool,
-        allow_extension_pages: bool,
-        ext_open_request_id: Option<u64>,
     ) {
-        let initial_url = if !context.is_isolated()
-            && preview.is_none()
-            && self.extensions.filter_gate.maybe_hold(tab_id, &url)
-        {
-            "about:blank".to_owned()
-        } else {
-            url
-        };
-        let allow_extension_pages = allow_extension_pages && !context.is_isolated() && !agent_driven;
         self.send(crate::protocol::HostMsg::OpenTab {
             isolated: false,
             tab_id,
-            url: initial_url,
+            url,
             width_pt,
             height_pt,
             scale,
@@ -593,9 +540,9 @@ impl crate::BrowserHost {
             context,
             preview,
             agent_driven,
-            allow_extension_pages,
+            allow_extension_pages: false,
             is_popup: false,
-            ext_open_request_id,
+            ext_open_request_id: None,
         });
         if agent_driven {
             self.send(crate::protocol::HostMsg::SetAgentDriven { tab_id, agent_driven: true });
@@ -603,7 +550,7 @@ impl crate::BrowserHost {
     }
 
     /// What `flush_pending_opens` would send for the tabs that wait now, for a connect to send
-    /// itself. `file:`, `chrome-extension:`, and isolated/remote/preview tabs wait for `Ready`
+    /// itself. `file:` and isolated/remote/preview tabs wait for `Ready`
     /// so an older engine never opens one.
     #[cfg_attr(not(feature = "engine"), allow(dead_code))]
     pub(crate) fn pending_open_msgs(&mut self) -> Vec<(u64, crate::protocol::HostMsg)> {
@@ -613,7 +560,6 @@ impl crate::BrowserHost {
             .iter()
             .filter(|(tab_id, url)| {
                 !crate::policy::is_file_scheme(url)
-                    && !crate::policy::extension_origin(url)
                     && self
                         .tabs
                         .iter()
@@ -623,28 +569,22 @@ impl crate::BrowserHost {
             .collect();
         let mut out = Vec::with_capacity(candidates.len());
         for (tab_id, url) in candidates {
-            let (((width_pt, height_pt), scale), agent_driven, allow_extension_pages) = self
+            let (((width_pt, height_pt), scale), agent_driven) = self
                 .tabs
                 .iter()
                 .find(|t| t.id == tab_id)
-                .map_or((((800.0, 600.0), 2.0), false, false), |t| {
+                .map_or((((800.0, 600.0), 2.0), false), |t| {
                     (
                         (t.viewport_pt, t.scale),
                         t.prompts.agent_driven,
-                        t.allow_extension_pages && !t.prompts.agent_driven,
                     )
                 });
-            let initial_url = if self.extensions.filter_gate.maybe_hold(tab_id, &url) {
-                "about:blank".to_owned()
-            } else {
-                url
-            };
             out.push((
                 tab_id,
                 crate::protocol::HostMsg::OpenTab {
                     isolated: false,
                     tab_id,
-                    url: initial_url,
+                    url,
                     width_pt,
                     height_pt,
                     scale,
@@ -653,7 +593,7 @@ impl crate::BrowserHost {
                     context: crate::protocol::ContextKind::Default,
                     preview: None,
                     agent_driven,
-                    allow_extension_pages,
+                    allow_extension_pages: false,
                     is_popup: false,
                     ext_open_request_id: None,
                 },

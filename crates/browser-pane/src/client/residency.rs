@@ -2,11 +2,10 @@
 
 use rune::time::Instant;
 
-use crate::extensions::PopupState;
 use crate::installer::EngineStatus;
 use crate::prompts::{PermissionScope, SiteSetting};
 use crate::protocol::{ContextKind, HostMsg, PermissionKind};
-use crate::residency::{ExtensionWakeRequest, ResidencyEvent, step};
+use crate::residency::{ResidencyEvent, step};
 
 use super::BrowserHost;
 
@@ -42,26 +41,6 @@ impl BrowserHost {
         self.site_permissions
             .get_scoped(&scope, &origin, PermissionKind::Notifications)
             == Some(SiteSetting::Allow)
-    }
-
-    /// Whether an extension popup is currently open or opening anchored to `tab_id`.
-    pub fn has_extension_popup_for(&self, tab_id: u64) -> bool {
-        matches!(
-            self.extensions.popup,
-            PopupState::Open { about_tab: Some(tid), .. }
-                | PopupState::AwaitingUrl { about_tab: Some(tid), .. }
-                if tid == tab_id
-        )
-    }
-
-    /// Whether any extension wake requests are queued for desktop to drain.
-    pub fn has_pending_ext_wakes(&self) -> bool {
-        !self.pending_ext_wakes.is_empty()
-    }
-
-    /// Drains extension wake requests emitted when an extension targeted a hibernated tab.
-    pub fn drain_extension_wake_tabs(&mut self) -> impl Iterator<Item = ExtensionWakeRequest> + '_ {
-        self.pending_ext_wakes.drain(..)
     }
 
     /// Initial residency for a newly added tab: `Active` if already visible/unthrottled,
@@ -187,19 +166,13 @@ impl BrowserHost {
     /// Rejects preview tabs and enforces `policy::refusal` before waking.
     pub fn wake_tab_to_url(&mut self, tab_id: u64, raw_url: &str, context: ContextKind, focused: bool) -> bool {
         let url = crate::policy::with_scheme(raw_url);
-        let connected = self.is_connected();
-        let loaded_ext = self.is_loaded_extension_url(&url) && (self.engine_extensions() || !connected);
         let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) else {
             return false;
         };
         if !t.residency.is_hibernated() || t.has_engine_tab || t.preview_spec.is_some() {
             return false;
         }
-        let allow_ext =
-            t.allow_extension_pages && !context.is_isolated() && !t.prompts.agent_driven && loaded_ext;
-        if !allow_ext
-            && let Some(why) = crate::policy::refusal(&url, &[])
-        {
+        if let Some(why) = crate::policy::refusal(&url, &[]) {
             t.loading = false;
             t.refusal = Some(why.code().to_owned());
             t.rejected = t.rejected.saturating_add(1);
@@ -267,11 +240,9 @@ impl BrowserHost {
 
         let had_engine_tabs = self.has_engine_tabs();
         let connected = self.is_connected();
-        let is_ext_url = crate::policy::extension_origin(&url);
         let can_send_now = connected
             && ((context.is_default()
                 && !has_preview
-                && !is_ext_url
                 && !crate::policy::is_file_scheme(&url))
                 || ready);
 
@@ -280,7 +251,6 @@ impl BrowserHost {
             scale,
             preview_spec,
             agent_driven,
-            allow_ext_pages,
             zoom,
             emulate,
         )) = self.tabs.iter_mut().find(|t| t.id == tab_id).map(|t| {
@@ -306,7 +276,6 @@ impl BrowserHost {
                 t.scale,
                 t.preview_spec.clone(),
                 t.prompts.agent_driven,
-                t.allow_extension_pages,
                 t.zoom,
                 emulate,
             )
@@ -328,7 +297,7 @@ impl BrowserHost {
             } else {
                 url
             };
-            self.send_open_tab_with_ext(
+            self.send_open_tab(
                 tab_id,
                 open_url,
                 width_pt,
@@ -339,8 +308,6 @@ impl BrowserHost {
                 context,
                 preview_spec,
                 agent_driven,
-                allow_ext_pages,
-                None,
             );
             if (zoom - 1.0).abs() > 0.001 {
                 self.send(HostMsg::SetZoom { tab_id, factor: zoom });

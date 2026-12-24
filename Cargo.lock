@@ -567,39 +567,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "browser-extensions"
-version = "0.0.1"
-dependencies = [
- "base64 0.22.1",
- "browser-policy",
- "crc32fast",
- "flate2",
- "icu_normalizer",
- "libc",
- "net-trust",
- "ring",
- "serde",
- "serde_json",
- "sha2",
- "ureq",
-]
-
-[[package]]
 name = "browser-pane"
 version = "0.0.1"
 dependencies = [
  "authenticode",
  "base64 0.22.1",
- "browser-extensions",
  "browser-policy",
  "libc",
  "memchr",
  "net-trust",
- "ring",
  "rune",
- "rusqlite",
- "rusty-leveldb",
- "security-framework",
  "serde",
  "serde_json",
  "sha2",

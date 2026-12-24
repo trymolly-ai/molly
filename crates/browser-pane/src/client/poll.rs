@@ -71,15 +71,10 @@ impl BrowserHost {
             !needs_fresh && shared_status_eq(&s, &self.last_polled_status)
         };
         shared_quiet
-            && self
-                .extensions
-                .filter_gate
-                .deadline()
-                .is_none_or(|d| rune::time::Instant::now() < d)
     }
 
-    /// Single-lock poll probe returning `(is_quiet, is_connected, is_ready)` using the caller's `now`.
-    pub fn quiet_snapshot(&self, now: rune::time::Instant) -> (bool, bool, bool) {
+    /// Single-lock poll probe returning `(is_quiet, is_connected, is_ready)`.
+    pub fn quiet_snapshot(&self) -> (bool, bool, bool) {
         let mut has_mail = !self.held.borrow().is_empty() || !self.pending_opens.is_empty();
         if !has_mail && let Ok(msg) = self.inbox_rx.try_recv() {
             self.held.borrow_mut().push_back(msg);
@@ -93,10 +88,7 @@ impl BrowserHost {
             let needs_fresh = false;
             (needs_fresh, shared_status_eq(&s, &self.last_polled_status), s.is_connected(), shared_is_ready(&s))
         };
-        let quiet = !has_mail
-            && !needs_fresh
-            && status_same
-            && self.extensions.filter_gate.deadline().is_none_or(|d| now < d);
+        let quiet = !has_mail && !needs_fresh && status_same;
         (quiet, connected, ready)
     }
 
@@ -113,8 +105,7 @@ impl BrowserHost {
 
     pub fn poll(&mut self) -> bool {
         let started = rune::time::Instant::now();
-        let (flushed, _) = self.tick_extensions(started);
-        let mut changed = flushed;
+        let mut changed = false;
         self.flush_pending_opens();
         let mut mail = std::mem::take(&mut *self.held.borrow_mut());
         mail.extend(std::iter::from_fn(|| self.inbox_rx.try_recv().ok()));
@@ -138,7 +129,6 @@ impl BrowserHost {
                     remote_proxy,
                     agent_tools,
                     preview,
-                    extensions,
                     permission_sync,
                     frame_authority,
                     cookies,
@@ -161,15 +151,11 @@ impl BrowserHost {
                     }
                     self.caps = EngineCaps::Known {
                         downloads, policy, prompts, popups, find, context_menu,
-                        partitions, remote_proxy, agent_tools, preview, extensions,
+                        partitions, remote_proxy, agent_tools, preview,
                         permission_sync, frame_authority, cookies, agent_files, passkeys, trace_isolation,
                         menu_extras, tab_lifecycle, tab_hibernation, host_clipboard, x11_clipboard, retain_hidden_frame,
                     };
                     self.sync_site_permissions();
-                    if cookies && self.share_sign_ins {
-                        self.send(HostMsg::SetShareSignIns { enabled: true });
-                    }
-                    self.on_extensions_ready(extensions);
                     // A new engine starts with an empty downloads folder and numbers its files
                     // from 1 again: the last one's files are gone. Held prompts replay if live.
                     self.download_save_requests.clear();
@@ -309,10 +295,6 @@ impl BrowserHost {
                     changed |= !self.just_closed.contains(&tab.tab_id) && self.upsert_tab(tab);
                 }
                 EngineMsg::TabClosed { tab_id } => {
-                    if self.close_popup_if_tab(tab_id) {
-                        changed = true;
-                        continue;
-                    }
                     if let Some(pending) = self.reopening_tabs.get_mut(&tab_id) {
                         if *pending <= 1 {
                             self.reopening_tabs.remove(&tab_id);
@@ -332,7 +314,6 @@ impl BrowserHost {
                         let removed = self.tabs.remove(pos);
                         removed.surface.clear();
                         self.surfaces.lock().unwrap_or_else(PoisonError::into_inner).remove(&tab_id);
-                        self.extensions.filter_gate.cancel_tab(tab_id);
                         if self.focused_tab == Some(tab_id) {
                             self.focused_tab = self.tabs.last().map(|t| t.id);
                         }
@@ -441,36 +422,6 @@ impl BrowserHost {
                 }
                 EngineMsg::ContextMenu { tab_id, menu } => { self.push_context_menu(tab_id, menu); changed = true; }
                 EngineMsg::PageDiagnostic { tab_id, level, event, fields } => { self.push_diagnostic(tab_id, level, event, fields); changed = true; }
-                EngineMsg::ProfileCookies { request_id, cookies } => {
-                    self.profile_events.push_back(crate::cookies::ProfileEvent::CookiesListed {
-                        request_id,
-                        cookies,
-                    });
-                    changed = true;
-                }
-                EngineMsg::ProfileCookiesImported { request_id, imported, failed } => {
-                    self.profile_events.push_back(crate::cookies::ProfileEvent::CookiesImported {
-                        request_id,
-                        imported,
-                        failed,
-                    });
-                    changed = true;
-                }
-                EngineMsg::ProfileProbeReady { request_id, written, cache_dir } => {
-                    self.profile_events.push_back(crate::cookies::ProfileEvent::ProbeReady {
-                        request_id,
-                        written,
-                        cache_dir,
-                    });
-                    changed = true;
-                }
-                EngineMsg::ProfileActionDone { request_id, ok } => {
-                    self.profile_events.push_back(crate::cookies::ProfileEvent::ActionDone {
-                        request_id,
-                        ok,
-                    });
-                    changed = true;
-                }
                 EngineMsg::PreviewFetch { req_id, tab_id, kind, path, method, range } => {
                     self.preview_fetches.push(crate::preview::PreviewFetchRequest { req_id, tab_id, kind, path, method, range });
                     changed = true;
@@ -485,17 +436,6 @@ impl BrowserHost {
                         changed = true;
                     }
                 }
-                EngineMsg::ExtensionWakeTab { tab_id, focus, url, reload } => {
-                    if self.pending_ext_wakes.len() < 32 {
-                        self.pending_ext_wakes.push_back(crate::residency::ExtensionWakeRequest {
-                            tab_id,
-                            focus,
-                            url,
-                            reload,
-                        });
-                    }
-                    changed = true;
-                }
                 EngineMsg::CdpEvent { tab_id, method, params, session_id } => {
                     if self.cdp_events.len() >= MAX_QUEUED_CDP_EVENTS {
                         self.cdp_events.pop_front();
@@ -508,9 +448,8 @@ impl BrowserHost {
                 }
                 // The socket reader delivers frames directly to the tab's retained Rune surface.
                 EngineMsg::SharedFrame { .. } | EngineMsg::CpuFrame { .. } | EngineMsg::DmabufPool { .. } | EngineMsg::DmabufFrame { .. } => {}
-                other => {
-                    changed |= self.handle_extension_msg(other);
-                }
+                // Answers to what Molly never asks for: extensions, and cookies from other browsers.
+                _ => {}
             }
         }
         if !mail.is_empty() {

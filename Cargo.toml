@@ -70,7 +70,6 @@ resolver = "3"
 members = [
     ".",
     "crates/authenticode",
-    "crates/browser-extensions",
     "crates/browser-pane",
     "crates/browser-policy",
     "crates/net-trust",
