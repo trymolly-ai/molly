@@ -315,7 +315,7 @@ fn search_lists_files_that_exist_and_looks_inside_nested_repositories() {
     git(&dir, &["init", "-q"]);
     write(&dir.join("kept.rs"), "");
     write(&dir.join("removed.rs"), "");
-    git(&dir, &["submodule", "--quiet", "add", lib.to_str().unwrap(), "vendor/sub"]);
+    git(&dir, &["submodule", "--quiet", "add", lib.to_str().unwrap().trim_start_matches(r"\\?\"), "vendor/sub"]);
     git(&dir, &["add", "."]);
     git(&dir, &["commit", "-qm", "start"]);
     std::fs::remove_file(dir.join("removed.rs")).unwrap();

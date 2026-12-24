@@ -13,7 +13,7 @@ use crate::update_install::Installer;
 /// The button in Settings that checks for updates.
 pub const CHECK_KEY: &str = "advanced-check-updates";
 
-const LATEST: &str = "https://api.github.com/repos/ChloeVPin/Molly-releases/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/trymolly-ai/molly/releases/latest";
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -137,8 +137,8 @@ pub fn default_fetch() -> Fetch {
 /// This build's version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Every release, with its notes.
-pub const RELEASES: &str = "https://github.com/ChloeVPin/Molly-releases/releases";
-const NEW_ISSUE: &str = "https://github.com/ChloeVPin/Molly-releases/issues/new";
+pub const RELEASES: &str = "https://github.com/trymolly-ai/molly/releases";
+const NEW_ISSUE: &str = "https://github.com/trymolly-ai/molly/issues/new";
 
 /// The system Molly runs on and its processor (`macOS 15.5 (aarch64)`), for problem reports.
 pub fn os_version() -> String {
@@ -179,7 +179,7 @@ fn query_value(s: &str) -> String {
         .collect()
 }
 
-/// A new GitHub issue on Molly's releases repository, its body naming this build and system.
+/// A new GitHub issue on Molly's repository, its body naming this build and system.
 /// The person writes and sends it themselves; Molly sends nothing.
 pub fn report_url() -> String {
     let body = format!(
@@ -331,10 +331,10 @@ mod tests {
 
     #[test]
     fn reads_the_latest_release() {
-        let json = r#"{"tag_name":"v0.2.1","html_url":"https://github.com/ChloeVPin/Molly-releases/releases/tag/v0.2.1","draft":false,"prerelease":false,"assets":[]}"#;
+        let json = r#"{"tag_name":"v0.2.1","html_url":"https://github.com/trymolly-ai/molly/releases/tag/v0.2.1","draft":false,"prerelease":false,"assets":[]}"#;
         assert_eq!(
             read_latest(json, "0.2.0"),
-            Ok(Some(Update { version: "0.2.1".into(), url: "https://github.com/ChloeVPin/Molly-releases/releases/tag/v0.2.1".into(), installer: None }))
+            Ok(Some(Update { version: "0.2.1".into(), url: "https://github.com/trymolly-ai/molly/releases/tag/v0.2.1".into(), installer: None }))
         );
         assert_eq!(read_latest(json, "0.2.1"), Ok(None));
         assert_eq!(read_latest(json, "0.3.0"), Ok(None));
@@ -374,7 +374,7 @@ mod tests {
         let mut rt = Runtime::new(crate::tests::hermetic(), crate::shell::view, (1240.0, 780.0), Env::new(false, 1.0));
         rt.frame(0.0);
         assert!(rt.find("sidebar-update").is_none(), "no key while up to date");
-        let url = "https://github.com/ChloeVPin/Molly-releases/releases/tag/v0.2.1";
+        let url = "https://github.com/trymolly-ai/molly/releases/tag/v0.2.1";
         rt.update(|s, _| s.update = Some(Update { version: "0.2.1".into(), url: url.into(), installer: None }));
         rt.frame(0.0);
         let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap();
@@ -450,7 +450,7 @@ mod tests {
         rt.frame(0.0);
 
         // A newer release: the row turns into View update, which opens its window.
-        rt.state.update_fetch = || Ok(Some(Update { version: "9.0.0".into(), url: "https://github.com/ChloeVPin/Molly-releases/releases/tag/v9.0.0".into(), installer: None }));
+        rt.state.update_fetch = || Ok(Some(Update { version: "9.0.0".into(), url: "https://github.com/trymolly-ai/molly/releases/tag/v9.0.0".into(), installer: None }));
         click(&mut rt, "advanced-check-updates");
         assert_eq!((rt.state.said.take().as_deref(), toast(&rt)), (Some("Molly 9.0.0 is available"), None));
         assert_eq!(rt.state.update.as_ref().map(|u| u.version.as_str()), Some("9.0.0"), "the sidebar offers it too");
@@ -458,7 +458,7 @@ mod tests {
         assert_eq!(rt.state.overlay, Some(crate::state::Overlay::Update));
         assert!(rt.state.toast.is_none());
         click(&mut rt, "update-release-page");
-        assert_eq!(rt.take_url_requests(), ["https://github.com/ChloeVPin/Molly-releases/releases/tag/v9.0.0"]);
+        assert_eq!(rt.take_url_requests(), ["https://github.com/trymolly-ai/molly/releases/tag/v9.0.0"]);
         click(&mut rt, "advanced-view-update");
         assert_eq!(rt.state.overlay, Some(crate::state::Overlay::Update));
         rt.update(|s, _| s.overlay = None);
@@ -488,7 +488,7 @@ mod tests {
         assert_eq!(rt.state.overlay, None);
         let urls = rt.take_url_requests();
         assert_eq!(urls.len(), 1);
-        assert!(urls[0].starts_with("https://github.com/ChloeVPin/Molly-releases/issues/new?body="), "{}", urls[0]);
+        assert!(urls[0].starts_with("https://github.com/trymolly-ai/molly/issues/new?body="), "{}", urls[0]);
         assert!(urls[0].contains(&format!("Molly%20{VERSION}")), "names the version: {}", urls[0]);
         assert!(urls[0].contains(&query_value(&os_version())), "names the system: {}", urls[0]);
     }

@@ -310,7 +310,7 @@ fn mount_points(mountinfo: &str) -> Vec<PathBuf> {
 #[cfg(any(test, not(any(target_os = "macos", windows))))]
 fn fstab_points(fstab: &str) -> Vec<PathBuf> {
     fstab.lines().filter(|line| !line.trim_start().starts_with('#'))
-        .filter_map(|line| unescaped(line.split_whitespace().nth(1)?)).filter(|at| at.is_absolute()).collect()
+        .filter_map(|line| unescaped(line.split_whitespace().nth(1)?)).filter(|at| at.has_root()).collect()
 }
 
 /// A path as both lists write one: a space is `\040`.

@@ -1111,7 +1111,7 @@ mod tests {
         let sale = file("bake sale.html", "<link rel=stylesheet href=sale.css><h1>Bake sale</h1>");
         let Some(spec @ PreviewSpec::Local { .. }) = preview(&sale) else { panic!("{sale} opens here") };
         let PreviewSpec::Local { root, document } = &spec else { unreachable!() };
-        assert_eq!((Path::new(root), document.as_str()), (dir.canonicalize().unwrap().as_path(), "bake sale.html"));
+        assert_eq!((Path::new(root).canonicalize().unwrap(), document.as_str()), (dir.canonicalize().unwrap(), "bake sale.html"));
         assert!(preview(&file("song.mp3", "")).is_some());
         // These open whole somewhere else.
         assert_eq!(preview(&file("web.html", "<script src='https://cdn.example.com/a.js'></script>")), None);

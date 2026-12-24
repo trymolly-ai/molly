@@ -8,8 +8,9 @@
 # for glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36 and later) with cargo-zigbuild, whatever this
 # machine has: pip install cargo-zigbuild ziglang
 #
-# usage: scripts/package-linux.sh [--check] [out-dir]
+# usage: scripts/package-linux.sh [--check] [--skip-tests] [out-dir]
 #   --check   tests and a release build only, then stop
+#   --skip-tests   for GitHub's Release workflow, which runs the tests beside this
 #   out-dir   where the archive is written (required to pack)
 set -euo pipefail
 
@@ -38,18 +39,22 @@ runs_on_glibc() {
 }
 
 check=0
+skip_tests=0
 out=""
 for arg in "$@"; do
   case "$arg" in
     --check) check=1 ;;
+    --skip-tests) skip_tests=1 ;;
     -*) die "unknown option $arg" ;;
     *) [[ -z "$out" ]] || die "give one output folder"; out="$arg" ;;
   esac
 done
 
-echo "==> Preflight: cargo test"
-(cd "$root" && cargo test --locked --quiet && cargo test --locked --quiet -p third-party-notices) \
-  || die "cargo test failed: fix the tests before packaging"
+if [[ $skip_tests -eq 0 ]]; then
+  echo "==> Preflight: cargo test"
+  (cd "$root" && cargo test --locked --quiet && cargo test --locked --quiet -p third-party-notices) \
+    || die "cargo test failed: fix the tests before packaging"
+fi
 
 echo "==> Building Molly $version for $target (release, warnings are errors)"
 (cd "$root" && RUSTFLAGS="${RUSTFLAGS:-} -Dwarnings" cargo zigbuild --release --locked --target "$target.$glibc") \

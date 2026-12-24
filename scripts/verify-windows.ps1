@@ -111,7 +111,7 @@ $null = Wait-Until 20 { -not (Running) }
 Write-Host '==> Uninstalling'
 $null = Run (Join-Path $app 'uninstall.exe') @('/S') 60
 Check 'the app is gone' (Wait-Until 30 { -not (Test-Path $app) })
-Check 'the Start menu and Settings > Apps no longer have it' (-not (Test-Path $menu) -and -not (Test-Path $apps))
+Check 'the Start menu and Settings > Apps no longer have it' (Wait-Until 10 { -not (Test-Path $menu) -and -not (Test-Path $apps) })
 
 if ($script:failures) { Write-Host "==> $script:failures checks failed"; exit 1 }
 Write-Host '==> Every check passed'

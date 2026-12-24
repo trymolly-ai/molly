@@ -1,1 +1,2 @@
-*.sh text eol=lf
+# The same text on every system, so Windows' line endings change nothing Molly reads or tests.
+* text=auto eol=lf

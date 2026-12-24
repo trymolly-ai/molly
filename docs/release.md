@@ -1,6 +1,24 @@
 # Release checklist
 
-How a Molly build is packaged, checked and smoke-tested before it goes to `ChloeVPin/Molly-releases`. Current builds are signed ad hoc, without a Developer ID or notarization. macOS may require approval again for each replacement under System Settings > Privacy & Security > Open Anyway.
+How a Molly build is packaged, checked and smoke-tested before it goes out on this repository's [releases](https://github.com/trymolly-ai/molly/releases). Current builds are signed ad hoc, without a Developer ID or notarization. macOS may require approval again for each replacement under System Settings > Privacy & Security > Open Anyway.
+
+## Make a release
+
+1. Set the version in `Cargo.toml` and `Cargo.lock`, write what's new in `docs/release-notes/X.Y.Z.md`, and wait for
+   **Checks** to pass on `main`.
+2. In the Actions tab, open **Release** and press **Run workflow** on `main`. It builds Molly for macOS, Windows and
+   Linux, installs and tries each build on a fresh machine, waits for **Checks** to pass on the same commit, then makes
+   a draft release with the files and `SHA256SUMS.txt`. Only people who can change this repository see a draft.
+3. Try the draft's files (see Manual smoke), finish its page and press **Publish release**, which also makes the
+   `vX.Y.Z` tag.
+
+Running it again before publishing replaces the draft's files. On another branch it makes no draft and keeps the files
+with the run. Everything runs on GitHub's standard machines, which are free while the repository is public.
+
+Molly 0.2.1 for Mac from before this repository was public, and everything older, looks for updates in
+`ChloeVPin/Molly-releases`. The first release after 0.2.1 has to be published there too, with the DMGs and also the
+ZIPs and `molly-manual-mac.yml` from the run's `mac` files, for 0.1. That version looks here from then on. Leave it
+as that repository's latest release, and leave the repository in place, so a copy opened much later still finds its way.
 
 ## Updates on macOS
 
@@ -46,20 +64,12 @@ helpers quit. The engine updates with Molly and doesn't download on first use. F
 builds that still download a separately published engine, use `--engine-env`; for a build
 without a bundled or configured engine, use `--no-browser`.
 
-While the repository is public, GitHub's own machines do the same for free: **Mac installers** in the Actions tab
-builds both engines and both installers, checks them on Apple silicon and Intel, and keeps the files with the run.
-It publishes nothing. **Checks** runs every test on Linux, macOS and Windows for each pull request.
-
 ## Windows and Linux
 
 | File | Built by | Checked by |
 | --- | --- | --- |
 | `Molly-X.Y.Z-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | `scripts/package-linux.sh out` on that kind of Linux machine | `scripts/verify-linux.sh <file>` |
 | `Molly-X.Y.Z-windows-x64-setup.exe` | `scripts/package-windows.sh --engine-app <folder> out` on a Mac or Linux, with the browser engine `package-windows.ps1` builds on Windows | `scripts/verify-windows.ps1 <file>` on Windows |
-
-While the repository is public, **Windows and Linux installers** in the Actions tab builds all three for free, installs
-and tries them on Ubuntu 22.04 and 24.04, Windows Server 2022 and 2025 and Windows 11, and keeps the files and
-pictures with the run. It publishes nothing.
 
 Keep the file names: Molly looks for exactly these in the latest release, checks size and SHA-256 as on macOS, and
 installs over itself when asked. A release without one still links to its page. On Linux only a copy installed with

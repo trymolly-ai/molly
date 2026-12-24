@@ -447,7 +447,7 @@ fn scene_permission_many(s: &mut state::Molly, light: bool) {
 fn scene_update(s: &mut state::Molly) {
     s.update = Some(updates::Update {
         version: "0.2.1".into(),
-        url: "https://github.com/ChloeVPin/Molly-releases/releases/tag/v0.2.1".into(),
+        url: "https://github.com/trymolly-ai/molly/releases/tag/v0.2.1".into(),
         installer: None,
     });
 }

@@ -512,7 +512,7 @@ done
 
         click(&mut rt, "toast-report");
         let urls = rt.take_url_requests();
-        assert!(urls.len() == 1 && urls[0].contains("Molly-releases/issues/new"), "{urls:?}");
+        assert!(urls.len() == 1 && urls[0].contains("trymolly-ai/molly/issues/new"), "{urls:?}");
         assert!(rt.state.toast.is_none());
 
         // Settings › General › Logs shows the logs folder.

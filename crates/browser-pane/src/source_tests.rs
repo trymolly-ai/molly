@@ -27,7 +27,7 @@ struct Release {
 
 impl Release {
     fn index_url(&self) -> String {
-        format!("{}/ChloeVPin/Molly-releases/releases/download/{TAG}/index.json", self.base)
+        format!("{}/trymolly-ai/molly/releases/download/{TAG}/index.json", self.base)
     }
 }
 
@@ -77,7 +77,7 @@ fn answer(mut stream: TcpStream, origin: &str, index: &str, zip: &[u8], seen: &S
         }
     }
     seen.lock().unwrap().push((path.clone(), range.clone()));
-    let release = format!("/ChloeVPin/Molly-releases/releases/download/{TAG}/");
+    let release = format!("/trymolly-ai/molly/releases/download/{TAG}/");
     let reply = |stream: &mut TcpStream, status: &str, headers: &str, body: &[u8]| {
         let head = format!("HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
         stream.write_all(head.as_bytes()).ok();
@@ -143,7 +143,7 @@ fn a_github_release_index_follows_its_redirect_and_names_the_zip_beside_it() {
     assert!(release.version.accepted());
     let zip = combined(&release);
     // The zip resolves against the release URL, not the signed object URL the index came from.
-    assert_eq!(zip.url, format!("{}/ChloeVPin/Molly-releases/releases/download/{TAG}/{}", r.base, zip_name()));
+    assert_eq!(zip.url, format!("{}/trymolly-ai/molly/releases/download/{TAG}/{}", r.base, zip_name()));
     assert_eq!((zip.size, zip.sha256.as_str()), (r.zip.len() as u64, r.sha256.as_str()));
     assert_eq!(zip.trust, Trust::Sha256(vec![r.sha256.clone()]));
 }
@@ -185,7 +185,7 @@ fn an_index_naming_another_zip_is_refused_by_the_pinned_hash() {
 #[test]
 fn a_pinned_hash_admits_an_https_source_and_local_trust_does_not() {
     // Nothing listens on port 1: an admitted source fails to connect, a refused one never tries.
-    let https = "https://127.0.0.1:1/ChloeVPin/Molly-releases/releases/download/t/index.json";
+    let https = "https://127.0.0.1:1/trymolly-ai/molly/releases/download/t/index.json";
     let pinned = format!("sha256:{}", "a".repeat(64));
     assert!(matches!(latest_from(https, &pinned), Err(Fault::Unreachable { .. })));
     assert_eq!(latest_from(https, "local").unwrap_err(), Fault::Untrusted(Distrust::Rule));
@@ -195,10 +195,10 @@ fn a_pinned_hash_admits_an_https_source_and_local_trust_does_not() {
 
 #[test]
 fn release_asset_names_resolve_beside_the_index() {
-    let index = "https://github.com/ChloeVPin/Molly-releases/releases/download/browser-engine-1.2.3.4/index.json";
+    let index = "https://github.com/trymolly-ai/molly/releases/download/browser-engine-1.2.3.4/index.json";
     assert_eq!(
         resolve(index, "Molly-Browser-Engine.zip"),
-        "https://github.com/ChloeVPin/Molly-releases/releases/download/browser-engine-1.2.3.4/Molly-Browser-Engine.zip"
+        "https://github.com/trymolly-ai/molly/releases/download/browser-engine-1.2.3.4/Molly-Browser-Engine.zip"
     );
     assert_eq!(resolve(index, "/x/y.zip"), "https://github.com/x/y.zip");
     assert_eq!(resolve(index, "https://example.org/z.zip"), "https://example.org/z.zip");
@@ -207,7 +207,7 @@ fn release_asset_names_resolve_beside_the_index() {
 #[test]
 fn a_missing_release_answers_not_found_as_a_server_fault() {
     let r = serve();
-    let gone = format!("{}/ChloeVPin/Molly-releases/releases/download/nope/index.json", r.base);
+    let gone = format!("{}/trymolly-ai/molly/releases/download/nope/index.json", r.base);
     assert!(matches!(latest_from(&gone, &format!("sha256:{}", r.sha256)), Err(Fault::Server { status: 404, .. })));
 }
 

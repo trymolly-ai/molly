@@ -19,18 +19,22 @@
 #
 # Preflight, before the release build: --version <x.y.z> (or MOLLY_RELEASE_VERSION) must be
 # Cargo.toml's version, `cargo test` must pass, and the release build fails on any warning.
+# GitHub's Release workflow does both beside this, on machines of their own: --skip-tests leaves the
+# tests out, and --built <dir> packs <dir>/<rust-target>/molly, made by scripts/build-app.sh.
 # Each Molly.app carries Contents/Resources/THIRD-PARTY-NOTICES.txt from crates/third-party-notices,
 # which fails the build on a crate licence outside its allowlist. Check the result with
 # scripts/verify-app.sh <out-dir>.
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/package-app.sh [--version <x.y.z>] [--engine-app <app> [--engine-app-x64 <app>] | --engine-env <file> | --no-browser] <out-dir>" >&2
+  echo "usage: scripts/package-app.sh [--version <x.y.z>] [--skip-tests] [--built <dir>] [--engine-app <app> [--engine-app-x64 <app>] | --engine-env <file> | --no-browser] <out-dir>" >&2
   exit 64
 }
 die() { echo "package-app: $*" >&2; exit 1; }
 
 no_browser=0
+skip_tests=0
+built=""
 engine_env="${MOLLY_ENGINE_ENV:-}"
 engine_app=""
 engine_app_x64=""
@@ -39,6 +43,8 @@ out_arg=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-browser) no_browser=1 ;;
+    --skip-tests) skip_tests=1 ;;
+    --built) [[ $# -ge 2 ]] || usage; built="$2"; shift ;;
     --engine-app) [[ $# -ge 2 ]] || usage; engine_app="$2"; shift ;;
     --engine-app-x64) [[ $# -ge 2 ]] || usage; engine_app_x64="$2"; shift ;;
     --engine-env) [[ $# -ge 2 ]] || usage; engine_env="$2"; shift ;;
@@ -175,16 +181,18 @@ mkdir -p "$out_arg"
 out="$(cd "$out_arg" && pwd)"
 
 # Preflight: the tests pass on this tree (ignored tests, which use real agents, aren't run).
-echo "==> Preflight: cargo test"
-(cd "$root" && cargo test --locked --quiet && cargo test --locked --quiet -p third-party-notices) \
-  || die "cargo test failed: fix the tests before packaging"
+if [[ "$skip_tests" == 0 ]]; then
+  echo "==> Preflight: cargo test"
+  (cd "$root" && cargo test --locked --quiet && cargo test --locked --quiet -p third-party-notices) \
+    || die "cargo test failed: fix the tests before packaging"
+fi
 
 # Write Finder metadata without automating Finder or changing its preferences.
 python3 -m venv "$work/dmg-tools"
 "$work/dmg-tools/bin/python" -m pip install --disable-pip-version-check --quiet \
   --only-binary=:all: --require-hashes -r "$root/packaging/dmg-requirements.txt"
 
-export MACOSX_DEPLOYMENT_TARGET=13.0
+export MACOSX_DEPLOYMENT_TARGET=13.0 # build-app.sh's too
 
 # The icon: Molly.icon compiled by actool (Xcode 26+), else the ICNS compiled from it before.
 icons="$work/icon"
@@ -235,14 +243,18 @@ package() {
     --notice "$root/LICENSE" --notice "$root/crates/LICENSE-opencode-rune" --notice "$root/crates/LICENSE-rune-kit" \
     --notice "$root/crates/LICENSE-rune-taffy" --notice "$root/crates/LICENSE-rune-notify" --notice "$root/packaging/fonts/GeistMono-LICENSE.txt" --out "$notices") || die "third-party notices failed for $target"
 
-  echo "==> Building Molly $version for $target (warnings are errors)"
-  (cd "$root" && RUSTFLAGS="${RUSTFLAGS:-} -Dwarnings" cargo build --release --locked --target "$target") \
-    || die "the release build for $target failed or warned"
+  local exe="$built/$target/molly"
+  if [[ -z "$built" ]]; then
+    "$root/scripts/build-app.sh" "$target" || die "the release build for $target failed or warned"
+    exe="$root/target/$target/release/molly"
+  fi
+  [[ -f "$exe" ]] || die "no molly at $exe"
 
   local stage="$work/$target"
   local app="$stage/Molly.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-  cp "$root/target/$target/release/molly" "$app/Contents/MacOS/molly"
+  cp "$exe" "$app/Contents/MacOS/molly"
+  chmod 755 "$app/Contents/MacOS/molly"
   cp "$icons"/* "$app/Contents/Resources/"
   cp "$notices" "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
   cat >"$app/Contents/Info.plist" <<PLIST

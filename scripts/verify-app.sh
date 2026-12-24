@@ -196,7 +196,8 @@ with HTTPServer(("127.0.0.1", 0), SmokePage) as server:
 PY
   smoke_server=$!
   local i
-  for ((i = 0; i < 40; i++)); do
+  # Python looks up this Mac's name first, which can take several seconds.
+  for ((i = 0; i < 300; i++)); do
     [[ -s "$portfile" ]] && break
     kill -0 "$smoke_server" 2>/dev/null || break
     sleep 0.1

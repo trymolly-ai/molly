@@ -814,14 +814,14 @@ fn clone_from_github_dialog_opens_from_destination_menu_and_filters_repos() {
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("clone-repo-ChloeVPin/Wat")));
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("clone-repo-ChloeVPin/Secret")));
     let dest = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("clone-repo-dest")).and_then(|e| e.text).unwrap_or_default();
-    assert!(dest.ends_with("/Wat"), "expected destination preview to end with /Wat, got {dest:?}");
+    assert!(std::path::Path::new(&dest).ends_with("Wat"), "expected destination preview to end with Wat, got {dest:?}");
 
     // Single-clicking another row selects it and updates the destination preview without cloning yet.
     click(&mut rt, "clone-repo-ChloeVPin/Secret");
     assert_eq!(rt.state.clone_repo.sel, 1);
     assert!(rt.state.clone_repo.cloning.is_none(), "single click must only select, not clone");
     let dest_sel = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("clone-repo-dest")).and_then(|e| e.text).unwrap_or_default();
-    assert!(dest_sel.ends_with("/Secret"), "expected destination preview to end with /Secret, got {dest_sel:?}");
+    assert!(std::path::Path::new(&dest_sel).ends_with("Secret"), "expected destination preview to end with Secret, got {dest_sel:?}");
 
     // Typing a GitHub URL offers direct cloning and updates the target folder preview.
     rt.update(|s, _| {
@@ -831,7 +831,7 @@ fn clone_from_github_dialog_opens_from_destination_menu_and_filters_repos() {
     rt.frame(0.016);
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("clone-direct-anomalyco/rune")));
     let dest2 = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("clone-repo-dest")).and_then(|e| e.text).unwrap_or_default();
-    assert!(dest2.ends_with("/rune"), "expected destination preview to end with /rune, got {dest2:?}");
+    assert!(std::path::Path::new(&dest2).ends_with("rune"), "expected destination preview to end with rune, got {dest2:?}");
 
     // While cloning, the picker transitions to the focused live progress card with bar, percent, and cancel.
     rt.update(|s, _| {
@@ -7657,7 +7657,7 @@ fn read_only_workspaces_offer_draft_copy_and_an_update_without_agent_setup() {
         crate::scene_newer_workspace(&mut s);
         s.update_fetch = || Ok(Some(crate::updates::Update {
             version: "9.0.0".into(),
-            url: "https://github.com/ChloeVPin/Molly-releases/releases/tag/v9.0.0".into(),
+            url: "https://github.com/trymolly-ai/molly/releases/tag/v9.0.0".into(),
             installer: None,
         }));
         let mut rt = Runtime::new(s, view, (width, 640.0), Env::new(false, 1.0));

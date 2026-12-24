@@ -1,0 +1,313 @@
+# Builds Molly for macOS, Windows and Linux as docs/release.md describes, then installs and tries each
+# one on a fresh machine. The tests are the Checks run for the same commit, which a draft waits for.
+# Someone starts it from the Actions tab. On main it ends with a draft release holding the files, which
+# nobody else sees until a person publishes it on GitHub; that also makes the vX.Y.Z tag. On another
+# branch, or once this version is out, the files only stay with the run.
+# Nothing from an earlier run is reused here, so a release holds only what its own commit builds.
+# It only runs while the repository is public, where GitHub's standard machines are free.
+name: Release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  version:
+    if: ${{ !github.event.repository.private }}
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      draft: ${{ steps.read.outputs.draft }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" --jq .html_url 2>/dev/null) || published=""
+          [ -z "$published" ] || echo "::warning::Molly $version is already out ($published), so this run makes no draft"
+          draft=false
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ -z "$published" ]; then draft=true; fi
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  mac-engine:
+    needs: version
+    name: Mac browser engine (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - { arch: arm64, os: macos-26 }
+          - { arch: x64, os: macos-26-intel }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: &rust |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal --no-self-update
+          rustup default "$version"
+      - run: |
+          command -v ninja >/dev/null || brew install ninja
+          crates/browser-engine/scripts/install-local.sh "$PWD/out/engine"
+          # A tar keeps the app's links and permissions, which an artifact's zip drops.
+          tar -C out/engine -cf engine.tar "Molly Browser Engine.app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-engine-${{ matrix.arch }}
+          path: engine.tar
+          if-no-files-found: error
+          retention-days: 1
+  mac-app:
+    needs: version
+    name: Mac app (${{ matrix.arch }})
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - { arch: arm64, target: aarch64-apple-darwin }
+          - { arch: x64, target: x86_64-apple-darwin }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: *rust
+      - run: |
+          rustup target add "$TARGET"
+          scripts/build-app.sh "$TARGET"
+        env:
+          TARGET: ${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-app-${{ matrix.arch }}
+          path: target/*/release/molly
+          if-no-files-found: error
+          retention-days: 1
+  mac:
+    needs: [version, mac-engine, mac-app]
+    name: Mac
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mac-engine-*
+          path: engines
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mac-app-*
+          path: apps
+      - name: Install Rust
+        run: *rust
+      - name: Package both, then try this Mac's
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          rustup target add x86_64-apple-darwin
+          for arch in arm64 x64; do tar -C "engines/mac-engine-$arch" -xf "engines/mac-engine-$arch/engine.tar"; done
+          mkdir -p built/aarch64-apple-darwin built/x86_64-apple-darwin
+          find apps/mac-app-arm64 -name molly -exec cp {} built/aarch64-apple-darwin/ \;
+          find apps/mac-app-x64 -name molly -exec cp {} built/x86_64-apple-darwin/ \;
+          scripts/package-app.sh --version "$VERSION" --skip-tests --built "$PWD/built" \
+            --engine-app "engines/mac-engine-arm64/Molly Browser Engine.app" \
+            --engine-app-x64 "engines/mac-engine-x64/Molly Browser Engine.app" out
+          scripts/verify-app.sh out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac
+          path: out/
+          if-no-files-found: error
+  try-mac:
+    needs: mac
+    name: Try it on an Intel Mac
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac
+          path: out
+      - run: scripts/verify-app.sh out
+
+  linux:
+    needs: version
+    name: Linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, os: ubuntu-24.04 }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: *rust
+      - name: Install what the build needs
+        run: |
+          scripts/dev.sh setup
+          sudo apt-get install -y -qq --no-install-recommends ninja-build zstd jq
+          # zigbuild asks the first python3 on PATH for zig, so both live in one place that comes first.
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install --quiet cargo-zigbuild==0.25.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+      - run: scripts/package-linux.sh --skip-tests out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: out/*.tar.gz
+          if-no-files-found: error
+  try-linux:
+    needs: linux
+    name: Try it on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, os: ubuntu-22.04 }
+          - { arch: x64, os: ubuntu-24.04 }
+          - { arch: arm64, os: ubuntu-22.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: out
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xdotool desktop-file-utils mesa-vulkan-drivers libxkbcommon-x11-0 libnss3 libgtk-3-0
+          dbus-run-session -- scripts/verify-linux.sh out/*.tar.gz
+
+  windows-engine:
+    needs: version
+    name: Windows browser engine
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        shell: bash
+        run: *rust
+      - shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
+          crates/browser-engine/scripts/package-windows.ps1 -Arch x64 -StageOnly -Out "$PWD\engine"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-engine
+          path: engine/stage-x64/
+          if-no-files-found: error
+          retention-days: 1
+  windows:
+    needs: windows-engine
+    name: Windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-engine
+          path: engine
+      - name: Install Rust
+        run: *rust
+      - run: |
+          rustup target add x86_64-pc-windows-gnu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 nasm nsis
+          scripts/package-windows.sh --engine-app "engine/Molly Browser Engine" out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64
+          path: out/*.exe
+          if-no-files-found: error
+  try-windows:
+    needs: windows
+    name: Try it on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows Server 2022 and 2025, and Windows 11, which runs the x64 app on an ARM processor.
+        os: [windows-2022, windows-2025, windows-11-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64
+          path: out
+      - shell: pwsh
+        run: scripts/verify-windows.ps1 (Get-Item out/*-setup.exe).FullName -Shots shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: installed-${{ matrix.os }}
+          path: shots/
+          if-no-files-found: ignore
+
+  draft:
+    needs: [version, try-mac, try-linux, try-windows]
+    if: ${{ needs.version.outputs.draft == 'true' }}
+    name: Draft release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # The only job that can change anything here, and it runs no code but this repository's own.
+    permissions:
+      contents: write
+      checks: read
+    steps:
+      - name: Wait for every test on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while :; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=All%20systems" \
+              --jq '[.check_runs[] | .conclusion // "running"] | first // "running"')
+            case $result in
+              success) exit 0 ;;
+              running) sleep 60 ;;
+              *) echo "::error::Checks ended as $result for this commit, so there is no draft"; exit 1 ;;
+            esac
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{mac,linux-x64,linux-arm64,windows-x64}"
+          merge-multiple: true
+          path: out
+      - run: scripts/draft-release.sh "$VERSION" out "$GITHUB_SHA"
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

@@ -256,7 +256,8 @@ fn list_files(root: &Path, prefix: &str, depth: usize, files: &mut Vec<String>) 
                 // A link to a folder isn't followed: it may lead back here.
                 Ok(t) if t.is_file() || t.is_symlink() && p.is_file() => {
                     if let Ok(rel) = p.strip_prefix(root) {
-                        files.push(format!("{prefix}{}", rel.to_string_lossy()));
+                        // With /, as git lists them, on Windows too.
+                        files.push(format!("{prefix}{}", rel.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")));
                     }
                 }
                 _ => {}

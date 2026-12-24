@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Prepares a browser engine release for the public GitHub repo ChloeVPin/Molly-releases: packages
+# Prepares a browser engine release for the public GitHub repo trymolly-ai/molly: packages
 # the engine with package-molly.sh for the release tag `browser-engine-<version>`, then prints the
 # files to upload, the `gh release create` command that publishes them, and the two values to build
 # Molly with. It uploads nothing and runs no gh command. The two values also go to
@@ -11,7 +11,7 @@ set -euo pipefail
 #   release-engine.sh <out-dir>           package, then print
 #   release-engine.sh --reuse <out-dir>   skip packaging: check and print the package already in <out-dir>
 
-REPO="ChloeVPin/Molly-releases"
+REPO="trymolly-ai/molly"
 REUSE=0
 if [[ "${1:-}" == "--reuse" ]]; then
   REUSE=1

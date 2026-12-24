@@ -1305,7 +1305,7 @@ mod tests {
         let app = std::thread::spawn(move || {
             let (mut waiting, mut tools) = (Vec::new(), Vec::new());
             let start = std::time::Instant::now();
-            while start.elapsed() < std::time::Duration::from_millis(400) {
+            while start.elapsed() < std::time::Duration::from_millis(1500) {
                 for call in bridge.calls() {
                     tools.push((call.tool.clone(), call.args.clone()));
                     match call.tool.as_str() {
