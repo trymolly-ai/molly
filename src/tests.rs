@@ -11086,6 +11086,16 @@ fn the_comment_plus_takes_the_place_of_the_line_number_it_comments_on() {
     snap_window(&mut rt, "diff-plus");
 }
 
+/// The middle of the + of the line at `y`. Every line has one, centred on its own number, so where it
+/// is depends on how many digits that has and how wide the system's font draws them.
+fn plus_at(rt: &Runtime<Molly>, y: f32) -> (f32, f32) {
+    rt.elements()
+        .iter()
+        .find(|e| e.key.as_deref() == Some("plus") && (e.rect[1]..=e.rect[1] + e.rect[3]).contains(&y))
+        .map(|e| (e.rect[0] + e.rect[2] / 2.0, e.rect[1] + e.rect[3] / 2.0))
+        .expect("the line has a +")
+}
+
 #[test]
 fn a_file_line_takes_a_comment_from_the_same_plus_as_a_diff_line() {
     let mut s = hermetic();
@@ -11102,7 +11112,7 @@ fn a_file_line_takes_a_comment_from_the_same_plus_as_a_diff_line() {
         rt.frame(1.0 / 60.0);
     }
     snap_window(&mut rt, "file-plus");
-    let (px, py) = (rt.find("plus").expect("hovering a line shows its +").0 + 4.0, y);
+    let (px, py) = plus_at(&rt, y);
     rt.pointer_down(px, py);
     rt.pointer_up(px, py);
     for _ in 0..8 {
@@ -11136,12 +11146,7 @@ fn a_file_comment_opens_in_place_in_a_scrolled_file_and_closes_back() {
     for _ in 0..10 {
         rt.frame(1.0 / 60.0);
     }
-    let py = 310.0;
-    rt.pointer_move(900.0, py);
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
-    let px = rt.find("plus").expect("hovering a line shows its +").0 + 4.0;
+    let (px, py) = plus_at(&rt, 310.0);
     rt.pointer_move(px, py);
     rt.pointer_down(px, py);
     rt.pointer_up(px, py);
