@@ -31,6 +31,7 @@ pub fn install() {
                 .or_else(|| info.payload().downcast_ref::<String>().cloned())
                 .unwrap_or_default();
             let place = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+            if display_left(&place, &message) { return default(info); }
             let report = format!(
                 "Molly {}\n{}\n\n{}\n\n{}\n",
                 env!("CARGO_PKG_VERSION"),
@@ -42,6 +43,12 @@ pub fn install() {
         }
         default(info);
     }));
+}
+
+/// Whether this panic is only the X server going away under the window, as it does when someone logs
+/// out: that ends every app, and Molly has nothing to be sorry for next time.
+fn display_left(place: &str, message: &str) -> bool {
+    place.contains("/linux/x11/") && message.contains("IoError(")
 }
 
 /// Whether the last run crashed; asking clears it.
@@ -147,6 +154,15 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.join("crash-7.log")).unwrap(), "report 7");
         assert!(dir.join(PENDING).exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn logging_out_is_no_crash() {
+        let x11 = "/winit/src/platform_impl/linux/x11/mod.rs:1002";
+        let left = "Failed to update device event filter: Connection(IoError(Custom { kind: Other, error: UnknownError }))";
+        assert!(display_left(x11, left));
+        assert!(!display_left(x11, "Failed to query XRandR extension"));
+        assert!(!display_left("src/store.rs:12", left));
     }
 
     #[test]
