@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App screen</title>
+<style>
+:root {
+  --accent: #d9f26b;
+  --ink: #13201a;
+  --paper: #ffffff;
+  --ground: #eef2ef;
+  --radius: 18px;
+  --space: 20px;
+  --title-size: 34px;
+}
+* { box-sizing: border-box; margin: 0 }
+body { display: flex; flex-direction: column; min-height: 100vh; color: var(--ink); background: var(--ground); font: 400 16px/1.4 system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px }
+.quiet { color: color-mix(in srgb, var(--ink), transparent 32%) }
+
+main { flex: 1; width: 100%; max-width: 560px; margin: 0 auto; padding: 28px var(--space) }
+h1 { font-size: var(--title-size); font-weight: 700; letter-spacing: -.03em; line-height: 1.1 }
+h1 + p { margin-top: 6px }
+.next { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 16px; margin-top: 24px; padding: 20px; background: var(--ink); color: var(--paper); border-radius: var(--radius) }
+.next h2 { font-size: 21px; font-weight: 650; letter-spacing: -.02em }
+.next p { opacity: .78 }
+.water { grid-row: 1 / 3; grid-column: 2; height: 44px; padding: 0 18px; background: var(--accent); color: var(--ink); border-radius: calc(var(--radius) - 6px); font-weight: 650 }
+.water:active { transform: scale(.97) }
+
+.list { margin-top: 28px }
+.list h2 { font-size: 16px; font-weight: 600 }
+ul { margin-top: 10px; padding: 0; list-style: none; background: var(--paper); border-radius: var(--radius) }
+li + li { border-top: 1px solid color-mix(in srgb, var(--ink), transparent 91%); margin-left: 60px }
+li + li .plant { margin-left: -60px; width: calc(100% + 60px) }
+.plant { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 0 16px; width: 100%; min-height: 64px; padding: 10px 16px; border-radius: var(--radius) }
+.tick { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid color-mix(in srgb, var(--ink), transparent 50%); border-radius: 50% }
+.tick svg { opacity: 0; transform: scale(.6); transition: .15s }
+.plant[aria-checked=true] .tick { background: var(--accent); border-color: var(--accent) }
+.plant[aria-checked=true] .tick svg { opacity: 1; transform: none }
+.plant b { display: block; font-weight: 600 }
+.plant[aria-checked=true] b { text-decoration: line-through; text-decoration-thickness: 1.5px }
+
+.tabs { position: sticky; bottom: 0; display: flex; justify-content: center; gap: 8px; padding: 8px 12px 18px; background: color-mix(in srgb, var(--ground), transparent 6%) }
+.tabs button { flex: 1; max-width: 140px; height: 44px; border-radius: 22px; text-align: center; font-weight: 550 }
+.tabs button:hover { background: color-mix(in srgb, var(--ink), transparent 94%) }
+.tabs button[aria-current=page] { background: var(--ink); color: var(--paper) }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Three to water</h1>
+  <p class="quiet">Thursday, before it gets warm</p>
+  <section class="next">
+    <h2>Monstera</h2>
+    <p>Nine days dry. Half a litre.</p>
+    <button class="water">Mark done</button>
+  </section>
+  <section class="list">
+    <h2>Today</h2>
+    <ul>
+      <li><button class="plant" role="checkbox" aria-checked="false"><span class="tick"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5 5.5 10.5 11.5 3.5"/></svg></span><span><b>Basil</b><span class="quiet">Kitchen window</span></span><span class="quiet">A splash</span></button></li>
+      <li><button class="plant" role="checkbox" aria-checked="false"><span class="tick"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5 5.5 10.5 11.5 3.5"/></svg></span><span><b>Boston fern</b><span class="quiet">Bathroom</span></span><span class="quiet">Mist it</span></button></li>
+      <li><button class="plant" role="checkbox" aria-checked="true"><span class="tick"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5 5.5 10.5 11.5 3.5"/></svg></span><span><b>Lemon tree</b><span class="quiet">Balcony</span></span><span class="quiet">One litre</span></button></li>
+    </ul>
+  </section>
+</main>
+<nav class="tabs">
+  <button aria-current="page">Today</button>
+  <button>Plants</button>
+  <button>Notes</button>
+</nav>
+<script>
+const words = ['All watered', 'One to water', 'Two to water', 'Three to water'], water = document.querySelector('.water')
+let dry = true
+const count = () => {
+  const left = document.querySelectorAll('.plant[aria-checked=false]').length + dry
+  document.querySelector('h1').textContent = words[left] ?? `${left} to water`
+}
+for (const plant of document.querySelectorAll('.plant')) plant.addEventListener('click', () => { plant.setAttribute('aria-checked', plant.getAttribute('aria-checked') !== 'true'); count() })
+water.addEventListener('click', () => { dry = !dry; water.textContent = dry ? 'Mark done' : 'Undo'; count() })
+const tabs = [...document.querySelectorAll('.tabs button')]
+for (const tab of tabs) tab.addEventListener('click', () => tabs.forEach((other) => (other === tab ? other.setAttribute('aria-current', 'page') : other.removeAttribute('aria-current'))))
+</script>
+</body>
+</html>

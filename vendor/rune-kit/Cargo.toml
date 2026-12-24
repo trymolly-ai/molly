@@ -1,0 +1,41 @@
+# A copy of rune-kit at the revision Molly pins (38e0c24), with one change: the diff's comment
+# "+" sits on the line number and hides it, instead of beside it (src/diff/view/rows.rs, marked
+# "Molly"). Rune is MIT licensed (LICENSE). Tests, examples and benches are left out.
+[package]
+name = "rune-kit"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+autotests = false
+autoexamples = false
+autobenches = false
+
+[dependencies]
+procwatch = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53", default-features = false }
+rune-headless = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53", optional = true }
+rune-mermaid = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53", optional = true }
+rune-motion = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+unicode-segmentation = "1.13"
+pulldown-cmark = { version = "0.13", default-features = false, optional = true }
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"], optional = true }
+skrifa = { version = "0.44", optional = true }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"], optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+wasmi = { version = "1.1", default-features = false, optional = true }
+
+[features]
+default = ["syntax"]
+syntax = ["dep:rune-highlights"]
+markdown = ["dep:pulldown-cmark"]
+mermaid = ["markdown", "dep:rune-mermaid"]
+math = ["markdown", "dep:miniz_oxide", "dep:skrifa", "dep:tiny-skia", "dep:wasmi"]
+serde = ["rune-headless/serde"]
+frame-profile = ["rune/frame-profile"]
+
+[lints.rust]
+warnings = { level = "allow", priority = -1 }

@@ -1,0 +1,7 @@
+/target
+/crates/browser-engine/target
+/shots
+.DS_Store
+.env
+*.p12
+*.pem

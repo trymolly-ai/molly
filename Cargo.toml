@@ -1,0 +1,141 @@
+[package]
+name = "molly"
+version = "0.2.1"
+edition = "2024"
+# What the pinned Rune needs (its `rust-toolchain.toml`): an older one stops here, saying so.
+rust-version = "1.99.1"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+# `tooling`: shipped builds draw off screen too, for `board_look` (`board/look.rs`). `main` keeps its flags from everyone else.
+rune = { workspace = true, features = ["native-file-dialog", "tooling"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53", features = ["markdown", "mermaid", "math"] }
+# Tells the system about a chat while Molly isn't in front (`alerts.rs`).
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+# Reads a reply's headings, so a link to `#section` finds where it goes (the renderer already uses it).
+pulldown-cmark = { version = "0.13", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+rusqlite = { version = "0.41", default-features = false, features = ["bundled", "limits"] }
+rusty-leveldb = "4.0.2"
+libc = "0.2"
+memchr = "2"
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+sha2 = "0.10"
+# `std` and all of `regex-syntax` are what the tests' `proptest` turns on. Asked for here too, the
+# app and its tests share one build of every dependency instead of compiling most of them twice.
+getrandom = { version = "0.4", features = ["std", "sys_rng"] }
+regex-syntax = "0.8"
+gethostname = "1.1"
+uuid = { version = "1", features = ["v7"] }
+base64.workspace = true
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+alacritty_terminal = { version = "0.26", default-features = false }
+# Reads the terminal's own font for the size of its cells and what it can draw. Rune draws text with it.
+skrifa = "0.44"
+# The in-app browser: a client for the out-of-process Chromium (CEF) engine in `crates/browser-engine`,
+# vendored from opencode-rune (MIT, `crates/LICENSE-opencode-rune`).
+browser-pane = { path = "crates/browser-pane", features = ["engine"] }
+# The update check: the same HTTPS client and trust roots the browser engine download uses.
+net-trust = { path = "crates/net-trust" }
+ureq.workspace = true
+# Codex packs its older chats with it (`bring_in/`). The updater already ships it.
+zstd = { version = "0.13", default-features = false }
+zip = { version = "4.6", default-features = false, features = ["deflate"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7"
+# Fades the window's own buttons (`window_buttons.rs`); both are already here through Rune.
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
+
+# A windowed app's console for command-line use, and the processes behind local servers.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell_Common"] }
+
+# The app calls the OS directly in places, so it keeps the workspace's `unsafe_code` warning off.
+[lints]
+
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+# Checks every shipped crate's licence and that the notices name what the app bundles.
+third-party-notices = { path = "crates/third-party-notices" }
+
+[workspace]
+resolver = "3"
+members = [
+    ".",
+    "crates/authenticode",
+    "crates/browser-extensions",
+    "crates/browser-pane",
+    "crates/browser-policy",
+    "crates/net-trust",
+    "crates/tar-zst",
+    "crates/third-party-notices",
+]
+# Its own workspace: CEF, its lockfile and its release build stay out of the app build.
+exclude = ["crates/browser-engine"]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+base64 = "0.22"
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+ureq = { version = "3.4", default-features = false }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+unsafe_code = "warn"
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }
+
+# Dependencies build lightly optimised in debug: the app stays smooth while developing, and the
+# binary stays under the macOS linker's 16 MB compact-unwind limit.
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+# Pixel work Molly does itself (a chat background's effect, blur and measuring) runs per pixel
+# of a 2560px picture: unoptimised, a change took about a second to show; optimised, ~60 ms.
+# `image` and its codecs do the same work and get the same treatment.
+[profile.dev.package.image]
+opt-level = 3
+# Molly itself at a light level too: its own per-pixel work (effects, measuring a picture) is
+# the rest of a background change's wait. Line-by-line stepping in a debugger gets coarser.
+# Line tables keep file and line in panics and backtraces. Full debug info doubled the build's size
+# and slowed every link: for a debugger's variables, `CARGO_PROFILE_DEV_DEBUG=2 cargo build`.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+# The tests' build of Molly's own crates isn't optimised: after an edit it's ready in about 11
+# seconds instead of 75, and running every test takes about as long. Dependencies stay as above.
+[profile.test]
+opt-level = 0
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+# Local Rune Kit changes cover diff comment placement, batch folding and filled field focus.
+# Notifications name the button some Linux desktops draw for a click on them.
+# The layout store has one fix: a backdrop fading out as its page shrinks no longer crashes.
+[patch."https://github.com/anomalyco/rune"]
+rune-kit = { path = "vendor/rune-kit" }
+rune-taffy = { path = "vendor/rune-taffy" }
+rune-notify = { path = "vendor/rune-notify" }

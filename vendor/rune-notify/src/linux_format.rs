@@ -1,0 +1,582 @@
+//! Platform-independent Linux notification formatting, backend selection, error classification,
+//! owner-change decoding, icon validation, and bounded shown-notification tracking.
+//! Compiled on Linux and in tests on every host so formatting, sandbox detection, reconnect state
+//! transitions, and eviction run in unit tests without a D-Bus daemon.
+
+use std::borrow::Cow;
+use std::collections::VecDeque;
+use std::ffi::OsStr;
+use std::path::Path;
+use std::time::Duration;
+
+use super::{ACTION, Action, Click, Notification, Permission, TOKEN};
+
+/// The action key invoked for a click on the notification itself (both FDO and portal).
+pub(crate) const DEFAULT_ACTION: &str = "default";
+/// Themeable freedesktop sound name used on `org.freedesktop.Notifications` when sound is enabled.
+pub(crate) const FDO_SOUND_NAME: &str = "message-new-instant";
+/// Portal v2 `sound` value for the desktop's default notification sound.
+pub(crate) const PORTAL_SOUND_DEFAULT: &str = "default";
+/// Portal v2 `sound` value for a silent notification.
+pub(crate) const PORTAL_SOUND_SILENT: &str = "silent";
+/// Minimum `org.freedesktop.portal.Notification` version that accepts v2 keys such as `sound`.
+pub(crate) const PORTAL_V2: u32 = 2;
+/// Maximum portal notifications kept in memory to pair `ActionInvoked` clicks with user info.
+pub(crate) const PORTAL_KEEP: usize = 256;
+/// Maximum FDO notifications kept in memory to pair signals and `replaces_id` lookups with user
+/// info when a daemon omits `NotificationClosed`.
+pub(crate) const FDO_KEEP: usize = 256;
+/// Prefix applied to button ids that start with `app.` on the portal, because actions starting
+/// with `app.` are routed to `org.freedesktop.Application.ActivateAction` instead of
+/// `ActionInvoked`.
+const PORTAL_ACTION_PREFIX: &str = "rune.action.";
+/// Maximum byte length accepted for a freedesktop themed icon name (POSIX filename cap).
+const MAX_ICON_NAME_LEN: usize = 255;
+/// Maximum byte length accepted for an absolute icon file path or `file:///` URI.
+const MAX_ICON_PATH_LEN: usize = 4096;
+/// Bare filename extensions that indicate an image or executable file rather than a freedesktop
+/// themed icon name.
+const NON_THEMED_EXTENSIONS: &[&str] = &[
+    ".png", ".jpg", ".jpeg", ".svg", ".svgz", ".xpm", ".ico", ".icns", ".bmp", ".webp", ".gif",
+    ".exe",
+];
+
+/// Whether the process is running inside a Flatpak sandbox: either `FLATPAK_ID` is non-empty or
+/// `/.flatpak-info` exists.
+pub(crate) fn in_flatpak(flatpak_id: Option<&OsStr>, flatpak_info_exists: bool) -> bool {
+    flatpak_id.is_some_and(|id| !id.is_empty()) || flatpak_info_exists
+}
+
+/// Live readiness state of the Linux D-Bus notification backend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BackendStatus {
+    /// A notification backend (portal or FDO) answered and can accept posts.
+    Ready,
+    /// The session bus, daemon, or portal explicitly denied access (`AccessDenied` / `NotAllowed`).
+    Denied,
+    /// No notification backend is reachable right now (bus unreachable, no daemon owns the bus
+    /// name, probe timed out, or another non-denial D-Bus error occurred).
+    Unavailable,
+}
+
+impl BackendStatus {
+    /// Maps backend status to public [`Permission`].
+    pub(crate) const fn permission(self) -> Permission {
+        match self {
+            Self::Ready => Permission::Allowed,
+            Self::Denied => Permission::Denied,
+            Self::Unavailable => Permission::Unavailable,
+        }
+    }
+
+    /// Whether notifications can currently be posted.
+    pub(crate) const fn is_available(self) -> bool {
+        matches!(self, Self::Ready)
+    }
+}
+
+/// Updates `*slot` to `next` and returns `Some(permission)` when the reported [`Permission`]
+/// changed (including the initial transition from `None` to `Some(next)`).
+pub(crate) fn apply_status_transition(
+    slot: &mut Option<BackendStatus>,
+    next: BackendStatus,
+) -> Option<Permission> {
+    let prev = slot.replace(next);
+    let next_perm = next.permission();
+    if prev.map(BackendStatus::permission) != Some(next_perm) {
+        Some(next_perm)
+    } else {
+        None
+    }
+}
+
+/// Classification of a D-Bus error returned by the session bus, `org.freedesktop.Notifications`, or
+/// `org.freedesktop.portal.Notification`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DbusErrorKind {
+    /// Policy, daemon, or portal explicitly denied access (`Permission::Denied`).
+    AccessDenied,
+    /// The target service, object, or interface is absent or failed activation
+    /// (`Permission::Unavailable`).
+    ServiceUnavailable,
+    /// Any other transport, timeout, or method error.
+    Other,
+}
+
+/// Classifies a D-Bus error name string into [`DbusErrorKind`].
+pub(crate) fn classify_dbus_error_name(name: &str) -> DbusErrorKind {
+    match name {
+        "org.freedesktop.DBus.Error.AccessDenied"
+        | "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired"
+        | "org.freedesktop.portal.Error.NotAllowed" => DbusErrorKind::AccessDenied,
+        "org.freedesktop.DBus.Error.ServiceUnknown"
+        | "org.freedesktop.DBus.Error.NameHasNoOwner"
+        | "org.freedesktop.DBus.Error.UnknownInterface"
+        | "org.freedesktop.DBus.Error.UnknownMethod"
+        | "org.freedesktop.DBus.Error.UnknownObject"
+        | "org.freedesktop.DBus.Error.Spawn.ExecFailed"
+        | "org.freedesktop.DBus.Error.Spawn.ForkFailed"
+        | "org.freedesktop.DBus.Error.Spawn.ChildExited"
+        | "org.freedesktop.DBus.Error.Spawn.ChildSignaled"
+        | "org.freedesktop.DBus.Error.Spawn.Failed"
+        | "org.freedesktop.DBus.Error.Spawn.ServiceNotFound" => DbusErrorKind::ServiceUnavailable,
+        _ => DbusErrorKind::Other,
+    }
+}
+
+/// Maps a D-Bus probe error classification to [`BackendStatus`].
+pub(crate) const fn status_from_error_kind(kind: DbusErrorKind) -> BackendStatus {
+    match kind {
+        DbusErrorKind::AccessDenied => BackendStatus::Denied,
+        DbusErrorKind::ServiceUnavailable | DbusErrorKind::Other => BackendStatus::Unavailable,
+    }
+}
+
+/// How the Flatpak sandbox probe handles a portal connection error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PortalProbeFallback {
+    /// Portal explicitly denied access; preserve `Permission::Denied` instead of masking it with
+    /// an FDO fallback error.
+    ReportDenied,
+    /// Portal is unavailable or failed with a non-denial error; fall back to FDO.
+    TryFdo,
+}
+
+pub(crate) const fn portal_probe_fallback(kind: DbusErrorKind) -> PortalProbeFallback {
+    match kind {
+        DbusErrorKind::AccessDenied => PortalProbeFallback::ReportDenied,
+        DbusErrorKind::ServiceUnavailable | DbusErrorKind::Other => PortalProbeFallback::TryFdo,
+    }
+}
+
+/// Classification of an `org.freedesktop.DBus::NameOwnerChanged(name, old_owner, new_owner)` signal
+/// for a watched well-known bus name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OwnerChange {
+    /// Signal targets a different bus name, or `old_owner == new_owner`.
+    Ignored,
+    /// The watched service lost its owner (`new_owner` is empty).
+    Lost,
+    /// A new owner claimed the watched service where none held it (`old_owner` empty).
+    Acquired,
+    /// A different owner replaced the previous one (`old_owner` and `new_owner` both non-empty).
+    Replaced,
+}
+
+pub(crate) fn classify_owner_change(
+    name: &str,
+    old_owner: &str,
+    new_owner: &str,
+    expected: &str,
+) -> OwnerChange {
+    if name != expected || old_owner == new_owner {
+        return OwnerChange::Ignored;
+    }
+    if new_owner.is_empty() {
+        OwnerChange::Lost
+    } else if old_owner.is_empty() {
+        OwnerChange::Acquired
+    } else {
+        OwnerChange::Replaced
+    }
+}
+
+/// Doubles `current` reconnect backoff delay, clamping at `max`.
+pub(crate) fn next_backoff(current: Duration, max: Duration) -> Duration {
+    current.saturating_mul(2).min(max)
+}
+
+/// Returns whether `name` is a safe freedesktop icon-theme name (for example
+/// `dialog-information`, `mail-unread-symbolic`, or `com.example.App`).
+///
+/// Rejects empty strings, names longer than 255 bytes, control characters, whitespace, path
+/// separators (`/` or `\`), URI colons (`:`), leading hyphens or dots, trailing dots, `..`
+/// sequences, and bare filenames with common image/executable extensions.
+pub(crate) fn is_valid_themed_icon_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > MAX_ICON_NAME_LEN {
+        return false;
+    }
+    let Some(first) = name.bytes().next() else {
+        return false;
+    };
+    if !first.is_ascii_alphanumeric() || name.ends_with('.') || name.contains("..") {
+        return false;
+    }
+    if !name
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'+'))
+    {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    !NON_THEMED_EXTENSIONS.iter().any(|ext| lower.ends_with(ext))
+}
+
+const fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn has_unsafe_percent_escape(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return true;
+            }
+            let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2])) else {
+                return true;
+            };
+            let decoded = (hi << 4) | lo;
+            if decoded < 0x20 || decoded == 0x7f || matches!(decoded, b'.' | b'/' | b'\\') {
+                return true;
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
+fn has_safe_posix_abs_path(path: &str) -> bool {
+    path.starts_with('/')
+        && path.len() > 1
+        && path.len() <= MAX_ICON_PATH_LEN
+        && !path.chars().any(char::is_control)
+        && !path.contains('\\')
+        && path.split('/').all(|seg| seg != "..")
+}
+
+/// Resolves the `app_icon` argument for `org.freedesktop.Notifications.Notify` from an
+/// identity's optional themed `icon_name` and optional `icon` path.
+///
+/// - When `icon_name` is `Some`, accepts it if and only if [`is_valid_themed_icon_name`] holds,
+///   without consulting the filesystem.
+/// - Otherwise when `icon_path` is `Some`:
+///   - A valid freedesktop themed icon name is accepted directly without calling `path_exists`.
+///   - A safe local `file:///...` URI is accepted (verified via `path_exists` when unescaped).
+///   - A safe POSIX absolute path (`/…`) is accepted when `path_exists` returns `true`.
+///   - Relative paths, missing files, Windows paths, and non-file URIs resolve to `""`.
+pub(crate) fn resolve_fdo_app_icon(
+    icon_name: Option<&str>,
+    icon_path: Option<&Path>,
+    path_exists: impl Fn(&Path) -> bool,
+) -> String {
+    if let Some(name) = icon_name {
+        return if is_valid_themed_icon_name(name) {
+            name.to_owned()
+        } else {
+            String::new()
+        };
+    }
+    let Some(path) = icon_path else {
+        return String::new();
+    };
+    let Some(raw) = path.to_str() else {
+        return String::new();
+    };
+    if is_valid_themed_icon_name(raw) {
+        return raw.to_owned();
+    }
+    if let Some(uri_path) = raw.strip_prefix("file://") {
+        if raw.len() <= MAX_ICON_PATH_LEN
+            && has_safe_posix_abs_path(uri_path)
+            && !has_unsafe_percent_escape(uri_path)
+            && (uri_path.contains('%') || path_exists(Path::new(uri_path)))
+        {
+            return raw.to_owned();
+        }
+        return String::new();
+    }
+    if has_safe_posix_abs_path(raw) && path_exists(path) {
+        return raw.to_owned();
+    }
+    String::new()
+}
+
+/// What the `org.freedesktop.Notifications` server can do, from `GetCapabilities`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Caps {
+    /// Clicks and buttons: without it the notification posts without either.
+    pub(crate) actions: bool,
+    /// The body is read as a small markup language, so it is escaped.
+    pub(crate) markup: bool,
+}
+
+impl Caps {
+    pub(crate) fn from_list(caps: &[String]) -> Self {
+        Caps {
+            actions: caps.iter().any(|c| c == "actions"),
+            markup: caps.iter().any(|c| c == "body-markup"),
+        }
+    }
+}
+
+/// Sound hint sent to `org.freedesktop.Notifications`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FdoSound {
+    /// `suppress-sound: true` (default, silent).
+    Suppress,
+    /// `sound-name: "<name>"` without `suppress-sound`.
+    Name(&'static str),
+}
+
+pub(crate) fn fdo_sound(sound: bool) -> FdoSound {
+    if sound { FdoSound::Name(FDO_SOUND_NAME) } else { FdoSound::Suppress }
+}
+
+/// `sound` entry for `org.freedesktop.portal.Notification.AddNotification`.
+///
+/// Only emitted when the portal reports `version >= 2`: v1 portals reject unknown keys.
+pub(crate) fn portal_sound(version: u32, sound: bool) -> Option<&'static str> {
+    if version < PORTAL_V2 {
+        return None;
+    }
+    Some(if sound { PORTAL_SOUND_DEFAULT } else { PORTAL_SOUND_SILENT })
+}
+
+/// Wire action name for a portal button: keeps ids that do not start with `app.` verbatim, and
+/// prefixes `app.*` ids so the portal emits `ActionInvoked` instead of D-Bus activating
+/// `org.freedesktop.Application`.
+pub(crate) fn portal_action_wire(id: &str) -> Cow<'_, str> {
+    if id.starts_with("app.") {
+        Cow::Owned(format!("{PORTAL_ACTION_PREFIX}{id}"))
+    } else {
+        Cow::Borrowed(id)
+    }
+}
+
+/// Restores the Rune button id from a portal `ActionInvoked` action name.
+pub(crate) fn portal_action_unwire(wire: &str) -> &str {
+    wire.strip_prefix(PORTAL_ACTION_PREFIX).unwrap_or(wire)
+}
+
+/// One serialized button in `org.freedesktop.portal.Notification.AddNotification`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PortalButton<'a> {
+    pub(crate) label: &'a str,
+    pub(crate) action: Cow<'a, str>,
+}
+
+/// Structured `AddNotification` payload prior to `zvariant::Value` encoding.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PortalPayload<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) title: &'a str,
+    pub(crate) body: Option<&'a str>,
+    pub(crate) default_action: &'static str,
+    pub(crate) buttons: Vec<PortalButton<'a>>,
+    pub(crate) sound: Option<&'static str>,
+}
+
+/// Builds the portal `AddNotification` payload for `n` at portal interface `version`.
+///
+/// Text boxes (`Action::Reply`) are omitted, matching the `org.freedesktop.Notifications` backend.
+/// The body is sent as plain text (`body`), never HTML-escaped.
+pub(crate) fn portal_payload(n: &Notification, version: u32) -> PortalPayload<'_> {
+    let buttons = n
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::Button { id, label } => Some(PortalButton {
+                label: label.as_str(),
+                action: portal_action_wire(id),
+            }),
+            Action::Reply { .. } => None,
+        })
+        .collect();
+    PortalPayload {
+        id: &n.id,
+        title: &n.title,
+        body: (!n.body.is_empty()).then_some(n.body.as_str()),
+        default_action: DEFAULT_ACTION,
+        buttons,
+        sound: portal_sound(version, n.sound),
+    }
+}
+
+/// The `Notify` action list: key, label pairs, flattened. A click on the notification itself
+/// invokes `default`, which some desktops (Xfce) also draw as a button, blank without a name;
+/// each button its own id. Text boxes have no equivalent and are left out.
+pub(crate) fn actions_for(n: &Notification, caps: Caps) -> Vec<&str> {
+    if !caps.actions {
+        return Vec::new();
+    }
+    let mut list = vec![DEFAULT_ACTION, "Open"];
+    for action in &n.actions {
+        if let Action::Button { id, label } = action {
+            list.extend([id.as_str(), label.as_str()]);
+        }
+    }
+    list
+}
+
+/// The body as the FDO server reads it: escaped where it would take it for markup.
+pub(crate) fn body_for(body: &str, caps: Caps) -> String {
+    if !caps.markup {
+        return body.to_owned();
+    }
+    let mut out = String::with_capacity(body.len());
+    for c in body.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// The click for action `key` on notification `id`: its user info, plus the button and the
+/// activation token when there are any.
+pub(crate) fn click_for(id: &str, info: &[(String, String)], key: &str, token: Option<String>) -> Click {
+    let mut info = info.to_vec();
+    if key != DEFAULT_ACTION {
+        info.push((ACTION.to_owned(), key.to_owned()));
+    }
+    if let Some(token) = token {
+        info.push((TOKEN.to_owned(), token));
+    }
+    Click { id: id.to_owned(), info }
+}
+
+/// Bounded map from posted portal notification id to its user info. The portal has no
+/// `NotificationClosed` signal, so entries are capped to prevent unbounded growth.
+#[derive(Debug)]
+pub(crate) struct PortalShown {
+    entries: Vec<(String, Vec<(String, String)>)>,
+    cap: usize,
+}
+
+impl PortalShown {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn new() -> Self {
+        Self::with_cap(PORTAL_KEEP)
+    }
+
+    pub(crate) fn with_cap(cap: usize) -> Self {
+        Self { entries: Vec::new(), cap }
+    }
+
+    pub(crate) fn record(&mut self, id: String, info: Vec<(String, String)>) {
+        if self.cap == 0 {
+            return;
+        }
+        self.entries.retain(|(k, _)| k != &id);
+        if self.entries.len() >= self.cap {
+            self.entries.remove(0);
+        }
+        self.entries.push((id, info));
+    }
+
+    pub(crate) fn remove(&mut self, id: &str) {
+        self.entries.retain(|(k, _)| k != id);
+    }
+
+    pub(crate) fn info(&self, id: &str) -> &[(String, String)] {
+        self.entries
+            .iter()
+            .rev()
+            .find(|(k, _)| k == id)
+            .map_or(&[], |(_, info)| info.as_slice())
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct FdoShownEntry {
+    id: String,
+    server: u32,
+    info: Vec<(String, String)>,
+    token: Option<String>,
+}
+
+/// Bounded map from posted `org.freedesktop.Notifications` notification id to its server id, user
+/// info, and buffered XDG activation token. Evicts the oldest entry deterministically once at
+/// capacity so daemons that omit `NotificationClosed` cannot grow memory without bound.
+#[derive(Debug)]
+pub(crate) struct FdoShown {
+    entries: VecDeque<FdoShownEntry>,
+    cap: usize,
+}
+
+impl FdoShown {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn new() -> Self {
+        Self::with_cap(FDO_KEEP)
+    }
+
+    pub(crate) fn with_cap(cap: usize) -> Self {
+        Self { entries: VecDeque::new(), cap }
+    }
+
+    /// Server id to pass as `replaces_id` for `id`, or `0` when not currently tracked.
+    pub(crate) fn replaces_id(&self, id: &str) -> u32 {
+        self.entries
+            .iter()
+            .rev()
+            .find(|e| e.id == id)
+            .map_or(0, |e| e.server)
+    }
+
+    /// Records a posted notification, refreshing recency on `id` replacement, deduplicating any
+    /// recycled non-zero `server` id, and evicting the oldest entry if already at capacity.
+    pub(crate) fn record(&mut self, id: String, server: u32, info: Vec<(String, String)>) {
+        if self.cap == 0 {
+            return;
+        }
+        self.entries
+            .retain(|e| e.id != id && (server == 0 || e.server != server));
+        while self.entries.len() >= self.cap {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(FdoShownEntry { id, server, info, token: None });
+    }
+
+    /// Removes `id` (for `CloseNotification`), returning its server id if tracked.
+    pub(crate) fn remove_by_id(&mut self, id: &str) -> Option<u32> {
+        let pos = self.entries.iter().rposition(|e| e.id == id)?;
+        self.entries.remove(pos).map(|e| e.server)
+    }
+
+    /// Removes entries associated with `server` (on `NotificationClosed`).
+    pub(crate) fn remove_by_server(&mut self, server: u32) {
+        self.entries.retain(|e| e.server != server);
+    }
+
+    /// Stores the latest XDG `ActivationToken` sent for `server`.
+    pub(crate) fn set_token(&mut self, server: u32, token: String) {
+        if let Some(entry) = self.entries.iter_mut().rev().find(|e| e.server == server) {
+            entry.token = Some(token);
+        }
+    }
+
+    /// Builds a [`Click`] for `ActionInvoked(server, key)`, consuming any buffered activation
+    /// token while keeping the entry until `NotificationClosed`, `remove_by_id`, or eviction.
+    pub(crate) fn take_click(&mut self, server: u32, key: &str) -> Option<Click> {
+        let entry = self.entries.iter_mut().rev().find(|e| e.server == server)?;
+        Some(click_for(&entry.id, &entry.info, key, entry.token.take()))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+

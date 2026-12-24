@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard</title>
+<style>
+:root {
+  --accent: #2f5bd8;
+  --ink: #171a21;
+  --paper: #ffffff;
+  --ground: #f1f3f7;
+  --good: #176b43;
+  --radius: 12px;
+  --space: 24px;
+  --number-size: 38px;
+}
+* { box-sizing: border-box; margin: 0 }
+body { color: var(--ink); background: var(--ground); font: 400 15px/1.45 system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+h1, h2 { font-weight: 650; letter-spacing: -.015em }
+.quiet { color: color-mix(in srgb, var(--ink), transparent 36%) }
+
+.page { max-width: 1200px; margin: 0 auto; padding: calc(var(--space) * 1.25) var(--space) 40px }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: var(--space) }
+h1 { margin-right: auto; font-size: 26px }
+.span { display: flex; padding: 3px; background: color-mix(in srgb, var(--ink), transparent 93%); border-radius: var(--radius) }
+.span button { height: 32px; padding: 0 14px; border-radius: calc(var(--radius) - 3px); font-weight: 500 }
+.span button[aria-pressed=true] { background: var(--paper); box-shadow: 0 1px 2px rgb(0 0 0 / .14) }
+
+.panel { background: var(--paper); border-radius: var(--radius); padding: var(--space) }
+.top { display: grid; grid-template-columns: 2.1fr 1fr; gap: 16px }
+h2 { font-size: 15px }
+.number { display: flex; align-items: baseline; gap: 12px; margin-top: 4px }
+.number b { font-size: var(--number-size); font-weight: 650; letter-spacing: -.03em; line-height: 1.15; font-variant-numeric: tabular-nums }
+.up { color: var(--good); font-weight: 550 }
+.chart { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; gap: 10px; height: 208px; margin-top: 24px }
+.bar { display: grid; grid-template-rows: 1fr auto; gap: 8px; height: 100%; text-align: center; font-size: 13px }
+.bar i { align-self: end; height: calc(var(--at) * 1%); background: color-mix(in srgb, var(--accent), var(--paper) 70%); border-radius: 6px 6px 2px 2px; transition: height .3s }
+.bar.now i, .bar:hover i { background: var(--accent) }
+
+.left { display: grid; align-content: start; gap: 18px }
+.left div { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px }
+.left b { font-weight: 550; font-variant-numeric: tabular-nums }
+.left i { grid-column: 1 / -1; height: 6px; background: linear-gradient(var(--accent) 0 0) 0 / calc(var(--at) * 1%) 100% no-repeat color-mix(in srgb, var(--ink), transparent 91%); border-radius: 3px }
+
+.orders { margin-top: 16px; padding-bottom: 8px; overflow-x: auto }
+table { width: 100%; margin-top: 12px; border-collapse: collapse; white-space: nowrap }
+th { font-weight: 450; text-align: left }
+th, td { height: 44px; padding: 0 16px 0 0; border-top: 1px solid color-mix(in srgb, var(--ink), transparent 91%) }
+thead th { height: 34px; border: 0; font-size: 13px }
+th:last-child, td:last-child { padding: 0; text-align: right; font-variant-numeric: tabular-nums }
+tbody tr:hover { background: color-mix(in srgb, var(--ink), transparent 97.5%) }
+.state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--dot, var(--good)) }
+.late { --dot: #b4540a } .open { --dot: var(--accent) }
+
+@media (max-width: 860px) { .top { grid-template-columns: 1fr } }
+@media (max-width: 520px) { :root { --space: 16px; --number-size: 32px } .span { width: 100% } .span button { flex: 1 } .chart { gap: 6px; height: 168px } .hide { display: none } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>This week at the bakery</h1>
+    <div class="span">
+      <button aria-pressed="true">This week</button>
+      <button aria-pressed="false">Last week</button>
+    </div>
+  </header>
+  <div class="top">
+    <section class="panel">
+      <h2>Loaves sold</h2>
+      <p class="number"><b>1,284</b><span class="up">112 more than usual</span></p>
+      <div class="chart">
+        <div class="bar" style="--at: 57"><i></i><span>Mon</span></div>
+        <div class="bar" style="--at: 60"><i></i><span>Tue</span></div>
+        <div class="bar" style="--at: 67"><i></i><span>Wed</span></div>
+        <div class="bar" style="--at: 64"><i></i><span>Thu</span></div>
+        <div class="bar" style="--at: 81"><i></i><span>Fri</span></div>
+        <div class="bar now" style="--at: 100"><i></i><span>Sat</span></div>
+        <div class="bar" style="--at: 83"><i></i><span>Sun</span></div>
+      </div>
+    </section>
+    <section class="panel left">
+      <h2>Left for today</h2>
+      <div><span>Sourdough</span><b>18 of 60</b><i style="--at: 30"></i></div>
+      <div><span>Rye</span><b>26 of 40</b><i style="--at: 65"></i></div>
+      <div><span>Baguette</span><b>9 of 90</b><i style="--at: 10"></i></div>
+      <div><span>Cinnamon buns</span><b>31 of 48</b><i style="--at: 64"></i></div>
+    </section>
+  </div>
+  <section class="panel orders">
+    <h2>Orders to pack</h2>
+    <table>
+      <thead class="quiet"><tr><th>For</th><th class="hide">What</th><th>When</th><th>State</th><th>Total</th></tr></thead>
+      <tbody>
+        <tr><th>Café Nord</th><td class="hide">24 baguettes, 6 rye</td><td>7:15</td><td><span class="state">Packed</span></td><td>£71.40</td></tr>
+        <tr><th>Hanna Weiss</th><td class="hide">2 sourdough</td><td>8:00</td><td><span class="state open">Baking</span></td><td>£9.80</td></tr>
+        <tr><th>Mill Lane School</th><td class="hide">120 rolls</td><td>8:30</td><td><span class="state late">Late</span></td><td>£54.00</td></tr>
+        <tr><th>Olu Adeyemi</th><td class="hide">1 rye, 6 cinnamon buns</td><td>9:45</td><td><span class="state open">Baking</span></td><td>£17.60</td></tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+<script>
+const total = document.querySelector('.number b'), says = document.querySelector('.up')
+const bars = [...document.querySelectorAll('.bar')], spans = [...document.querySelectorAll('.span button')]
+const now = () => ({ total: total.textContent, says: says.textContent, at: bars.map((bar) => bar.style.getPropertyValue('--at')), today: 5 })
+const weeks = [now(), { total: '1,172', says: 'As usual', at: [55, 57, 60, 63, 72, 87, 72], today: -1 }]
+spans.forEach((span, n) => span.addEventListener('click', () => {
+  const week = weeks[n]
+  total.textContent = week.total
+  says.textContent = week.says
+  bars.forEach((bar, day) => { bar.style.setProperty('--at', week.at[day]); bar.classList.toggle('now', day === week.today) })
+  spans.forEach((other) => other.setAttribute('aria-pressed', other === span))
+}))
+</script>
+</body>
+</html>

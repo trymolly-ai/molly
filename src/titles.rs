@@ -1,0 +1,270 @@
+//! Regenerate title: a short name for a chat, written as a one-shot prompt with no tools by
+//! the chat's own agent and model - or by the model picked for titles in Settings › Models.
+//! Without an agent to ask, the first line of the first message stands in.
+
+use std::path::Path;
+use std::process::Stdio;
+
+use crate::state::Molly;
+use crate::thread::{ControlKind, Item, Thread, TITLE_CHARS, start_of, title_from_prompt};
+
+/// What the model reads: the first message and the start of the first reply.
+pub fn prompt(t: &Thread) -> Option<String> {
+    let first = t.items.iter().find_map(|i| match i {
+        Item::User { text, context, .. } => {
+            let ctx = context.iter().map(|c| c.title.as_str()).collect::<Vec<_>>().join(", ");
+            let said = if text.trim().is_empty() { ctx } else { text.clone() };
+            (!said.trim().is_empty()).then_some(said)
+        }
+        _ => None,
+    })?;
+    let reply = t.items.iter().find_map(|i| match i {
+        Item::Assistant { text } if !text.trim().is_empty() => Some(text.clone()),
+        _ => None,
+    });
+    let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    let mut p = String::from(
+        "Write a title for this coding chat: 3 to 8 words, under 40 characters, sentence case, \
+         no quotes and no ending punctuation. Reply with the title only.\n\nFirst message:\n",
+    );
+    p.push_str(&cut(&first, 2000));
+    if let Some(r) = reply {
+        p.push_str("\n\nStart of the reply:\n");
+        p.push_str(&cut(&r, 1000));
+    }
+    Some(p)
+}
+
+/// The model's answer as a title: its first non-empty line, unquoted, without a trailing
+/// full stop, and no longer than a title made from a message.
+pub fn clean(answer: &str) -> Option<String> {
+    let line = answer.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let line = line.trim_start_matches(['#', '*', ' ']).trim_matches(['"', '\'', '`', '*', '“', '”']).trim();
+    let line = line.strip_prefix("Title:").map_or(line, str::trim).trim_end_matches(['.', '!']);
+    (!line.is_empty()).then(|| start_of(line, TITLE_CHARS).to_owned())
+}
+
+/// The first message's first line, for when no model can be asked.
+fn fallback(t: &Thread) -> Option<String> {
+    t.items.iter().find_map(|i| match i {
+        Item::User { text, .. } if !text.trim().is_empty() => Some(title_from_prompt(text)),
+        _ => None,
+    })
+}
+
+/// The agent and model asked for a chat's title.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Titler {
+    pub provider: &'static str,
+    pub model: Option<String>,
+}
+
+impl Molly {
+    /// Who names a chat: the model set for titles in Settings, else the chat's own agent and
+    /// model (an ACP chat's current model is in its session controls).
+    pub fn titler(&self, t: &Thread) -> Option<Titler> {
+        if let Some(m) = self.naming_model() {
+            return Some(Titler { provider: m.provider, model: (!m.auto).then(|| m.id.clone()) });
+        }
+        let provider = match t.provider.is_empty() {
+            false => crate::agent::spec(&t.provider)?.id,
+            true => self.default_provider()?,
+        };
+        let model = t
+            .control(ControlKind::Model)
+            .map(|c| c.current.clone())
+            .filter(|m| !m.is_empty())
+            .or_else(|| t.model.clone());
+        Some(Titler { provider, model })
+    }
+}
+
+/// The agents that answer a one-shot prompt.
+pub const ANSWERS_ONCE: [&str; 5] = ["claude", "codex", "antigravity", "opencode", "copilot"];
+
+/// Runs `provider`'s CLI once, non-interactively, and returns what it wrote.
+pub fn ask(provider: &str, bin: &Path, model: Option<&str>, prompt: &str) -> Result<String, String> {
+    let mut cmd = crate::desktop::command(bin);
+    match provider {
+        "claude" => {
+            cmd.args(["-p", prompt, "--tools", "", "--no-session-persistence", "--output-format", "text"]);
+            cmd.args(["--model", model.unwrap_or("haiku")]);
+        }
+        "codex" => {
+            cmd.args(["exec", "--skip-git-repo-check"]);
+            if let Some(m) = model {
+                cmd.args(["--model", m]);
+            }
+            cmd.arg(prompt);
+        }
+        "antigravity" => {
+            cmd.args(["-p", prompt, "--output-format", "text"]);
+            if let Some(m) = model {
+                cmd.args(["--model", m]);
+            }
+        }
+        "opencode" => {
+            cmd.arg("run");
+            if let Some(m) = model {
+                cmd.args(["--model", m]);
+            }
+            cmd.arg(prompt);
+        }
+        "copilot" => {
+            cmd.args(["-p", prompt]);
+            if let Some(m) = model {
+                cmd.args(["--model", m]);
+            }
+        }
+        other => return Err(format!("{} can't name chats", crate::agent::provider_name(other))),
+    }
+    let out = cmd.current_dir(std::env::temp_dir()).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let name = crate::agent::provider_name(provider);
+        return Err(err.lines().find(|l| !l.trim().is_empty()).unwrap_or(name).to_owned());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+impl Molly {
+    /// Asks for a new title for a chat in the background; the chat keeps its name until one
+    /// arrives.
+    pub fn regenerate_title(&mut self, id: usize) {
+        self.overlay = None;
+        let Some(t) = self.threads.iter().find(|t| t.id == id) else { return };
+        let Some(prompt) = prompt(t) else {
+            self.notify("This chat has no messages to name it from yet.");
+            return;
+        };
+        let fallback = fallback(t);
+        let original = t.title.clone();
+        if !self.titling.insert(id) {
+            return;
+        }
+        // Tests never start a real agent; production asks the chat's model, or the title model.
+        let asker = if cfg!(test) {
+            None
+        } else {
+            self.titler(t).and_then(|titler| {
+                let bin = self.provider_bin(titler.provider)?;
+                Some((titler, bin))
+            })
+        };
+        self.spawn_job(move || {
+            let answer = match asker {
+                Some((titler, bin)) => ask(titler.provider, &bin, titler.model.as_deref(), &prompt)
+                    .and_then(|a| clean(&a).ok_or_else(|| format!("{} gave no title", crate::agent::provider_name(titler.provider)))),
+                None => fallback.ok_or_else(|| "No coding agent is set up".to_owned()),
+            };
+            Box::new(move |s: &mut Molly| {
+                s.titling.remove(&id);
+                let Some(t) = s.threads.iter_mut().find(|t| t.id == id && t.title == original) else { return };
+                match answer {
+                    Ok(title) => t.title = title,
+                    Err(why) => s.notify(format!("Couldn't regenerate the title: {why}")),
+                }
+            })
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::hermetic;
+
+    #[test]
+    fn a_design_is_named_after_what_was_asked_for() {
+        assert_eq!(title_from_prompt("/design a tide page\n\nPut it in design 1."), "A tide page");
+        assert_eq!(title_from_prompt("/design"), "/design");
+        assert_eq!(title_from_prompt("/designs of old"), "/designs of old");
+    }
+
+    #[test]
+    fn a_long_message_names_its_chat_in_whole_words() {
+        let asked = "Make the sidebar remember which folders were open, and put new chats at the top";
+        assert_eq!(title_from_prompt(asked), "Make the sidebar remember which folders were open, and put");
+        assert_eq!(title_from_prompt("Look at the export button in Safari, where a press does nothing"), "Look at the export button in Safari, where a press does");
+        let word = "a".repeat(80);
+        assert_eq!(title_from_prompt(&word), word[..TITLE_CHARS]);
+        assert_eq!(clean(asked).as_deref(), Some("Make the sidebar remember which folders were open, and put"));
+
+        // As it was saved before: made again from the message, or left with its whole words.
+        let mut t = Thread::new(1, "Make the sidebar remember which folders w…".into(), None);
+        t.items.push(Item::User { text: asked.into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.mend_title();
+        assert_eq!(t.title, title_from_prompt(asked));
+        let mut t = Thread::new(1, "Make the sidebar remember which folders w…".into(), None);
+        t.mend_title();
+        assert_eq!(t.title, "Make the sidebar remember which folders");
+        // A name someone typed stays theirs.
+        let mut t = Thread::new(1, "Later…".into(), None);
+        t.mend_title();
+        assert_eq!(t.title, "Later…");
+    }
+
+    #[test]
+    fn answers_clean_into_titles() {
+        assert_eq!(clean("\n\"Fix the login redirect.\"\n").as_deref(), Some("Fix the login redirect"));
+        assert_eq!(clean("Title: Add retry backoff").as_deref(), Some("Add retry backoff"));
+        assert_eq!(clean("**Speed up the build**").as_deref(), Some("Speed up the build"));
+        assert_eq!(clean("  \n "), None);
+    }
+
+    #[test]
+    fn without_claude_the_first_line_names_the_chat() {
+        let mut s = hermetic();
+        let mut t = Thread::new(1, "x".into(), None);
+        t.push(Item::User { text: "Make the sidebar remember its width\nand more".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        s.threads.push(t);
+        s.regenerate_title(1);
+        assert_eq!(s.threads[0].title, "Make the sidebar remember its width");
+        assert!(s.titling.is_empty());
+        assert!(prompt(&s.threads[0]).unwrap().contains("First message:\nMake the sidebar"));
+    }
+
+    #[test]
+    fn a_generated_title_does_not_overwrite_a_manual_rename() {
+        let mut s = hermetic();
+        let mut t = Thread::new(1, "Original title".into(), None);
+        t.push(Item::User { text: "Generated title".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        s.threads.push(t);
+        s.defer_jobs();
+        s.regenerate_title(1);
+        s.begin_rename(1);
+        s.rename_input = rune::TextEdit::new("Manual title");
+        s.commit_rename();
+        s.finish_jobs();
+        assert_eq!(s.threads[0].title, "Manual title");
+        assert!(s.titling.is_empty());
+    }
+
+    #[test]
+    fn the_chat_names_itself_unless_settings_pick_a_title_model() {
+        use crate::agent::models::ModelOption;
+        use crate::thread::{Control, ControlKind};
+        let mut s = hermetic();
+        let mut t = Thread::new(1, "x".into(), None);
+        t.provider = "antigravity".into();
+        t.model = Some("saved-model".into());
+        s.threads.push(t);
+        let thread = &s.threads[0];
+        // The chat's own agent and model.
+        assert_eq!(s.titler(thread), Some(Titler { provider: "antigravity", model: Some("saved-model".into()) }));
+        // An ACP chat's current model lives in its session controls, which win over the saved one.
+        s.threads[0].controls.push(Control {
+            id: "model".into(),
+            name: "Model".into(),
+            kind: ControlKind::Model,
+            current: "live-model".into(),
+            choices: Vec::new(),
+            boolean: false,
+        });
+        assert_eq!(s.titler(&s.threads[0]), Some(Titler { provider: "antigravity", model: Some("live-model".into()) }));
+        // A model picked for titles in Settings replaces the chat's.
+        s.models.push(ModelOption { id: "cheap".into(), name: "Cheap".into(), provider: "codex", ..Default::default() });
+        s.title_model = Some("cheap".into());
+        assert_eq!(s.titler(&s.threads[0]), Some(Titler { provider: "codex", model: Some("cheap".into()) }));
+    }
+}

@@ -1,0 +1,33 @@
+[package]
+name = "rune-notify"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "System notifications for Rune apps: UNUserNotificationCenter on macOS and iOS, toast notifications on Windows, org.freedesktop.Notifications on Linux."
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = { version = "0.6" }
+block2 = { version = "0.6" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6" }
+block2 = { version = "0.6" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "Foundation_Collections", "UI_Notifications", "Win32_Foundation", "Win32_System_Com", "Win32_System_Threading", "Win32_System_WinRT", "Win32_UI_Notifications", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-registry = "0.6"
+# `#[windows::core::implement]` (the toast activator) names this crate.
+windows-core = { version = "0.62" }
+
+# The notification server over D-Bus, on its own async-io thread; the same zbus Rune's `dbus`
+# feature uses, so an app builds one copy.
+[target.'cfg(target_os = "linux")'.dependencies]
+async-channel = "2"
+async-io = "2"
+futures-lite = { version = "2", default-features = false, features = ["std"] }
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }
+
+# As upstream has it: two values it clears before leaving a loop.
+[lints.rust]
+unused_assignments = "allow"

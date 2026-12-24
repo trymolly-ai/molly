@@ -1,0 +1,12 @@
+[package]
+name = "third-party-notices"
+version = "0.0.1"
+description = "Writes THIRD-PARTY-NOTICES.txt for a packaged app from its cargo metadata, failing on licences outside an allowlist"
+edition.workspace = true
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

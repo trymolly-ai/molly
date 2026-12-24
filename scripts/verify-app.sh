@@ -1,0 +1,388 @@
+#!/usr/bin/env bash
+# Checks what scripts/package-app.sh wrote to <out-dir> before anyone ships it:
+#   - SHA256SUMS.txt matches every file it lists, and each DMG verifies and holds Molly.app;
+#   - each Molly-<ver>-<arch>.zip, unpacked in a temp dir, holds a Molly.app whose binary is that
+#     arch only (lipo), targets macOS 13.0 (otool minos), passes `codesign --verify --deep
+#     --strict`, has a lint-clean Info.plist whose CFBundleShortVersionString is Cargo.toml's
+#     version, and ships THIRD-PARTY-NOTICES.txt naming the vendored and bundled notices;
+#   - bundles marked as shipping the engine include its signed, same-architecture runtime and
+#     notices; the native bundle loads a page served only on loopback with a fresh profile;
+#   - the zip for this Mac's arch launches with an empty temp RUNE_DIRS_ROOT, opens its window,
+#     quits through an Apple Event, exits 0, and leaves no process it started running.
+# Exits non-zero naming every failure. It uploads and publishes nothing.
+#
+#   scripts/verify-app.sh [--version <x.y.z>] [--no-launch] <out-dir>
+set -euo pipefail
+
+usage() {
+  echo "usage: scripts/verify-app.sh [--version <x.y.z>] [--no-launch] <out-dir>" >&2
+  exit 64
+}
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+version=""
+launch=1
+out=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --version) [[ $# -ge 2 ]] || usage; version="$2"; shift ;;
+    --version=*) version="${1#--version=}" ;;
+    --no-launch) launch=0 ;;
+    -*) usage ;;
+    *) [[ -z "$out" ]] || usage; out="$1" ;;
+  esac
+  shift
+done
+[[ -n "$out" && -d "$out" ]] || usage
+out="$(cd "$out" && pwd)"
+[[ -n "$version" ]] || version="$(awk -F'"' '/^version = /{print $2; exit}' "$root/Cargo.toml")"
+[[ -n "$version" ]] || { echo "verify-app: no version in Cargo.toml" >&2; exit 1; }
+
+# CEF requires the same canonical prefix for both its profile and its cache.
+work="$(mktemp -d /private/tmp/molly-verify.XXXXXX)"
+mounts=()
+launched=""
+smoke_server=""
+cleanup() {
+  if [[ -n "$launched" ]] && kill -0 "$launched" 2>/dev/null; then kill -9 "$launched" 2>/dev/null || true; fi
+  if [[ -n "$smoke_server" ]]; then kill "$smoke_server" 2>/dev/null || true; fi
+  for m in "${mounts[@]+"${mounts[@]}"}"; do hdiutil detach -quiet -force "$m" 2>/dev/null || true; done
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+failures=()
+fail() { echo "  FAIL: $*" >&2; failures+=("$*"); }
+pass() { echo "  ok: $*"; }
+
+check_engine() {
+  local label="$1" engine="$2" arch="$3"
+  local fw="$engine/Contents/Frameworks/Chromium Embedded Framework.framework"
+  if codesign --verify --deep --strict "$engine" 2>"$work/codesign.err"; then
+    pass "$label: nested engine signature"
+  else
+    fail "$label: nested engine signature: $(tr '\n' ' ' <"$work/codesign.err")"
+  fi
+  local exe suffix helper actual
+  local binaries=("$engine/Contents/MacOS/molly-browser-engine" "$fw/Chromium Embedded Framework" "$fw/Libraries/libcef_sandbox.dylib")
+  for suffix in Helper 'Helper (GPU)' 'Helper (Renderer)' 'Helper (Plugin)' 'Helper (Alerts)'; do
+    helper="molly-browser-engine $suffix"
+    binaries+=("$engine/Contents/Frameworks/$helper.app/Contents/MacOS/$helper")
+  done
+  local wrong=()
+  for exe in "${binaries[@]}"; do
+    actual="$(lipo -archs "$exe" 2>/dev/null || true)"
+    [[ "$actual" == "$arch" ]] || wrong+=("$(basename "$exe") (${actual:-missing})")
+  done
+  if [[ ${#wrong[@]} -eq 0 ]]; then pass "$label: nested engine architecture $arch"; else fail "$label: expected $arch: ${wrong[*]}"; fi
+  local file missing=()
+  for file in CREDITS.html LICENSE.txt THIRD-PARTY-NOTICES.txt; do
+    [[ -s "$engine/Contents/Resources/$file" ]] || missing+=("$file")
+  done
+  if [[ ${#missing[@]} -eq 0 ]]; then pass "$label: nested engine notices"; else fail "$label: missing engine notices: ${missing[*]}"; fi
+}
+
+# check_app <label> <Molly.app> <arch as lipo prints it>
+check_app() {
+  local label="$1" app="$2" arch="$3"
+  local exe="$app/Contents/MacOS/molly" plist="$app/Contents/Info.plist"
+  [[ -x "$exe" ]] || { fail "$label: no executable Contents/MacOS/molly"; return; }
+
+  local archs
+  archs="$(lipo -archs "$exe" 2>/dev/null || true)"
+  if [[ "$archs" == "$arch" ]]; then pass "$label: arch $archs"; else fail "$label: arch is '$archs', expected $arch"; fi
+
+  local minos
+  minos="$(otool -arch "$arch" -l "$exe" 2>/dev/null | awk '/LC_BUILD_VERSION/{b=1} b && $1=="minos"{print $2; exit}')"
+  if [[ "$minos" == "13.0" ]]; then pass "$label: minos $minos"; else fail "$label: minos is '${minos:-missing}', expected 13.0"; fi
+
+  if codesign --verify --deep --strict "$app" 2>"$work/codesign.err"; then
+    pass "$label: signature"
+  else
+    fail "$label: codesign --verify --deep --strict: $(tr '\n' ' ' <"$work/codesign.err")"
+  fi
+
+  if plutil -lint -s "$plist" >/dev/null 2>&1; then pass "$label: Info.plist lint"; else fail "$label: Info.plist doesn't lint"; fi
+  local short bundle_version
+  short="$(plutil -extract CFBundleShortVersionString raw -o - "$plist" 2>/dev/null || true)"
+  bundle_version="$(plutil -extract CFBundleVersion raw -o - "$plist" 2>/dev/null || true)"
+  if [[ "$short" == "$version" && "$bundle_version" == "$version" ]]; then
+    pass "$label: version $short"
+  else
+    fail "$label: CFBundleShortVersionString '$short' / CFBundleVersion '$bundle_version', expected $version"
+  fi
+
+  local notices="$app/Contents/Resources/THIRD-PARTY-NOTICES.txt" missing=()
+  if [[ -s "$notices" ]]; then
+    local needle
+    for needle in "LICENSE-opencode-rune" "anomalyco/rune" "alacritty_terminal " "Inter-LICENSE.txt" "GeistMono-LICENSE.txt" \
+      "IBMPlexMono-LICENSE.txt" "SIL Open Font License"; do
+      grep -qF -- "$needle" "$notices" || missing+=("$needle")
+    done
+    if [[ ${#missing[@]} -eq 0 ]]; then pass "$label: THIRD-PARTY-NOTICES.txt"; else fail "$label: THIRD-PARTY-NOTICES.txt doesn't name: ${missing[*]}"; fi
+  else
+    fail "$label: no Contents/Resources/THIRD-PARTY-NOTICES.txt"
+  fi
+
+  local engine="$app/Contents/Frameworks/Molly Browser Engine.app"
+  if [[ -d "$engine" ]] || [[ "$(plutil -extract MollyBundledBrowserEngine raw -o - "$plist" 2>/dev/null || true)" == true ]]; then
+    check_engine "$label" "$engine" "$arch"
+  fi
+}
+
+# The PIDs whose parent is in the space-separated list, recursively.
+descendants() {
+  local frontier="$1" all="" next p
+  while [[ -n "$frontier" ]]; do
+    next=""
+    for p in $frontier; do
+      next+=" $(pgrep -P "$p" 2>/dev/null | tr '\n' ' ')"
+    done
+    next="$(echo $next)"
+    all+=" $next"
+    frontier="$next"
+  done
+  echo $all
+}
+
+# Top-level windows the PID has on screen (no Accessibility permission needed).
+window_count() {
+  osascript -l JavaScript - "$1" <<'JS' 2>/dev/null || echo 0
+ObjC.import('CoreGraphics');
+function run(argv) {
+  const pid = parseInt(argv[0], 10);
+  const list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
+    $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID));
+  let n = 0;
+  for (let i = 0; i < list.count; i++) {
+    const w = list.objectAtIndex(i);
+    if (w.objectForKey('kCGWindowOwnerPID').intValue === pid && w.objectForKey('kCGWindowLayer').intValue === 0) n++;
+  }
+  return String(n);
+}
+JS
+}
+
+# Asks the app with this PID, and only it, to quit, as the Quit menu item or `tell … to quit` does.
+quit_pid() {
+  osascript -l JavaScript - "$1" <<'JS' >/dev/null 2>&1
+ObjC.import('AppKit');
+function run(argv) {
+  const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(parseInt(argv[0], 10));
+  if (!app || app.isNil()) throw new Error('not running');
+  if (!app.terminate) throw new Error('refused');
+  return 'ok';
+}
+JS
+}
+
+smoke_browser() {
+  local label="$1" app="$2"
+  local dirs="$work/browser-$RANDOM" portfile="$work/browser-port" log="$work/browser.log"
+  mkdir -p "$dirs"
+  python3 -u - >"$portfile" 2>"$work/browser-server.log" <<'PY' &
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class SmokePage(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(b"<title>Molly offline browser smoke</title><p>Local page</p>")
+
+with HTTPServer(("127.0.0.1", 0), SmokePage) as server:
+    print(server.server_port)
+    server.serve_forever()
+PY
+  smoke_server=$!
+  local i
+  for ((i = 0; i < 40; i++)); do
+    [[ -s "$portfile" ]] && break
+    kill -0 "$smoke_server" 2>/dev/null || break
+    sleep 0.1
+  done
+  if [[ ! -s "$portfile" ]]; then
+    fail "$label: loopback smoke server failed: $(tail -n 5 "$work/browser-server.log")"
+    return
+  fi
+
+  local port pid code=0
+  read -r port <"$portfile"
+  RUNE_DIRS_ROOT="$dirs" env -u MOLLY_BROWSER_PROFILE "$app/Contents/MacOS/molly" --verify-bundled-browser "$port" >"$log" 2>&1 &
+  pid=$!
+  launched="$pid"
+  wait "$pid" || code=$?
+  launched=""
+  kill "$smoke_server" 2>/dev/null || true
+  wait "$smoke_server" 2>/dev/null || true
+  smoke_server=""
+  if [[ "$code" == 0 ]] && grep -q '^bundled browser loaded the offline smoke page$' "$log"; then
+    pass "$label: bundled browser loaded the offline smoke page"
+  else
+    fail "$label: bundled browser smoke (exit $code): $(tail -n 12 "$log" | tr '\n' ' ')"
+  fi
+
+  local left
+  for ((i = 0; i < 40; i++)); do
+    left="$(pgrep -f -- "$app/Contents/Frameworks/Molly Browser Engine.app" 2>/dev/null || true)"
+    [[ -n "$left" ]] || break
+    sleep 0.25
+  done
+  if [[ -z "$left" ]]; then
+    pass "$label: no bundled browser or helper processes left"
+  else
+    fail "$label: bundled browser processes left after quit: $left"
+    for pid in $left; do kill -9 "$pid" 2>/dev/null || true; done
+  fi
+}
+
+# launch_app <label> <Molly.app>: window up, Apple Event quit, exit 0, no survivors.
+launch_app() {
+  local label="$1" app="$2"
+  local dirs="$work/dirs-$RANDOM" log="$work/launch-$RANDOM.log"
+  mkdir -p "$dirs"
+  echo "==> Launching $label with RUNE_DIRS_ROOT=$dirs"
+  RUNE_DIRS_ROOT="$dirs" env -u MOLLY_BROWSER_PROFILE "$app/Contents/MacOS/molly" </dev/null >"$log" 2>&1 &
+  local pid=$!
+  launched="$pid"
+  local seen="" windows=0 i
+  for ((i = 0; i < 120; i++)); do
+    kill -0 "$pid" 2>/dev/null || break
+    seen+=" $(descendants "$pid")"
+    windows="$(window_count "$pid")"
+    [[ "$windows" -gt 0 ]] && break
+    sleep 0.25
+  done
+  if ! kill -0 "$pid" 2>/dev/null; then
+    local code=0
+    wait "$pid" || code=$?
+    launched=""
+    fail "$label: exited ($code) before its window opened: $(tail -n 5 "$log" | tr '\n' ' ')"
+    return
+  fi
+  if [[ "$windows" -gt 0 ]]; then pass "$label: window opened"; else fail "$label: no window within 30 s"; fi
+  # Let it settle (agent detection, the update check), still noting what it starts.
+  for ((i = 0; i < 12; i++)); do
+    seen+=" $(descendants "$pid")"
+    sleep 0.25
+  done
+
+  quit_pid "$pid" || fail "$label: the quit Apple Event wasn't delivered"
+  local code=""
+  for ((i = 0; i < 80; i++)); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      code=0
+      wait "$pid" || code=$?
+      break
+    fi
+    seen+=" $(descendants "$pid")"
+    sleep 0.25
+  done
+  if [[ -z "$code" ]]; then
+    kill -9 "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    fail "$label: still running 20 s after quit"
+  elif [[ "$code" == 0 ]]; then
+    pass "$label: quit cleanly"
+  else
+    fail "$label: exited $code on quit: $(tail -n 5 "$log" | tr '\n' ' ')"
+  fi
+  launched=""
+
+  # Nothing it started (agents, terminals, the browser engine) may outlive it.
+  sleep 1
+  local left=() p
+  for p in $(echo "$seen" | tr ' ' '\n' | sort -un); do
+    kill -0 "$p" 2>/dev/null && left+=("$p: $(ps -o command= -p "$p" 2>/dev/null | cut -c1-120)")
+  done
+  while read -r p; do
+    [[ -n "$p" ]] && left+=("$p: $(ps -o command= -p "$p" 2>/dev/null | cut -c1-120)")
+  done < <(pgrep -f -- "$dirs" 2>/dev/null || true; pgrep -f -- "$app/Contents" 2>/dev/null || true)
+  if [[ ${#left[@]} -eq 0 ]]; then
+    pass "$label: no molly, agent or engine processes left"
+  else
+    fail "$label: processes left after quit: ${left[*]}"
+    for p in "${left[@]}"; do kill -9 "${p%%:*}" 2>/dev/null || true; done
+  fi
+}
+
+echo "==> Verifying $out (Molly $version)"
+if [[ -f "$out/SHA256SUMS.txt" ]]; then
+  if (cd "$out" && shasum -a 256 -c --quiet SHA256SUMS.txt >/dev/null 2>"$work/sums.err"); then
+    pass "SHA256SUMS.txt"
+  else
+    fail "SHA256SUMS.txt doesn't match: $(tr '\n' ' ' <"$work/sums.err")"
+  fi
+else
+  fail "no SHA256SUMS.txt"
+fi
+[[ -f "$out/molly-manual-mac.yml" ]] && grep -q "^version: $version\$" "$out/molly-manual-mac.yml" \
+  && pass "molly-manual-mac.yml is $version" || fail "molly-manual-mac.yml is missing or not $version"
+
+host_arch="$(uname -m)"
+zips=()
+for zip in "$out"/Molly-"$version"-*.zip; do [[ -f "$zip" ]] && zips+=("$zip"); done
+[[ ${#zips[@]} -gt 0 ]] || fail "no Molly-$version-*.zip in $out"
+for zip in "${zips[@]+"${zips[@]}"}"; do
+  name="$(basename "$zip")"
+  case "$name" in
+    *-arm64.zip) arch=arm64 ;;
+    *-x64.zip) arch=x86_64 ;;
+    *) fail "$name: no arch in its name"; continue ;;
+  esac
+  echo "==> $name"
+  dir="$work/${name%.zip}"
+  mkdir -p "$dir"
+  if ! ditto -x -k "$zip" "$dir"; then fail "$name: doesn't unzip"; continue; fi
+  if [[ ! -d "$dir/Molly.app" ]]; then fail "$name: no Molly.app at its top"; continue; fi
+  check_app "$name" "$dir/Molly.app" "$arch"
+  if [[ "$launch" == 1 && "$arch" == "$host_arch" ]]; then
+    if [[ -d "$dir/Molly.app/Contents/Frameworks/Molly Browser Engine.app" ]]; then
+      smoke_browser "$name" "$dir/Molly.app"
+    fi
+    launch_app "$name" "$dir/Molly.app"
+  fi
+done
+
+for dmg in "$out"/Molly-"$version"-*.dmg; do
+  [[ -f "$dmg" ]] || continue
+  name="$(basename "$dmg")"
+  echo "==> $name"
+  case "$name" in
+    *-Apple-Silicon.dmg) arch=arm64 ;;
+    *-Intel.dmg) arch=x86_64 ;;
+    *) fail "$name: no arch in its name"; continue ;;
+  esac
+  if ! hdiutil verify -quiet "$dmg" 2>/dev/null; then fail "$name: hdiutil verify failed"; continue; fi
+  mnt="$work/mnt-${name%.dmg}"
+  mkdir -p "$mnt"
+  if ! hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$mnt" "$dmg"; then
+    fail "$name: doesn't mount"
+    continue
+  fi
+  mounts+=("$mnt")
+  [[ "$(readlink "$mnt/Applications")" == /Applications ]] && pass "$name: Applications link" || fail "$name: invalid Applications link"
+  if [[ -s "$mnt/.DS_Store" ]] && cmp -s "$root/packaging/Installer.tiff" "$mnt/.background.tiff"; then
+    pass "$name: Finder layout and installer background"
+  else
+    fail "$name: missing Finder layout or incorrect installer background"
+  fi
+  if iconutil -c iconset "$mnt/.VolumeIcon.icns" -o "$work/$arch.iconset" &&
+    [[ -s "$work/$arch.iconset/icon_32x32@2x.png" && -s "$work/$arch.iconset/icon_512x512@2x.png" ]] &&
+    ! cmp -s "$mnt/.VolumeIcon.icns" "$mnt/Molly.app/Contents/Resources/Molly.icns"; then
+    pass "$name: dedicated mounted disk icon"
+  else
+    fail "$name: missing or invalid mounted disk icon"
+  fi
+  check_app "$name" "$mnt/Molly.app" "$arch"
+  hdiutil detach -quiet "$mnt" 2>/dev/null || true
+done
+
+echo
+if [[ ${#failures[@]} -eq 0 ]]; then
+  echo "verify-app: $out passed"
+else
+  echo "verify-app: ${#failures[@]} check(s) failed:" >&2
+  printf '  - %s\n' "${failures[@]}" >&2
+  exit 1
+fi

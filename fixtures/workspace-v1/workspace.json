@@ -1,0 +1,167 @@
+{
+  "legacy_import": null,
+  "version": 1,
+  "form_edits": {},
+  "settings": {
+    "color_mode": "Dark",
+    "contrast": "Standard",
+    "interface_scale": null,
+    "glass_opacity": "Standard",
+    "active_theme": null,
+    "send_shortcut": "EnterSends",
+    "followup_behavior": "Queue",
+    "resize_image_attachments": true,
+    "rich_text_composer": true,
+    "glass": true,
+    "default_env": "Local",
+    "open_links_in_molly": false,
+    "activity_toasts": true,
+    "download_updates": true,
+    "assistant_streaming": true,
+    "provider_update_checks": true,
+    "diff_line_wrap": false,
+    "confirm_delete": true,
+    "confirm_archive": false,
+    "use_24h_time": false,
+    "setup_skipped": true,
+    "provider_paths": {},
+    "provider_account_dirs": {},
+    "provider_accounts": {},
+    "active_account": {},
+    "provider_env": {},
+    "codex_summary": "auto",
+    "codex_verbosity": "",
+    "codex_web_search": "",
+    "codex_auto_compact": null,
+    "codex_tiers": {},
+    "clone_dir": "",
+    "backdrop": {
+      "source": "Off",
+      "effect": "None",
+      "blur": 0.0,
+      "visibility": 0.55,
+      "scope": "All",
+      "motion": "Still",
+      "pointer": "Off",
+      "tint": "Natural",
+      "grain": 0.0,
+      "vignette": 0.0,
+      "ripple": false
+    },
+    "backdrop_prepared": [
+      null,
+      null
+    ]
+  },
+  "profile_name": "River",
+  "projects": [],
+  "removed_projects": [
+    {
+      "id": 2,
+      "name": "Field notes",
+      "path": "/Projects/field-notes"
+    }
+  ],
+  "active_project": null,
+  "next_project_id": 3,
+  "threads": [
+    {
+      "id": 7,
+      "title": "Review the import",
+      "project": 2,
+      "pinned": true,
+      "archived": false,
+      "provider": "claude",
+      "model": null,
+      "session_id": null,
+      "ran": null,
+      "ran_model": null,
+      "cwd": null,
+      "worktree_branch": null,
+      "created_at": 1781856000,
+      "updated_at": 1797801725,
+      "controls": []
+    },
+    {
+      "id": 8,
+      "title": "Saved for later",
+      "project": 2,
+      "pinned": false,
+      "archived": true,
+      "provider": "codex",
+      "model": null,
+      "session_id": null,
+      "ran": null,
+      "ran_model": null,
+      "cwd": null,
+      "worktree_branch": null,
+      "created_at": 1781856000,
+      "updated_at": 1781857000,
+      "controls": []
+    }
+  ],
+  "active_thread": 7,
+  "next_thread_id": 12,
+  "tasks": [
+    {
+      "id": 2,
+      "name": "Weekly digest",
+      "paused": true
+    }
+  ],
+  "next_task_id": 3,
+  "mcp_servers": [],
+  "host_id": {
+    "id": "fixture-mac",
+    "name": "Studio"
+  },
+  "hosts": [],
+  "ui": {
+    "sidebar_open": true,
+    "sidebar_width": 260.0,
+    "split": null,
+    "rail_open": false,
+    "rail_width": 440.0,
+    "model_picker_bounds": null,
+    "model_list_height": null,
+    "rail_tab": "Changes",
+    "chat_sort": "RecentlyActive",
+    "chat_pinned_only": false,
+    "collapsed_projects": [],
+    "env_mode": "Local",
+    "mode": "Chat",
+    "permission": "Supervised",
+    "selected_model": null,
+    "selected_model_provider": null,
+    "title_model": null,
+    "title_model_provider": null,
+    "effort": "high",
+    "fast": false,
+    "thinking": true,
+    "auto_compact": null,
+    "ultracode": false,
+    "disabled_providers": [],
+    "agent_models": [],
+    "neutral_agent_commands": {},
+    "project_commands": {}
+  },
+  "drafts": [
+    {
+      "thread": null,
+      "text": "Plan the next release",
+      "attachments": [],
+      "context": []
+    },
+    {
+      "thread": 7,
+      "text": "Keep both lines.\nInclude café and 雪.",
+      "attachments": [],
+      "context": []
+    }
+  ],
+  "window_drafts": {
+    "7": "Follow up in the detached window"
+  },
+  "interrupted": {},
+  "agent_sign_ins": {}
+}

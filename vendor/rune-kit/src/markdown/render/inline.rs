@@ -1,0 +1,453 @@
+//! Inline text rendering: style spans, inline code padding, highlights, selection, reveal, and
+//! paragraphs.
+
+use super::super::*;
+use super::{Renderer, hash_of};
+
+/// Inline math's size against the text around it, on top of KaTeX's own 1.21 em: 1.1 em, so
+/// its digits and letters stand as tall as the sans text's beside them.
+#[cfg(feature = "math")]
+const INLINE_MATH_SIZE: f32 = 1.1 / 1.21;
+
+/// How inline code's two `U+202F` padding spaces (`PAD`) reach `pad` points per side without
+/// ever exceeding `font.size` (which would inflate the line box and drop the baseline below a
+/// list marker).
+#[derive(Clone, Copy)]
+struct PadStyle {
+    size: Option<f32>,
+    letter_spacing: Option<f32>,
+}
+
+#[derive(Default)]
+struct PadStyles(std::collections::HashMap<u64, PadStyle>);
+
+fn rest_pad_styles(c: &mut PadStyles, _commit_gen: u64) {
+    c.0.clear();
+    if c.0.capacity() > 32 { c.0.shrink_to(0); }
+}
+
+fn pad_styles_slot() -> Rc<RefCell<PadStyles>> {
+    rune::runtime_slot(PadStyles::default, Some(rest_pad_styles))
+}
+
+/// Computes the font size (always `<= font.size`) and per-atom letter spacing that set `PAD`
+/// (two `U+202F` spaces in `font`) to `pad` points per side, matching CSS `padding: 0 <pad>px`
+/// without altering line height or baseline on native, web, or fallback fonts lacking `U+202F`.
+fn pad_style(font: TextStyle, pad: f32) -> PadStyle {
+    let pad = if pad.is_finite() { pad.max(0.0) } else { 0.0 };
+    if pad == 0.0 || font.size <= 0.0 {
+        return PadStyle {
+            size: Some(0.0),
+            letter_spacing: (font.tracking != 0.0).then_some(0.0),
+        };
+    }
+    let key = hash_of((font, pad.to_bits(), rune::text::font_epoch()));
+    let styles = pad_styles_slot();
+    if let Some(cached) = styles.borrow().0.get(&key).copied() {
+        return cached;
+    }
+    // Measure with `tracking: 0.0` so `letter_spacing` (which replaces `style.tracking` while
+    // keeping any font `trak` adjustment from the resolved font) yields exact `pad` width.
+    let base_font = TextStyle { tracking: 0.0, ..font };
+    let probe = PAD.repeat(64);
+    let wide = |size: f32| {
+        let w = rune::text::measure(&probe, &[], TextStyle { size, ..base_font }, None).0 / 64.0;
+        if w.is_finite() { w.max(0.0) } else { 0.0 }
+    };
+    let base_w = wide(font.size);
+    let at_body_size = || {
+        let ls = (pad - base_w) * 0.5;
+        PadStyle {
+            size: None,
+            letter_spacing: (ls != 0.0 || font.tracking != 0.0).then_some(ls),
+        }
+    };
+    let style = if pad >= base_w {
+        at_body_size()
+    } else {
+        // Solved twice: a variable font's optical size moves its spaces' widths with the size.
+        let first = (font.size * pad / base_w.max(0.1)).min(font.size);
+        let size = (first * pad / wide(first).max(0.1)).min(font.size);
+        if size >= font.size {
+            at_body_size()
+        } else {
+            PadStyle {
+                size: Some(size),
+                letter_spacing: (font.tracking != 0.0).then_some(0.0),
+            }
+        }
+    };
+    let mut guard = styles.borrow_mut();
+    if guard.0.len() >= 64 {
+        guard.0.clear();
+    }
+    guard.0.insert(key, style);
+    style
+}
+
+/// How [`Renderer::para`] breaks and aligns lines of a paragraph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::markdown) enum ParaJustify {
+    /// Greedy line breaks, ragged right (default, headings, and block quotes with inline code).
+    Ragged,
+    /// Greedy line breaks with flush-justified closed lines and non-breaking code/link atoms:
+    /// avoids re-running global total-fit reflow on an actively extending streaming tail.
+    Greedy,
+    /// Total-fit (Knuth–Plass) justification with non-breaking code/link atoms.
+    TotalFit,
+}
+
+#[cfg(test)]
+thread_local! {
+    static PARA_JUSTIFY_LOG: RefCell<Option<Vec<(String, ParaJustify)>>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn record_para_justify(text: &str, mode: ParaJustify) {
+    PARA_JUSTIFY_LOG.with(|log| {
+        if let Some(entries) = log.borrow_mut().as_mut() {
+            entries.push((text.to_owned(), mode));
+        }
+    });
+}
+
+#[cfg(test)]
+pub(in crate::markdown) fn capture_para_justifies<R>(f: impl FnOnce() -> R) -> (R, Vec<(String, ParaJustify)>) {
+    struct Reset(Option<Vec<(String, ParaJustify)>>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            PARA_JUSTIFY_LOG.with(|log| *log.borrow_mut() = self.0.take());
+        }
+    }
+    let prev = PARA_JUSTIFY_LOG.with(|log| log.borrow_mut().replace(Vec::new()));
+    let guard = Reset(prev);
+    let out = f();
+    let captured = PARA_JUSTIFY_LOG.with(|log| log.borrow_mut().take()).unwrap_or_default();
+    drop(guard);
+    (out, captured)
+}
+
+/// Whether the document's trailing `Block::Para` has already been closed by a terminated blank
+/// line (or empty quote line inside a block quote) in `src`, so further streamed appends cannot
+/// extend it.
+pub(in crate::markdown) fn tail_para_closed(src: &str, map: Option<&SpanMap>, quoted: bool) -> bool {
+    let Some(end) = map.and_then(|m| m.0.iter().map(|(s, _)| s.end).max()) else {
+        return false;
+    };
+    let Some(rest) = src.get(end..) else {
+        return false;
+    };
+    let Some(after_line) = rest.find('\n').map(|i| &rest[i + 1..]) else {
+        return false;
+    };
+    let Some(last_nl) = after_line.rfind('\n') else {
+        return false;
+    };
+    after_line[..last_nl].split('\n').any(|line| {
+        line.trim_end_matches('\r')
+            .bytes()
+            .all(|b| matches!(b, b' ' | b'\t') || (quoted && b == b'>'))
+    })
+}
+
+/// What a justified paragraph keeps whole: each inline code span with its padding, and each
+/// link's label.
+pub(in crate::markdown) fn atoms(inl: &Inline) -> Vec<std::ops::Range<usize>> {
+    let mut ranges: Vec<(usize, usize)> = inl.spans.iter().filter(|s| matches!(s.2, Style::Code | Style::CodePad | Style::Link)).map(|s| (s.0, s.1)).collect();
+    ranges.sort_unstable();
+    let mut out: Vec<std::ops::Range<usize>> = Vec::with_capacity(ranges.len());
+    for (a, b) in ranges {
+        match out.last_mut() {
+            Some(last) if a <= last.end => last.end = last.end.max(b),
+            _ => out.push(a..b),
+        }
+    }
+    out
+}
+
+impl Renderer<'_> {
+    /// `e`, the document's last paragraph, showing only its first `lines` lines
+    /// ([`Markdown::reveal_lines`]).
+    pub(in crate::markdown) fn revealing(&self, e: El, lines: f32) -> El {
+        let line = self.s.body.line_px();
+        let fade = if lines.fract() > 0.0 { line * 0.75 } else { 0.0 };
+        col().w_full().max_h(lines * line).clip_fade(0.0, 0.0, 0.0, fade).child(e)
+    }
+
+    #[cfg(test)]
+    pub(in crate::markdown) fn spans(&self, inl: &Inline, font: TextStyle) -> Vec<Span> {
+        self.spans_resolved(&self.resolve_links(inl), font).0
+    }
+
+    pub(in crate::markdown) fn spans_resolved(&self, inl: &Inline, font: TextStyle) -> (Vec<Span>, Vec<rune::SpanStyle>) {
+        let s = &self.s;
+        let base = font.size;
+        let code_ranges = self.code_link_ranges(inl);
+        let mut links: Vec<Span> = if inl.links.is_empty() {
+            Vec::new()
+        } else {
+            inl.spans
+                .iter()
+                .filter(|s| matches!(s.2, Style::Link))
+                .map(|&(a, b, _)| self.link_span_in(a, b, inl, &code_ranges))
+                .collect()
+        };
+        if !links.is_sorted_by_key(|l| (l.start, l.end)) {
+            links.sort_by_key(|l| (l.start, l.end));
+        }
+        let mut strong_colors = Vec::new();
+        let mut rest = Vec::with_capacity(inl.spans.len());
+        // Code keeps its own weight in bold text, as `markdown.css`'s `:not(pre) > code` sets it, so
+        // its spans go after the rest: of overlapping spans, the later one's weight wins.
+        let mut code = Vec::new();
+        let mut span_styles = Vec::new();
+        let mut cached_pad: Option<PadStyle> = None;
+        for &(a, b, st) in &inl.spans {
+            if matches!(st, Style::Link | Style::Strike | Style::Math) {
+                continue;
+            }
+            let (a32, b32) = (a as u32, b as u32);
+            let in_link = links
+                .partition_point(|l| l.start <= a32)
+                .checked_sub(1)
+                .and_then(|i| links.get(i))
+                .filter(|l| b32 <= l.end);
+            let mut sp = Span::new(a, b);
+            match st {
+                Style::Code if self.code_link_color_in(a, b, &code_ranges, &inl.links).is_some() => {
+                    sp.mono = true;
+                    sp.weight = Some(s.inline_code_weight);
+                    sp.size = Some(base * s.inline_code_scale);
+                    sp.color = self.code_link_color_in(a, b, &code_ranges, &inl.links);
+                    code.push(sp);
+                    continue;
+                }
+                Style::Code => {
+                    let link_base = in_link.and_then(|l| l.size).unwrap_or(base);
+                    sp.mono = true;
+                    sp.weight = Some(s.inline_code_weight);
+                    sp.size = Some(link_base * s.inline_code_scale);
+                    // Code inside a link reads as part of the link's label: it inherits the link's
+                    // colour, underline and hover with no code-pill background or padding.
+                    if in_link.is_none() {
+                        sp.color = s.inline_code_text;
+                        sp = sp.bg(s.code_bg, s.inline_code_pad);
+                    }
+                    code.push(sp);
+                    continue;
+                }
+                Style::CodePad => {
+                    if in_link.is_none() {
+                        let ps = *cached_pad.get_or_insert_with(|| pad_style(font, s.inline_code_pad));
+                        sp.size = ps.size;
+                        if let Some(ls) = ps.letter_spacing
+                            && let Some(rel) = inl.text.get(a..b).and_then(|slice| slice.find(PAD))
+                        {
+                            let pad_start = a + rel;
+                            span_styles.push(rune::SpanStyle::new(pad_start, pad_start + PAD.len()).letter_spacing(ls));
+                        }
+                    }
+                }
+                Style::Strong => {
+                    sp.weight = Some(s.strong_weight);
+                    if let Some(color) = s.strong_color {
+                        if in_link.is_some_and(|l| l.color.is_some()) {
+                            // Inside a coloured link: keep the link's ink.
+                        } else if links
+                            .get(links.partition_point(|l| l.end <= a32))
+                            .is_some_and(|l| l.start < b32)
+                        {
+                            // Emit the colour before links so any nested link keeps its own ink
+                            // while the strong span still sets weight across the whole run.
+                            strong_colors.push(Span::new(a, b).color(color));
+                        } else {
+                            sp.color = Some(color);
+                        }
+                    }
+                }
+                Style::Em => sp.italic = true,
+                Style::Strike | Style::Link | Style::Math => unreachable!(),
+            }
+            rest.push(sp);
+        }
+        let mut out = if links.is_empty() {
+            rest
+        } else {
+            // `links` is sorted by `start`, and `rest` ends are monotonic relative to link starts:
+            // emitting every link with `l.start < sp.end` before `sp` places each link ahead of
+            // any overlapping emphasis while keeping disjoint spans in byte order.
+            let mut merged = Vec::with_capacity(strong_colors.len() + links.len() + rest.len() + code.len());
+            merged.append(&mut strong_colors);
+            let mut links_iter = links.into_iter().peekable();
+            for sp in rest {
+                while let Some(l) = links_iter.next_if(|l| l.start < sp.end) {
+                    merged.push(l);
+                }
+                merged.push(sp);
+            }
+            merged.extend(links_iter);
+            merged
+        };
+        if !strong_colors.is_empty() {
+            strong_colors.extend(out);
+            out = strong_colors;
+        }
+        out.extend(code);
+        (out, span_styles)
+    }
+
+    /// Resolves `hl` against [`MarkdownStyle`] into a [`TextHighlight`] template (range `0..0`).
+    fn text_highlight_template(&self, idx: usize, hl: &Highlight) -> TextHighlight {
+        let base = self.s.find_highlight_colors();
+        let (def_bg, def_fg, def_ring) = if hl.current {
+            (base.current_bg, base.current_fg, base.current_ring)
+        } else {
+            (base.bg, base.fg, base.ring)
+        };
+        let bg = hl.bg.unwrap_or(def_bg);
+        let fg = hl.fg.or(def_fg);
+        let ring = hl.ring.or(def_ring);
+        let key = hl.key.clone().unwrap_or_else(|| Markdown::highlight_key(idx));
+        let mut th = crate::tokens::find_highlight::apply_highlight_paint(
+            TextHighlight::new(0..0, bg).key(key),
+            fg,
+            ring,
+        );
+        if let Some(pad) = hl.pad {
+            th = th.pad(pad);
+        }
+        if let Some(radius) = hl.radius {
+            th = th.radius(radius);
+        }
+        if let Some(vpad) = hl.vpad {
+            th = th.vpad(vpad);
+        }
+        th
+    }
+
+    pub(super) fn text_highlights_for(&self, text: &str, map: Option<&SpanMap>) -> Vec<TextHighlight> {
+        let Some(map) = map.filter(|_| !self.highlights.is_empty()) else { return Vec::new() };
+        let mut out = Vec::new();
+        for (idx, (src_ranges, hl)) in self.highlights.iter().enumerate() {
+            let mapped = map.map_ranges(src_ranges, text);
+            let Some((last, prefix)) = mapped.split_last() else { continue };
+            let base = self.text_highlight_template(idx, hl);
+            out.reserve(mapped.len());
+            for r in prefix {
+                out.push(base.clone().with_range(r.clone()));
+            }
+            out.push(base.with_range(last.clone()));
+        }
+        out
+    }
+
+    /// `e`, a text, selectable when the markdown is (after its links, so it shows the I-beam).
+    pub(in crate::markdown) fn select(&self, e: El) -> El {
+        if self.selectable { e.selectable(true).selection_color(self.s.selection) } else { e }
+    }
+
+    /// `e`, the text of `inl` (already resolved via [`Self::resolve_links`]), with its
+    /// strikethroughs, highlights, links and selectable, copying without inline code's padding.
+    pub(in crate::markdown) fn select_inline_resolved(&self, mut e: El, inl: &Inline, map: Option<&SpanMap>) -> El {
+        for &(a, b, st) in &inl.spans {
+            if matches!(st, Style::Strike) {
+                e = e.strike(a, b, None);
+            }
+        }
+        e = e.text_highlights(self.text_highlights_for(&inl.text, map));
+        let e = self.select(self.wire_link_resolved(self.link_icons(e, inl), inl));
+        if !self.selectable { return e; }
+        inl.spans.iter().filter(|s| matches!(s.2, Style::CodePad)).fold(e, |e, s| e.uncopied(s.0..s.1))
+    }
+
+    pub(in crate::markdown) fn with_reveal(&self, e: El) -> El {
+        if self.reveal >= 0.0 {
+            e.reveal(self.reveal)
+        } else if self.streaming {
+            e.reveal(0.0)
+        } else {
+            e
+        }
+    }
+
+    /// `e`, the text of `inl` in `font`, with each inline math drawn over its source once it has
+    /// rendered in `ink`. Until then, or when it fails, the source shows as written.
+    pub(in crate::markdown) fn with_math(&self, e: El, inl: &Inline, font: TextStyle, ink: Color) -> El {
+        #[cfg(feature = "math")]
+        {
+            let mut e = e;
+            for &(a, b, st) in &inl.spans {
+                let Some(raw) = (st == Style::Math).then(|| inl.text.get(a..b)).flatten() else { continue };
+                let size = font.size * INLINE_MATH_SIZE;
+                if let crate::math::MathStatus::Ready(r) = crate::math::poll_inline(raw, size, ink, self.s.math_scale) {
+                    let m = r.margin_pt;
+                    let image = rune::InlineImage::new(r.pixels, r.width_pt - 2.0 * m, r.baseline_pt - m, r.height_pt - r.baseline_pt - m);
+                    e = e.inline_image(a..b, image.bleed(m));
+                }
+            }
+            e
+        }
+        #[cfg(not(feature = "math"))]
+        {
+            let _ = (inl, font, ink);
+            e
+        }
+    }
+
+    /// Justification mode for a `Block::Para`: keeps greedy breaks on an actively growing
+    /// streaming tail (without [`Markdown::reveal_lines`]) and applies total-fit to settled
+    /// blocks, closed trailing paragraphs, whole documents, and line-revealed paragraphs.
+    pub(in crate::markdown) fn para_justify(&self, open_tail: bool, map: Option<&SpanMap>) -> ParaJustify {
+        if !self.justify {
+            return ParaJustify::Ragged;
+        }
+        let live_tail = open_tail
+            && self.streaming
+            && self.reveal_lines.is_none()
+            && (self.input_transform.is_some()
+                || !tail_para_closed(&self.src, map, self.flow.get().quoted));
+        if live_tail {
+            ParaJustify::Greedy
+        } else {
+            ParaJustify::TotalFit
+        }
+    }
+
+    pub(in crate::markdown) fn para(&self, inl: &Inline, map: Option<&SpanMap>, style: TextStyle, color: Color, justify: ParaJustify) -> El {
+        let resolved = self.resolve_links(inl);
+        // Lines keep their own 22.4 points, as a page's do, so a long list doesn't drift a
+        // point per item. Unjustified prose stays greedy; opted-in justification also keeps
+        // greedy breaks on an actively growing streaming tail so earlier closed lines stay put
+        // until the paragraph closes, then applies total-fit justification.
+        let (spans, span_styles) = self.spans_resolved(&resolved, style);
+        let mut e = rich(inl.text.clone(), spans).font(style).color(color).exact_lines();
+        if !span_styles.is_empty() {
+            e = e.span_styles(span_styles);
+        }
+        let code = inl.spans.iter().any(|s| matches!(s.2, Style::Code));
+        let effective = if inl.text.contains(' ') && !(code && self.flow.get().quoted) {
+            justify
+        } else {
+            ParaJustify::Ragged
+        };
+        #[cfg(test)]
+        record_para_justify(&inl.text, effective);
+        e = match effective {
+            ParaJustify::TotalFit => e.justify_total_fit().no_wrap_ranges(atoms(&resolved)),
+            ParaJustify::Greedy => e.justify().wrap_greedy().no_wrap_ranges(atoms(&resolved)),
+            ParaJustify::Ragged => e.wrap_greedy(),
+        };
+        if self.wrap_anywhere {
+            e = e.wrap_anywhere();
+        }
+        let e = self.with_reveal(self.with_emoji(self.with_math(e, inl, style, color), inl, style)).w_full();
+        let e = bidi::directed(bidi::isolated(e, inl), bidi::inline_dir(inl));
+        // A copy puts a blank line around a paragraph, one newline around a list item's first
+        // with its marker before it.
+        let e = match self.flow.get().lead {
+            Some((cols, lead, before)) => e.copy_prefix(format!("{}{}", " ".repeat(cols), lead.marker())).copy_breaks(before, 1),
+            None => e.copy_breaks(2, 2),
+        };
+        self.select_inline_resolved(e, &resolved, map)
+    }
+}

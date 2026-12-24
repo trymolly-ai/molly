@@ -1,0 +1,197 @@
+//! The local connection between Molly and the tools it runs for agents (the browser MCP
+//! server, the `molly terminal` CLI): a Unix socket on macOS and Linux, kept 0600, and
+//! loopback TCP on Windows, where the chosen port is kept in the same file.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+
+/// One end of a stream, per platform.
+enum Stream {
+    #[cfg(unix)]
+    Unix(std::os::unix::net::UnixStream),
+    #[cfg(windows)]
+    Tcp(std::net::TcpStream),
+}
+
+impl Stream {
+    fn try_clone(&self) -> std::io::Result<Stream> {
+        match self {
+            #[cfg(unix)]
+            Stream::Unix(s) => Ok(Stream::Unix(s.try_clone()?)),
+            #[cfg(windows)]
+            Stream::Tcp(s) => Ok(Stream::Tcp(s.try_clone()?)),
+        }
+    }
+}
+
+impl std::io::Read for Stream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            #[cfg(unix)]
+            Stream::Unix(s) => std::io::Read::read(s, buf),
+            #[cfg(windows)]
+            Stream::Tcp(s) => std::io::Read::read(s, buf),
+        }
+    }
+}
+
+impl Write for Stream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            #[cfg(unix)]
+            Stream::Unix(s) => Write::write(s, buf),
+            #[cfg(windows)]
+            Stream::Tcp(s) => Write::write(s, buf),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            #[cfg(unix)]
+            Stream::Unix(s) => Write::flush(s),
+            #[cfg(windows)]
+            Stream::Tcp(s) => Write::flush(s),
+        }
+    }
+}
+
+/// One tool's connection: it writes a request line and reads an answer line.
+pub struct Conn {
+    reader: BufReader<Stream>,
+    writer: Stream,
+}
+
+impl Conn {
+    fn new(stream: Stream) -> std::io::Result<Conn> {
+        let writer = stream.try_clone()?;
+        Ok(Conn { reader: BufReader::new(stream), writer })
+    }
+
+    pub fn set_read_timeout(&self, timeout: std::time::Duration) -> std::io::Result<()> {
+        match self.reader.get_ref() {
+            #[cfg(unix)]
+            Stream::Unix(s) => s.set_read_timeout(Some(timeout)),
+            #[cfg(windows)]
+            Stream::Tcp(s) => s.set_read_timeout(Some(timeout)),
+        }
+    }
+
+    pub fn read_bounded(&mut self, limit: u64) -> std::io::Result<String> {
+        use std::io::Read;
+        let mut line = String::new();
+        self.reader.by_ref().take(limit).read_line(&mut line)?;
+        if !line.ends_with('\n') {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Incomplete or oversized host message."));
+        }
+        Ok(line)
+    }
+
+    /// One line from the other end (empty when it closed).
+    pub fn read_line(&mut self) -> std::io::Result<String> {
+        let mut line = String::new();
+        self.reader.read_line(&mut line)?;
+        Ok(line)
+    }
+
+    /// One line back.
+    pub fn reply(&mut self, line: &str) -> std::io::Result<()> {
+        writeln!(self.writer, "{line}")?;
+        self.writer.flush()
+    }
+}
+
+/// The app's end: listening for tools.
+pub struct Listener {
+    #[cfg(unix)]
+    inner: std::os::unix::net::UnixListener,
+    #[cfg(windows)]
+    inner: std::net::TcpListener,
+    path: PathBuf,
+}
+
+impl Listener {
+    /// Listens at `path`, replacing an old one.
+    pub fn bind(path: &Path) -> std::io::Result<Listener> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let _ = std::fs::remove_file(path);
+        #[cfg(unix)]
+        let inner = {
+            let listener = std::os::unix::net::UnixListener::bind(path)?;
+            // Only this user can drive the app.
+            let _ = std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600));
+            listener
+        };
+        #[cfg(windows)]
+        let inner = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+            // The port stands in for the socket's name; the file is how tools find it.
+            std::fs::write(path, listener.local_addr()?.port().to_string())?;
+            listener
+        };
+        Ok(Listener { inner, path: path.to_path_buf() })
+    }
+
+    /// Waits for the next tool to connect.
+    pub fn accept(&self) -> std::io::Result<Conn> {
+        #[cfg(unix)]
+        {
+            let (stream, _) = self.inner.accept()?;
+            Conn::new(Stream::Unix(stream))
+        }
+        #[cfg(windows)]
+        {
+            let (stream, _) = self.inner.accept()?;
+            Conn::new(Stream::Tcp(stream))
+        }
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Connects to the app listening at `path`.
+pub fn connect(path: &Path) -> std::io::Result<Conn> {
+    #[cfg(unix)]
+    {
+        Conn::new(Stream::Unix(std::os::unix::net::UnixStream::connect(path)?))
+    }
+    #[cfg(windows)]
+    {
+        let text = std::fs::read_to_string(path)?;
+        let port: u16 = text
+            .trim()
+            .parse()
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "no port in Molly's socket file"))?;
+        Conn::new(Stream::Tcp(std::net::TcpStream::connect(("127.0.0.1", port))?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tool_and_the_app_exchange_a_line() {
+        let dir = std::env::temp_dir().join(format!("molly-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("app.sock");
+        let listener = Listener::bind(&path).expect("listening");
+        let tool = std::thread::spawn(move || {
+            let mut conn = connect(&path).expect("connected");
+            conn.reply(r#"{"cmd":"list"}"#).unwrap();
+            conn.read_line().unwrap()
+        });
+        let mut conn = listener.accept().expect("a connection");
+        assert_eq!(conn.read_line().unwrap(), "{\"cmd\":\"list\"}\n");
+        conn.reply(r#"{"ok":true}"#).unwrap();
+        assert_eq!(tool.join().unwrap(), "{\"ok\":true}\n");
+        drop(listener);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

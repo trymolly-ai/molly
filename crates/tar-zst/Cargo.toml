@@ -1,0 +1,13 @@
+[package]
+name = "tar-zst"
+version = "0.0.1"
+description = "Safe streaming .tar.zst archive unpacker for desktop updates, Windows setup, and engine sidecars"
+edition.workspace = true
+license = "MIT" # Copied from opencode-rune: ../LICENSE-opencode-rune
+publish = false
+
+[dependencies]
+zstd = { version = "0.13", default-features = false }
+
+[lints]
+workspace = true

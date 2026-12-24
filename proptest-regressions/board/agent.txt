@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 3f5979c3703b7e5ba023d3f1d59db6e9094812913f9976b750dedf3ca1bcd6c0 # shrinks to calls = [[Object {"into": Null, "as": String("a"), "text": String("!"), "x": Number(0), "y": Number(0), "w": Number(0), "do": String("note")}], [Object {"do": String("undo")}], [Object {"into": Number(1), "as": String("a"), "text": String("𝔖"), "x": Number(0), "y": Number(0), "w": Number(0), "do": String("note")}]]

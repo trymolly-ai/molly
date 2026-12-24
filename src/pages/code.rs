@@ -1,0 +1,163 @@
+//! Code in a chat and on a pull request: what a file held, a command, and a change. It takes
+//! the colours Files and Changes use, so a line looks the same wherever it's read.
+
+use std::ops::Range;
+use std::rc::Rc;
+
+use rune::{Color, El, col, el, row};
+use rune_kit::Kit;
+use rune_kit::syntax::{Highlight, highlight, lang_for_path};
+
+use crate::streamer;
+use crate::theme::{self, MollyColors};
+
+/// The column a changed line's sign sits in.
+const SIGN_W: f32 = 24.0;
+
+/// `code` in mono, coloured as `lang` (a name or a file's extension) when that's a language Molly
+/// knows, and in `ink` when it isn't. `place` is where an address in it is said to be.
+pub(super) fn code(code: &str, lang: Option<&str>, ink: Color, place: &str, k: &Kit) -> El {
+    lines(code, &highlight(lang, code), ink, place, k)
+}
+
+fn lines(code: &str, marks: &[Highlight], ink: Color, place: &str, k: &Kit) -> El {
+    let ink = if marks.is_empty() { ink } else { k.c.text_base };
+    let words = rune::text(code.to_owned()).font(k.ty.mono).color(ink).selectable(true);
+    let words = if marks.is_empty() { words } else { words.spans(theme::code_colors(k).spans(marks, 0)) };
+    streamer::prose(words, place, code)
+}
+
+/// What reading a file reported, without the number some agents put before each line.
+pub(super) fn unnumbered(output: &str) -> String {
+    let bare = |line: &str| -> Option<String> {
+        let rest = line.trim_start().trim_start_matches(|c: char| c.is_ascii_digit());
+        (rest.len() < line.trim_start().len()).then(|| rest.strip_prefix(['→', '\t']).map(str::to_owned))?
+    };
+    let output = output.trim_end();
+    output.lines().map(bare).collect::<Option<Vec<_>>>().map_or_else(|| output.to_owned(), |lines| lines.join("\n"))
+}
+
+/// A run of a diff's lines of one kind: `+`, `-`, a space, or `…` where lines were left out.
+pub(super) struct Piece {
+    pub kind: char,
+    pub lines: usize,
+    /// The lines without their signs, so they copy as code.
+    pub code: String,
+    marks: Vec<Highlight>,
+}
+
+/// A diff as runs of lines, each at most `most` long. Each side is coloured as a whole, so a
+/// changed line inside a long comment is still a comment.
+pub(super) fn pieces(path: &str, patch: &str, most: usize) -> Vec<Piece> {
+    const OLD: usize = 0;
+    const NEW: usize = 1;
+    let mut sides = [String::new(), String::new()];
+    let mut runs: Vec<(char, usize, Range<usize>)> = Vec::new();
+    for line in patch.lines() {
+        let kind = line.chars().next().filter(|c| matches!(c, '+' | '-' | '…')).unwrap_or(' ');
+        let said = if kind == '…' { line } else { line.strip_prefix(kind).unwrap_or(line) };
+        let side = if kind == '-' { OLD } else { NEW };
+        let start = sides[side].len();
+        for side in if kind == ' ' { OLD..=NEW } else { side..=side } {
+            sides[side].push_str(said);
+            sides[side].push('\n');
+        }
+        let end = start + said.len();
+        match runs.last_mut() {
+            Some((last, count, range)) if *last == kind && *count < most => {
+                *count += 1;
+                range.end = end;
+            }
+            _ => runs.push((kind, 1, start..end)),
+        }
+    }
+    let lang = lang_for_path(path);
+    let marks: [Rc<[Highlight]>; 2] = [OLD, NEW].map(|side| highlight(lang, &sides[side]));
+    runs.into_iter().map(|(kind, lines, range)| {
+        let side = if kind == '-' { OLD } else { NEW };
+        Piece { kind, lines, code: sides[side][range.clone()].to_owned(), marks: within(&marks[side], range) }
+    }).collect()
+}
+
+/// The part of `marks` inside `range`, counted from its start.
+fn within(marks: &[Highlight], range: Range<usize>) -> Vec<Highlight> {
+    let first = marks.partition_point(|(r, _)| r.end <= range.start);
+    marks[first..].iter().take_while(|(r, _)| r.start < range.end)
+        .map(|(r, paint)| (r.start.max(range.start) - range.start..r.end.min(range.end) - range.start, *paint)).collect()
+}
+
+/// What the gaps in a diff say: that the lines there didn't change, or how many didn't fit.
+fn left_out(marks: &str) -> String {
+    marks.lines().map(|mark| match mark.trim_start_matches('…').trim() { "" => "Unchanged lines", more => more })
+        .collect::<Vec<_>>().join("\n")
+}
+
+/// A run of a diff: a changed one sits on its tint, with its sign beside each line.
+pub(super) fn change(piece: &Piece, place: &str, k: &Kit, mc: &MollyColors) -> El {
+    let line = row().w_full();
+    if piece.kind == '…' {
+        return line.h(piece.lines as f32 * k.ty.mono.line_height).center_y().pl(SIGN_W).fill(mc.diff_fold)
+            .child(rune::text(left_out(&piece.code)).font(k.ty.small).color(mc.text_dim));
+    }
+    let code = lines(&piece.code, &piece.marks, k.c.text_base, place, k).ml(theme::GUTTER).mr(12.0);
+    let (said, sign) = match piece.kind {
+        '+' => ("Added", '+'),
+        '-' => ("Removed", '\u{2212}'),
+        _ => return line.child(el().w(SIGN_W).shrink_by(0.0)).child(code),
+    };
+    let ink = theme::changed(piece.kind == '+', mc);
+    let signs = vec![sign.to_string(); piece.lines].join("\n");
+    let label = if piece.lines == 1 { format!("{said} line") } else { format!("{said} {} lines", piece.lines) };
+    line.role("group").label(label).fill(ink.line)
+        .child(row().w(SIGN_W).shrink_by(0.0).justify_center().a11y_hidden()
+            .child(rune::text(signs).font(k.ty.mono).color(ink.sign)))
+        .child(code)
+}
+
+/// A whole diff. A line too long to fit is reached by scrolling sideways.
+pub(super) fn changes(path: &str, patch: &str, k: &Kit, mc: &MollyColors) -> El {
+    let lines = col().children(pieces(path, patch, usize::MAX).iter().map(|piece| change(piece, path, k, mc)));
+    col().w_full().child(lines).scroll_x()
+}
+
+/// What a change writes, for a question about it: a file that's new is only its words, since every
+/// line of it is added.
+pub(super) fn written(change: &crate::thread::FileDiff, place: &str, k: &Kit, mc: &MollyColors) -> El {
+    let lines: Option<Vec<&str>> = change.patch.lines().map(|l| l.strip_prefix('+')).collect();
+    let Some(lines) = lines.filter(|l| !l.is_empty()) else { return changes(&change.path, &change.patch, k, mc) };
+    col().w_full().child(code(&lines.join("\n"), lang_for_path(&change.path), mc.text, place, k)).scroll_x()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_diff_breaks_where_its_kind_of_line_changes_and_at_the_limit() {
+        let patch = " same\n+one\n+two\n+three\n-gone\n…\n+++x\n";
+        let runs = pieces("notes.txt", patch, 2);
+        let runs: Vec<(char, usize, &str)> = runs.iter().map(|p| (p.kind, p.lines, p.code.as_str())).collect();
+        assert_eq!(runs, [(' ', 1, "same"), ('+', 2, "one\ntwo"), ('+', 1, "three"), ('-', 1, "gone"), ('…', 1, "…"), ('+', 1, "++x")]);
+        assert!(pieces("notes.txt", "", 2).is_empty());
+        assert_eq!(left_out("…"), "Unchanged lines");
+        assert_eq!(left_out("…\n… 40 more lines"), "Unchanged lines\n40 more lines");
+    }
+
+    #[test]
+    fn a_file_is_shown_without_its_line_numbers() {
+        assert_eq!(unnumbered("     1→use a;\n     2→\n    10→\tb();\n"), "use a;\n\n\tb();");
+        assert_eq!(unnumbered("1\tone\n2\ttwo"), "one\ntwo");
+        assert_eq!(unnumbered("12 monkeys\n7→x"), "12 monkeys\n7→x", "a file that only looks numbered in places is left alone");
+    }
+
+    #[test]
+    fn a_changed_line_is_coloured_by_what_is_around_it() {
+        let patch = " /* A note\n-   let it go\n+   let it be\n  */\n+let x = 1;\n";
+        let runs = pieces("src/a.rs", patch, 9);
+        let paints = |i: usize| runs[i].marks.iter().map(|(_, paint)| *paint).collect::<Vec<_>>();
+        let comment = paints(0)[0];
+        assert!(paints(1).iter().chain(&paints(2)).all(|p| *p == comment), "words in a comment aren't keywords");
+        assert!(paints(4).iter().any(|p| *p != comment), "code after it is code");
+        for run in &runs { assert!(run.marks.iter().all(|(r, _)| r.end <= run.code.len() && run.code.is_char_boundary(r.start))); }
+    }
+}

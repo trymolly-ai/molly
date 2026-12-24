@@ -1,0 +1,1029 @@
+//! Agent process plumbing. Each harness runs in its own process group with a driver thread
+//! that owns its protocol state: stdout lines, UI commands and helper notes all arrive on one
+//! inbox, so a driver never shares state across threads and the UI thread never blocks on a
+//! pipe. Events go back to the UI over the hub's channel, tagged with the session generation.
+
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use rune::Waker;
+use serde_json::Value;
+
+use super::{AgentEvent, AgentMsg, TurnConfig};
+use crate::thread::Prompt;
+
+const STDERR_TAIL: usize = 12;
+const STDERR_LINE: usize = 1000;
+const STDERR_BYTES: usize = 64 * 1024;
+const STDOUT_BYTES: usize = 8 * 1024 * 1024;
+const PIPE_DRAIN: Duration = Duration::from_millis(250);
+const WATCH_POLL: Duration = Duration::from_millis(25);
+const EXIT_POLL: Duration = Duration::from_millis(10);
+const QUIT_GRACE: Duration = Duration::from_millis(250);
+const QUIT_REAP: Duration = Duration::from_millis(500);
+
+fn each_line(
+    stream: impl std::io::Read,
+    limit: usize,
+    mut oversized: impl FnMut(),
+    mut each: impl FnMut(&[u8], bool) -> bool,
+) -> std::io::Result<()> {
+    let mut reader = BufReader::new(stream);
+    let mut buf = Vec::new();
+    let mut truncated = false;
+    loop {
+        let chunk = match reader.fill_buf() {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        if chunk.is_empty() {
+            if !buf.is_empty() || truncated {
+                each(&buf, truncated);
+            }
+            return Ok(());
+        }
+        let newline = chunk.iter().position(|&byte| byte == b'\n');
+        let end = newline.unwrap_or(chunk.len());
+        let keep = end.min(limit - buf.len());
+        let needed = buf.len() + keep;
+        if needed > buf.capacity() {
+            let capacity = (2 * buf.capacity()).min(limit).max(needed);
+            buf.reserve_exact(capacity - buf.len());
+        }
+        buf.extend_from_slice(&chunk[..keep]);
+        if keep < end && !truncated {
+            truncated = true;
+            oversized();
+        }
+        reader.consume(end + usize::from(newline.is_some()));
+        if newline.is_some() {
+            if !each(&buf, truncated) {
+                return Ok(());
+            }
+            buf.clear();
+            truncated = false;
+        }
+    }
+}
+
+/// What the UI asks a driver to do.
+#[derive(Debug, Clone)]
+pub enum Cmd {
+    Prompt { seq: u64, prompt: Prompt, cfg: TurnConfig },
+    Cancel,
+    /// The user picked `option_id` on approval `request_id`.
+    Answer { request_id: String, option_id: String },
+    /// The user changed a session setting the agent exposes.
+    SetControl { id: String, value: String },
+    /// The user answered form `request_id`; `reply` is `{action, content}`.
+    Form { request_id: String, reply: serde_json::Value },
+    /// The user is looking at what fills the context: ask the agent, if it can say.
+    Context,
+    /// The user picked one of the agent's own sign-in methods.
+    Authenticate { method_id: String },
+    /// A terminal sign-in is running; `status` receives its exit code when it ends.
+    /// `confirm` asks the agent to `authenticate` afterwards (the older `terminal-auth` flow).
+    AwaitLogin { method_id: String, status: std::path::PathBuf, confirm: bool },
+    /// The user gave up on the sign-in under way (to try again, or another way).
+    CancelSignIn,
+    /// The chat's session is ending: free it with the agent (ACP `session/close`), then exit.
+    Close,
+}
+
+/// Work finished by a driver's helper threads (terminals it runs for an ACP agent).
+pub enum Note {
+    /// A complete line to write to the harness (a late JSON-RPC reply).
+    Write(String),
+    /// A terminal's output changed or it exited.
+    Terminal(String),
+    /// A terminal sign-in ended with this exit code.
+    Login { method_id: String, code: Option<i32>, confirm: bool },
+    /// The grace a cancelled `authenticate` (this request id) had to end is over.
+    CancelGrace(u64),
+    /// The harness's log says the model turned the request down, and why (`Driver::log`).
+    Refused(String),
+}
+
+/// What a line of a harness's stderr is, for one that logs there (`Driver::log`).
+#[derive(Debug, PartialEq)]
+pub enum Logged {
+    /// The model turned the request down, and why.
+    Refused(String),
+    /// Its ordinary log, of no use to anyone here.
+    Routine,
+    /// Anything else, kept to say why the harness exited.
+    Other,
+}
+
+pub enum Input {
+    Line(String),
+    Cmd(Cmd),
+    Note(Note),
+    Eof,
+}
+
+/// A protocol driver. It runs on the session's driver thread.
+pub trait Driver: Send + 'static {
+    /// Called once, before any line arrives (handshakes go here).
+    fn start(&mut self, _io: &mut Io) {}
+    fn line(&mut self, line: &str, io: &mut Io);
+    fn command(&mut self, cmd: Cmd, io: &mut Io);
+    fn note(&mut self, _note: Note, _io: &mut Io) {}
+    /// Reads the harness's stderr, for one that says there why a request failed. A refusal
+    /// arrives as `Note::Refused`.
+    fn log(&self) -> Option<fn(&str) -> Logged> { None }
+    /// The harness exited: release anything the driver started for it.
+    fn stop(&mut self) {}
+}
+
+pub struct Wiring {
+    pub thread_id: usize,
+    pub generation: u64,
+    pub events: mpsc::SyncSender<AgentMsg>,
+    pub waker: Option<Waker>,
+}
+
+impl Wiring {
+    pub fn emit(&self, event: AgentEvent) -> bool {
+        let sent = self.events.send(AgentMsg { thread_id: self.thread_id, generation: self.generation, event }).is_ok();
+        if let Some(wake) = &self.waker { wake(); }
+        sent
+    }
+}
+
+/// A driver's outlets: the harness's stdin, the UI, and its own inbox (for helper threads).
+pub struct Io {
+    stdin: Sender<String>,
+    wiring: Wiring,
+    inbox: Sender<Input>,
+}
+
+impl Io {
+    pub fn write(&self, line: String) {
+        let _ = self.stdin.send(line);
+    }
+
+    pub fn send(&self, v: &Value) {
+        self.write(v.to_string());
+    }
+
+    pub fn emit(&self, event: AgentEvent) {
+        self.wiring.emit(event);
+    }
+
+    pub fn inbox(&self) -> Sender<Input> {
+        self.inbox.clone()
+    }
+}
+
+#[cfg(test)]
+impl Io {
+    /// Outlets for feeding a driver fixture lines in a test: what it emits arrives on the
+    /// receiver; what it writes to the harness is dropped.
+    pub fn for_test() -> (Io, mpsc::Receiver<AgentMsg>) {
+        let (io, _, rx) = Self::for_test_wire();
+        (io, rx)
+    }
+
+    pub fn for_test_wire() -> (Io, mpsc::Receiver<String>, mpsc::Receiver<AgentMsg>) {
+        let (stdin, sent) = mpsc::channel();
+        let (events, rx) = mpsc::sync_channel(super::EVENT_QUEUE);
+        let (inbox, _) = mpsc::channel();
+        (Io { stdin, wiring: Wiring { thread_id: 0, generation: 0, events, waker: None }, inbox }, sent, rx)
+    }
+}
+
+/// The UI's handle on a running harness.
+#[derive(Clone)]
+pub struct Conn {
+    inbox: Sender<Input>,
+    pub(super) process: Arc<Process>,
+}
+
+pub(super) struct Process {
+    pid: u32,
+    state: Mutex<ProcessState>,
+}
+
+struct ProcessState {
+    child: Child,
+    gone: bool,
+    /// Ends it should Molly be gone first.
+    #[cfg(unix)]
+    held: Option<super::guard::Held>,
+}
+
+impl Process {
+    fn observe_exit(&self) -> std::io::Result<(Option<ExitStatus>, bool)> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let status = state.child.try_wait()?;
+        if status.is_some() && !state.gone {
+            #[cfg(unix)]
+            {
+                // SAFETY: signal zero only checks for members of the child's process group.
+                state.gone = unsafe { libc::killpg(self.pid as libc::pid_t, 0) } != 0
+                    && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+                if state.gone { state.held = None; }
+            }
+            #[cfg(not(unix))]
+            {
+                #[cfg(windows)]
+                jobs::forget(self.pid);
+                state.gone = true;
+            }
+        }
+        Ok((status, state.gone))
+    }
+
+    pub(super) fn finished(&self) -> bool {
+        self.observe_exit().is_ok_and(|(_, gone)| gone)
+    }
+
+    fn wait_for_exit(&self, output_error: &OnceLock<(String, Instant)>) -> std::io::Result<ExitStatus> {
+        loop {
+            if let (Some(status), _) = self.observe_exit()? {
+                return Ok(status);
+            }
+            if output_error.get().is_some_and(|(_, since)| since.elapsed() >= PIPE_DRAIN) {
+                self.kill_all();
+            }
+            std::thread::sleep(WATCH_POLL);
+        }
+    }
+
+    fn signal(&self, signal: &str) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !state.gone && !kill_group(self.pid, signal) {
+            let _ = state.child.kill();
+        }
+    }
+
+    /// Ends the harness and every command it started, including those in groups of their own.
+    fn kill_all(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.gone {
+            return;
+        }
+        // Held still, it can't start anything more while its commands are looked up; once it
+        // is gone they no longer lead back to it.
+        kill_group(self.pid, "-STOP");
+        let strays = strays::of(self.pid);
+        if !kill_group(self.pid, "-KILL") {
+            let _ = state.child.kill();
+        }
+        for stray in &strays {
+            stray.signal("-KILL");
+        }
+    }
+
+    pub(super) fn shutdown_all(mut processes: Vec<Arc<Self>>) {
+        processes.retain(|p| !p.finished());
+        let mut strays: Vec<_> = processes.iter().flat_map(|p| strays::of(p.pid)).collect();
+        for process in &processes {
+            process.signal("-TERM");
+        }
+        for stray in &strays {
+            stray.signal("-TERM");
+        }
+        let grace = Instant::now() + QUIT_GRACE;
+        Self::wait_until(&mut processes, grace);
+        loop {
+            strays.retain(strays::Stray::running);
+            if strays.is_empty() || Instant::now() >= grace {
+                break;
+            }
+            std::thread::sleep(EXIT_POLL);
+        }
+        for process in &processes {
+            process.kill_all();
+        }
+        for stray in &strays {
+            stray.signal("-KILL");
+        }
+        Self::wait_until(&mut processes, Instant::now() + QUIT_REAP);
+        for process in &processes {
+            eprintln!("Molly could not confirm provider process group {} exited before quit.", process.pid);
+        }
+    }
+
+    fn wait_until(processes: &mut Vec<Arc<Self>>, deadline: Instant) {
+        loop {
+            processes.retain(|p| !p.finished());
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if processes.is_empty() || remaining.is_zero() {
+                return;
+            }
+            std::thread::sleep(EXIT_POLL.min(remaining));
+        }
+    }
+}
+
+/// Commands a harness started in process groups of their own, which a signal to the harness's
+/// group misses. One that detached fully (its parent gone) is no longer the harness's.
+mod strays {
+    pub(super) struct Stray {
+        pid: u32,
+        group: u32,
+        /// When it started, so a reused id is never signalled.
+        start: u64,
+    }
+
+    impl Stray {
+        pub(super) fn running(&self) -> bool {
+            info(self.pid).is_some_and(|(_, _, start)| start == self.start)
+        }
+
+        pub(super) fn signal(&self, signal: &str) {
+            // Only its own group: another's may hold processes the harness didn't start.
+            if self.running() && !(self.group == self.pid && super::kill_group(self.pid, signal)) {
+                #[cfg(unix)]
+                if let (Ok(pid), Some(signal)) = (libc::pid_t::try_from(self.pid), super::signal_number(signal)) {
+                    // SAFETY: kill only reads its two integer arguments; `pid` is a live process.
+                    unsafe { libc::kill(pid, signal) };
+                }
+            }
+        }
+    }
+
+    /// Every descendant of `root` outside its process group.
+    pub(super) fn of(root: u32) -> Vec<Stray> {
+        let all: Vec<_> = pids().into_iter().filter_map(|pid| Some((pid, info(pid)?))).collect();
+        let mut family = std::collections::HashSet::from([root]);
+        loop {
+            let before = family.len();
+            family.extend(all.iter().filter(|(_, (parent, ..))| family.contains(parent)).map(|(pid, _)| *pid).collect::<Vec<_>>());
+            if family.len() == before {
+                break;
+            }
+        }
+        all.into_iter()
+            .filter(|&(pid, (_, group, _))| pid > 1 && pid != root && group != root && family.contains(&pid))
+            .map(|(pid, (_, group, start))| Stray { pid, group, start })
+            .collect()
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn pids() -> Vec<u32> {
+        crate::terminal::all_pids().into_iter().filter_map(|pid| u32::try_from(pid).ok()).collect()
+    }
+
+    /// A process's parent, group and start time.
+    #[cfg(target_os = "macos")]
+    fn info(pid: u32) -> Option<(u32, u32, u64)> {
+        let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        // SAFETY: all-zero is a valid `proc_bsdinfo`, and the call writes at most `size` bytes to it.
+        let (read, info) = unsafe {
+            let mut info: libc::proc_bsdinfo = std::mem::zeroed();
+            let read = libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size);
+            (read, info)
+        };
+        (read == size && info.pbi_status != libc::SZOMB)
+            .then_some((info.pbi_ppid, info.pbi_pgid, info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn info(pid: u32) -> Option<(u32, u32, u64)> {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        // The command name, in parentheses, may itself hold spaces and parentheses.
+        let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+        (*fields.first()? != "Z").then_some(())?;
+        Some((fields.get(1)?.parse().ok()?, fields.get(2)?.parse().ok()?, fields.get(19)?.parse().ok()?))
+    }
+
+    // A Windows job already holds everything the harness started.
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    fn pids() -> Vec<u32> {
+        Vec::new()
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    fn info(_pid: u32) -> Option<(u32, u32, u64)> {
+        None
+    }
+}
+
+pub(super) struct ProbeDir(PathBuf);
+
+impl ProbeDir {
+    pub(super) fn new(kind: &str) -> std::io::Result<Self> {
+        let path = std::env::temp_dir().join(format!("molly-{kind}-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&path)?;
+        Ok(Self(path))
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ProbeDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct ProbeGroups {
+    accepting: bool,
+    active: Vec<u32>,
+}
+
+impl ProbeGroups {
+    const fn new() -> Mutex<Self> {
+        Mutex::new(Self { accepting: true, active: Vec::new() })
+    }
+
+    fn shutdown(groups: &Mutex<Self>) {
+        let mut groups = groups.lock().unwrap_or_else(|e| e.into_inner());
+        groups.accepting = false;
+        for pid in groups.active.drain(..) {
+            kill_group(pid, "-KILL");
+        }
+    }
+}
+
+static PROBE_GROUPS: Mutex<ProbeGroups> = ProbeGroups::new();
+
+pub(crate) fn shutdown_probes() {
+    ProbeGroups::shutdown(&PROBE_GROUPS);
+}
+
+/// The agents started only to ask what they can do, which close again by themselves.
+pub(crate) fn probes() -> Vec<u32> {
+    PROBE_GROUPS.lock().unwrap_or_else(|e| e.into_inner()).active.clone()
+}
+
+pub(crate) struct ProbeChild(pub Child, &'static Mutex<ProbeGroups>);
+
+impl ProbeChild {
+    pub fn spawn(cmd: &mut Command) -> std::io::Result<Self> {
+        Self::spawn_in(cmd, &PROBE_GROUPS)
+    }
+
+    fn spawn_in(cmd: &mut Command, groups: &'static Mutex<ProbeGroups>) -> std::io::Result<Self> {
+        let mut registry = groups.lock().unwrap_or_else(|e| e.into_inner());
+        if !registry.accepting {
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "Molly is quitting"));
+        }
+        #[cfg(unix)]
+        cmd.process_group(0);
+        let child = cmd.spawn()?;
+        #[cfg(windows)]
+        jobs::hold(&child);
+        registry.active.push(child.id());
+        Ok(Self(child, groups))
+    }
+}
+
+impl Drop for ProbeChild {
+    fn drop(&mut self) {
+        {
+            let mut groups = self.1.lock().unwrap_or_else(|e| e.into_inner());
+            let pid = self.0.id();
+            if let Some(i) = groups.active.iter().position(|&active| active == pid) {
+                groups.active.swap_remove(i);
+                if !kill_group(pid, "-KILL") {
+                    let _ = self.0.kill();
+                }
+            }
+        }
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn an_agent_started_to_ask_is_known_until_it_closes() {
+    let probe = ProbeChild::spawn(Command::new("/bin/sleep").arg("60")).unwrap();
+    let pid = probe.0.id();
+    assert!(probes().contains(&pid));
+    drop(probe);
+    assert!(!probes().contains(&pid));
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn quit_stops_an_in_flight_probe_and_its_helper() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::time::Duration;
+
+    static GROUPS: Mutex<ProbeGroups> = ProbeGroups::new();
+    let mut cmd = Command::new("/bin/sh");
+    cmd.args(["-c", "/bin/sleep 60 & echo $!; wait"]).stdout(Stdio::piped());
+    let mut probe = ProbeChild::spawn_in(&mut cmd, &GROUPS).unwrap();
+    let mut stdout = BufReader::new(probe.0.stdout.take().unwrap());
+    let (send, received) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        if send.send(Some(line.trim().parse::<libc::pid_t>().unwrap())).is_ok() {
+            line.clear();
+            assert_eq!(stdout.read_line(&mut line).unwrap(), 0);
+            let _ = send.send(None);
+        }
+    });
+    let deadline = Duration::from_secs(5);
+    let helper = received.recv_timeout(deadline).unwrap().unwrap();
+    // SAFETY: getpgid only reads the group of the supplied PID.
+    assert_eq!(unsafe { libc::getpgid(helper) }, probe.0.id() as libc::pid_t);
+    assert!(probe.0.try_wait().unwrap().is_none());
+
+    ProbeGroups::shutdown(&GROUPS);
+
+    assert_eq!(received.recv_timeout(deadline).unwrap(), None);
+    assert_eq!(probe.0.wait().unwrap().signal(), Some(libc::SIGKILL));
+    assert!(matches!(ProbeChild::spawn_in(&mut cmd, &GROUPS),
+        Err(e) if e.kind() == std::io::ErrorKind::Interrupted));
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn quit_escalates_term_resistant_providers_and_reaps_the_leaders() {
+    use std::os::unix::process::ExitStatusExt;
+
+    struct Ready(Sender<u32>);
+    impl Driver for Ready {
+        fn line(&mut self, line: &str, _io: &mut Io) {
+            if let Ok(pid) = line.parse() {
+                let _ = self.0.send(pid);
+            }
+        }
+        fn command(&mut self, _cmd: Cmd, _io: &mut Io) {}
+    }
+
+    let mut hub = super::Hub::default();
+    let mut start = |id, script| {
+        let (tx, rx) = mpsc::channel();
+        let mut cmd = crate::desktop::command("/bin/sh");
+        cmd.args(["-c", script]);
+        let (_, conn) = hub.spawn_conn(id, cmd, Box::new(Ready(tx))).unwrap();
+        let process = conn.process.clone();
+        let ready = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let mut session = super::Session::new("claude");
+        session.conn = Some(conn);
+        hub.sessions.insert(id, session);
+        (process, ready)
+    };
+    let (stubborn, leader) = start(1, "trap '' TERM; echo $$; read ignored");
+    let (graceful, helper) = start(2, r#"
+trap 'exit 0' TERM
+/bin/sh -c 'trap "" TERM; echo $$; read ignored </dev/null; while :; do /bin/sleep 60; done' &
+wait
+"#);
+    assert_eq!(stubborn.pid, leader);
+    assert_ne!(graceful.pid, helper);
+    // SAFETY: getpgid only reads the group of the supplied PID.
+    assert_eq!(unsafe { libc::getpgid(helper as libc::pid_t) }, graceful.pid as libc::pid_t);
+    hub.close(2);
+
+    hub.shutdown();
+
+    let status = |process: &Process| process.observe_exit().unwrap().0.expect("leader reaped on quit");
+    assert_eq!(status(&stubborn).signal(), Some(libc::SIGKILL));
+    assert!(status(&graceful).success(), "the other leader handled SIGTERM");
+    for pid in [stubborn.pid, graceful.pid] {
+        // SAFETY: waitpid with a null status pointer only observes/reaps this child.
+        assert_eq!(unsafe { libc::waitpid(pid as libc::pid_t, std::ptr::null_mut(), libc::WNOHANG) }, -1);
+        assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ECHILD));
+    }
+    let helper = helper.to_string();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let out = crate::desktop::command("/bin/ps").args(["-o", "stat=", "-p", &helper]).output().unwrap();
+        let state = String::from_utf8_lossy(&out.stdout);
+        if state.trim().is_empty() || state.trim_start().starts_with('Z') {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the TERM-resistant helper {helper} survived");
+        std::thread::sleep(EXIT_POLL);
+    }
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn stopping_and_quitting_reach_commands_in_their_own_groups() {
+    struct Ready(Sender<libc::pid_t>);
+    impl Driver for Ready {
+        fn line(&mut self, line: &str, _io: &mut Io) {
+            if let Ok(pid) = line.parse() {
+                let _ = self.0.send(pid);
+            }
+        }
+        fn command(&mut self, _cmd: Cmd, _io: &mut Io) {}
+    }
+    // `set -m` gives each job its own process group, as agents' shell tools do.
+    let start = |script: &str| {
+        let (tx, rx) = mpsc::channel();
+        let mut cmd = crate::desktop::command("/bin/bash");
+        cmd.args(["-c", script]);
+        let (events, received) = mpsc::sync_channel(super::EVENT_QUEUE);
+        let conn = Conn::spawn(cmd, Box::new(Ready(tx)), Wiring { thread_id: 0, generation: 0, events, waker: None }).unwrap();
+        let helper = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        // SAFETY: getpgid only reads the group of the supplied PID.
+        assert_eq!(unsafe { libc::getpgid(helper) }, helper, "the command leads its own group");
+        (conn, helper, received)
+    };
+    let ends = |pid: libc::pid_t| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        // SAFETY: signal zero only checks whether the process exists.
+        while unsafe { libc::kill(pid, 0) } == 0 {
+            if Instant::now() >= deadline {
+                // SAFETY: the test's own helper, still running.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+                return false;
+            }
+            std::thread::sleep(EXIT_POLL);
+        }
+        true
+    };
+    let (conn, helper, _events) = start("set -m; /bin/sleep 60 & echo $!; wait");
+    conn.kill();
+    assert!(ends(helper), "force stop left {helper} running");
+
+    let (conn, helper, _events) = start("set -m; (trap '' TERM; exec /bin/sleep 60) & trap 'exit 0' TERM; echo $!; wait");
+    Process::shutdown_all(vec![conn.process.clone()]);
+    assert!(ends(helper), "quitting left {helper} running");
+}
+
+impl Conn {
+    pub fn spawn(mut cmd: Command, driver: Box<dyn Driver>, wiring: Wiring) -> std::io::Result<Conn> {
+        cmd.stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdin(Stdio::piped());
+        // Its own process group (a job on Windows), so stopping it stops what it started.
+        #[cfg(unix)]
+        cmd.process_group(0);
+        let mut child = cmd.spawn()?;
+        #[cfg(windows)]
+        jobs::hold(&child);
+        let pid = child.id();
+        let stdout = child.stdout.take().expect("piped stdout");
+        let stderr = child.stderr.take().expect("piped stderr");
+        let mut pipe = child.stdin.take().expect("piped stdin");
+        let process = Arc::new(Process { pid, state: Mutex::new(ProcessState {
+            child,
+            gone: false,
+            #[cfg(unix)]
+            held: Some(super::guard::hold(pid)),
+        }) });
+
+        let (stdin_tx, stdin_rx) = mpsc::channel::<String>();
+        std::thread::Builder::new()
+            .name("molly-agent-stdin".into())
+            .spawn(move || {
+                for line in stdin_rx {
+                    if pipe.write_all(line.as_bytes()).is_err()
+                        || pipe.write_all(b"\n").is_err()
+                        || pipe.flush().is_err()
+                    {
+                        break;
+                    }
+                }
+            })?;
+
+        let tail: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::new()));
+        let tail_w = tail.clone();
+        let (reading, readers) = mpsc::channel::<()>();
+        let stderr_reading = reading.clone();
+        let (inbox, rx) = mpsc::channel::<Input>();
+        let (reads_log, refusals) = (driver.log(), inbox.clone());
+        std::thread::Builder::new()
+            .name("molly-agent-stderr".into())
+            .spawn(move || {
+                let _ = each_line(stderr, STDERR_BYTES, || {}, |bytes, truncated| {
+                    let line = String::from_utf8_lossy(bytes);
+                    let line = line.trim_end_matches('\r');
+                    let refused = match reads_log.map_or(Logged::Other, |read| read(line)) {
+                        Logged::Routine => return true,
+                        Logged::Refused(why) => Some(why),
+                        Logged::Other => None,
+                    };
+                    if let Some(why) = &refused { let _ = refusals.send(Input::Note(Note::Refused(why.clone()))); }
+                    let line = refused.as_deref().unwrap_or(line);
+                    let line = match (line.char_indices().nth(STDERR_LINE), truncated) {
+                        (Some((i, _)), _) => format!("{}…", &line[..i]),
+                        (None, true) => format!("{line}…"),
+                        (None, false) => line.to_owned(),
+                    };
+                    let mut t = tail_w.lock().unwrap_or_else(|e| e.into_inner());
+                    if t.len() == STDERR_TAIL {
+                        t.pop_front();
+                    }
+                    t.push_back(line);
+                    true
+                });
+                drop(stderr_reading);
+            })?;
+
+        // Only stdout takes a slot. Commands (especially Stop) must never wait on
+        // the UI thread behind a full pipe, even while the driver waits for Rune.
+        let (slots, occupied) = mpsc::sync_channel::<()>(128);
+        let lines = inbox.clone();
+        let output_error = Arc::new(OnceLock::new());
+        let stdout_error = output_error.clone();
+        let stdout_process = process.clone();
+        std::thread::Builder::new()
+            .name("molly-agent-stdout".into())
+            .spawn(move || {
+                let oversized = || {
+                    let _ = stdout_error.set(("The agent sent a line longer than 8 MiB.".to_owned(), Instant::now()));
+                };
+                if let Err(e) = each_line(stdout, STDOUT_BYTES, oversized, |bytes, truncated| {
+                    if truncated {
+                        stdout_process.signal("-KILL");
+                        return false;
+                    }
+                    let line = String::from_utf8_lossy(bytes);
+                    let line = line.trim_end_matches('\r');
+                    line.trim().is_empty() || (slots.send(()).is_ok() && lines.send(Input::Line(line.to_owned())).is_ok())
+                }) {
+                    let _ = stdout_error.set((format!("Couldn’t read what the agent sent: {e}"), Instant::now()));
+                    stdout_process.signal("-KILL");
+                }
+                let _ = lines.send(Input::Eof);
+                drop(reading);
+            })?;
+
+        let (exited, exit) = mpsc::channel();
+        let watcher_process = process.clone();
+        let watcher_inbox = inbox.clone();
+        std::thread::Builder::new()
+            .name("molly-agent-exit".into())
+            .spawn(move || {
+                let code = match watcher_process.wait_for_exit(&output_error) {
+                    Ok(status) => status.code(),
+                    Err(e) => {
+                        let _ = output_error.set((format!("Couldn’t tell whether the agent ended: {e}"), Instant::now()));
+                        None
+                    }
+                };
+                watcher_process.signal("-KILL");
+                // Let the final protocol messages land before reporting exit, but don't
+                // wait forever on a pipe inherited by a process outside the group.
+                let _ = readers.recv_timeout(PIPE_DRAIN);
+                let stderr = tail.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect::<Vec<_>>().join("\n");
+                let error = output_error.get().map(|(text, _)| text.clone());
+                let _ = exited.send((code, stderr, error));
+                let _ = watcher_inbox.send(Input::Eof);
+            })?;
+
+        let mut io = Io {
+            stdin: stdin_tx,
+            wiring,
+            inbox: inbox.clone(),
+        };
+        let mut driver = driver;
+        std::thread::Builder::new()
+            .name("molly-agent-driver".into())
+            .spawn(move || {
+                driver.start(&mut io);
+                for input in rx.iter() {
+                    match input {
+                        Input::Line(line) => {
+                            let _ = occupied.recv();
+                            driver.line(&line, &mut io);
+                        }
+                        Input::Cmd(cmd) => driver.command(cmd, &mut io),
+                        Input::Note(Note::Write(line)) => io.write(line),
+                        Input::Note(note) => driver.note(note, &mut io),
+                        Input::Eof => break,
+                    }
+                }
+                driver.stop();
+                drop(io.stdin);
+                if let Ok((code, stderr, error)) = exit.recv() {
+                    if let Some(text) = error {
+                        io.wiring.emit(AgentEvent::Notice { text, error: true });
+                    }
+                    io.wiring.emit(AgentEvent::Exited { code, stderr });
+                }
+            })?;
+
+        Ok(Conn { inbox, process })
+    }
+
+    /// A harness that never answers, for scenes and tests: it has already exited.
+    pub(super) fn silent() -> std::io::Result<Conn> {
+        let (program, args): (_, &[&str]) = if cfg!(windows) { ("cmd", &["/C", "exit"]) } else { ("true", &[]) };
+        let child = Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+        let process = Arc::new(Process { pid: child.id(), state: Mutex::new(ProcessState { child, gone: true, #[cfg(unix)] held: None }) });
+        Ok(Conn { inbox: mpsc::channel().0, process })
+    }
+
+    pub fn send(&self, cmd: Cmd) -> bool {
+        self.inbox.send(Input::Cmd(cmd)).is_ok()
+    }
+
+    /// The harness's process id (also its process group's).
+    pub fn pid(&self) -> u32 {
+        self.process.pid
+    }
+
+    /// Stops the harness and every process it started.
+    pub fn terminate(&self) {
+        self.process.signal("-TERM");
+    }
+
+    /// Ends the harness at once, with every command it started.
+    pub fn kill(&self) {
+        self.process.kill_all();
+    }
+}
+
+#[cfg(unix)]
+fn signal_number(signal: &str) -> Option<libc::c_int> {
+    Some(match signal.trim_start_matches('-') {
+        "TERM" => libc::SIGTERM,
+        "KILL" => libc::SIGKILL,
+        "STOP" => libc::SIGSTOP,
+        "INT" => libc::SIGINT,
+        "HUP" => libc::SIGHUP,
+        _ => return None,
+    })
+}
+
+/// Signals a whole process group (`-TERM`, `-KILL`, …). Returns whether it was delivered.
+#[cfg(unix)]
+pub fn kill_group(pid: u32, signal: &str) -> bool {
+    let Some(sig) = signal_number(signal) else {
+        return false;
+    };
+    let Ok(pgid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: killpg only reads its two integer arguments.
+    pgid > 1 && unsafe { libc::killpg(pgid, sig) } == 0
+}
+
+/// Windows has no process groups: the job holding the process stands in for one, and any
+/// signal ends everything in it.
+#[cfg(windows)]
+pub fn kill_group(pid: u32, _signal: &str) -> bool {
+    jobs::kill(pid)
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn kill_group(_pid: u32, _signal: &str) -> bool {
+    false
+}
+
+#[cfg(all(test, unix))]
+mod stream_tests {
+    use super::*;
+    use std::io::Read;
+
+    struct Echo;
+
+    impl Driver for Echo {
+        fn line(&mut self, line: &str, io: &mut Io) {
+            io.emit(AgentEvent::TextDelta(line.to_owned()));
+        }
+
+        fn command(&mut self, _cmd: Cmd, _io: &mut Io) {}
+    }
+
+    struct TestConn(Conn);
+
+    impl Drop for TestConn {
+        fn drop(&mut self) {
+            self.0.kill();
+        }
+    }
+
+    fn shell(script: &str) -> (TestConn, mpsc::Receiver<AgentMsg>) {
+        let mut cmd = crate::desktop::command("/bin/sh");
+        cmd.args(["-c", script]);
+        let (events, received) = mpsc::sync_channel(super::super::EVENT_QUEUE);
+        let wiring = Wiring { thread_id: 0, generation: 0, events, waker: None };
+        (TestConn(Conn::spawn(cmd, Box::new(Echo), wiring).unwrap()), received)
+    }
+
+    fn next(events: &mpsc::Receiver<AgentMsg>) -> AgentEvent {
+        events.recv_timeout(Duration::from_secs(3)).unwrap().event
+    }
+
+    #[test]
+    fn bounded_reader_keeps_a_prefix_and_drains_to_the_next_line() {
+        let mut lines = Vec::new();
+        let mut overflows = 0;
+        let stream = (&b"\n"[..]).chain(std::io::repeat(b'x').take(STDERR_BYTES as u64 * 4))
+            .chain(&b"\nlast"[..]);
+        each_line(stream, STDERR_BYTES, || overflows += 1, |bytes, truncated| {
+            lines.push((bytes.len(), truncated));
+            true
+        }).unwrap();
+        assert_eq!(lines, [(0, false), (STDERR_BYTES, true), (4, false)]);
+        assert_eq!(overflows, 1);
+    }
+
+    #[test]
+    fn oversized_provider_stdout_ends_the_connection_with_a_clear_error() {
+        let (_conn, events) = shell("/usr/bin/head -c 8454144 /dev/zero; /bin/sleep 30");
+        let AgentEvent::Notice { text, error: true } = next(&events) else {
+            panic!("the oversized line must not reach the driver");
+        };
+        assert_eq!(text, "The agent sent a line longer than 8 MiB.");
+        assert!(matches!(next(&events), AgentEvent::Exited { .. }));
+    }
+
+    #[test]
+    fn oversized_provider_stderr_cannot_hide_the_next_diagnostic() {
+        let (_conn, events) = shell("/usr/bin/head -c 262144 /dev/zero >&2; printf '\\nlast diagnostic\\n' >&2; exit 7");
+        let AgentEvent::Exited { code, stderr } = next(&events) else {
+            panic!("expected the provider to exit");
+        };
+        assert_eq!(code, Some(7));
+        assert!(stderr.starts_with(&"\0".repeat(STDERR_LINE)));
+        assert!(stderr.ends_with("…\nlast diagnostic"));
+    }
+
+    #[test]
+    fn provider_exit_reaps_the_group_even_when_a_helper_keeps_stdout_open() {
+        let (conn, events) = shell("/bin/sleep 30 & printf '%s\\n' \"$!\"; exit 17");
+        let AgentEvent::TextDelta(helper) = next(&events) else {
+            panic!("the last stdout line must arrive before the exit");
+        };
+        let AgentEvent::Exited { code, .. } = next(&events) else {
+            panic!("expected the exit despite the still-open pipe");
+        };
+        assert_eq!(code, Some(17));
+        assert_eq!(conn.0.process.observe_exit().unwrap().0.unwrap().code(), Some(17));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let out = crate::desktop::command("/bin/ps").args(["-o", "stat=", "-p", &helper]).output().unwrap();
+            let state = String::from_utf8_lossy(&out.stdout);
+            if state.trim().is_empty() || state.trim_start().starts_with('Z') {
+                break;
+            }
+            assert!(Instant::now() < deadline, "helper {helper} survived the provider");
+            std::thread::sleep(EXIT_POLL);
+        }
+    }
+}
+
+/// Windows' counterpart of a process group: a job object per agent or agent terminal, which
+/// everything it starts joins. Ending the job ends them all, and a job let go (or Molly
+/// quitting) ends what's left in it. A program that asks to leave, as a daemon does, may.
+#[cfg(windows)]
+pub mod jobs {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+    };
+
+    struct Job(HANDLE);
+    // SAFETY: a job handle names a kernel object; any thread may use or close it.
+    unsafe impl Send for Job {}
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: the handle came from CreateJobObjectW and is closed once, here.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    static JOBS: Mutex<Option<HashMap<u32, Job>>> = Mutex::new(None);
+
+    /// Puts `child` (and so everything it goes on to start) in a job of its own.
+    pub fn hold(child: &std::process::Child) {
+        use std::os::windows::io::AsRawHandle;
+        // SAFETY: the job handle is checked before use and owned by `Job`; `info` is a
+        // zeroed plain struct of the size passed; the child's handle stays valid while
+        // `child` is borrowed.
+        unsafe {
+            let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if handle.is_null() {
+                return;
+            }
+            let job = Job(handle);
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+            let set = SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const info).cast(), size_of_val(&info) as u32) != 0;
+            if set && AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) != 0 {
+                JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(child.id(), job);
+            }
+        }
+    }
+
+    /// Ends `pid`'s job and everything in it. False when it has none.
+    pub fn kill(pid: u32) -> bool {
+        let job = JOBS.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(&pid));
+        // SAFETY: the handle is live until `job` drops at the end of this call.
+        job.is_some_and(|job| unsafe { TerminateJobObject(job.0, 1) } != 0)
+    }
+
+    /// Lets go of `pid`'s job, ending whatever is still running in it.
+    pub fn forget(pid: u32) {
+        drop(JOBS.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(&pid)));
+    }
+}

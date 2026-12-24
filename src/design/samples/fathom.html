@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fathom, tide times for the beach</title>
+<style>
+:root {
+  --accent: #ffcb2f;
+  --sea: #0b5a72;
+  --ink: #14181a;
+  --paper: #f2f5f5;
+  --radius: 10px;
+  --space: 48px;
+  --display-size: 104px;
+}
+* { box-sizing: border-box; margin: 0 }
+html { --deep: color-mix(in srgb, var(--sea), #000 24.6%); background: var(--deep); scroll-behavior: smooth }
+body { color: var(--ink); font: 500 17px/1.45 "Avenir Next", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased }
+a { color: inherit; text-decoration: none }
+button { font: inherit; color: inherit; border: 0; cursor: pointer }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px }
+h1, h2, .time { font-family: "Avenir Next Condensed", "Arial Narrow", "Avenir Next", system-ui, sans-serif; font-weight: 700; letter-spacing: -.02em }
+
+.hero { position: relative; height: 100vh; min-height: 640px; background: var(--paper); overflow: hidden }
+.tide { position: absolute; inset: 0; width: 100%; height: 100% }
+.depth { fill: #000; fill-opacity: .055 }
+.sandline { fill: none; stroke: var(--accent); stroke-width: 9; stroke-linecap: round; vector-effect: non-scaling-stroke }
+
+nav { position: absolute; z-index: 1; inset: 0 0 auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 88px; padding: 0 var(--space) }
+.name { justify-self: start; font-size: 22px; font-weight: 700; letter-spacing: -.02em }
+.beach { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; background: none; font-weight: 600; border-radius: var(--radius) }
+.beach:hover { background: rgb(0 0 0 / .06) }
+nav ul { justify-self: end; display: flex; gap: 32px; padding: 0; list-style: none }
+nav li a:hover { text-decoration: underline; text-underline-offset: 5px }
+
+.say { position: absolute; left: 50%; top: 20%; transform: translateX(-50%); display: grid; justify-items: center; text-align: center }
+h1 { font-size: var(--display-size); line-height: 1.03; white-space: nowrap }
+.say p { width: 380px; margin-top: 24px; text-wrap: balance }
+.go { display: inline-flex; align-items: center; height: 52px; margin-top: 28px; padding: 0 24px; background: var(--accent); border-radius: var(--radius); font-weight: 700; transition: transform .15s }
+.go:hover { transform: translateY(-1px) }
+.go:active { transform: translateY(1px) }
+
+.mark { position: absolute; color: #fff; line-height: 1.3 }
+.mark .time { display: block; font-size: 32px; line-height: 1.1 }
+.mark.high { top: 32% }
+.mark.low { left: 50%; top: 84.5%; transform: translateX(-50%); text-align: center }
+.mark.first { right: calc(100% - 31.62% + 26px); top: calc(58.56% + 4px); text-align: right }
+.mark.last { left: calc(67.99% + 26px); top: calc(58.56% + 4px) }
+
+.week { padding: 72px var(--space) 88px; background: var(--deep); color: #fff }
+h2 { font-size: 56px; line-height: 1 }
+table { width: 100%; margin-top: 40px; border-collapse: collapse }
+th { width: 150px; text-align: left; font-weight: 600 }
+td, th { height: 60px; padding: 0; border-top: 1px solid rgb(255 255 255 / .16) }
+.long { width: 96px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600 }
+.day { position: relative; height: 34px }
+.sand { position: absolute; inset: 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: var(--accent); color: var(--ink); border-radius: var(--radius); font-size: 15px; font-weight: 600; white-space: nowrap }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } .go { transition: none } }
+@media (max-width: 1100px) { :root { --display-size: 8.4vw; --space: 32px } .mark.first, .mark.last { display: none } .say p { width: 300px } }
+</style>
+</head>
+<body>
+<header class="hero" id="today">
+  <svg class="tide" viewBox="0 0 1280 800" preserveAspectRatio="none" aria-hidden="true">
+    <rect width="1280" height="800" fill="var(--sea)"/><rect class="depth" y="335.6" width="1280" height="464.4"/><rect class="depth" y="427.8" width="1280" height="372.2"/><rect class="depth" y="520.1" width="1280" height="279.9"/><rect class="depth" y="612.3" width="1280" height="187.7"/><rect class="depth" y="704.6" width="1280" height="95.4"/>
+    <path d="M-445.8 635.4C-248.5 635.4 -101.3 206.4 96.0 206.4C294.4 206.4 442.3 640.0 640.7 640.0C838.6 640.0 986.1 188.0 1184.0 188.0C1381.3 188.0 1528.5 621.6 1725.8 621.6V-9H-600Z" fill="var(--paper)"/>
+    <path class="sandline" d="M404.8 468.5C479.4 559.9 555.4 640.0 640.7 640.0C723.6 640.0 797.7 560.7 870.3 468.5"/>
+  </svg>
+  <nav>
+    <a class="name" href="#today">Fathom</a>
+    <button class="beach">Carrow Sands <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg></button>
+    <ul><li><a href="#week">Week</a></li><li><a href="#map">Map</a></li><li><a href="#sign-in">Sign in</a></li></ul>
+  </nav>
+  <div class="say">
+    <h1>The beach is yours<br>until 2:40</h1>
+    <p>Fathom reads the tide tables and tells you when there is sand to stand on.</p>
+    <a class="go" href="#week">Find your beach</a>
+  </div>
+  <div class="mark high" style="left:var(--space)"><span class="time">5:48 am</span><span>High, 5.4 m</span></div>
+  <div class="mark first"><span class="time">9:20 am</span><span>First sand</span></div>
+  <div class="mark low"><span class="time">12:02 pm</span><span>Low, 0.7 m</span></div>
+  <div class="mark last"><span class="time">2:40 pm</span><span>Last sand</span></div>
+  <div class="mark high" style="right:var(--space);text-align:right"><span class="time">6:15 pm</span><span>High, 5.6 m</span></div>
+</header>
+<main class="week" id="week">
+  <h2>A week of sand</h2>
+  <table>
+    <tbody>
+      <tr>
+        <th scope="row">Saturday</th>
+        <td><div class="day"><span class="sand" style="left:20.83%;width:33.29%"><time>9:20 am</time><time>2:40 pm</time></span></div></td>
+        <td class="long">5 h 20</td>
+      </tr>
+      <tr>
+        <th scope="row">Sunday</th>
+        <td><div class="day"><span class="sand" style="left:25.49%;width:33.00%"><time>10:05 am</time><time>3:22 pm</time></span></div></td>
+        <td class="long">5 h 17</td>
+      </tr>
+      <tr>
+        <th scope="row">Monday</th>
+        <td><div class="day"><span class="sand" style="left:30.38%;width:32.62%"><time>10:52 am</time><time>4:05 pm</time></span></div></td>
+        <td class="long">5 h 13</td>
+      </tr>
+      <tr>
+        <th scope="row">Tuesday</th>
+        <td><div class="day"><span class="sand" style="left:35.51%;width:32.13%"><time>11:41 am</time><time>4:49 pm</time></span></div></td>
+        <td class="long">5 h 08</td>
+      </tr>
+      <tr>
+        <th scope="row">Wednesday</th>
+        <td><div class="day"><span class="sand" style="left:41.00%;width:31.43%"><time>12:34 pm</time><time>5:35 pm</time></span></div></td>
+        <td class="long">5 h 02</td>
+      </tr>
+      <tr>
+        <th scope="row">Thursday</th>
+        <td><div class="day"><span class="sand" style="left:46.97%;width:30.37%"><time>1:31 pm</time><time>6:22 pm</time></span></div></td>
+        <td class="long">4 h 52</td>
+      </tr>
+      <tr>
+        <th scope="row">Friday</th>
+        <td><div class="day"><span class="sand" style="left:53.69%;width:28.57%"><time>2:35 pm</time><time>7:10 pm</time></span></div></td>
+        <td class="long">4 h 34</td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

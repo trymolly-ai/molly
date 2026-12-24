@@ -1,0 +1,106 @@
+//! Reading the agents' chat files: one JSON record a line, some of them many megabytes long.
+
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::path::Path;
+
+/// The longest record that's read. Longer ones hold pictures or whole files, and are passed over.
+const LONGEST: usize = 32 << 20;
+
+pub struct Lines {
+    from: Box<dyn BufRead>,
+    /// How far into the file reading may go, in bytes left.
+    left: u64,
+    line: Vec<u8>,
+}
+
+impl Lines {
+    /// Opens a chat file for reading only. Codex packs its older ones (`.zst`).
+    pub fn open(path: &Path) -> io::Result<Lines> {
+        let file = File::open(path)?;
+        let from: Box<dyn BufRead> = if path.extension().is_some_and(|e| e == "zst") {
+            Box::new(BufReader::new(zstd::Decoder::new(file)?))
+        } else {
+            Box::new(BufReader::with_capacity(64 << 10, file))
+        };
+        Ok(Lines { from, left: u64::MAX, line: Vec::new() })
+    }
+
+    /// Stops after the first `bytes` of the file.
+    pub fn up_to(mut self, bytes: u64) -> Lines {
+        self.left = bytes;
+        self
+    }
+
+    /// The next record. `None` at the end, or where the file can't be read any further: what came
+    /// before still counts.
+    pub fn next(&mut self) -> Option<&[u8]> {
+        loop {
+            self.line.clear();
+            let mut long = false;
+            let mut any = false;
+            loop {
+                let Ok(chunk) = self.from.fill_buf() else { return None };
+                let chunk = &chunk[..chunk.len().min(usize::try_from(self.left).unwrap_or(usize::MAX))];
+                if chunk.is_empty() { break; }
+                any = true;
+                let end = memchr::memchr(b'\n', chunk);
+                let part = &chunk[..end.unwrap_or(chunk.len())];
+                long |= self.line.len() + part.len() > LONGEST;
+                if !long { self.line.extend_from_slice(part); }
+                let used = end.map_or(chunk.len(), |n| n + 1);
+                self.from.consume(used);
+                self.left -= used as u64;
+                if end.is_some() { break; }
+            }
+            if !any { return None; }
+            if !long && !self.line.trim_ascii().is_empty() { break; }
+        }
+        Some(self.line.trim_ascii())
+    }
+}
+
+/// The whole records in the last `bytes` of a file, oldest first.
+pub fn tail(path: &Path, bytes: u64) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(bytes)))?;
+    let mut out = Vec::new();
+    file.take(bytes).read_to_end(&mut out)?;
+    if len > bytes {
+        let first = memchr::memchr(b'\n', &out).map_or(out.len(), |n| n + 1);
+        out.drain(..first);
+    }
+    Ok(out)
+}
+
+/// The start of `s`, at most `most` bytes of it.
+pub fn clip(mut s: String, most: usize) -> String {
+    if s.len() > most {
+        s.truncate(s.floor_char_boundary(most));
+        s.push_str("\n…");
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_are_read_whole_and_only_as_far_as_asked() {
+        let dir = std::env::temp_dir().join(format!("molly-lines-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.jsonl");
+        let long = "x".repeat(LONGEST + 1);
+        std::fs::write(&path, format!("one\n\n{long}\ntwo\r\nhalf")).unwrap();
+        let all = |mut lines: Lines| { let mut out = Vec::new(); while let Some(l) = lines.next() { out.push(String::from_utf8(l.to_vec()).unwrap()); } out };
+        assert_eq!(all(Lines::open(&path).unwrap()), ["one", "two", "half"], "a record too long to be words is passed over");
+        assert_eq!(all(Lines::open(&path).unwrap().up_to(4)), ["one"]);
+        assert_eq!(tail(&path, 9).unwrap(), b"half", "never half a record");
+        let packed = dir.join("a.jsonl.zst");
+        std::fs::write(&packed, zstd::encode_all(&b"one\ntwo\n"[..], 0).unwrap()).unwrap();
+        assert_eq!(all(Lines::open(&packed).unwrap()), ["one", "two"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

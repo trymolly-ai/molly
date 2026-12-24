@@ -1,0 +1,93 @@
+use std::ffi::CString;
+use std::fs::{self, File};
+use std::io::{self, Seek};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::AtomicU64;
+
+use super::{Installer, release_asset};
+
+pub(super) fn installer(v: &serde_json::Value, tag: &str, version: &str, arch: &str) -> Option<Installer> {
+    let arch = match arch {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        _ => return None,
+    };
+    release_asset(v, tag, version, &format!("linux-{arch}.tar.gz"))
+}
+
+pub(super) fn running_install() -> Option<PathBuf> {
+    let data = std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()).map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))?;
+    let current = data.canonicalize().ok()?.join("molly");
+    let exe = std::env::current_exe().ok()?;
+    (exe == current.join("molly") && !fs::symlink_metadata(&current).ok()?.is_symlink()).then_some(current)
+}
+
+fn exchange(a: &Path, b: &Path) -> io::Result<()> {
+    let a = CString::new(a.as_os_str().as_bytes())?;
+    let b = CString::new(b.as_os_str().as_bytes())?;
+    // SAFETY: the pointers name live, NUL-terminated paths for the duration of the call.
+    let result = unsafe { libc::renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), libc::RENAME_EXCHANGE) };
+    if result == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+pub(super) fn relaunch(exe: &Path) -> io::Result<()> {
+    crate::desktop::command(exe)
+        .args(rune::without_relaunch_drops(std::env::args_os().skip(1).collect()))
+        .env_remove("RUNE_INSTANCE_HANDED")
+        .env("RUNE_RELAUNCH_AFTER", std::process::id().to_string())
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .spawn().map(drop)
+}
+
+pub(super) fn install(
+    asset: &Installer, archive: &Path, current: &Path, launch: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<(), &'static str> {
+    const INVALID: &str = "The download was damaged, so nothing was installed. Download the update again.";
+    const REPLACE: &str = "Molly can’t replace itself in this folder. Check its permissions.";
+    let mut file = File::open(archive).map_err(|_| INVALID)?;
+    asset.verify(&mut file, io::sink(), &AtomicU64::new(0)).map_err(|_| INVALID)?;
+    file.rewind().map_err(|_| INVALID)?;
+    let parent = current.parent().ok_or(REPLACE)?;
+    let stage = parent.join(format!(".molly-update-{}", uuid::Uuid::now_v7()));
+    fs::DirBuilder::new().mode(0o700).create(&stage).map_err(|_| REPLACE)?;
+    let mut remove_stage = true;
+    let result = (|| {
+        let unpacked = crate::desktop::command("tar")
+            .args(["--extract", "--gzip", "--file=-", "--no-same-owner", "--no-same-permissions", "--directory"])
+            .arg(&stage).stdin(file).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        if !unpacked.is_ok_and(|s| s.success()) {
+            return Err("Couldn’t open the downloaded update archive.");
+        }
+        let folder = asset.name.strip_suffix(".tar.gz").ok_or(INVALID)?;
+        let staged = stage.join(folder);
+        let executable = staged.join("molly");
+        if !fs::symlink_metadata(&staged).is_ok_and(|m| m.is_dir())
+            || !fs::symlink_metadata(&executable).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o100 != 0)
+        {
+            return Err("The update archive doesn’t contain a runnable copy of Molly.");
+        }
+        exchange(current, &staged).map_err(|_| REPLACE)?;
+        // The new process waits for normal Rune shutdown. Start it by the installed path:
+        // /proc/self/exe still identifies the old executable, now in the staging directory.
+        if launch(&current.join("molly")).is_err() {
+            if exchange(current, &staged).is_err() {
+                remove_stage = false;
+                eprintln!("molly: the previous installation is at {}", staged.display());
+                return Err("Molly couldn’t restart or restore the previous version. Reinstall from the release page.");
+            }
+            return Err("Molly couldn’t restart after updating. The previous version was restored.");
+        }
+        Ok(())
+    })();
+    if remove_stage {
+        let _ = fs::remove_dir_all(&stage);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests;
