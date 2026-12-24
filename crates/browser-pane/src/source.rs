@@ -358,7 +358,7 @@ fn fetch_small(url: &str) -> Result<Vec<u8>, Fault> {
         std::fs::File::open(path).and_then(|f| f.take(1 << 20).read_to_end(&mut body)).map_err(|_| Fault::NotPublished)?;
         return Ok(body);
     }
-    let agent = crate::download::agent(Duration::from_secs(15));
+    let agent = crate::download::agent(url, Duration::from_secs(15));
     let mut resp = agent.get(url).call().map_err(|e| crate::download::request_fault(url, e))?;
     resp.body_mut().as_reader().take(1 << 20).read_to_end(&mut body).map_err(|e| crate::download::io_fault(url, &e))?;
     Ok(body)

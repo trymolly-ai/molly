@@ -116,8 +116,8 @@ impl Molly {
         let pending_key = key.clone();
         if !self.try_spawn_job(move || {
             let fetched = (|| {
-                let agent = net_trust::build_agent(net_trust::agent_config_for(&url)
-                    .https_only(true).timeout_global(Some(std::time::Duration::from_secs(12))).build());
+                let agent = safe_download::client(&url)
+                    .https_only(true).timeout_global(Some(std::time::Duration::from_secs(12))).build().new_agent();
                 let mut res = agent.get(&url).call().ok()?;
                 let bytes = res.body_mut().with_config().limit(12 << 20).read_to_vec().ok()?;
                 crate::shown::sniff(&bytes)?;

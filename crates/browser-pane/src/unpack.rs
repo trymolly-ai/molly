@@ -1,17 +1,13 @@
-//! Unpacks the engine archive as it arrives via the shared `tar-zst` crate under
-//! `Policy::strict_bundle`: zstd (at most an 8 MiB window) around a strict POSIX `ustar` archive
-//! of plain files under `Molly Browser Engine/`. Any other entry (a link, a device, extended
-//! headers, or an absolute / `..` / non-portable path) fails the install, so an archive can only
-//! ever write inside the folder it unpacks into.
+//! Unpacks the engine archive as it arrives. What an archive may hold is `safe_download`'s to
+//! say; everything in this one is under `Molly Browser Engine/`.
 
 use std::io::Read;
 use std::path::Path;
 
+use safe_download::archive::{self, Error, Limits, Watch};
+
 use crate::download::Cut;
 use crate::installer::{ENGINE_BUNDLE_NAME, Fault, err_write};
-
-/// Streaming copy buffer (1 MiB) so each unbuffered file write lands in a single large chunk.
-const IO_BUF_BYTES: usize = 1 << 20;
 
 pub(crate) enum UnpackError {
     /// It isn't an archive this unpacks, or the stream under it failed (the download's reader
@@ -24,26 +20,25 @@ pub(crate) enum UnpackError {
     Memory,
 }
 
-/// Unpacks `archive` into `dest` (a fresh staging directory owned by the caller), calling `unpacked` with each file's path once
-/// it's whole and closed. Verifies trailing zero blocks and clean zstd frame termination.
+/// Unpacks `archive` into `dest`, a new folder of the caller's, and calls `unpacked` with each
+/// file once it's whole and closed.
 pub(crate) fn tar_zst(archive: &mut dyn Read, dest: &Path, unpacked: &mut dyn FnMut(&Path)) -> Result<(), UnpackError> {
+    struct Told<'a>(&'a mut dyn FnMut(&Path));
+    impl Watch for Told<'_> {
+        #[cfg(feature = "faults")]
+        fn writing(&mut self) -> std::io::Result<()> {
+            fault::write()
+        }
+        fn finished(&mut self, file: &Path) {
+            (self.0)(file);
+        }
+    }
     #[cfg(feature = "faults")]
     fault::memory()?;
-    let mut policy = tar_zst::Policy::strict_bundle(ENGINE_BUNDLE_NAME);
-    policy.io_buf_bytes = IO_BUF_BYTES;
-    #[cfg(feature = "faults")]
-    let mut before_write = fault::write;
-    let hooks = tar_zst::Hooks {
-        on_file: Some(unpacked),
-        #[cfg(feature = "faults")]
-        before_write: Some(&mut before_write),
-        #[cfg(not(feature = "faults"))]
-        before_write: None,
-    };
-    tar_zst::unpack_reader_with(archive, dest, policy, hooks).map_err(|err| match err {
-        tar_zst::Error::Format(_) => UnpackError::Format,
-        tar_zst::Error::Write { source, .. } => UnpackError::Write(err_write(&source)),
-        tar_zst::Error::Memory(_) => UnpackError::Memory,
+    archive::unpack(archive, dest, ENGINE_BUNDLE_NAME, &Limits::default(), &mut Told(unpacked)).map_err(|e| match e {
+        Error::Archive(_) => UnpackError::Format,
+        Error::Disk(e) => UnpackError::Write(err_write(&e)),
+        Error::Memory => UnpackError::Memory,
     })
 }
 

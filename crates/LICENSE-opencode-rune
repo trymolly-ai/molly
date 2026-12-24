@@ -2,8 +2,7 @@ The following crates under crates/ are copied from opencode-rune
 (https://github.com/anomalyco/opencode-rune), some with Molly changes, and are
 used under the MIT License below:
 
-  authenticode, browser-engine, browser-pane,
-  browser-policy, net-trust, tar-zst
+  browser-engine, browser-pane, browser-policy
 
 MIT License
 

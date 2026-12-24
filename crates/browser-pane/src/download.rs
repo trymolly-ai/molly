@@ -70,17 +70,14 @@ pub(crate) fn blocked(code: u16) -> bool {
     matches!(code, 401 | 403 | 407 | 451)
 }
 
-/// The agent every engine request goes through: the system's certificate store (so a network
-/// that inspects TLS with its own root, as companies' do, still works) and the proxy the
-/// environment names.
-pub(crate) fn agent(timeout: Duration) -> ureq::Agent {
-    net_trust::build_agent(
-        net_trust::with_external_buffers(net_trust::agent_config())
-            .timeout_connect(Some(timeout))
-            .timeout_recv_response(Some(timeout))
-            .timeout_recv_body(Some(BODY_LIMIT))
-            .build(),
-    )
+/// What asks for `url`, as every engine request does. It goes through the proxy the environment names.
+pub(crate) fn agent(url: &str, timeout: Duration) -> ureq::Agent {
+    safe_download::client(url)
+        .timeout_connect(Some(timeout))
+        .timeout_recv_response(Some(timeout))
+        .timeout_recv_body(Some(BODY_LIMIT))
+        .build()
+        .new_agent()
 }
 
 pub(crate) struct Body<'a> {
@@ -392,7 +389,7 @@ fn open_source(url: &str, from: u64, low: &Arc<AtomicBool>) -> Result<Opened, Fa
         file.seek(SeekFrom::Start(from)).map_err(|e| err_write(&e))?;
         return Ok(Opened::From(Source::File(file)));
     }
-    let agent = agent(Duration::from_secs(30));
+    let agent = agent(url, Duration::from_secs(30));
     let mut req = agent.get(url);
     if from > 0 {
         req = req.header("Range", format!("bytes={from}-"));

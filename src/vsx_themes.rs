@@ -119,8 +119,8 @@ impl Themes {
 }
 
 fn agent() -> ureq::Agent {
-    net_trust::build_agent(net_trust::agent_config().https_only(true)
-        .max_redirects(3).timeout_global(Some(Duration::from_secs(30))).user_agent("Molly").build())
+    safe_download::client(REGISTRY).https_only(true)
+        .max_redirects(3).timeout_global(Some(Duration::from_secs(30))).user_agent("Molly").build().new_agent()
 }
 
 fn search(query: &str) -> Result<Vec<Extension>, String> {

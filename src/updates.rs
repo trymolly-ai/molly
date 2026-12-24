@@ -191,12 +191,7 @@ pub fn report_url() -> String {
 
 /// One request to GitHub.
 fn fetch() -> Result<Option<Update>, CheckFailed> {
-    let agent = net_trust::build_agent(
-        net_trust::agent_config()
-            .timeout_global(Some(TIMEOUT))
-            .user_agent("Molly")
-            .build(),
-    );
+    let agent = safe_download::client(LATEST).timeout_global(Some(TIMEOUT)).user_agent("Molly").build().new_agent();
     let mut res = agent
         .get(LATEST)
         .config()

@@ -130,8 +130,8 @@ impl Installer {
             return Ok(path);
         }
         progress.store(0, Ordering::Relaxed);
-        let agent = net_trust::build_agent(net_trust::agent_config().https_only(true)
-            .timeout_global(Some(Duration::from_secs(600))).user_agent("Molly").build());
+        let agent = safe_download::client(&self.url).https_only(true)
+            .timeout_global(Some(Duration::from_secs(600))).user_agent("Molly").build().new_agent();
         let response = agent.get(&self.url).call().map_err(|_| ())?;
         let partial = dir.join(format!("{}.part", uuid::Uuid::now_v7()));
         let mut file = File::create_new(&partial).map_err(|_| ())?;

@@ -1,0 +1,25 @@
+[package]
+name = "safe-download"
+version = "0.0.1"
+description = "What Molly checks about a download: who the server is, who signed a program and what an archive may write"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+rustls-native-certs = "0.8"
+# Only its reading of entries: `archive.rs` decides what is written where.
+tar = { version = "0.4.46", default-features = false }
+ureq = { workspace = true, features = ["rustls"] }
+webpki-root-certs = "1"
+zstd = { version = "0.13", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust"] }
+
+[dev-dependencies]
+# Servers for the tests.
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+
+[lints]
+workspace = true

@@ -296,7 +296,7 @@ enum Fetched {
 /// One GET. With `only_pictures`, a page that isn't a picture comes back as `NotAPicture`
 /// without its body being read.
 fn get(url: &str, cap: u64, only_pictures: bool) -> Result<Fetched, String> {
-    let agent = net_trust::build_agent(net_trust::agent_config_for(url).timeout_global(Some(TIMEOUT)).user_agent("Molly").build());
+    let agent = safe_download::client(url).timeout_global(Some(TIMEOUT)).user_agent("Molly").build().new_agent();
     let mut res = agent.get(url).call().map_err(|e| format!("Couldn't load {url}: {e}"))?;
     let kind = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
     let path = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();

@@ -11,23 +11,20 @@ default = []
 # Download, start and talk to the CEF engine over a Unix socket (AF_UNIX on Windows too). Without it,
 # the pane keeps its tab model and reports `EngineStatus::Unsupported`. The app turns it on for macOS,
 # Windows, and Linux.
-engine = ["dep:authenticode", "dep:libc", "dep:memchr", "dep:net-trust", "dep:sha2", "dep:tar-zst", "dep:ureq", "dep:uds_windows", "dep:windows"]
+engine = ["dep:libc", "dep:memchr", "dep:safe-download", "dep:sha2", "dep:ureq", "dep:uds_windows", "dep:windows"]
 # Harness builds: injected faults (`unpack.rs`), never in a release.
 faults = ["engine"]
 
 [dependencies]
 base64.workspace = true
 browser-policy = { path = "../browser-policy" }
-# The operating system's certificate check, as every request of the app (the engine download).
-net-trust = { path = "../net-trust", optional = true }
 rune.workspace = true
+# What the engine's download is checked with: its server, its archive and, on Windows, its signature.
+safe-download = { path = "../safe-download", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 sha2 = { version = "0.10", optional = true }
-# The system's certificate store, so a network that inspects TLS with its own root still works.
-ureq = { workspace = true, features = ["rustls", "platform-verifier"], optional = true }
-# The engine archive unpacks as it downloads (zstd around ustar) via shared `tar-zst`.
-tar-zst = { path = "../tar-zst", optional = true }
+ureq = { workspace = true, features = ["rustls"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }
@@ -38,7 +35,6 @@ memchr = { version = "2", optional = true }
 # thread priority and its pause checks (power line, connection cost), the warm-up's wait for a still keyboard and
 # its peak memory; whether commit memory was short when the engine ended.
 [target.'cfg(windows)'.dependencies]
-authenticode = { path = "../authenticode", optional = true }
 uds_windows = { version = "1.1", optional = true }
 windows = { version = "0.62", optional = true, features = [
     "Networking_Connectivity",

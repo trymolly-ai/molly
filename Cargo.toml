@@ -37,8 +37,8 @@ skrifa = "0.44"
 # The in-app browser: a client for the out-of-process Chromium (CEF) engine in `crates/browser-engine`,
 # vendored from opencode-rune (MIT, `crates/LICENSE-opencode-rune`).
 browser-pane = { path = "crates/browser-pane", features = ["engine"] }
-# The update check: the same HTTPS client and trust roots the browser engine download uses.
-net-trust = { path = "crates/net-trust" }
+# Which servers a request believes, the same for pictures, themes, updates and the browser engine.
+safe-download = { path = "crates/safe-download" }
 ureq.workspace = true
 # Codex packs its older chats with it (`bring_in/`). The updater already ships it.
 zstd = { version = "0.13", default-features = false }
@@ -69,11 +69,9 @@ third-party-notices = { path = "crates/third-party-notices" }
 resolver = "3"
 members = [
     ".",
-    "crates/authenticode",
     "crates/browser-pane",
     "crates/browser-policy",
-    "crates/net-trust",
-    "crates/tar-zst",
+    "crates/safe-download",
     "crates/third-party-notices",
 ]
 # Its own workspace: CEF, its lockfile and its release build stay out of the app build.

@@ -439,13 +439,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "authenticode"
-version = "0.0.1"
-dependencies = [
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -570,17 +563,15 @@ dependencies = [
 name = "browser-pane"
 version = "0.0.1"
 dependencies = [
- "authenticode",
  "base64 0.22.1",
  "browser-policy",
  "libc",
  "memchr",
- "net-trust",
  "rune",
+ "safe-download",
  "serde",
  "serde_json",
  "sha2",
- "tar-zst",
  "uds_windows",
  "ureq",
  "windows",
@@ -1135,6 +1126,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
 dependencies = [
  "simd-adler32",
+]
+
+[[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
 ]
 
 [[package]]
@@ -1976,7 +1977,6 @@ dependencies = [
  "image",
  "libc",
  "memchr",
- "net-trust",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "proptest",
@@ -1987,6 +1987,7 @@ dependencies = [
  "rune-notify",
  "rusqlite",
  "rusty-leveldb",
+ "safe-download",
  "security-framework",
  "serde",
  "serde_json",
@@ -2081,16 +2082,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
-]
-
-[[package]]
-name = "net-trust"
-version = "0.0.1"
-dependencies = [
- "rustls",
- "rustls-native-certs",
- "ureq",
- "webpki-root-certs",
 ]
 
 [[package]]
@@ -3648,33 +3639,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustls-platform-verifier"
-version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1167586491e2b18b8bfbb293e8180ec17c201c4f076d7cb3070ca964e7598f98"
-dependencies = [
- "core-foundation 0.10.1",
- "core-foundation-sys",
- "jni 0.22.4",
- "log",
- "once_cell",
- "rustls",
- "rustls-native-certs",
- "rustls-platform-verifier-android",
- "rustls-webpki",
- "security-framework",
- "security-framework-sys",
- "webpki-root-certs",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "rustls-platform-verifier-android"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f"
-
-[[package]]
 name = "rustls-webpki"
 version = "0.103.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3705,6 +3669,19 @@ dependencies = [
  "integer-encoding",
  "rand 0.8.8",
  "snap",
+]
+
+[[package]]
+name = "safe-download"
+version = "0.0.1"
+dependencies = [
+ "rustls",
+ "rustls-native-certs",
+ "tar",
+ "ureq",
+ "webpki-root-certs",
+ "windows-sys 0.61.2",
+ "zstd",
 ]
 
 [[package]]
@@ -3864,7 +3841,7 @@ version = "1.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
 dependencies = [
- "errno 0.2.8",
+ "errno 0.3.15",
  "libc",
 ]
 
@@ -4256,10 +4233,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "tar-zst"
-version = "0.0.1"
+name = "tar"
+version = "0.4.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
 dependencies = [
- "zstd",
+ "filetime",
+ "libc",
 ]
 
 [[package]]
@@ -4558,7 +4538,6 @@ dependencies = [
  "percent-encoding",
  "rustls",
  "rustls-pki-types",
- "rustls-platform-verifier",
  "ureq-proto",
  "utf8-zero",
  "webpki-roots",
