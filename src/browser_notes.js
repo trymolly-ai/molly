@@ -627,7 +627,7 @@
     }
     all.classList.add('shoot');
     await settled();
-    return { clip: [b.x + win.scrollX, b.y + win.scrollY, b.w, b.h], dpr: win.devicePixelRatio || 1 };
+    return { clip: [b.x, b.y, b.w, b.h], dpr: win.devicePixelRatio || 1 };
   };
   const unshoot = () => {
     all.classList.remove('shoot');

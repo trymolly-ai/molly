@@ -101,7 +101,7 @@ impl Molly {
 
     /// Sends text selected on a page to the composer, with the page it came from.
     pub fn add_selection_to_chat(&mut self, tab: u64, selection: &str, tx: &mut Tx) {
-        let Some(t) = self.browser.host.tab(tab) else { return };
+        let Some(t) = self.browser.pages.tab(tab) else { return };
         let context = selection_ref(&t.title, &t.url, selection);
         self.add_to_composer(context, "", tx);
     }

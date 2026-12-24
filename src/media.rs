@@ -102,8 +102,9 @@ use crate::state::Molly;
 impl Molly {
     /// Plays a media file or link.
     pub fn play_media(&mut self, url: &str, tx: &mut rune::Tx) {
-        match browser_pane::local_file_path(url) {
-            Some(path) => self.open_file(&path, tx),
+        use ::browser::files::{System, path_of};
+        match path_of(url, System::HERE) {
+            Some(path) => self.open_file(&path.to_string_lossy(), tx),
             None => self.open_in_browser(url),
         }
     }

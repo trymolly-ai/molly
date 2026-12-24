@@ -104,7 +104,7 @@ pub(super) fn card(
                 let tall = c.w * h / w;
                 row().absolute(0.0, 0.0).size(c.w, tall).pixels_fit(image.pixels(), SurfaceFit::Fill)
             });
-            let running = s.designs.live.draw(&s.browser.host, at, size).map(|page| page.absolute(0.0, 0.0));
+            let running = s.designs.live.draw(&s.browser.pages, at, size).map(|page| page.absolute(0.0, 0.0));
             let bare = picture.is_none() && running.is_none();
             let without = bare.then(|| waiting(s, key, c, scale, k, mc)).flatten();
             let surface = el().size(c.w, c.h).children(picture).children(running).children(without);
@@ -210,7 +210,8 @@ fn waiting(s: &Molly, key: BoardKey, c: &Card, scale: f32, k: &Kit, mc: &MollyCo
     if room[0] < ASK_ROOM[0] || room[1] < ASK_ROOM[1] {
         return None;
     }
-    let (why, fixable) = crate::browser_view::unready(&s.browser)?;
+    let (why, fixable) = crate::browser_view::unready(&s.browser)
+        .or_else(|| s.designs.live.failed().map(crate::browser_view::failure))?;
     let (id, w) = (c.id, room[0] - 2.0 * PAD);
     let line = |words: &str, font, ink| {
         text(words.to_owned()).font(font).color(ink).wrap().align(rune::Align::Center).max_w(ASK_W.min(w))
@@ -220,7 +221,7 @@ fn waiting(s: &Molly, key: BoardKey, c: &Card, scale: f32, k: &Kit, mc: &MollyCo
     let [setting, outside] = ["Set up the browser", "Open in your browser"];
     let set_up = fixable.then(|| {
         button(format!("board-set-up-{id}"), said("Set up", setting), false, true, k, mc, |s: &mut Molly, _| {
-            s.browser.host.retry_install()
+            s.browser.pages.restart()
         })
         .label(setting)
         .press_on_return()

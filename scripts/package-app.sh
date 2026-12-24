@@ -8,14 +8,8 @@
 # (NOTARY_PROFILE, or NOTARY_APPLE_ID + NOTARY_PASSWORD + NOTARY_TEAM_ID). Uploads and
 # publishes nothing.
 #
-# Normal releases stage matching engine apps passed via --engine-app and --engine-app-x64.
-# Builds without a bundled engine can still opt into a published download using the
-# engine.env that crates/browser-engine/scripts/release-engine.sh writes (--engine-env <file> or
-# MOLLY_ENGINE_ENV), or MOLLY_BROWSER_ENGINE_SOURCE and MOLLY_BROWSER_ENGINE_TRUST set directly
-# (MOLLY_BROWSER_CEF_TRUST passes through). An engine index lists one Mac's engine, so Intel needs
-# its own MOLLY_BROWSER_ENGINE_SOURCE_X64 and MOLLY_BROWSER_ENGINE_TRUST_X64 (and
-# MOLLY_BROWSER_CEF_TRUST_X64), else it is skipped. --no-browser builds Apple Silicon only, with
-# no browser download, for testing.
+# Molly carries the browser engine that scripts/build-engine.sh builds, given with --engine-app and
+# --engine-app-x64. --no-browser packs Apple silicon only, without one, for testing.
 #
 # Preflight, before the release build: --version <x.y.z> (or MOLLY_RELEASE_VERSION) must be
 # Cargo.toml's version, `cargo test` must pass, and the release build fails on any warning.
@@ -27,7 +21,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/package-app.sh [--version <x.y.z>] [--skip-tests] [--built <dir>] [--engine-app <app> [--engine-app-x64 <app>] | --engine-env <file> | --no-browser] <out-dir>" >&2
+  echo "usage: scripts/package-app.sh [--version <x.y.z>] [--skip-tests] [--built <dir>] (--engine-app <app> [--engine-app-x64 <app>] | --no-browser) <out-dir>" >&2
   exit 64
 }
 die() { echo "package-app: $*" >&2; exit 1; }
@@ -35,7 +29,6 @@ die() { echo "package-app: $*" >&2; exit 1; }
 no_browser=0
 skip_tests=0
 built=""
-engine_env="${MOLLY_ENGINE_ENV:-}"
 engine_app=""
 engine_app_x64=""
 release_version="${MOLLY_RELEASE_VERSION:-}"
@@ -47,8 +40,6 @@ while [[ $# -gt 0 ]]; do
     --built) [[ $# -ge 2 ]] || usage; built="$2"; shift ;;
     --engine-app) [[ $# -ge 2 ]] || usage; engine_app="$2"; shift ;;
     --engine-app-x64) [[ $# -ge 2 ]] || usage; engine_app_x64="$2"; shift ;;
-    --engine-env) [[ $# -ge 2 ]] || usage; engine_env="$2"; shift ;;
-    --engine-env=*) engine_env="${1#--engine-env=}" ;;
     --version) [[ $# -ge 2 ]] || usage; release_version="$2"; shift ;;
     --version=*) release_version="${1#--version=}" ;;
     -*) usage ;;
@@ -67,114 +58,33 @@ if [[ -n "$release_version" && "$release_version" != "$version" ]]; then
 fi
 echo "==> Packaging Molly $version"
 
-if [[ -n "$engine_app" || -n "$engine_app_x64" ]]; then
-  [[ -n "$engine_app" && "$no_browser" == 0 && -z "$engine_env" ]] || usage
-elif [[ -n "$engine_env" && "$no_browser" == 0 ]]; then
-  [[ -f "$engine_env" ]] || die "no engine.env at $engine_env"
-  # shellcheck disable=SC1090
-  source "$engine_env"
+if [[ "$no_browser" == 1 ]]; then
+  [[ -z "$engine_app$engine_app_x64" ]] || usage
+else
+  [[ -n "$engine_app" ]] || die "pass --engine-app with the app scripts/build-engine.sh made, or --no-browser"
 fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# verify_engine <label> <source> <trust> <index-target>: the index and the zip it names are
-# published, the zip is the one the index lists, and the build's trust rule accepts it.
-verify_engine() {
-  local label="$1" source="$2" trust="$3" target="$4"
-  [[ "$trust" != "local" ]] || die "$label: the engine trust is 'local', which only accepts an engine built on this Mac; package with a published engine's engine.env"
-  [[ "$source" == https://* ]] || die "$label: the engine source must be an https:// URL, not $source"
-  case "$trust" in
-    sha256:*|publisher:*) ;;
-    *) die "$label: unrecognised engine trust rule: $trust" ;;
-  esac
-  local dir="$work/engine-$target"
-  mkdir -p "$dir"
-  echo "==> Checking the $label browser engine at $source"
-  curl -fsIL --retry 2 "$source" >/dev/null || die "$label: the engine index isn't published: $source"
-  curl -fsSL --retry 2 "$source" -o "$dir/index.json" || die "$label: couldn't download the engine index: $source"
-  # The engine must speak this Molly's engine revision, or the app finds no download that fits it.
-  local revision served
-  revision="$(sed -n 's/^pub const ENGINE_REVISION: u32 = \([0-9]*\);$/\1/p' "$root/crates/browser-pane/src/installer.rs")"
-  [[ -n "$revision" ]] || die "no ENGINE_REVISION in crates/browser-pane/src/installer.rs"
-  served="$(plutil -extract release.version raw -o - "$dir/index.json" 2>/dev/null)" || die "$label: the engine index has no version: $source"
-  [[ "${served##*[.-]}" == "$revision" ]] \
-    || die "$label: the published engine is $served, but this Molly needs engine revision $revision: release the engine again"
-  local key="release.targets.$target" name size sha
-  name="$(plutil -extract "$key.url" raw -o - "$dir/index.json" 2>/dev/null)" \
-    || die "$label: the engine index has no $target engine: $source"
-  size="$(plutil -extract "$key.size" raw -o - "$dir/index.json" 2>/dev/null)" || die "$label: the index lists no size for $name"
-  sha="$(plutil -extract "$key.sha256" raw -o - "$dir/index.json" 2>/dev/null | tr 'A-F' 'a-f')" || die "$label: the index lists no SHA-256 for $name"
-  local zip_url="$name"
-  [[ "$name" == *://* ]] || zip_url="${source%/*}/$name"
-  curl -fsIL --retry 2 "$zip_url" >/dev/null || die "$label: the engine zip isn't published: $zip_url"
-  curl -fsSL --retry 2 "$zip_url" -o "$dir/engine.zip" || die "$label: couldn't download the engine zip: $zip_url"
-  local actual
-  actual="$(shasum -a 256 "$dir/engine.zip" | awk '{print $1}')"
-  [[ "$(stat -f '%z' "$dir/engine.zip")" == "$size" ]] || die "$label: $zip_url isn't the $size bytes its index lists"
-  [[ "$actual" == "$sha" ]] || die "$label: $zip_url doesn't match the SHA-256 its index lists"
-  if [[ "$trust" == sha256:* ]]; then
-    local ok=0 h
-    IFS=',' read -ra hashes <<<"${trust#sha256:}"
-    for h in "${hashes[@]}"; do
-      [[ "$(echo "$h" | tr -d ' ' | tr 'A-F' 'a-f')" == "$actual" ]] && ok=1
-    done
-    [[ "$ok" == 1 ]] || die "$label: $zip_url ($actual) isn't the engine the trust rule names: $trust"
-  else
-    echo "    (its publisher signature is checked by Molly when it installs the engine)"
-  fi
-  echo "    verified $zip_url ($actual)"
+# check_engine <engine-app> <arch as lipo prints it>: it's whole, for that Mac and for this Molly.
+check_engine() {
+  local app="$1" arch="$2" revision version file
+  revision="$(sed -n 's/^pub const ENGINE_REVISION: u32 = \([0-9]*\);$/\1/p' "$root/crates/browser-shared/src/lib.rs")"
+  version="$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist")" || die "$app isn't an engine"
+  [[ -n "$revision" && "${version##*.}" == "$revision" ]] || die "$app is engine $version, and this Molly needs revision $revision: run scripts/build-engine.sh"
+  for file in CREDITS.html LICENSE.txt THIRD-PARTY-NOTICES.txt; do
+    [[ -s "$app/Contents/Resources/$file" ]] || die "$app has no $file"
+  done
+  for file in "MacOS/molly-browser-engine" "Frameworks/Chromium Embedded Framework.framework/Chromium Embedded Framework"; do
+    [[ "$(lipo -archs "$app/Contents/$file")" == "$arch" ]] || die "$app isn't for $arch"
+  done
 }
 
-build_intel=0
-check_bundled_engine() {
-  local app="$1" arch="$2" revision
-  revision="$(sed -n 's/^pub const ENGINE_REVISION: u32 = \([0-9]*\);$/\1/p' "$root/crates/browser-pane/src/installer.rs")"
-  local version
-  version="$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist" 2>/dev/null)" || die "$app: cannot read engine version"
-  [[ -n "$revision" && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.$revision$ ]] || die "$app: engine version $version does not match revision $revision"
-  [[ "$(plutil -extract MollySupportsNestedEngine raw -o - "$app/Contents/Info.plist" 2>/dev/null || true)" == true ]] \
-    || die "$app: rebuild with the current crates/browser-engine/scripts/install-local.sh for bundling"
-  local notice
-  for notice in CREDITS.html LICENSE.txt THIRD-PARTY-NOTICES.txt; do
-    [[ -s "$app/Contents/Resources/$notice" ]] || die "$app: missing $notice"
-  done
-  [[ "$(lipo -archs "$app/Contents/MacOS/molly-browser-engine")" == "$arch" ]] || die "$app: expected $arch engine"
-  local fw="$app/Contents/Frameworks/Chromium Embedded Framework.framework"
-  [[ -f "$fw/Libraries/libcef_sandbox.dylib" ]] || die "$app: missing CEF sandbox library"
-  [[ "$(lipo -archs "$fw/Chromium Embedded Framework")" == "$arch" ]] || die "$app: expected $arch CEF framework"
-}
-
-if [[ -n "$engine_app" ]]; then
-  unset MOLLY_BROWSER_ENGINE_SOURCE MOLLY_BROWSER_ENGINE_TRUST MOLLY_BROWSER_CEF_TRUST
-  check_bundled_engine "$engine_app" arm64
-  if [[ -n "$engine_app_x64" ]]; then
-    rustup target list --installed | grep -qx x86_64-apple-darwin || die "install the x86_64-apple-darwin Rust target for the Intel engine"
-    check_bundled_engine "$engine_app_x64" x86_64
-    build_intel=1
-  fi
-elif [[ "$no_browser" == 1 ]]; then
-  echo "==> --no-browser: this build has no browser download" >&2
-  unset MOLLY_BROWSER_ENGINE_SOURCE MOLLY_BROWSER_ENGINE_TRUST MOLLY_BROWSER_CEF_TRUST
-else
-  missing=()
-  for var in MOLLY_BROWSER_ENGINE_SOURCE MOLLY_BROWSER_ENGINE_TRUST; do
-    [[ -n "${!var:-}" ]] || missing+=("$var")
-  done
-  if [[ ${#missing[@]} -gt 0 ]]; then
-    die "pass --engine-app <Molly Browser Engine.app> to bundle the engine, --engine-env <file> for an engine download, or --no-browser"
-  fi
-  verify_engine "Apple Silicon" "$MOLLY_BROWSER_ENGINE_SOURCE" "$MOLLY_BROWSER_ENGINE_TRUST" macos-arm64
-  export MOLLY_BROWSER_ENGINE_SOURCE MOLLY_BROWSER_ENGINE_TRUST
-  if [[ -n "${MOLLY_BROWSER_CEF_TRUST:-}" ]]; then export MOLLY_BROWSER_CEF_TRUST; fi
-  if rustup target list --installed 2>/dev/null | grep -qx x86_64-apple-darwin; then
-    if [[ -n "${MOLLY_BROWSER_ENGINE_SOURCE_X64:-}" && -n "${MOLLY_BROWSER_ENGINE_TRUST_X64:-}" ]]; then
-      verify_engine "Intel" "$MOLLY_BROWSER_ENGINE_SOURCE_X64" "$MOLLY_BROWSER_ENGINE_TRUST_X64" macos-x64
-      build_intel=1
-    else
-      echo "==> Skipping Intel: its browser needs MOLLY_BROWSER_ENGINE_SOURCE_X64 and MOLLY_BROWSER_ENGINE_TRUST_X64" >&2
-    fi
-  fi
+[[ -z "$engine_app" ]] || check_engine "$engine_app" arm64
+if [[ -n "$engine_app_x64" ]]; then
+  rustup target list --installed | grep -qx x86_64-apple-darwin || die "install the x86_64-apple-darwin Rust target to package for Intel"
+  check_engine "$engine_app_x64" x86_64
 fi
 
 mkdir -p "$out_arg"
@@ -208,30 +118,6 @@ fi
 # The desktop volume gets its own engraved disk. Keep it outside Molly.app.
 swift "$root/packaging/volume-icon.swift" "$root/packaging/Molly.icon/Assets/molly-m-trimmed.svg" "$work/Volume.iconset"
 iconutil -c icns "$work/Volume.iconset" -o "$work/Volume.icns"
-
-sign_bundled_engine() {
-  local app="$1" sign="$2" arch="$3"
-  local fw="$app/Contents/Frameworks/Chromium Embedded Framework.framework"
-  local entitlements="$root/crates/browser-engine/entitlements.plist"
-  local args=(--force --sign "$sign")
-  if [[ "$sign" != "-" ]]; then args+=(--options runtime --timestamp); fi
-  local f suffix helper
-  while IFS= read -r -d '' f; do
-    [[ "$(basename "$f")" != "Chromium Embedded Framework" ]] || continue
-    case "$(file -b "$f")" in
-      Mach-O*executable*) codesign "${args[@]}" --entitlements "$entitlements" "$f" ;;
-      Mach-O*) codesign "${args[@]}" "$f" ;;
-    esac
-  done < <(find "$fw" -type f -print0)
-  codesign "${args[@]}" "$fw"
-  for suffix in Helper 'Helper (GPU)' 'Helper (Renderer)' 'Helper (Plugin)' 'Helper (Alerts)'; do
-    helper="molly-browser-engine $suffix"
-    f="$app/Contents/Frameworks/$helper.app"
-    [[ "$(lipo -archs "$f/Contents/MacOS/$helper")" == "$arch" ]] || die "$app: expected $arch $helper"
-    codesign "${args[@]}" --entitlements "$entitlements" "$f"
-  done
-  codesign "${args[@]}" --entitlements "$entitlements" "$app"
-}
 
 # package <rust-target> <dmg-arch-name> <zip-arch-name> [<engine-app>]
 package() {
@@ -288,12 +174,10 @@ PLIST
   local sign="${MAC_APP_SIGN:--}"
   if [[ -n "$engine" ]]; then
     local nested="$app/Contents/Frameworks/Molly Browser Engine.app"
-    local arch=arm64
-    [[ "$zip_arch" != x64 ]] || arch=x86_64
     mkdir -p "$app/Contents/Frameworks"
     ditto "$engine" "$nested"
     plutil -insert MollyBundledBrowserEngine -bool true "$app/Contents/Info.plist"
-    sign_bundled_engine "$nested" "$sign" "$arch"
+    "$root/scripts/sign-engine.sh" "$nested" "$sign"
   fi
   if [[ "$sign" == "-" ]]; then
     codesign --force -s - "$app"
@@ -328,16 +212,7 @@ PLIST
 
 assets=()
 package aarch64-apple-darwin Apple-Silicon arm64 "$engine_app"
-if [[ "$build_intel" == 1 ]]; then
-  if [[ -n "$engine_app_x64" ]]; then
-    package x86_64-apple-darwin Intel x64 "$engine_app_x64"
-  else
-    MOLLY_BROWSER_ENGINE_SOURCE="$MOLLY_BROWSER_ENGINE_SOURCE_X64" \
-      MOLLY_BROWSER_ENGINE_TRUST="$MOLLY_BROWSER_ENGINE_TRUST_X64" \
-      MOLLY_BROWSER_CEF_TRUST="${MOLLY_BROWSER_CEF_TRUST_X64:-}" \
-      package x86_64-apple-darwin Intel x64
-  fi
-fi
+[[ -z "$engine_app_x64" ]] || package x86_64-apple-darwin Intel x64 "$engine_app_x64"
 
 (cd "$out" && shasum -a 256 "${assets[@]}" >SHA256SUMS.txt)
 # The feed lists only the zips built here, Apple Silicon first.

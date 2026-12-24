@@ -1674,9 +1674,9 @@ mod key_tests {
     #[test]
     fn undo_on_a_web_page_is_the_pages() {
         let mut rt = window();
+        let mut engine = None;
         rt.update(|s, _| {
-            let _sent = s.browser.host.capture_sent();
-            s.browser.host.set_mock_status(browser_pane::EngineStatus::Ready);
+            engine = Some(s.browser.pages.stand_in());
             s.rail.toggle();
             s.rail_tab = RailTab::Browser;
             s.browser.go("http://localhost:46321/");
