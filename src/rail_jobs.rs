@@ -413,25 +413,45 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_hung_diff_times_out_and_clears_the_reading_state() {
-        use std::time::Duration;
+        use std::{os::unix::fs::OpenOptionsExt, time::Duration};
 
         let dir = std::env::temp_dir().join(format!("molly-changes-timeout-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir(&dir).unwrap();
         let d = dir.to_str().unwrap();
         let run = |args: &[&str]| assert!(git(d, args).is_some(), "git {args:?}");
         run(&["init", "-q", "-b", "main"]);
-        std::fs::write(dir.join(".gitattributes"), "*.txt diff=slow\n").unwrap();
         std::fs::write(dir.join("kept.txt"), "before\n").unwrap();
         run(&["add", "."]);
         run(&["-c", "core.hooksPath=/dev/null", "-c", "user.email=molly@example.invalid", "-c", "user.name=Molly",
             "-c", "commit.gpgsign=false", "commit", "-qm", "start"]);
         std::fs::write(dir.join("kept.txt"), "after\n").unwrap();
-        run(&["config", "diff.slow.textconv", "sh -c 'echo started > .git/slow-started; sleep 30'"]);
+        // A pipe that nobody writes to, where only a diff looks: Git waits on it for as long as it's left to.
+        let order = dir.join(".git/order");
+        let name = std::ffi::CString::new(order.to_str().unwrap()).unwrap();
+        // SAFETY: the path is a valid C string for the whole call.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        run(&["config", "diff.orderFile", order.to_str().unwrap()]);
+        // Opens only while someone reads the pipe.
+        let reader = || std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&order);
 
         let start = Instant::now();
-        let timed_out = super::read_changes(d, None, start + Duration::from_secs(1));
-        let started = dir.join(".git/slow-started").is_file();
-        assert!(started, "Git should reach the converter, not time out during setup");
+        let deadline = start + Duration::from_secs(2);
+        let (timed_out, reached) = std::thread::scope(|scope| {
+            let reached = scope.spawn(|| loop {
+                match reader() {
+                    // Held open until the time is up, or Git would read to the end and go on.
+                    Ok(_held) => {
+                        std::thread::sleep((deadline + Duration::from_secs(1)).saturating_duration_since(Instant::now()));
+                        return true;
+                    }
+                    Err(_) if Instant::now() >= deadline => return false,
+                    Err(_) => std::thread::sleep(Duration::from_millis(5)),
+                }
+            });
+            (super::read_changes(d, None, deadline), reached.join().unwrap())
+        });
+        assert!(reached, "Git should reach the diff, not time out during setup");
+        assert_eq!(reader().unwrap_err().raw_os_error(), Some(libc::ENXIO), "Git should be stopped, not left waiting");
         assert!(start.elapsed() < Duration::from_secs(5));
         assert_eq!(timed_out.as_ref().err().map(String::as_str), Some("Git took too long, so Molly stopped it."));
         assert_eq!(super::git(d, &["ls-files", "--others", "-z"], Instant::now()).unwrap_err(), "Git took too long, so Molly stopped it.");
