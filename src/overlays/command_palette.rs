@@ -737,8 +737,7 @@ mod tests {
         let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("when-agents-ask")).unwrap();
         assert_eq!(row.label.as_deref(), Some("When agents ask: Asks for commands"));
 
-        // A double press opens it once: the second one neither closes it nor chooses for them. A
-        // press beside it, later, closes it.
+        // A double press opens it and closes it again, and chooses nothing for them.
         rt.poll = Some(|s, _, tx| crate::second_press::tick(s, tx));
         let pass = |rt: &mut rune::Runtime<crate::state::Molly>, time: f64| for _ in 0..(time * 60.0) as usize { rt.frame(1.0 / 60.0); };
         let press = |rt: &mut rune::Runtime<crate::state::Molly>, (x, y): (f32, f32), wait: f64| {
@@ -750,7 +749,9 @@ mod tests {
         let at = rt.find("when-agents-ask").unwrap();
         press(&mut rt, at, 0.1);
         press(&mut rt, at, 0.5);
-        assert_eq!((rt.state.permission, rt.state.overlay), (crate::state::Permission::AcceptEdits, Some(crate::state::Overlay::WhenAgentsAskMenu)));
+        assert_eq!((rt.state.permission, rt.state.overlay), (crate::state::Permission::AcceptEdits, None));
+        press(&mut rt, at, 0.5);
+        assert_eq!(rt.state.overlay, Some(crate::state::Overlay::WhenAgentsAskMenu));
         press(&mut rt, (at.0, 780.0), 0.5);
         assert_eq!((rt.state.permission, rt.state.overlay), (crate::state::Permission::AcceptEdits, None));
     }

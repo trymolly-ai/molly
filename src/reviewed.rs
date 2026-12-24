@@ -210,7 +210,7 @@ pub(crate) fn files_menu(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
     body = body
         .child(col().key(LIST).mx(-theme::RING).my(-theme::RING).min_h(0.0).shrink().max_h(420.0 + 2.0 * theme::RING).child(list.padding(theme::RING)).scroll(ScrollSpec::default()))
         .child(acts);
-    let card = col().key("changes-files-menu").role("menu").directional_focus().label("Changed files").modal(true, crate::second_press::dismiss).on_any_press(crate::second_press::note)
+    let card = col().key("changes-files-menu").role("menu").directional_focus().label("Changed files").modal(true, crate::second_press::dismiss).on_any_press(crate::second_press::note_in_menu)
         .w((s.rail.width() - 2.0 * theme::GUTTER).clamp(264.0, 440.0)).min_h(0.0).shrink()
         .radius(theme::RADIUS_PANEL).fill(mc.popover_bg).border(1.0, mc.card_edge)
         .box_shadow(mc.elevation.modal_contact).box_shadow(mc.elevation.modal_ambient)

@@ -99,7 +99,7 @@ pub(crate) fn card(key: &'static str, width: f32, radius: f32, mc: &theme::Molly
         .key(key)
         .role("menu").directional_focus()
         .modal(true, crate::second_press::dismiss)
-        .on_any_press(crate::second_press::note)
+        .on_any_press(crate::second_press::note_in_menu)
         .modal_secondary_repost(false)
         .w(width)
         .min_h(0.0)

@@ -599,8 +599,11 @@ fn a_double_click_answers_one_question_and_picks_nothing_from_the_menu_it_opens(
         let open = |rt: &Runtime<Molly>| rt.state.threads[0].items.iter().filter(|i| matches!(i, Item::Approval { state: ApprovalState::Pending, .. })).count();
         assert_eq!(open(&rt), 2);
         double_click(&mut rt, "ask-more", between);
-        assert!(matches!(rt.state.overlay, Some(crate::state::Overlay::Answers(_))), "{between:?}: its menu stays open");
+        assert_eq!(rt.state.overlay, None, "{between:?}: its menu opens and closes again");
         assert_eq!(open(&rt), 2, "{between:?}: opening the menu answers nothing");
+        wait(&mut rt, 1.0);
+        click(&mut rt, "ask-more");
+        assert!(matches!(rt.state.overlay, Some(crate::state::Overlay::Answers(_))));
         wait(&mut rt, 1.0);
         double_click(&mut rt, "answer-always", between);
         wait(&mut rt, 1.0);

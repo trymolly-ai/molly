@@ -2,8 +2,9 @@
 //! under the pointer, and a hurried second press would choose that too: flip the switch below a
 //! menu, remove the next file, confirm what was only asked for. For as long as a double press takes,
 //! the spot rests when something else has come to it. The same button, Back on the next page too,
-//! keeps every press. In a menu or dialog the first press opened, the second neither chooses
-//! something nor closes it.
+//! keeps every press. In a menu or dialog the first press opened, the second chooses nothing. It
+//! leaves a dialog open too, but a menu closes: beside it, the press is on the button that opened
+//! it, which opens and closes it as fast as it's pressed.
 
 use std::time::Duration;
 
@@ -58,9 +59,21 @@ pub(crate) fn dismiss_composer_menu(s: &mut Molly) {
 }
 
 /// A window, or what fills one, that hears its presses, with the spot that rests over all in it.
-pub(crate) fn over(s: &Molly, window: El, cx: &Cx<Molly>) -> El {
+pub(crate) fn over(s: &Molly, window: El, cx: &Cx<Molly>) -> El { resting(s, window.on_any_press(note), cx) }
+
+/// [`over`] for a menu that fills a window. `beside` says whether a press this far down is on the
+/// line of the button that opens it, where nothing of the menu ever is.
+pub(crate) fn over_menu(s: &Molly, menu: El, beside: fn(&Molly, f32) -> bool, cx: &Cx<Molly>) -> El {
+    let menu = menu.on_any_press(move |s: &mut Molly, button, p, tx: &mut Tx| {
+        let beside = beside(s, p.window_y);
+        hear(s, button, p, beside, tx);
+    });
+    if s.pressed.last.as_ref().is_some_and(|press| beside(s, press.y)) { menu } else { resting(s, menu, cx) }
+}
+
+fn resting(s: &Molly, window: El, cx: &Cx<Molly>) -> El {
     let rests = s.pressed.last.as_ref().filter(|press| press.rests && press.window.as_deref() == cx.window_key());
-    window.on_any_press(note).children(rests.map(|press| {
+    window.children(rests.map(|press| {
         el().key("second-press").paint_order(crate::shell::LIGHTS).pin(Some(press.x - DRIFT), Some(press.y - DRIFT), None, None)
             .size(2.0 * DRIFT, 2.0 * DRIFT).a11y_hidden().on_background_press(|_: &mut Molly| {})
     }))
@@ -77,17 +90,29 @@ fn replaced(s: &Molly) -> bool {
 }
 
 /// Menus and dialogs hear their own: a window hears none behind them.
-pub(crate) fn note(s: &mut Molly, button: PointerButton, p: PointerEvent, tx: &mut Tx) {
+pub(crate) fn note(s: &mut Molly, button: PointerButton, p: PointerEvent, tx: &mut Tx) { hear(s, button, p, false, tx); }
+
+/// [`note`] for a menu, which also closes for the second press of the button that opened it.
+pub(crate) fn note_in_menu(s: &mut Molly, button: PointerButton, p: PointerEvent, tx: &mut Tx) {
+    let beside = p.x < 0.0 || p.y < 0.0 || p.x > p.w || p.y > p.h;
+    hear(s, button, p, beside, tx);
+}
+
+/// `beside` a menu, a press closes it, however soon it comes after the one that opened it.
+fn hear(s: &mut Molly, button: PointerButton, p: PointerEvent, beside: bool, tx: &mut Tx) {
     if button != PointerButton::Primary { return; }
     let (at, window, x, y) = (tx.clock(), tx.window_key().map(str::to_owned), p.window_x, p.window_y);
     if let Some(first) = s.pressed.last.as_ref().filter(|last| at < last.at + DOUBLE_PRESS && last.window == window
         && (x - last.x).abs() <= DRIFT && (y - last.y).abs() <= DRIFT)
     {
-        s.pressed.opened = s.overlay.is_some() && first.over != s.overlay;
+        let closes = beside && first.over.is_none();
+        s.pressed.opened = s.overlay.is_some() && first.over != s.overlay && !closes;
         // Nothing can lie over what's in a menu, so there the press itself ends.
-        if s.pressed.opened || first.rests { return tx.cancel_pointer(); }
+        if s.pressed.opened || first.rests && !closes { return tx.cancel_pointer(); }
     }
     s.pressed.last = Some(Press { at, window, x, y, on: None, over: s.overlay, rests: false });
+    // The button that opened the menu is under this press again once it has closed.
+    if beside { return; }
     // The board's own presses open and select as they come.
     look(x, y, tx, |press, now| press.on = now.filter(|on| !on.path().contains(CANVAS)).map(|on| name(&on).to_owned()));
     tx.wake_after_key(WAKE, LOOK);
@@ -250,5 +275,46 @@ mod tests {
         let was = rt.state.settings.design;
         press(&mut rt, under, 0.0);
         assert_eq!(rt.state.settings.design, !was, "somewhere else at once");
+    }
+
+    /// Every dropdown opens and closes with each press on its button, however fast they come.
+    #[test]
+    fn a_dropdown_answers_every_press_on_its_button() {
+        use crate::state::SettingsSection;
+        type Page = (fn(&mut Molly), &'static [&'static str]);
+        let pages: [Page; 4] = [
+            (|s| { crate::pages::model_scenes::many(s); s.overlay = None; },
+                &["composer-model", "composer-effort", "composer-add", "sidebar-help"]),
+            (|s| { crate::pages::model_scenes::in_chat(s); s.overlay = None; },
+                &["composer-model", "composer-effort", "composer-add", "thread-menu-trigger", "sidebar-chats-sort", "sidebar-add-project"]),
+            (|s| s.open_settings(SettingsSection::Chats), &["when-agents-ask", "new-chats-in", "send-shortcut"]),
+            (|s| s.open_settings(SettingsSection::Appearance), &["interface-scale", "changed-lines"]),
+        ];
+        for (page, keys) in pages {
+            let mut s = crate::tests::hermetic();
+            page(&mut s);
+            let mut rt = Runtime::new(s, crate::shell::view, (1240.0, 780.0), Env::new(false, 1.0));
+            rt.poll = Some(crate::poll);
+            pass(&mut rt, 1.0);
+            for key in keys {
+                let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+                // Pressed a little to either side, as a hand does, about ten times a second.
+                for n in 1..=9 {
+                    let x = x + [0.0, 3.0, -4.0][n % 3];
+                    rt.pointer_down(x, y);
+                    pass(&mut rt, 0.04);
+                    rt.pointer_up(x, y);
+                    rt.frame(1.0 / 60.0);
+                    assert_eq!(menu(&rt.state), n % 2 == 1, "{key}, press {n}");
+                    pass(&mut rt, 0.05);
+                }
+                pass(&mut rt, 0.5);
+                press(&mut rt, (x, y), 0.0);
+                press(&mut rt, (x, y), 0.5);
+                assert!(menu(&rt.state), "{key}, closed and opened again after a rest");
+                press(&mut rt, (x, y), 0.5);
+                assert!(!menu(&rt.state), "{key}");
+            }
+        }
     }
 }

@@ -535,7 +535,7 @@ pub(super) fn when_agents_ask(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
     vec![
         rune_kit::scrim("when-agents-ask-scrim", |s: &mut Molly| s.overlay = None),
         popover::anchored(k, surface("when-agents-ask-menu", 320.0, &mc, scrolling(body))
-            .modal(true, crate::second_press::dismiss).on_any_press(crate::second_press::note).modal_secondary_repost(false)
+            .modal(true, crate::second_press::dismiss).on_any_press(crate::second_press::note_in_menu).modal_secondary_repost(false)
             .focus_return("when-agents-ask"), "when-agents-ask", Placement::BottomEnd, 4.0),
     ]
 }
@@ -757,7 +757,7 @@ pub fn build(s: &Molly, kind: ComposerMenuKind, k: &Kit, dark: bool, cx: &rune::
     if let ComposerMenuKind::Chip(chip) = kind {
         return match build_chip_editor(s, chip, k, &mc) {
             Some((anchor, panel)) => {
-                let panel = panel.modal(true, crate::second_press::dismiss_composer_menu).on_any_press(crate::second_press::note);
+                let panel = panel.modal(true, crate::second_press::dismiss_composer_menu).on_any_press(crate::second_press::note_in_menu);
                 let (width, height) = cx.window_size();
                 vec![close(), if height < 42.0 * theme::GUTTER {
                     // Neither over nor under its chip is there room to write: it goes over the box.
@@ -778,7 +778,7 @@ pub fn build(s: &Molly, kind: ComposerMenuKind, k: &Kit, dark: bool, cx: &rune::
         ComposerMenuKind::Chip(_) => unreachable!("handled above"),
         // It fills the window, so it hears its presses as a window does.
         ComposerMenuKind::Model => return super::model_picker::build(s, k, &mc, cx).into_iter()
-            .map(|picker| crate::second_press::over(s, picker, cx)).collect(),
+            .map(|picker| crate::second_press::over_menu(s, picker, super::model_picker::level_with_button, cx)).collect(),
         ComposerMenuKind::Reasoning => (
             "composer-effort",
             if launch { Placement::BottomEnd } else { Placement::TopEnd },
@@ -818,7 +818,7 @@ pub fn build(s: &Molly, kind: ComposerMenuKind, k: &Kit, dark: bool, cx: &rune::
     };
     vec![
         scrim("composer-menu-scrim", |s: &mut Molly| s.close_composer_menu()),
-        popover::anchored(k, panel.children(crate::second_press::cover(s)).modal(true, crate::second_press::dismiss_composer_menu).on_any_press(crate::second_press::note),
+        popover::anchored(k, panel.children(crate::second_press::cover(s)).modal(true, crate::second_press::dismiss_composer_menu).on_any_press(crate::second_press::note_in_menu),
             anchor, placement, 6.0).anchored_in("below-window-chrome"),
     ]
 }

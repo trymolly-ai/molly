@@ -79,7 +79,7 @@ pub fn build(s: &Molly, anchor: &'static str, k: &Kit, dark: bool) -> Vec<El> {
         text(why.clone()).key(ERROR_KEY).role("alert").font(k.ty.text_small).color(mc.danger_text).wrap()
     });
     let card = col().key("picture-card").role("dialog").label("Profile picture")
-        .modal(true, crate::second_press::dismiss).on_any_press(crate::second_press::note).focus_return(anchor)
+        .modal(true, crate::second_press::dismiss).on_any_press(crate::second_press::note_in_menu).focus_return(anchor)
         .w(INNER + 2.0 * PADDING)
         // Concentric with the keys in its corners.
         .radius(theme::RADIUS_ROW + PADDING)

@@ -930,7 +930,7 @@ pub fn commit_files(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         .child(line("git-commit-push".into(), Some(s.settings.push_after_commit), "Push after committing".into())
             .on_press(|s: &mut Molly| s.settings.push_after_commit = !s.settings.push_after_commit)
             .child(text("Push after committing").font(k.ty.ui).color(k.c.text_base))));
-    let card = col().key("git-commit-files").role("dialog").label("What to commit").modal(true, crate::second_press::dismiss).on_any_press(crate::second_press::note)
+    let card = col().key("git-commit-files").role("dialog").label("What to commit").modal(true, crate::second_press::dismiss).on_any_press(crate::second_press::note_in_menu)
         // The message is still being written.
         .focus_return(MESSAGE_KEY)
         .w((s.rail.width() - 2.0 * theme::GUTTER).clamp(264.0, 340.0)).min_h(0.0).shrink()

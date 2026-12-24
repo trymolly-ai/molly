@@ -958,6 +958,12 @@ fn height_handle(s: &Molly, down: bool, shown: f32, room: f32, k: &Kit, mc: &the
         .on_double_press(|s: &mut Molly| s.model_list_height = None)
 }
 
+/// Whether `y` is on the line of the button the menu opens from. The menu and its cards keep `DROP`
+/// away from it, above or below.
+pub(super) fn level_with_button(s: &Molly, y: f32) -> bool {
+    s.picker.anchor.get().is_some_and(|([_, top, _, tall], _)| (top..=top + tall).contains(&y))
+}
+
 pub(super) fn build(s: &Molly, k: &Kit, mc: &theme::MollyColors, cx: &rune::Cx<Molly>) -> Vec<El> {
     let still = k.motion.control == Spring::NONE;
     let (window, height) = cx.window_size();
