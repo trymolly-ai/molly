@@ -9740,7 +9740,7 @@ fn a_file_line_takes_a_comment_from_the_same_plus_as_a_diff_line() {
     rt.pointer_move(x, y);
     for _ in 0..30 { rt.frame(1.0 / 60.0); }
     snap_window(&mut rt, "file-plus");
-    let (px, py) = (752.0, y);
+    let (px, py) = (rt.find("plus").expect("hovering a line shows its +").0 + 4.0, y);
     rt.pointer_down(px, py);
     rt.pointer_up(px, py);
     for _ in 0..8 { rt.frame(1.0 / 60.0); }
@@ -9765,7 +9765,10 @@ fn a_file_comment_opens_in_place_in_a_scrolled_file_and_closes_back() {
     for _ in 0..40 { rt.frame(1.0 / 60.0); }
     rt.update(|_, tx| tx.scroll_to_instant("files-code/scroll-scroll-area/scroll", 0.0, 400.0));
     for _ in 0..10 { rt.frame(1.0 / 60.0); }
-    let (px, py) = (752.0, 310.0);
+    let py = 310.0;
+    rt.pointer_move(900.0, py);
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
+    let px = rt.find("plus").expect("hovering a line shows its +").0 + 4.0;
     rt.pointer_move(px, py);
     rt.pointer_down(px, py);
     rt.pointer_up(px, py);
