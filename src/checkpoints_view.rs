@@ -9,7 +9,7 @@ use crate::state::{Molly, Overlay};
 use crate::{icons, theme};
 
 /// The branch is the all-changes scope. Never imply a choice without a checkpoint.
-pub fn scope_control(s: &Molly, k: &Kit, mc: &theme::MollyColors, width: f32) -> El {
+pub fn scope_control(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
     let enabled = s.latest_checkpoint().is_some();
     let turn = enabled && s.checkpoints.turn_scope;
     let open = s.overlay == Some(Overlay::ChangesScope);
@@ -17,7 +17,7 @@ pub fn scope_control(s: &Molly, k: &Kit, mc: &theme::MollyColors, width: f32) ->
     let loose = s.rail_branch == "HEAD";
     let branch = if loose { "No branch" } else { s.rail_branch.as_str() };
     let scope = if turn { "Last message" } else { "All changes" };
-    let name = if turn && width < 340.0 { "Last turn" } else if turn || branch.is_empty() { scope } else { branch };
+    let name = if turn || branch.is_empty() { scope } else { branch };
     let help = if loose { format!("{scope}. To commit, switch to a branch first.") } else if branch.is_empty() { scope.to_owned() } else { format!("{scope} on {branch}") };
     let trigger = row().key("changes-scope").h(28.0).px(6.0).gap(6.0).min_w(28.0).shrink()
         .center_y().label(streamer::plain(&help)).help(streamer::plain(&help))

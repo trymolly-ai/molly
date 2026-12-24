@@ -891,9 +891,10 @@ impl Molly {
         (cp.dir == dir && self.workspace_root().as_deref() == Some(dir.as_str())).then(|| cp.commit.clone())
     }
 
-    /// The checkpoint the Changes tab should diff against (`None`: everything).
+    /// The checkpoint the Changes tab should diff against (`None`: everything). While a commit is
+    /// written the tab shows what can go in, and not what an earlier commit took.
     pub fn turn_target(&self) -> Option<String> {
-        if self.checkpoints.turn_scope { self.latest_checkpoint() } else { None }
+        if self.checkpoints.turn_scope && !self.writing_commit() { self.latest_checkpoint() } else { None }
     }
 
     /// Picks what the Changes tab shows: the last message's changes, or all of them.
@@ -2012,6 +2013,18 @@ mod tests {
         assert!(rt.state.checkpoints.turn_scope);
         let paths: Vec<&str> = rt.state.rail_diffs.files().iter().map(|f| f.path()).collect();
         assert_eq!(paths.len(), 2, "{paths:?}");
+
+        // While a commit is written it shows all that can go in, and after that the message's changes again.
+        rt.state.refresh_git();
+        rt.update(|s, tx| { s.git_step(tx); s.sync_turn_diff(); });
+        assert!(rt.state.writing_commit());
+        assert_eq!(rt.state.rail_diffs.files().len(), 3);
+        rt.frame(0.0);
+        click(&mut rt, "git-commit-close");
+        rt.state.sync_turn_diff();
+        assert!(!rt.state.writing_commit() && rt.state.rail_diffs.files().len() == 2);
+        rt.invalidate();
+        rt.frame(0.0);
         click(&mut rt, "changes-scope");
         click(&mut rt, "changes-scope-all");
         assert!(!rt.state.checkpoints.turn_scope);

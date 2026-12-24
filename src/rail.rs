@@ -164,7 +164,7 @@ fn build_changes(s: &Molly, width: f32, k: &Kit, mc: &theme::MollyColors) -> El 
             crate::overlays::dialogs::quiet_labeled("changes-undo", words, k, mc, |s| { s.undo_last(); })
                 .label(streamer::plain(&format!("Undo discard in {file}"))).help(streamer::plain(&format!("Bring back what was in {file} ({})", crate::keys::label("⌘Z"))))
         });
-        head.child(where_.child(crate::checkpoints_view::scope_control(s, k, mc, width)).children(undo)).child(summary).children(git_button)
+        head.child(where_.child(crate::checkpoints_view::scope_control(s, k, mc)).children(undo)).child(summary).children(git_button)
     };
     // Keep the draft reachable when its inline anchor is folded or missing after a refresh.
     let head = col().w_full().child(head).children(crate::git_actions::failed_line(s, k, mc)).children((s.diff_note.is_some() && !diff_note_inline(s)).then(|| diff_note_card(s, k, mc)));
