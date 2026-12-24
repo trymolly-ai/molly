@@ -237,13 +237,12 @@ fn thinned(points: &[[f32; 2]], near: f32) -> Vec<[f32; 2]> {
 /// The points a pen's line goes by, near enough to tell what's on it.
 pub(crate) fn ink_points(path: &str) -> Vec<[f32; 2]> {
     let numbers: Vec<f32> = path.split(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | 'e'))).filter_map(|n| n.parse().ok()).collect();
-    numbers.chunks_exact(2).map(|p| [p[0], p[1]]).collect()
+    numbers.as_chunks::<2>().0.iter().map(|p| [p[0], p[1]]).collect()
 }
 
 // ── Writing ──
 
 /// The place to write the words of `id`, over the very words it changes.
-#[allow(clippy::too_many_arguments)]
 fn field(key: BoardKey, id: CardId, edit: &TextEdit, font: TextStyle, ink: rune::Color, label: &'static str, most: usize, align: Align, k: &Kit) -> El {
     rune::text_input(edit, font).key(EDITOR).label(label).min_h(font.line_height)
         .color(ink).caret(ink, k.selection()).line_height_mode(LINES).wrap_anywhere().align(align).max_len(most)

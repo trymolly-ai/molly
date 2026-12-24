@@ -1,3 +1,5 @@
+//! Checks the pictures added to a message, and makes them small enough to send when asked to.
+
 use std::io::{Cursor, Read};
 use std::path::Path;
 

@@ -241,7 +241,7 @@ pub fn money((amount, currency): &(f64, String)) -> String {
 /// The names of the largest few of `items`, largest first.
 fn largest(mut items: Vec<(String, u64)>) -> Option<String> {
     items.retain(|(name, tokens)| !name.is_empty() && *tokens > 0);
-    items.sort_by(|a, b| b.1.cmp(&a.1));
+    items.sort_by_key(|item| std::cmp::Reverse(item.1));
     let rest = items.len().saturating_sub(4);
     let mut said: Vec<String> = items.into_iter().take(4).map(|(name, n)| format!("{name} {}", amount(n))).collect();
     if rest > 0 {

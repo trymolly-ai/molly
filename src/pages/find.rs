@@ -166,7 +166,7 @@ impl Molly {
         super::place::at_top(self, id, tx, move |s, item, tx| {
             super::place::keeping(s, id, tx, move |s, tx| {
                 let from = if end { usize::MAX } else { item };
-                s.find = Some(Find { chat: id, field: TextEdit::new(&picked.unwrap_or_default()), hits: Vec::new(), told: Vec::new(), total: 0, at: 0, from, rev: 0, query: String::new() });
+                s.find = Some(Find { chat: id, field: TextEdit::new(picked.unwrap_or_default()), hits: Vec::new(), told: Vec::new(), total: 0, at: 0, from, rev: 0, query: String::new() });
                 tx.focus_when_shown(FIELD, false);
                 s.found(tx);
             });

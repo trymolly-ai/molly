@@ -746,6 +746,7 @@ mod tests {
         }
         let got = client.join().unwrap();
         let _ = child.kill();
+        let _ = child.wait();
         let mut total = 0;
         for (name, args, text, err) in &got {
             total += text.len();

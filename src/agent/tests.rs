@@ -117,7 +117,7 @@ fn account_login_is_isolated_and_switches_only_after_success() {
     assert_eq!(s.active_account("codex"), Some(&work));
     s.close_terminal(id);
     s.finish_account_login(id, true);
-    assert_eq!(s.accounts_of("codex"), [work.clone()]);
+    assert_eq!(s.accounts_of("codex"), std::slice::from_ref(&work));
     s.open_account_form("codex");
     s.start_account_login("codex", false);
     let id = s.visible_shell().unwrap().id;
@@ -3189,7 +3189,7 @@ fn tool_discovery_skips_a_non_executable_before_an_executable() {
 #[test]
 fn git_and_gh_run_with_the_login_path_and_homebrew_ahead_of_finders() {
     let login = "/molly/login/bin:/usr/bin";
-    let path = with_test_paths(Some(login), "/usr/bin:/bin", || agent_path()).unwrap();
+    let path = with_test_paths(Some(login), "/usr/bin:/bin", agent_path).unwrap();
     let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
     let at = |d: &str| dirs.iter().position(|p| p == Path::new(d)).unwrap_or_else(|| panic!("{d} missing from {path}"));
     assert_eq!(at("/molly/login/bin"), 0);
@@ -5356,7 +5356,7 @@ proptest::proptest! {
         prompts in proptest::collection::vec((proptest::bool::ANY, proptest::bool::ANY), 1..50)
     ) {
         let mut t = Thread::new(1, "Queue".into(), None);
-        let mut expected = vec![vec![], vec![]];
+        let mut expected = [vec![], vec![]];
         for (i, (queued, workflow)) in prompts.into_iter().enumerate() {
             let mut p = Prompt::new(i.to_string(), vec![]);
             p.workflow = workflow;

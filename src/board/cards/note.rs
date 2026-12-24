@@ -792,7 +792,6 @@ pub(super) fn written(edit: &TextEdit, w: f32) -> f32 { Page::new(edit, w).tall(
 
 /// The words of card `id` as they're written, over the very place they're read, with the room
 /// around them, at most `most` points tall.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn field(s: &Molly, key: BoardKey, id: CardId, edit: &TextEdit, w: f32, most: f32, k: &Kit, mc: &MollyColors) -> El {
     let across = w - 2.0 * PAD;
     let page = Page::new(edit, across);

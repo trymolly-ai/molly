@@ -329,7 +329,7 @@ pub fn build(s: &Molly, section: SettingsSection, k: &Kit, dark: bool, width: f3
                         .hover_group().gap(3.0 * theme::GUTTER).child(open)
                         .child(row().w(16.0 * theme::GUTTER).h(28.0).justify_end().center_y().children(place)
                             .child(row().pin(None, Some(0.0), Some(0.0), None).gap(4.0).center_y()
-                                .child(icon_action(format!("delete-archived-{id}"), &icons::TRASH, format!("Delete {}", streamer::plain(&title)), "Delete chat",
+                                .child(icon_action(format!("delete-archived-{id}"), &icons::TRASH, format!("Delete {}", streamer::plain(title)), "Delete chat",
                                     mc.danger_text, &mc, move |s| s.request_delete_thread(id)).group_opacity(0.0, 1.0))
                                 .child(row_action(format!("restore-thread-{id}"), "Restore chat", k, &mc, move |s: &mut Molly| s.restore_thread(id))
                                     .label(streamer::plain(&format!("Restore {title}"))))));

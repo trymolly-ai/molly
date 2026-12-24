@@ -117,7 +117,7 @@ impl Molly {
             })
             .filter(|(n, _)| *n > 0)
             .collect();
-        near.sort_by(|a, b| b.0.cmp(&a.0));
+        near.sort_by_key(|n| std::cmp::Reverse(n.0));
         let (label, ids): (&str, Vec<&str>) = if near.is_empty() {
             ("Its models", all.iter().take(MODELS_SHOWN).map(|m| m.id.as_str()).collect())
         } else {
@@ -440,12 +440,11 @@ impl Molly {
             None
         };
         let replaces = self.replaced_subtask(call.thread, &prompt);
-        if let Some(w) = self.threads.iter_mut().find(|t| t.id == call.thread).and_then(|t| t.workflow.as_mut()) {
-            if w.phase == crate::workflow::Phase::Running {
+        if let Some(w) = self.threads.iter_mut().find(|t| t.id == call.thread).and_then(|t| t.workflow.as_mut())
+            && w.phase == crate::workflow::Phase::Running {
                 w.children.push(id);
                 w.replaced.extend(replaces.map(|failed| (failed, id)));
             }
-        }
         self.threads.insert(0, t);
         let waiters = self.delegated.entry(id).or_default();
         if background {

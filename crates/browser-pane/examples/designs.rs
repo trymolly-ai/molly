@@ -235,7 +235,7 @@ fn check(b: &mut Bench) {
     b.rest(0.5);
     b.press(1, [200.0, 80.0], 1);
     let pick = |e: &Event| match e { Event::Picked { picked, .. } => Some(picked.clone()), _ => None };
-    let picked: Option<Picked> = b.event(3.0, pick).flatten();
+    let picked: Option<Box<Picked>> = b.event(3.0, pick).flatten();
     println!("     {picked:?}");
     let n = design::source::marked(PAGE).split("<h1 data-m=\"").nth(1).and_then(|t| t.split('"').next()).and_then(|t| t.parse().ok());
     b.check(picked.as_ref().is_some_and(|p| p.n == n && p.tag == "h1" && p.text == "High water at noon" && p.rect == [100.0, 60.0, 500.0, 60.0]), "a press picks the heading");
@@ -347,7 +347,7 @@ fn check(b: &mut Bench) {
     b.until(6.0, |b| b.drawn(1));
     b.rest(0.5);
     b.press(1, [640.0, 220.0], 1);
-    let picked: Option<Picked> = b.event(3.0, pick).flatten();
+    let picked: Option<Box<Picked>> = b.event(3.0, pick).flatten();
     b.check(picked.as_ref().is_some_and(|p| p.text == "The beach is yours until 2:40" && p.look.words && p.n.is_some()), &format!("its headline can be changed: {:?}", picked.map(|p| p.text)));
     b.press(1, [640.0, 500.0], 1);
     b.rest(0.6);

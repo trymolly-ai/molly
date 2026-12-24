@@ -201,9 +201,8 @@ pub(crate) fn enter(s: &mut Molly, key: BoardKey, id: CardId, how: Inside, tx: &
     (ui.selected, ui.inside, ui.tool) = (BTreeSet::from([id]), Some((id, how)), Tool::Select);
     let seen = ui.seen();
     let all = [[rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]]].into_iter().all(|p| super::model::contains(seen, p));
-    if !all && rect[2].min(rect[3]) * ui.zoom.scale() < NEAR || !super::model::overlaps(seen, rect) {
-        if let Some(v) = input::fitting_all(std::iter::once(&card), ui, 1.0) { ui.look(v, tx); }
-    }
+    if (!all && rect[2].min(rect[3]) * ui.zoom.scale() < NEAR || !super::model::overlaps(seen, rect))
+        && let Some(v) = input::fitting_all(std::iter::once(&card), ui, 1.0) { ui.look(v, tx); }
     tx.focus(live::focus_key((key, id)), false);
     s.say(if how == Inside::Edit { "Editing. The arrow keys go through the page’s parts, Return changes words, Escape comes out." } else { "Trying it. Escape comes out." });
 }

@@ -100,7 +100,6 @@ fn shown(s: &Molly, thread_id: usize, item: &Item, k: &Kit, mc: &MollyColors, da
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn field(s: &Molly, tid: usize, rid: &str, f: &FormField, error: Option<String>, k: &Kit, mc: &MollyColors, dark: bool) -> El {
     let c = &k.c;
     let mut label = row().gap(4.0).center_y().child(text(f.title.clone()).font(k.ty.ui_medium).color(c.text_base));

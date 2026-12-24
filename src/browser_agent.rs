@@ -653,7 +653,7 @@ impl Devtools for browser_pane::BrowserHost {
 impl AgentBrowser {
     /// Takes the next calls in, decides consent, and moves the running one along. `page` is the
     /// active tab and whether it's loading. Returns whether anything changed.
-    pub fn poll(&mut self, page: Option<Page>, devtools: &mut impl Devtools, threads: &mut Vec<crate::thread::Thread>, free: &[usize]) -> (bool, Vec<Call>) {
+    pub fn poll(&mut self, page: Option<Page>, devtools: &mut impl Devtools, threads: &mut [crate::thread::Thread], free: &[usize]) -> (bool, Vec<Call>) {
         #[allow(unused_mut)]
         let mut calls: Vec<Call> = self.bridge.as_ref().map(|b| b.calls().collect()).unwrap_or_default();
         #[cfg(test)]
@@ -723,7 +723,7 @@ impl AgentBrowser {
 
     /// Takes one call in: runs it if the chat allowed it, refuses it if the chat took the
     /// browser back, and asks the chat once otherwise.
-    pub fn take_call(&mut self, call: Call, threads: &mut Vec<crate::thread::Thread>) {
+    pub fn take_call(&mut self, call: Call, threads: &mut [crate::thread::Thread]) {
         match self.allowed.get(&call.thread).copied() {
             Some(true) => self.pending.push_back(call),
             Some(false) => call.answer(Err(REFUSED.into())),
@@ -1008,12 +1008,11 @@ pub(crate) fn ask_once(threads: &mut [crate::thread::Thread], thread: usize) {
 impl Molly {
     /// The agent browser bridge, its calls and the running DevTools request, once per frame.
     pub fn poll_browser_agent(&mut self) -> bool {
-        if self.browser_agent.bridge.is_none() && !cfg!(test) && !rune::is_headless() {
-            if let Some(path) = socket_path() {
+        if self.browser_agent.bridge.is_none() && !cfg!(test) && !rune::is_headless()
+            && let Some(path) = socket_path() {
                 let (_, waker) = self.jobs.sender();
                 self.browser_agent.bridge = Bridge::start(&path, waker).ok();
             }
-        }
         let page = self.browser.active.map(|tab| Page {
             tab,
             loading: self.browser.active_tab().is_some_and(|t| t.loading),
@@ -1457,7 +1456,7 @@ mod tests {
             s.browser_agent.take_workspace(call, &mut s.threads);
             let (_, ready) = s.browser_agent.poll(None, &mut Fake::default(), &mut s.threads, &[]);
             s.browser_agent.waiting.clear();
-            (ready.len(), std::mem::replace(&mut s.threads[thread - 1].items, Vec::new()).iter().any(|i| matches!(i, Item::Approval { .. })))
+            (ready.len(), std::mem::take(&mut s.threads[thread - 1].items).iter().any(|i| matches!(i, Item::Approval { .. })))
         };
         let page = json!({ "edits": [{ "do": "design", "html": "<p>Hi" }] });
         assert_eq!(take(&mut s, 1, "board_edit", page.clone()), (1, false));

@@ -151,7 +151,7 @@ impl Molly {
         let mut snoozed: Vec<&Thread> = live.clone().filter(|t| t.snoozed_until.is_some()).collect();
         snoozed.sort_by_key(|t| t.snoozed_until);
         let mut settled: Vec<&Thread> = live.filter(|t| t.settled && t.snoozed_until.is_none()).collect();
-        settled.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        settled.sort_by_key(|t| std::cmp::Reverse(t.updated_at));
         ChatLists { recent, snoozed, settled }
     }
 
@@ -210,11 +210,10 @@ impl Molly {
     /// from the last one clicked, and a plain click opens it and clears the selection.
     pub fn click_chat(&mut self, id: usize, mods: rune::Mods) {
         if mods.cmd || mods.ctrl {
-            if self.selected_chats.is_empty() {
-                if let Some(open) = self.active_thread.filter(|a| *a != id && self.route == crate::state::Route::Chat && self.sidebar_order().contains(a)) {
+            if self.selected_chats.is_empty()
+                && let Some(open) = self.active_thread.filter(|a| *a != id && self.route == crate::state::Route::Chat && self.sidebar_order().contains(a)) {
                     self.selected_chats.insert(open);
                 }
-            }
             if !self.selected_chats.remove(&id) {
                 self.selected_chats.insert(id);
             }
@@ -261,7 +260,7 @@ impl Molly {
             .unwrap_or(at);
         self.select_anchor = Some(order[anchor]);
         self.selected_chats = order[anchor.min(next)..=anchor.max(next)].iter().copied().collect();
-        tx.focus(&format!("thread-{}", order[next]), true);
+        tx.focus(format!("thread-{}", order[next]), true);
         self.reveal_chat(order[next], tx);
         true
     }
@@ -360,13 +359,12 @@ impl Molly {
 
     pub(crate) fn remember_undo(&mut self, undo: Undo) {
         self.undo_stack.push(undo);
-        if self.undo_stack.len() > MAX_UNDO {
-            if let Some(draft) = self.undo_stack.remove(0).draft() {
+        if self.undo_stack.len() > MAX_UNDO
+            && let Some(draft) = self.undo_stack.remove(0).draft() {
                 for path in draft.image_paths() {
                     self.discard_unused_image(&path);
                 }
             }
-        }
     }
 
     pub(crate) fn push_undo(&mut self, undo: Undo, message: String) {
@@ -628,6 +626,75 @@ impl Molly {
     }
 }
 
+/// A sidebar with two chats selected, one snoozed and one settled, for `--scene chat-org`.
+pub fn scene(s: &mut Molly) {
+    use crate::thread::{Item, Thread};
+    let now = crate::thread::now_secs() as i64;
+    let titles = ["Fix the login redirect", "Add dark mode to settings", "Speed up the test suite", "Write the release notes", "Clean up old worktrees"];
+    for (i, title) in titles.iter().enumerate() {
+        let id = i + 1;
+        let mut t = Thread::new(id, (*title).into(), None);
+        t.push(Item::User { text: (*title).into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.updated_at = (now as u64).saturating_sub(600 * id as u64);
+        s.threads.push(t);
+    }
+    s.threads[3].snoozed_until = Some(now + 3 * 3600);
+    s.threads[4].settled = true;
+    s.selected_chats.extend([1, 2]);
+    s.show_snoozed = true;
+    s.show_settled = true;
+    s.next_thread_id = titles.len() + 1;
+}
+
+/// A sidebar of parents with subagent chats (one running, one unread), for `--scene sidebar`.
+/// The sidebar fixture with a chat's right-click menu open near the window's foot.
+pub fn row_menu_scene(s: &mut Molly) {
+    sidebar_scene(s);
+    if let Some(id) = s.threads.iter().find(|t| s.chat_folder_path(t.id).is_some()).map(|t| t.id) {
+        s.menu_at = (180.0, 250.0);
+        s.overlay = Some(crate::state::Overlay::RowMenu(crate::row_actions::RowTarget::Chat(id)));
+    }
+}
+
+pub fn sidebar_scene(s: &mut Molly) {
+    use crate::thread::{Item, Thread};
+    let now = crate::thread::now_secs();
+    // A project with a logo of its own, so the badge shows it.
+    let dir = std::env::temp_dir().join("molly-scene-sidebar");
+    let _ = std::fs::create_dir_all(&dir);
+    let logo = dir.join("logo.svg");
+    let _ = std::fs::write(&logo, r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2f6df6"/><path d="M8 22V10l8 8 8-8v12" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>"##);
+    s.projects.push(crate::state::Project { id: 1, name: "Molly".into(), path: dir.to_string_lossy().into_owned() });
+    s.project_icons.insert(1, Some(logo.to_string_lossy().into_owned()));
+    s.project_icon_asked.insert(1);
+    s.project_icon_ready.insert(1);
+    s.project_branches.insert(1, "main".into());
+    s.project_icon_images.insert(1, s.images.file_scaled(&logo, crate::theme::BADGE, 2.0));
+    let rows: [(usize, &str, Option<usize>, u64); 7] = [
+        (1, "Fix the login redirect", None, 120),
+        (2, "Read the auth module", Some(1), 100),
+        (3, "Check the session tests", Some(1), 60),
+        (4, "Add dark mode to settings", None, 900),
+        (5, "Speed up the test suite", None, 3600),
+        (6, "Write the release notes", None, 7200),
+        (7, "Compare three icon sets", Some(5), 80),
+    ];
+    for (id, title, parent, ago) in rows {
+        let mut t = Thread::new(id, title.into(), Some(1));
+        t.push(Item::User { text: title.into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+        t.updated_at = now.saturating_sub(ago);
+        t.delegated_from = parent;
+        t.provider = ["claude", "claude", "codex", "opencode", "cursor", "pi", "claude"][id - 1].into();
+        s.threads.push(t);
+    }
+    s.threads[2].unread = true;
+    s.threads[6].status = ThreadStatus::Working;
+    s.threads[6].turn_since = Some(now as i64 - 95);
+    s.expanded_chats.insert(1);
+    s.active_thread = Some(1);
+    s.next_thread_id = 8;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -766,73 +833,4 @@ mod tests {
         s.undo_last();
         assert!(s.threads[0].pinned);
     }
-}
-
-/// A sidebar with two chats selected, one snoozed and one settled, for `--scene chat-org`.
-pub fn scene(s: &mut Molly) {
-    use crate::thread::{Item, Thread};
-    let now = crate::thread::now_secs() as i64;
-    let titles = ["Fix the login redirect", "Add dark mode to settings", "Speed up the test suite", "Write the release notes", "Clean up old worktrees"];
-    for (i, title) in titles.iter().enumerate() {
-        let id = i + 1;
-        let mut t = Thread::new(id, (*title).into(), None);
-        t.push(Item::User { text: (*title).into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
-        t.updated_at = (now as u64).saturating_sub(600 * id as u64);
-        s.threads.push(t);
-    }
-    s.threads[3].snoozed_until = Some(now + 3 * 3600);
-    s.threads[4].settled = true;
-    s.selected_chats.extend([1, 2]);
-    s.show_snoozed = true;
-    s.show_settled = true;
-    s.next_thread_id = titles.len() + 1;
-}
-
-/// A sidebar of parents with subagent chats (one running, one unread), for `--scene sidebar`.
-/// The sidebar fixture with a chat's right-click menu open near the window's foot.
-pub fn row_menu_scene(s: &mut Molly) {
-    sidebar_scene(s);
-    if let Some(id) = s.threads.iter().find(|t| s.chat_folder_path(t.id).is_some()).map(|t| t.id) {
-        s.menu_at = (180.0, 250.0);
-        s.overlay = Some(crate::state::Overlay::RowMenu(crate::row_actions::RowTarget::Chat(id)));
-    }
-}
-
-pub fn sidebar_scene(s: &mut Molly) {
-    use crate::thread::{Item, Thread};
-    let now = crate::thread::now_secs();
-    // A project with a logo of its own, so the badge shows it.
-    let dir = std::env::temp_dir().join("molly-scene-sidebar");
-    let _ = std::fs::create_dir_all(&dir);
-    let logo = dir.join("logo.svg");
-    let _ = std::fs::write(&logo, r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2f6df6"/><path d="M8 22V10l8 8 8-8v12" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>"##);
-    s.projects.push(crate::state::Project { id: 1, name: "Molly".into(), path: dir.to_string_lossy().into_owned() });
-    s.project_icons.insert(1, Some(logo.to_string_lossy().into_owned()));
-    s.project_icon_asked.insert(1);
-    s.project_icon_ready.insert(1);
-    s.project_branches.insert(1, "main".into());
-    s.project_icon_images.insert(1, s.images.file_scaled(&logo, crate::theme::BADGE, 2.0));
-    let rows: [(usize, &str, Option<usize>, u64); 7] = [
-        (1, "Fix the login redirect", None, 120),
-        (2, "Read the auth module", Some(1), 100),
-        (3, "Check the session tests", Some(1), 60),
-        (4, "Add dark mode to settings", None, 900),
-        (5, "Speed up the test suite", None, 3600),
-        (6, "Write the release notes", None, 7200),
-        (7, "Compare three icon sets", Some(5), 80),
-    ];
-    for (id, title, parent, ago) in rows {
-        let mut t = Thread::new(id, title.into(), Some(1));
-        t.push(Item::User { text: title.into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
-        t.updated_at = now.saturating_sub(ago);
-        t.delegated_from = parent;
-        t.provider = ["claude", "claude", "codex", "opencode", "cursor", "pi", "claude"][id - 1].into();
-        s.threads.push(t);
-    }
-    s.threads[2].unread = true;
-    s.threads[6].status = ThreadStatus::Working;
-    s.threads[6].turn_since = Some(now as i64 - 95);
-    s.expanded_chats.insert(1);
-    s.active_thread = Some(1);
-    s.next_thread_id = 8;
 }

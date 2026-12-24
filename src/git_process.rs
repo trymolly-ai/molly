@@ -1,3 +1,5 @@
+//! Runs Git with a time limit and a way to cancel it, and clears a lock that a stopped Git left behind.
+
 use std::io::{self, Read, Write};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::{

@@ -156,11 +156,10 @@ pub fn discover(home: Option<&Path>) -> Vec<ModelOption> {
             ..Default::default()
         })
         .collect();
-    if let Some(home) = home {
-        if let Ok(bytes) = std::fs::read(home.join(".codex").join("models_cache.json")) {
+    if let Some(home) = home
+        && let Ok(bytes) = std::fs::read(home.join(".codex").join("models_cache.json")) {
             out.extend(parse_codex_cache(&bytes));
         }
-    }
     for p in super::PROVIDERS {
         out.push(ModelOption {
             id: format!("{}:default", p.id),
@@ -287,6 +286,27 @@ fn level_rank(level: &str) -> usize {
     if level.eq_ignore_ascii_case("extra") { effort_rank("xhigh") } else { effort_rank(level) }
 }
 
+/// The agent's line about a model, without the name it may open with ("Opus 5.5 · Most capable…").
+pub fn about(model: &serde_json::Value, name: &str) -> String {
+    let said = model["description"].as_str().unwrap_or("").trim();
+    said.strip_prefix(name).map_or(said, |rest| rest.trim_start_matches([' ', '·', ':', '-', '–', '—'])).to_owned()
+}
+
+/// Keep the provider's full path for search and assistive labels.
+pub fn display_parts(name: &str) -> (&str, Option<&str>) {
+    match name.rsplit_once(" / ") {
+        Some((source, model)) if !source.trim().is_empty() && !model.trim().is_empty() => (model, Some(source)),
+        _ => (name, None),
+    }
+}
+
+/// A model's name without its agent's own name in front: under the agent's logo or heading,
+/// "OpenCode / Muse Ember" is just "Muse Ember".
+pub fn short_name<'a>(provider: &str, name: &'a str) -> &'a str {
+    let agent = crate::agent::provider_name(provider);
+    name.strip_prefix(agent).and_then(|rest| rest.strip_prefix(" / ")).unwrap_or(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -339,25 +359,4 @@ mod tests {
         );
         assert_eq!(listed[0].name, "deepseek-v4.1-flash-free");
     }
-}
-
-/// The agent's line about a model, without the name it may open with ("Opus 5.5 · Most capable…").
-pub fn about(model: &serde_json::Value, name: &str) -> String {
-    let said = model["description"].as_str().unwrap_or("").trim();
-    said.strip_prefix(name).map_or(said, |rest| rest.trim_start_matches([' ', '·', ':', '-', '–', '—'])).to_owned()
-}
-
-/// Keep the provider's full path for search and assistive labels.
-pub fn display_parts(name: &str) -> (&str, Option<&str>) {
-    match name.rsplit_once(" / ") {
-        Some((source, model)) if !source.trim().is_empty() && !model.trim().is_empty() => (model, Some(source)),
-        _ => (name, None),
-    }
-}
-
-/// A model's name without its agent's own name in front: under the agent's logo or heading,
-/// "OpenCode / Muse Ember" is just "Muse Ember".
-pub fn short_name<'a>(provider: &str, name: &'a str) -> &'a str {
-    let agent = crate::agent::provider_name(provider);
-    name.strip_prefix(agent).and_then(|rest| rest.strip_prefix(" / ")).unwrap_or(name)
 }

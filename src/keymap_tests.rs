@@ -304,7 +304,7 @@ fn f6_goes_between_the_sidebar_the_page_and_the_tools() {
         press(rt, Key::Function(6), Mods { shift: back, ..Mods::default() });
         let at = rt.presented_focus_key().expect("F6 lands somewhere");
         ["back-left-page", "main-sheet", "rail-sheet"].into_iter().find(|area| {
-            let (x, y) = rt.find(&at).unwrap();
+            let (x, y) = rt.find(at).unwrap();
             let [left, top, w, h] = crate::tests::rect_of(rt, area);
             (left..left + w).contains(&x) && (top..top + h).contains(&y)
         }).unwrap_or_else(|| panic!("{at} is outside all three"))
@@ -312,7 +312,7 @@ fn f6_goes_between_the_sidebar_the_page_and_the_tools() {
     rt.update(|_, tx| tx.focus(COMPOSER_KEY, false));
     rt.frame(0.0);
     assert_eq!([next(&mut rt, false), next(&mut rt, false), next(&mut rt, false)], ["back-left-page", "rail-sheet", "main-sheet"]);
-    assert_eq!(rt.presented_focus_key().as_deref(), Some("input"), "back in the message box, not at the top of the page");
+    assert_eq!(rt.presented_focus_key(), Some("input"), "back in the message box, not at the top of the page");
     assert_eq!(next(&mut rt, true), "rail-sheet");
     assert_eq!(SHORTCUTS[row_of("Next part of the window")].keys, ["F6", "⇧F6"], "and Settings says so");
 }

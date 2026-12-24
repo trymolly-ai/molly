@@ -78,12 +78,11 @@ impl Book {
 
 /// `text` split into its frontmatter (between `---` lines) and the rest.
 fn split_front(text: &str) -> (String, String) {
-    if let Some(rest) = text.strip_prefix("---") {
-        if let Some(end) = rest.find("\n---") {
+    if let Some(rest) = text.strip_prefix("---")
+        && let Some(end) = rest.find("\n---") {
             let body = rest[end + 4..].trim_start_matches(['\n', '\r']).to_owned();
             return (rest[..end].to_owned(), body);
         }
-    }
     (String::new(), text.to_owned())
 }
 

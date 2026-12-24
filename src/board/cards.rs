@@ -504,7 +504,7 @@ pub(crate) fn caret_at(s: &Molly, key: BoardKey, id: CardId, at: [f32; 2], point
     let Kind::Note { text, .. } = &card.kind else { return };
     let (text, n) = (text.clone(), note::part_at(text, card.w - 2.0 * PAD, at[1] - card.y - PAD));
     // The words are still drawn as they were pressed.
-    tx.text_offset_at(&note::words_key(id, n), pointer[0], pointer[1], move |s: &mut Molly, at, _| {
+    tx.text_offset_at(note::words_key(id, n), pointer[0], pointer[1], move |s: &mut Molly, at, _| {
         let at = at.and_then(|at| note::written_at(&text, n, at));
         if let Some((at, edit)) = at.zip(written_in(s, key, id)).filter(|(_, edit)| untouched(edit)) { edit.set_selection(at, at); }
     });

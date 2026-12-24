@@ -65,11 +65,10 @@ pub(crate) fn parse_status(code: Option<i32>, stdout: &str, stderr: &str) -> Opt
     if ["not logged in", "not signed in", "login required", "authentication required"].iter().any(|w| all.contains(w)) {
         return Some(false);
     }
-    if let Ok(v) = serde_json::from_str::<serde_json::Value>(stdout.trim()) {
-        if let Some(b) = ["loggedIn", "logged_in", "signedIn", "authenticated"].iter().find_map(|k| v.get(*k)?.as_bool()) {
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(stdout.trim())
+        && let Some(b) = ["loggedIn", "logged_in", "signedIn", "authenticated"].iter().find_map(|k| v.get(*k)?.as_bool()) {
             return Some(b);
         }
-    }
     (code == Some(0)).then_some(true)
 }
 

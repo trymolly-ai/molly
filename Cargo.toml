@@ -55,7 +55,10 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell_Common"] }
 
 # The app calls the OS directly in places, so it keeps the workspace's `unsafe_code` warning off.
-[lints]
+[lints.clippy]
+# A view takes what it draws, and most of these types are read in one place.
+too_many_arguments = "allow"
+type_complexity = "allow"
 
 [dev-dependencies]
 proptest = { version = "1.12", default-features = false, features = ["std"] }
@@ -91,6 +94,10 @@ ureq = { version = "3.4", default-features = false }
 unsafe_op_in_unsafe_fn = "deny"
 unused_must_use = "deny"
 unsafe_code = "warn"
+
+[workspace.lints.clippy]
+too_many_arguments = "allow"
+type_complexity = "allow"
 
 [patch.crates-io]
 winit = { git = "https://github.com/anomalyco/rune", rev = "38e0c245a4c475db2c136aa57733b259cca7cb53" }

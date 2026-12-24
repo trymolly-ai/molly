@@ -70,11 +70,10 @@ pub fn run_for_model(
     let (lines, inbox) = mpsc::channel::<Value>();
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                if lines.send(v).is_err() {
+            if let Ok(v) = serde_json::from_str::<Value>(&line)
+                && lines.send(v).is_err() {
                     break;
                 }
-            }
         }
     });
     exchange(provider, scratch.path(), &mut stdin, &inbox, timeout, focus_model, super::acp::has_key(env))

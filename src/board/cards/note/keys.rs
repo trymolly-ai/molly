@@ -235,7 +235,7 @@ fn next_line(text: &str, at: Range<usize>) -> Option<Done> {
         let lead = lead(&text[line_at(text, at.start).start..at.start]);
         return (!lead.is_empty() && at.start >= code.at.start).then(|| spliced(text, at.clone(), &format!("\n{lead}")));
     }
-    let plain = Some(at.start).filter(|_| at.is_empty()).and_then(|at| without_empty_wraps(text, at));
+    let plain = at.is_empty().then_some(at.start).and_then(|at| without_empty_wraps(text, at));
     let (text, at) = match &plain {
         Some(plain) => { let at = at.start - (text.len() - plain.len()) / 2; (plain.as_str(), at..at) }
         None => (text, at),
@@ -647,7 +647,7 @@ fn words_to_link(source: &Source, at: Range<usize>) -> Option<Range<usize>> {
 
 fn linked(text: &str, at: Range<usize>, address: &str) -> Option<Done> {
     // Its own brackets close before the link's does.
-    if addresses(address) != [0..address.len()] || address_end(&format!("{address})")) != Some(address.len()) { return None; }
+    if addresses(address) != std::slice::from_ref(&(0..address.len())) || address_end(&format!("{address})")) != Some(address.len()) { return None; }
     let words = words_to_link(&Source::read(text), at)?;
     Some(spliced(text, words.clone(), &format!("[{}]({address})", &text[words])))
 }

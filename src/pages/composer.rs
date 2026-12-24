@@ -378,7 +378,7 @@ fn mention_list(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Option<(El, Opti
         let (name, dir) = crate::files::split_path(path);
         let chosen = path.clone();
         let r = suggestion(format!("mention-{path}"), path.clone(), i == selected, mc);
-        let r = crate::tips::when_cut(r, if dir.is_empty() { "name" } else { "folder" }, streamer::plain(&path))
+        let r = crate::tips::when_cut(r, if dir.is_empty() { "name" } else { "folder" }, streamer::plain(path))
             .on_press(move |s: &mut Molly| insert_mention(s, &chosen))
             .child(icon(crate::files_view::file_icon(name), theme::ICON_ROW).color(mc.text_muted).a11y_hidden())
             .child(text(name).key("name").font(k.ty.ui).color(k.c.text_base).truncate_middle().shrink().min_w(0.0))
@@ -588,7 +588,6 @@ enum PickerLead<'a> {
     Context(&'static rune::Icon),
 }
 
-#[allow(clippy::too_many_arguments)]
 fn picker_ink(
     key: &'static str,
     a11y: &'static str,

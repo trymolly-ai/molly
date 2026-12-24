@@ -49,11 +49,10 @@ fn open(s: &mut Molly, section: SettingsSection) {
         }
     }
     s.open_settings(section);
-    if section == SettingsSection::Providers && ["executable", "binary", "path", "variable", "environment"].iter().any(|term| q.contains(term)) {
-        if let Some(id) = s.provider_focus {
+    if section == SettingsSection::Providers && ["executable", "binary", "path", "variable", "environment"].iter().any(|term| q.contains(term))
+        && let Some(id) = s.provider_focus {
             s.provider_details.insert(id);
         }
-    }
     if section == SettingsSection::General {
         // What sits further down the page than its first screen, or is a field to write in.
         const PLACES: [(&[&str], &str); 5] = [
@@ -87,9 +86,8 @@ pub fn build(s: &Molly, active: SettingsSection, k: &Kit, dark: bool) -> El {
         .placeholder("Search settings")
         .on_edit(|s: &mut Molly| &mut s.settings_search)
         .on_submit(move |s: &mut Molly, _| {
-            if !s.settings_search.text.trim().is_empty() {
-                if let Some(sec) = first { open(s, sec); }
-            }
+            if !s.settings_search.text.trim().is_empty()
+                && let Some(sec) = first { open(s, sec); }
         });
     if !s.settings_search.text.is_empty() {
         search = search.trailing(crate::shell::clear_field("settings-search", "Clear search", k, |s, _| s.settings_search.clear()));

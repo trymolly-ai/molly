@@ -315,13 +315,12 @@ impl Molly {
 
     /// What was typed in a pane stays with the chat when the pane closes.
     fn stash_pane_text(&mut self, id: usize) {
-        if let Some(edit) = self.window_text.remove(&text_key(id)) {
-            if !edit.text.is_empty() {
+        if let Some(edit) = self.window_text.remove(&text_key(id))
+            && !edit.text.is_empty() {
                 let draft = self.drafts.entry(Some(id)).or_default();
                 draft.text = edit.text.clone();
                 draft.thread = Some(id);
             }
-        }
     }
 
     /// Closes a pane. Closing the focused one hands focus to its neighbour.

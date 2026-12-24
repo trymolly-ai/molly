@@ -1645,8 +1645,8 @@ impl Molly {
             if let Some(text) = ws.window_drafts.remove(&t.id) {
                 self.window_text.insert(format!("chat-{}", t.id), TextEdit::new(text));
             }
-            if let Some((len, partial)) = ws.interrupted.remove(&t.id).filter(|_| t.host.is_none()) {
-                if len == t.items.len() {
+            if let Some((len, partial)) = ws.interrupted.remove(&t.id).filter(|_| t.host.is_none())
+                && len == t.items.len() {
                     t.streaming = partial;
                     t.settle_turn();
                     let project = self.projects.iter().find(|p| Some(p.id) == t.project);
@@ -1663,7 +1663,6 @@ impl Molly {
                         error: true, action: Some(NoticeAction::SendAgain),
                     });
                 }
-            }
             if mended.contains(&t.id) {
                 // A message on its way when Molly stopped may be among those the damage took.
                 let going: Vec<_> = t.held.iter().chain(&t.queued).filter(|p| !p.workflow).cloned().collect();
@@ -2302,12 +2301,11 @@ impl Molly {
             return;
         };
         let next = self.rename_input.text.trim().to_owned();
-        if !next.is_empty() {
-            if let Some(t) = self.threads.iter_mut().find(|t| t.id == id).filter(|t| t.title != next) {
+        if !next.is_empty()
+            && let Some(t) = self.threads.iter_mut().find(|t| t.id == id).filter(|t| t.title != next) {
                 t.title = next;
                 t.touch();
             }
-        }
     }
 
     pub fn cancel_rename(&mut self) {
@@ -2319,23 +2317,21 @@ impl Molly {
         self.cancel_delegate(id, "The subagent was archived.");
         self.hold_pending_turns(id);
         self.agents.close(id);
-        let title = if let Some(t) = self.threads.iter_mut().find(|t| t.id == id) {
+        let title = {
+            let t = self.threads.iter_mut().find(|t| t.id == id)?;
             t.settle_turn();
             t.reconnect = None;
             t.status = ThreadStatus::Idle;
             t.archived = true;
             t.pause_queue();
-            if let Some(w) = &mut t.workflow {
-                if w.waiting || matches!(w.phase, crate::workflow::Phase::Scheduled(_) | crate::workflow::Phase::Running | crate::workflow::Phase::Joining) {
+            if let Some(w) = &mut t.workflow
+                && (w.waiting || matches!(w.phase, crate::workflow::Phase::Scheduled(_) | crate::workflow::Phase::Running | crate::workflow::Phase::Joining)) {
                     w.phase = crate::workflow::Phase::Interrupted;
                     w.waiting = false;
                     w.why = Some("The chat was archived.");
                 }
-            }
             t.pinned = false;
             t.title.clone()
-        } else {
-            return None;
         };
         if self.active_thread == Some(id) {
             self.active_thread = self

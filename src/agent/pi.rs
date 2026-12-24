@@ -147,13 +147,12 @@ impl Pi {
                         why: "it has no model to use. Open Pi and use /login, or add a provider in models.json".into(),
                     });
                 }
-                if let Some(wanted) = &self.model {
-                    if split_id(wanted) != model["provider"].as_str().zip(model["id"].as_str()) {
+                if let Some(wanted) = &self.model
+                    && split_id(wanted) != model["provider"].as_str().zip(model["id"].as_str()) {
                         return io.emit(Event::StartFailed {
                             why: "Pi selected a different model. Refresh the model list before sending.".into(),
                         });
                     }
-                }
                 self.ready = true;
                 io.emit(Event::Session(id.into()));
                 for req in self.waiting.drain(..) {

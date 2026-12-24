@@ -202,7 +202,7 @@ mod tests {
         // A file is not a folder to work in.
         std::fs::remove_dir(&picked.path).unwrap();
         std::fs::write(&picked.path, "").unwrap();
-        assert!(look(&[], &[picked.path.clone()], &home, true).gone.contains(&picked.path));
+        assert!(look(&[], std::slice::from_ref(&picked.path), &home, true).gone.contains(&picked.path));
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -212,7 +212,7 @@ mod tests {
         let (home, found) = home("asks", &["Desktop/site", "code/a", "code/b", "code/c", "code/d", "code/e"]);
         let missing = Recent { path: home.join("Documents/old").to_string_lossy().into_owned(), name: "old".into() };
         let found: Vec<_> = [missing.clone()].into_iter().chain(found).collect();
-        let early = look(&found, &[missing.path.clone()], &home, false);
+        let early = look(&found, std::slice::from_ref(&missing.path), &home, false);
         assert!(early.gone.is_empty() && !early.there.contains(&found[1].path), "not looked at yet");
         let rows = listed(&found, &[], &early.there, true);
         assert_eq!(names(&rows), ["a", "b", "c", "d", "e"]);
@@ -223,8 +223,8 @@ mod tests {
         // One that only leads there waits too.
         std::os::unix::fs::symlink(home.join("Desktop"), home.join("work")).unwrap();
         let linked = home.join("work/site").to_string_lossy().into_owned();
-        assert!(!look(&[], &[linked.clone()], &home, false).there.contains(&linked));
-        assert!(look(&[], &[linked.clone()], &home, true).there.contains(&linked));
+        assert!(!look(&[], std::slice::from_ref(&linked), &home, false).there.contains(&linked));
+        assert!(look(&[], std::slice::from_ref(&linked), &home, true).there.contains(&linked));
         let _ = std::fs::remove_dir_all(&home);
     }
 

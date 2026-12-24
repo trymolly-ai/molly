@@ -292,7 +292,7 @@ mod tests {
             rt.click(key);
             rt.settle_all();
             assert_eq!(rt.state.composer.text, words);
-            assert_eq!(rt.presented_focus_key().as_deref(), Some("input"), "the next key goes on from there");
+            assert_eq!(rt.presented_focus_key(), Some("input"), "the next key goes on from there");
         }
         assert!(rt.state.threads.is_empty(), "nothing was sent");
         assert_eq!(rt.state.draft_place(), (1, 1), "trying them leaves no drafts behind");
@@ -343,16 +343,16 @@ mod tests {
             rt.settle_all();
             crate::tests::press(&mut rt, rune::Key::Text("Hello".into()), rune::Mods::default());
             rt.frame(0.016);
-            assert_eq!(rt.presented_focus_key().as_deref(), Some("input"));
+            assert_eq!(rt.presented_focus_key(), Some("input"));
             if by_the_key {
                 rt.update(|_, tx| tx.focus("composer-send", true));
                 rt.frame(0.016);
-                assert_eq!(rt.presented_focus_key().as_deref(), Some("composer-send"));
+                assert_eq!(rt.presented_focus_key(), Some("composer-send"));
             }
             crate::tests::press(&mut rt, rune::Key::Enter, rune::Mods::default());
             for step in 0..60 {
                 rt.frame(0.016);
-                assert_eq!(rt.presented_focus_key().as_deref(), Some("input"), "{step} {by_the_key}");
+                assert_eq!(rt.presented_focus_key(), Some("input"), "{step} {by_the_key}");
             }
             assert_eq!(rt.state.threads.len(), 1);
         }
@@ -371,11 +371,11 @@ mod tests {
         rt.frame(0.016);
         rt.update(|_, tx| tx.focus("composer-stop", true));
         rt.frame(0.016);
-        assert_eq!(rt.presented_focus_key().as_deref(), Some("composer-stop"));
+        assert_eq!(rt.presented_focus_key(), Some("composer-stop"));
         crate::tests::press(&mut rt, rune::Key::Enter, rune::Mods::default());
         rt.settle_all();
         assert!(rt.find("composer-stop").is_none());
-        assert_eq!(rt.presented_focus_key().as_deref(), Some("input"));
+        assert_eq!(rt.presented_focus_key(), Some("input"));
     }
 
     #[test]
@@ -393,13 +393,13 @@ mod tests {
         rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, false));
         assert_eq!(shift_tab(&mut rt).as_deref(), Some("Plan mode"));
         assert_eq!(shift_tab(&mut rt).as_deref(), Some("Chat mode"));
-        assert_eq!(rt.presented_focus_key().as_deref(), Some("input"));
+        assert_eq!(rt.presented_focus_key(), Some("input"));
 
         rt.update(|_, tx| tx.focus("launch-ask-plan", true));
         crate::tests::press(&mut rt, rune::Key::Tab, Default::default());
-        assert_eq!(rt.presented_focus_key().as_deref(), Some("input"));
+        assert_eq!(rt.presented_focus_key(), Some("input"));
         assert_eq!(shift_tab(&mut rt), None);
-        assert_eq!(rt.presented_focus_key().as_deref(), Some("launch-ask-plan"));
+        assert_eq!(rt.presented_focus_key(), Some("launch-ask-plan"));
         assert_eq!(rt.state.mode, crate::state::InteractionMode::Chat);
 
         // With words in the box it's the mode's again.

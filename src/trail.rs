@@ -73,14 +73,14 @@ impl<'a> Call<'a> {
     fn script(&self) -> bool { self.name == "Tool" && self.summary == "execute" }
 
     /// It gave an agent in a chat of its own a task, or asked after one.
-    pub fn to_agent(&self) -> bool { ours::of(self).is_some_and(|o| o.area == Area::Agents && o.what == "another agent") }
+    pub fn asks_agent(&self) -> bool { ours::of(self).is_some_and(|o| o.area == Area::Agents && o.what == "another agent") }
 
     /// Called by what it did, because its own name says nothing to a person.
     pub fn plain(&self) -> bool { self.area().is_some() || self.script() }
 
     /// The number of the chat it gave a task to or asked after, once it has its reply.
     pub fn asked_chat(&self) -> Option<usize> {
-        if !self.to_agent() || self.state != ToolState::Done { return None; }
+        if !self.asks_agent() || self.state != ToolState::Done { return None; }
         let (_, rest) = self.output.split_once("taskId")?;
         // Agents keep the reply as it came, or quoted once more.
         let rest = rest.trim_start_matches(['\\', '"', ':', ' ']);
@@ -739,7 +739,7 @@ pub fn summary(steps: &[Step<'_>], cwd: Option<&str>) -> String {
 pub fn took(secs: u32) -> String {
     match secs {
         0..60 => format!("{}s", secs.max(1)),
-        60..3600 if secs % 60 == 0 => format!("{}m", secs / 60),
+        60..3600 if secs.is_multiple_of(60) => format!("{}m", secs / 60),
         60..3600 => format!("{}m {}s", secs / 60, secs % 60),
         _ if secs % 3600 / 60 == 0 => format!("{}h", secs / 3600),
         _ => format!("{}h {}m", secs / 3600, secs % 3600 / 60),

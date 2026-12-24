@@ -224,7 +224,7 @@ pub(super) fn has(shown: &Shown, t: &Thread, step: &Step<'_>) -> bool {
     let at = match step {
         Step::Plan { at, .. } => *at,
         Step::Calls { kind: Kind::Agent, calls } => calls[0].at,
-        Step::Calls { calls, .. } if calls.iter().all(|c| c.to_agent() && !c.failed()) => calls[0].at,
+        Step::Calls { calls, .. } if calls.iter().all(|c| c.asks_agent() && !c.failed()) => calls[0].at,
         _ => return false,
     };
     t.status != ThreadStatus::Idle && !t.archived && at >= turn_start(t) && !shown.rests(t.id)

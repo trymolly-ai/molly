@@ -361,7 +361,7 @@ pub fn read_status(dir: &str) -> Option<GitStatus> {
     let has_origin = git(dir, &["remote", "get-url", "origin"]).is_some();
     let base = default_branch.clone().unwrap_or_else(|| "main".to_owned());
     let unique = git(dir, &["rev-list", "--count", &format!("origin/{base}..HEAD")])
-        .map_or(true, |n| n.trim().parse::<u32>().unwrap_or(1) > 0);
+        .is_none_or(|n| n.trim().parse::<u32>().unwrap_or(1) > 0);
     let in_progress = in_progress(dir);
     let mut st = GitStatus { dirty, files, branch, upstream, ahead, behind, default_branch, has_origin, unique, in_progress, pr: Pr::Unavailable };
     // Only a pushed branch can have a pull request; skip gh (and the network) otherwise.

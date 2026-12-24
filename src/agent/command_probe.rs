@@ -39,11 +39,10 @@ impl Talk {
         let (lines, inbox) = mpsc::channel::<Value>();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                    if lines.send(v).is_err() {
+                if let Ok(v) = serde_json::from_str::<Value>(&line)
+                    && lines.send(v).is_err() {
                         break;
                     }
-                }
             }
         });
         Some(Talk { _child: child, stdin, inbox, deadline: Instant::now() + timeout })
@@ -61,11 +60,10 @@ impl Talk {
 
     /// Refuses what the agent asks of its client: a probe serves no files or terminals.
     fn refuse(&mut self, v: &Value) {
-        if v.get("method").is_some() {
-            if let Some(id) = v.get("id").filter(|i| !i.is_null()) {
+        if v.get("method").is_some()
+            && let Some(id) = v.get("id").filter(|i| !i.is_null()) {
                 self.send(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "not available while listing commands"}}));
             }
-        }
     }
 }
 

@@ -785,11 +785,10 @@ impl Driver for Claude {
                 self.limit_rejected = false;
                 // Some turns deliver the only answer in the final result envelope.
                 let seen = std::mem::take(&mut self.reply_seen);
-                if ok && !limited && !self.stopping && !seen {
-                    if let Some(reply) = v["result"].as_str().filter(|r| !r.trim().is_empty()) {
+                if ok && !limited && !self.stopping && !seen
+                    && let Some(reply) = v["result"].as_str().filter(|r| !r.trim().is_empty()) {
                         io.emit(AgentEvent::Text(reply.to_owned()));
                     }
-                }
                 if limited {
                     // Older CLIs append the reset to the message: "…limit reached|1749924000".
                     let appended = error.as_deref().and_then(|e| e.rsplit_once('|')).and_then(|(_, n)| n.trim().parse::<u64>().ok());
@@ -820,11 +819,10 @@ pub(crate) fn commands(list: &Value) -> Vec<SlashCommand> {
         .filter_map(|c| {
             let name = c["name"].as_str()?.to_owned();
             let mut description = c["description"].as_str().unwrap_or("").to_owned();
-            if let Some(end) = c["descriptionEnding"].as_str() {
-                if let Some(trimmed) = description.strip_suffix(end) {
+            if let Some(end) = c["descriptionEnding"].as_str()
+                && let Some(trimmed) = description.strip_suffix(end) {
                     description = trimmed.to_owned();
                 }
-            }
             Some(SlashCommand {
                 name,
                 description,

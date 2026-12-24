@@ -106,8 +106,8 @@ fn rewrite(src: &str) -> String {
             continue;
         }
         // `Term` then `: definition`.
-        if let Some(def) = trimmed.strip_prefix(": ").filter(|_| line.len() == trimmed.len()) {
-            if let Some(prev) = out.last_mut().filter(|p| def_run || is_plain_text(p)) {
+        if let Some(def) = trimmed.strip_prefix(": ").filter(|_| line.len() == trimmed.len())
+            && let Some(prev) = out.last_mut().filter(|p| def_run || is_plain_text(p)) {
                 if !def_run {
                     *prev = format!("**{}**", prev.trim_end());
                 }
@@ -118,7 +118,6 @@ fn rewrite(src: &str) -> String {
                 def_run = true;
                 continue;
             }
-        }
         if let Some(rest) = alert(trimmed) {
             out.push(format!("> **{}**", rest.0));
             out.push(">".into());

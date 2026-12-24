@@ -205,11 +205,10 @@ pub fn favicon_href(html: &str, base: &str) -> Option<String> {
 /// A path as the agent wrote it: `~/` is the home folder, a relative one sits in the chat's folder.
 pub fn resolve(path: &str, cwd: Option<&str>) -> PathBuf {
     let path = path.trim();
-    if let Some(rest) = path.strip_prefix("~/") {
-        if let Some(home) = rune::dirs::home() {
+    if let Some(rest) = path.strip_prefix("~/")
+        && let Some(home) = rune::dirs::home() {
             return home.join(rest);
         }
-    }
     let p = Path::new(path);
     match cwd {
         Some(dir) if p.is_relative() => Path::new(dir).join(p),

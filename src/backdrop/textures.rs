@@ -63,7 +63,7 @@ impl Sheet<'_> {
         std::thread::scope(|scope| {
             for (band, pixels) in out.chunks_mut(rows * w as usize * 4).enumerate() {
                 let at = &at;
-                scope.spawn(move || for (i, px) in pixels.chunks_exact_mut(4).enumerate() {
+                scope.spawn(move || for (i, px) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                     let c = at((i % w as usize) as u32, (band * rows + i / w as usize) as u32);
                     px.copy_from_slice(&solid(c).0);
                 });

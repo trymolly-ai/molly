@@ -68,11 +68,10 @@ pub(crate) fn place(s: &Molly, t: &Thread, under_project: bool) -> String {
         return EnvMode::Worktree.label().into();
     }
     let folder = t.cwd.as_deref().filter(|dir| project.is_none_or(|p| p.path != *dir));
-    if let Some(dir) = folder.filter(|dir| rune::dirs::home().is_none_or(|home| home != Path::new(dir))) {
-        if let Some(name) = Path::new(dir).file_name() {
+    if let Some(dir) = folder.filter(|dir| rune::dirs::home().is_none_or(|home| home != Path::new(dir)))
+        && let Some(name) = Path::new(dir).file_name() {
             return name.to_string_lossy().into_owned();
         }
-    }
     match project {
         None => "Home folder".into(),
         // A folder without git has no branch to name; the model is what sets its chats apart.

@@ -426,13 +426,12 @@ pub(crate) fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         let hex = |b: u8| (b as char).to_digit(16);
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+        if bytes[i] == b'%' && i + 2 < bytes.len()
+            && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
                 out.push((h * 16 + l) as u8);
                 i += 3;
                 continue;
             }
-        }
         out.push(bytes[i]);
         i += 1;
     }
@@ -515,11 +514,10 @@ pub fn resolve_link(href: &str, folder: Option<&Path>, home: Option<&Path>) -> L
     let raw = raw.split_once('?').map_or(raw, |(p, _)| p);
     let decoded = percent_decode(raw);
     let (path, mut line, mut col) = split_position(&decoded);
-    if line.is_none() {
-        if let Some((l, c)) = fragment.and_then(fragment_position) {
+    if line.is_none()
+        && let Some((l, c)) = fragment.and_then(fragment_position) {
             (line, col) = (Some(l), c);
         }
-    }
     if path.is_empty() {
         return LinkTarget::Unresolved;
     }
@@ -867,11 +865,10 @@ impl Molly {
     /// Brings the open file's linked line, or the place `show_file_part` keeps, into view once it
     /// has been read and is on screen (called each poll, since the read finishes in the background).
     pub fn reveal_rail_line(&mut self, tx: &mut rune::Tx) {
-        if self.files_shown() && self.rail_preview.is_some() && std::mem::take(&mut self.rail_reveal_line) {
-            if let Some(n) = self.rail_preview.as_mut().and_then(|p| p.place.take().or(p.line)) {
+        if self.files_shown() && self.rail_preview.is_some() && std::mem::take(&mut self.rail_reveal_line)
+            && let Some(n) = self.rail_preview.as_mut().and_then(|p| p.place.take().or(p.line)) {
                 self.files_diff.scroll_to_line(0, rune_kit::diff::LineRef::new(rune_kit::diff::Side::New, n as u32), tx);
             }
-        }
     }
 
     /// Opens a file ⌘K found in the Files tab, from whatever page is showing.

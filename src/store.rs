@@ -341,11 +341,10 @@ fn workspace_json(s: &Molly) -> String {
             let edits = crate::agent::forms::snapshot(t, &s.form_drafts);
             if !edits.is_empty() { form_edits.insert(t.id, edits); }
         }
-        if !s.window_text.is_empty() {
-            if let Some(edit) = s.window_text.get(&format!("chat-{}", t.id)).filter(|e| !e.text.is_empty()) {
+        if !s.window_text.is_empty()
+            && let Some(edit) = s.window_text.get(&format!("chat-{}", t.id)).filter(|e| !e.text.is_empty()) {
                 window_drafts.insert(t.id, edit.text.as_str());
             }
-        }
         // The timeline is saved separately. A later final block invalidates this prefix.
         if t.host.is_none() && t.status != crate::thread::ThreadStatus::Idle && s.agents.is_running(t.id) {
             interrupted.insert(t.id, (t.items.len(), t.streaming.as_str()));

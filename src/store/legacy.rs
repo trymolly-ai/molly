@@ -247,7 +247,7 @@ fn prepare(
         items.push(Arc::new(match row.get::<_, String>(1)?.as_str() {
             "user" => Item::User {
                 text,
-                attachments: attachments(&source.data, &backup, &mut files, row.get(3)?)?,
+                attachments: attachments(&source.data, backup, &mut files, row.get(3)?)?,
                 context: vec![],
                 checkpoint: None,
             },
@@ -393,7 +393,7 @@ fn local_settings(backup: &Path) -> Result<Value> {
             Some((1, bytes)) => bytes.iter().map(|b| char::from(*b)).collect::<String>(),
             Some((0, bytes)) => String::from_utf16(
                 &bytes
-                    .chunks_exact(2)
+                    .as_chunks::<2>().0.iter()
                     .map(|c| u16::from_le_bytes([c[0], c[1]]))
                     .collect::<Vec<_>>(),
             )?,

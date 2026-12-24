@@ -508,7 +508,7 @@ done
         // A log removed since: its folder shows instead.
         std::fs::remove_file(logs.join("crash-2.log")).unwrap();
         click(&mut rt, "toast-crash-log");
-        assert_eq!(rt.take_path_requests().into_iter().map(|r| r.path).collect::<Vec<_>>(), [logs.clone()]);
+        assert_eq!(rt.take_path_requests().into_iter().map(|r| r.path).collect::<Vec<_>>(), std::slice::from_ref(&logs));
 
         click(&mut rt, "toast-report");
         let urls = rt.take_url_requests();

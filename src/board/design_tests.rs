@@ -36,7 +36,7 @@ fn changes_by_hand_count_as_one_version_after_the_agents() {
     let first = now(&s, id);
     tune(&mut s, Some(1), id, "--gap", "32px".into(), true);
     assert!(html(&s, id).contains("--gap:32px") || html(&s, id).contains("--gap: 32px"), "{}", html(&s, id));
-    assert_eq!(was(&s, id), [made.clone()], "only what the agent made is worth going back to");
+    assert_eq!(was(&s, id), std::slice::from_ref(&made), "only what the agent made is worth going back to");
     // Each is a step of its own to undo.
     s.step_board(Some(1), false).unwrap();
     assert_eq!(now(&s, id), first);
@@ -66,7 +66,7 @@ fn going_back_keeps_the_page_it_left() {
     s.settings.design = true;
     edit(&mut s, json!([{ "do": "set", "id": id, "html": PAGE.replace("nine", "ten") }])).unwrap();
     let second = now(&s, id);
-    assert_eq!(was(&s, id), [first.clone()]);
+    assert_eq!(was(&s, id), std::slice::from_ref(&first));
     go_back(&mut s, Some(1), id, first.clone());
     assert_eq!((now(&s, id), was(&s, id)), (first, vec![second]));
 }

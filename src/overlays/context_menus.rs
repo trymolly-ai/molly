@@ -34,7 +34,6 @@ pub(crate) fn menu_row(
 }
 
 /// A row that copies something: its icon turns into a check, and then the menu closes.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn copy_row(
     s: &Molly,
     key: &'static str,
@@ -50,7 +49,6 @@ pub(super) fn copy_row(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 fn menu_row_led(
     key: &'static str,
     lead: Option<El>,

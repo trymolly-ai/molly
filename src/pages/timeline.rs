@@ -173,7 +173,6 @@ fn copy_key(chat: usize, key: String, label: &'static str, body: String, morphs:
 /// A reply in chat `thread_id`: links to files open them in the Files tab, and each code block
 /// carries a Copy key at its top-right, shown while the block is hovered or the key has focus.
 /// `key` prefixes the copy keys (`{key}-code-{n}-copy`).
-#[allow(clippy::too_many_arguments)]
 pub(super) fn reply(thread_id: usize, cwd: Option<&str>, key: String, src: &str, streaming: bool, links: &Links, morphs: &Morphs, column: Option<f32>, marks: Option<Marks<'_>>, k: &Kit, mc: &theme::MollyColors, images: Option<&Molly>) -> El {
     let (morphs, colors, fill) = (morphs.clone(), *mc, mc.code_well);
     let frame_key = (key.clone(), k.dark, streamer::stamp());
@@ -418,7 +417,7 @@ fn reply_links(s: &Molly, t: &Thread, history: &History, i: usize, src: &str, cw
     let pages = history.pages(&t.items, i);
     // A chat on another machine names that machine's files.
     if t.host.is_some() { return Links::of(&crate::md_prep::prepare(src), &pages, &Default::default(), None, mc); }
-    let index = Some(&s.files_index).filter(|_| cwd.is_some() && s.rail_tree_root.as_deref() == cwd);
+    let index = (cwd.is_some() && s.rail_tree_root.as_deref() == cwd).then_some(&s.files_index);
     Links::of(&crate::md_prep::prepare(src), &pages, history.files(&t.items, cwd), index, mc)
 }
 
@@ -584,7 +583,6 @@ fn came_from_new_chat(s: &Molly, chat: usize, i: usize) -> bool {
 
 /// Keep prompts sized to their text. Actions sit outside the message so their
 /// reserved space never looks like an empty extension of a short prompt.
-#[allow(clippy::too_many_arguments)]
 fn user_message(s: &Molly, i: usize, t: &Thread, body: &str, files: &[Attachment], context: &[crate::thread::ContextRef], action: Option<El>, compact: bool, k: &Kit, mc: &theme::MollyColors) -> El {
     let thread_id = t.id;
     let tiles = super::attachments::sent(s, thread_id, i, files, context, k, mc);

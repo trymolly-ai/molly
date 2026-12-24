@@ -413,7 +413,6 @@ pub(crate) fn line(s: &Molly, t: &Thread, width: f32, typed: &str, k: &Kit, mc: 
 }
 
 /// `afar`: drawn on the box of the chat that started `t`, which says who asks.
-#[allow(clippy::too_many_arguments)]
 fn draw(s: &Molly, t: &Thread, afar: bool, width: f32, typed: &str, k: &Kit, mc: &MollyColors) -> Option<El> {
     let open = open(t);
     let at = showing(s, t.id, &open);
@@ -503,7 +502,6 @@ fn draw(s: &Molly, t: &Thread, afar: bool, width: f32, typed: &str, k: &Kit, mc:
 }
 
 /// A question's answers, and what follows them.
-#[allow(clippy::too_many_arguments)]
 fn question(s: &Molly, id: usize, asked: &Asked, field: &FormField, gone: Option<&[String]>, afar: bool, width: f32, typed: &str, k: &Kit, mc: &MollyColors) -> Vec<El> {
     let (options, several) = match &field.kind {
         FieldKind::Choice { options } => (options.as_slice(), false),

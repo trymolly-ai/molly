@@ -298,7 +298,7 @@ fn breakable(help: &str) -> String {
 }
 
 fn described(control: El, help: &str) -> El {
-    if help.is_empty() { control } else { control.description(streamer::plain(&help)) }
+    if help.is_empty() { control } else { control.description(streamer::plain(help)) }
 }
 
 /// A setting on one line: its name, then its control. `help` is for what the name can't say.

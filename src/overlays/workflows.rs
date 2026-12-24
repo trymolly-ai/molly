@@ -1,3 +1,5 @@
+//! The list of workflows, and the dialogs that edit and remove one.
+
 use super::dialogs::{modal_frame, primary_btn, question, quiet_labeled};
 use crate::segmented::{self, SegOption};
 use crate::state::{Molly, Overlay, Permission, Route};

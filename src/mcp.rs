@@ -117,11 +117,10 @@ pub fn claude_servers(home: &Path, project: Option<&Path>) -> Vec<McpServer> {
             out.extend(from_claude_config(&cfg["projects"][dir.to_string_lossy().as_ref()]["mcpServers"]));
         }
     }
-    if let Some(dir) = project {
-        if let Some(shared) = read(dir.join(".mcp.json")) {
+    if let Some(dir) = project
+        && let Some(shared) = read(dir.join(".mcp.json")) {
             out.extend(from_claude_config(&shared["mcpServers"]));
         }
-    }
     let mut seen = std::collections::HashSet::new();
     out.retain(|s| seen.insert(s.name.clone()));
     out

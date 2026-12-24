@@ -307,7 +307,7 @@ fn utf16(buf: &[u8]) -> Option<String> {
         [0xFE, 0xFF, ..] => false,
         _ => return None,
     };
-    let units: Vec<u16> = buf[2..].chunks_exact(2)
+    let units: Vec<u16> = buf[2..].as_chunks::<2>().0.iter()
         .map(|c| if little { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) })
         .collect();
     Some(String::from_utf16_lossy(&units))
@@ -401,7 +401,7 @@ pub fn grouped(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, d) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(d);

@@ -132,7 +132,7 @@ pub(crate) enum Event {
     NoPicture { page: PageId, size: [f32; 2], why: String },
     /// Answers `whole_picture_of`: the page a screenful at a time, or why there's no picture.
     Whole { page: PageId, screens: Result<Vec<Screen>, String> },
-    Picked { at: At, picked: Option<Picked> },
+    Picked { at: At, picked: Option<Box<Picked>> },
     /// Words changed in place. A line break is a `\n`.
     Typed { at: At, n: usize, was: String, text: String },
     /// What went wrong as the page loaded, or why it was stopped. No lines: it had trouble before
@@ -694,7 +694,6 @@ impl Live {
     }
 
     /// Opens the page `s` shows, unless it runs or loads already.
-    #[allow(clippy::too_many_arguments)]
     fn start(&mut self, host: &mut BrowserHost, store: &Store, s: &Shown, live: &[Shown], ui_scale: f32, still: bool, now: Instant, out: &mut Out) {
         let front = self.front(s.at);
         let runs = front.is_some_and(|r| r.page == s.page && !r.stale);
@@ -951,7 +950,6 @@ impl Live {
 }
 
 /// Opens `page` in a tab of its own.
-#[allow(clippy::too_many_arguments)]
 fn open(host: &mut BrowserHost, at: Option<At>, page: PageId, html: Arc<str>, size: [f32; 2], scale: f32, manner: Manner, now: Instant) -> Run {
     let key = secret();
     let spec = PreviewSpec::Artifact { artifact_id: format!("art_{key}"), path: PAGE.into() };
@@ -986,7 +984,7 @@ fn heard(run: &mut Run, e: &Value, now: Instant, troubled: &mut HashSet<PageId>,
         }
         "picked" => if let Some(at) = inside {
             run.picked = picked(&e["el"]);
-            out.events.push(Event::Picked { at, picked: run.picked.clone() });
+            out.events.push(Event::Picked { at, picked: run.picked.clone().map(Box::new) });
             out.changed = true;
         },
         "at" => if let Some(p) = &mut run.picked {
@@ -1033,7 +1031,7 @@ impl Run {
         if let Some(req) = self.beat {
             let Some(reply) = host.take_cdp_response(req) else { return out.past(now, self.beat_at, ANSWER).then_some("It stopped answering, so it was stopped.") };
             (self.beat, self.beat_at) = (None, now + SOON / 2);
-            let Some(said) = answered(&reply) else { return None };
+            let said = answered(&reply)?;
             let [heap, elements, busy] = [0, 1, 2].map(|i| said[i].as_f64().unwrap_or_default());
             let since = now.saturating_duration_since(std::mem::replace(&mut self.beaten, now));
             let young = self.served.last().is_some_and(|at| now.saturating_duration_since(*at) < TOIL);

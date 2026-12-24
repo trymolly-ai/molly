@@ -945,8 +945,7 @@ fn appearance_colors(dark: bool, contrast: Contrast, opacity: GlassOpacity, impo
     // Marks sit on pane cards and their row states only; checking them against every glass
     // tint would wash their colour toward the ink.
     let card = [mc.page_card, over(mc.hover, mc.page_card), over(mc.press, mc.page_card), over(mc.selected, mc.page_card)];
-    let mark = |color| readable(mix(color, ink(dark), emphasis), dark, &card, 3.0);
-    mc.mark_running = mark(mc.mark_running);
+    mc.mark_running = readable(mix(mc.mark_running, ink(dark), emphasis), dark, &card, 3.0);
     // The dot also sits on the sidebar, where the chat that waits may be the chosen one.
     let rows = [mc.page_card, over(mc.selected, mc.page_card), mc.tray, over(mc.nav_selected, mc.tray)];
     mc.attention = readable(mc.attention, dark, &rows, 3.0);

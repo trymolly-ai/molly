@@ -1421,8 +1421,8 @@ pub(crate) fn paste(s: &mut Molly, key: BoardKey, content: &rune::ClipboardConte
         return;
     }
     if !content.files().is_empty() { return add_files(s, key, content.files(), near, tx); }
-    if design::is_page(&words) {
-        if let Err(why) = design::add_page(s, key, &words, None, near, tx) { s.notify(why); }
+    if design::is_page(words) {
+        if let Err(why) = design::add_page(s, key, words, None, near, tx) { s.notify(why); }
         return;
     }
     if !words.trim().is_empty() {

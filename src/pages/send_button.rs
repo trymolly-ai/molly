@@ -207,7 +207,6 @@ pub(super) fn back_to(key: &str, message: &str, tx: &mut Tx) {
 
 /// The round send key. `held` is what it says while a shortcut's keys are down; the row keeps
 /// only the round key's place for it.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn build(
     key: impl Into<String>, shown: (&'static str, &'static Icon), held: Option<Act>, choose_folder: bool, blocked: Option<&'static str>,
     has_text: bool, aside: Option<String>, k: &Kit, mc: &MollyColors, submit: impl Fn(&mut Molly, &mut Tx) + 'static,

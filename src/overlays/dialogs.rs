@@ -17,7 +17,6 @@ pub(crate) fn question(key: &'static str, title: String, width: f32, k: &Kit, mc
     frame(key, title, width, k, mc, body, Some(answers), false)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn frame(
     key: &'static str,
     title: String,

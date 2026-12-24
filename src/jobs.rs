@@ -50,11 +50,10 @@ impl Jobs {
 /// Sends one result to the UI and wakes it.
 pub fn deliver(tx: &Sender<Apply>, waker: &Option<Waker>, apply: Apply) -> bool {
     let sent = tx.send(apply).is_ok();
-    if sent {
-        if let Some(w) = waker {
+    if sent
+        && let Some(w) = waker {
             w();
         }
-    }
     sent
 }
 

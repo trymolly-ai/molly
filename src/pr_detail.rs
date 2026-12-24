@@ -1027,11 +1027,10 @@ impl Molly {
                 }
             })
         });
-        if !started {
-            if let Some(log) = self.ci_log.as_mut() {
+        if !started
+            && let Some(log) = self.ci_log.as_mut() {
                 log.result = Some(Err(NOT_STARTED.into()));
             }
-        }
     }
 
     /// Links the pull request on screen to the chat in view.

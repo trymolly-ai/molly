@@ -144,11 +144,10 @@ pub enum Pairing {
 
 impl Molly {
     pub fn reveal_pairing_failure(&mut self, tx: &mut rune::Tx) {
-        if let Pairing::Failed { reveal, .. } = &mut self.pairing {
-            if std::mem::take(reveal) && self.route == Route::Settings(SettingsSection::Providers) {
+        if let Pairing::Failed { reveal, .. } = &mut self.pairing
+            && std::mem::take(reveal) && self.route == Route::Settings(SettingsSection::Providers) {
                 tx.scroll_into_view_in("settings-scroll-Agents", "host-error");
             }
-        }
     }
 
     fn fail_pairing(&mut self, message: String) {

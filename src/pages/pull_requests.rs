@@ -19,7 +19,8 @@ const ROW_PAD: f32 = 12.0;
 
 fn filter_pill(filter: PrFilter, active: bool, k: &Kit, mc: &MollyColors) -> El {
     let c = &k.c;
-    let b = row()
+    
+    row()
         .key(filter_key(filter))
         .role("tab")
         .label(filter.label())
@@ -33,8 +34,7 @@ fn filter_pill(filter: PrFilter, active: bool, k: &Kit, mc: &MollyColors) -> El 
         .hover(mc.hover)
         .press(mc.press)
         .on_press(move |s: &mut Molly| s.set_pr_filter(filter))
-        .child(text(filter.label()).font(k.ty.ui).color(if active { c.text_base } else { c.text_muted }));
-    b
+        .child(text(filter.label()).font(k.ty.ui).color(if active { c.text_base } else { c.text_muted }))
 }
 
 /// A 28pt icon button that turns into a spinner, at the same size, while a read is under way.

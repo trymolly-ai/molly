@@ -29,6 +29,17 @@ Thank you for helping. Small, focused changes are the easiest to say yes to.
 
 ## In the code
 
+| Folder | What's in it |
+| --- | --- |
+| `src/agent` | starting agents and talking to them |
+| `src/pages`, `src/sidebar`, `src/overlays` | the chat and settings, the list of chats, and what opens over them |
+| `src/board`, `src/design` | the board, and the live designs on it |
+| `src/state.rs`, `src/store.rs` | what Molly knows while it runs, and how it's saved |
+| `crates` | the in-app browser and its engine, and what checks downloads and licenses |
+| `vendor` | the parts of [Rune](https://github.com/anomalyco/rune) that Molly changed |
+
+Every file in `src` opens with a line on what it does.
+
 - Molly has to work on macOS, Windows and Linux. Start other programs with `crate::desktop::command`, open files and links through `src/desktop.rs`, and write shortcut names through `src/keys.rs`.
 - Colors, shadows and corner sizes live in `src/theme.rs`, movement in `src/motion.rs`, tooltips in `src/tips.rs` and icons in `src/icons.rs`. Use what's there before adding more.
 - The build has no warnings. Please keep it that way.

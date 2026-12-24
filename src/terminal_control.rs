@@ -158,12 +158,11 @@ fn relay(socket: &Path, request: &Value) -> Result<Value, String> {
 impl Molly {
     /// Runs the terminal commands a `molly terminal ...` CLI sent, and answers each.
     pub fn poll_terminal_control(&mut self) -> bool {
-        if self.term_control.is_none() && !cfg!(test) && !rune::is_headless() {
-            if let Some(path) = socket_path() {
+        if self.term_control.is_none() && !cfg!(test) && !rune::is_headless()
+            && let Some(path) = socket_path() {
                 let (_, waker) = self.jobs.sender();
                 self.term_control = Control::start(&path, waker).ok();
             }
-        }
         let asks: Vec<Ask> = self.term_control.as_ref().map(|c| c.asks().collect()).unwrap_or_default();
         let mut changed = false;
         for ask in asks {

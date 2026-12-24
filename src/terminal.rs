@@ -411,7 +411,7 @@ fn passwd_shell() -> Option<String> {
                 return None;
             }
             let s = std::ffi::CStr::from_ptr((*pw).pw_shell).to_string_lossy().into_owned();
-            return (!s.is_empty()).then_some(s);
+            (!s.is_empty()).then_some(s)
         }
     }
     #[cfg(not(unix))]
@@ -641,9 +641,9 @@ impl Shell {
         });
         let built = SHOWN.with_borrow_mut(|shown| shown.entry(self.id).or_default().draw(looks, fit));
 
-        let caret = cursor_on.then(|| (cursor.point.column.0 as u16, cursor_row as u16));
+        let caret = cursor_on.then_some((cursor.point.column.0 as u16, cursor_row as u16));
         let preedit = caret.and_then(|(col, row)| (!self.preedit.is_empty()).then(|| (col, row, self.preedit.clone())));
-        let mark = (cursor_on && !block_in_row).then(|| CursorMark {
+        let mark = (cursor_on && !block_in_row).then_some(CursorMark {
             col: cursor.point.column.0 as u16,
             row: cursor_row as u16,
             shape: if focused { cursor.shape } else { CursorShape::HollowBlock },
@@ -1162,13 +1162,12 @@ pub fn encode(ev: &KeyEvent, mode: TermMode) -> Option<Vec<u8>> {
                 (Some(c), None) => Some(c),
                 _ => None,
             };
-            if m.ctrl {
-                if let Some(b) = single.and_then(ctrl_byte) {
+            if m.ctrl
+                && let Some(b) = single.and_then(ctrl_byte) {
                     let mut out = if m.alt { vec![0x1b] } else { Vec::new() };
                     out.push(b);
                     return Some(out);
                 }
-            }
             return Some(t.as_bytes().to_vec());
         }
         Key::Command(c) if m.ctrl && !m.cmd => return ctrl_byte(*c).map(|b| vec![b]),
@@ -1347,9 +1346,8 @@ pub struct Found {
 impl Shell {
     /// Every match of `query` in the screen and scrollback, case-insensitive, oldest first.
     pub fn find(&self, query: &str) -> Rc<Vec<Found>> {
-        if let Some((last, hits)) = self.matches.borrow().as_ref() {
-            if last == query { return hits.clone(); }
-        }
+        if let Some((last, hits)) = self.matches.borrow().as_ref()
+            && last == query { return hits.clone(); }
         let hits = Rc::new(self.scan(query));
         *self.matches.borrow_mut() = Some((query.into(), hits.clone()));
         hits
@@ -1684,8 +1682,8 @@ impl Molly {
         let m = ev.mods;
         // Off macOS Ctrl is the terminal's control key (Ctrl+C interrupts, Ctrl+D ends input);
         // copying and pasting take Shift, as in GNOME Terminal and Konsole.
-        if !cfg!(target_os = "macos") && m.ctrl && !m.alt {
-            if let Key::Command(c) = ev.key {
+        if !cfg!(target_os = "macos") && m.ctrl && !m.alt
+            && let Key::Command(c) = ev.key {
                 match (c.to_ascii_lowercase(), m.shift) {
                     ('c', true) => {
                         if let Some(text) = shell.selection_text() { tx.copy(text); }
@@ -1705,7 +1703,6 @@ impl Molly {
                     },
                 }
             }
-        }
         if m.cmd && cfg!(target_os = "macos") {
             let bytes: &[u8] = match ev.key {
                 Key::Left => b"\x01",
@@ -1804,20 +1801,18 @@ impl Molly {
     }
 
     pub fn terminal_paste(&mut self, text: &str) {
-        if let Some(shell) = self.visible_shell().filter(|s| !s.exited) {
-            if !text.is_empty() {
+        if let Some(shell) = self.visible_shell().filter(|s| !s.exited)
+            && !text.is_empty() {
                 shell.input(paste_bytes(text, shell.mode()));
             }
-        }
     }
 
     pub fn terminal_focus(&mut self, focused: bool) {
         self.term_focused = focused;
-        if let Some(shell) = self.visible_shell().filter(|s| !s.exited) {
-            if shell.mode().contains(TermMode::FOCUS_IN_OUT) {
+        if let Some(shell) = self.visible_shell().filter(|s| !s.exited)
+            && shell.mode().contains(TermMode::FOCUS_IN_OUT) {
                 shell.send(if focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() });
             }
-        }
     }
 
     /// Scrolls the history, or (in a full-screen program that asked for it) sends the arrows.
@@ -1989,6 +1984,24 @@ test result: \x1b[32mok\x1b[0m. 27 passed; \x1b[31m0 failed\x1b[0m\r\n\
 \xe2\x94\x82 \xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x91 \xe2\x94\x82 \xe4\xbd\xa0\xe5\xa5\xbd\r\n\
 \xe2\x94\x94\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x98\r\n\
 \x1b[1;32mmolly\x1b[0m \x1b[34m~/molly\x1b[0m % ";
+
+/// What terminal tabs say: each program's own title, else the shell's name; tabs that would
+/// read the same are numbered.
+fn labels_of(shells: &[&Shell]) -> Vec<(u64, String)> {
+    let shell_name = login_shell().0.rsplit('/').next().unwrap_or("shell").to_owned();
+    let base: Vec<(u64, String)> = shells
+        .iter()
+        .map(|s| (s.id, s.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| shell_name.clone())))
+        .collect();
+    base.iter()
+        .enumerate()
+        .map(|(i, (id, label))| {
+            let before = base[..i].iter().filter(|(_, l)| l == label).count();
+            let total = base.iter().filter(|(_, l)| l == label).count();
+            (*id, if total > 1 && before > 0 { format!("{label} {}", before + 1) } else { label.clone() })
+        })
+        .collect()
+}
 
 #[cfg(test)]
 mod tests {
@@ -2436,22 +2449,4 @@ set -m
             }
         }
     }
-}
-
-/// What terminal tabs say: each program's own title, else the shell's name; tabs that would
-/// read the same are numbered.
-fn labels_of(shells: &[&Shell]) -> Vec<(u64, String)> {
-    let shell_name = login_shell().0.rsplit('/').next().unwrap_or("shell").to_owned();
-    let base: Vec<(u64, String)> = shells
-        .iter()
-        .map(|s| (s.id, s.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| shell_name.clone())))
-        .collect();
-    base.iter()
-        .enumerate()
-        .map(|(i, (id, label))| {
-            let before = base[..i].iter().filter(|(_, l)| l == label).count();
-            let total = base.iter().filter(|(_, l)| l == label).count();
-            (*id, if total > 1 && before > 0 { format!("{label} {}", before + 1) } else { label.clone() })
-        })
-        .collect()
 }

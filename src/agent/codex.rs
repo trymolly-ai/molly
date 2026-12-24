@@ -849,11 +849,10 @@ impl Codex {
 
     fn on_notification(&mut self, method: &str, p: &Value, io: &Io) {
         // Sub-agent threads report on their own ids; only this chat's thread drives the UI.
-        if let (Some(ours), Some(theirs)) = (&self.thread, p["threadId"].as_str()) {
-            if ours != theirs {
+        if let (Some(ours), Some(theirs)) = (&self.thread, p["threadId"].as_str())
+            && ours != theirs {
                 return;
             }
-        }
         match method {
             "thread/name/updated" => {
                 if let Some(name) = p["threadName"].as_str().filter(|n| !n.trim().is_empty()) {

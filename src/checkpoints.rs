@@ -537,11 +537,11 @@ fn finish(dir: &str, before: &str, target: &str, changes: &[(bool, String)], pat
         let why = error.as_deref().unwrap_or("Couldn’t verify the restore.");
         format!("{why} Couldn’t record the resulting files for Undo: {e} The pre-restore checkpoint is {before}.")
     };
-    let expect = write_tree(dir, &paths, &Allow::default()).map_err(&recorded)?;
+    let expect = write_tree(dir, &paths, &Allow::default()).map_err(recorded)?;
     let intended: HashSet<&str> = paths.iter().map(String::as_str).collect();
     let mismatch = error.is_none()
-        && changed(dir, &expect, target).map_err(&recorded)?.iter().any(|(_, p)| intended.contains(p.as_str()));
-    let paths = changed(dir, before, &expect).map_err(&recorded)?.into_iter()
+        && changed(dir, &expect, target).map_err(recorded)?.iter().any(|(_, p)| intended.contains(p.as_str()));
+    let paths = changed(dir, before, &expect).map_err(recorded)?.into_iter()
         .map(|(_, p)| p).filter(|p| intended.contains(p.as_str())).collect();
     if mismatch {
         error = Some("Some files still differ from the checkpoint.".to_owned());
@@ -1094,12 +1094,11 @@ impl Molly {
     }
 
     fn restore_undone(&mut self, thread_id: usize, notice: Option<String>) {
-        if let (Some(t), Some(text)) = (self.threads.iter_mut().find(|t| t.id == thread_id), notice) {
-            if let Some(at) = t.items.iter().rposition(|i| matches!(i, Item::Notice { text: n, .. } if *n == text)) {
+        if let (Some(t), Some(text)) = (self.threads.iter_mut().find(|t| t.id == thread_id), notice)
+            && let Some(at) = t.items.iter().rposition(|i| matches!(i, Item::Notice { text: n, .. } if *n == text)) {
                 t.items.remove(at);
                 t.touch();
             }
-        }
         self.say("Restore undone");
         self.refresh_rail_diff();
     }

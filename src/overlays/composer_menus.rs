@@ -78,7 +78,7 @@ fn menu_row_body(
     }
     let mut r = row()
         .key(key.into())
-        .label(streamer::plain(&label))
+        .label(streamer::plain(label))
         .w_full()
         .px(8.0)
         .min_h(theme::PICKER_ROW_H)
@@ -98,7 +98,7 @@ fn menu_row_body(
 /// Says in a row's tooltip what its name can't: a list's rows all have a second line or none do.
 /// It opens beside the menu, off the rows under it.
 fn hinted(row: El, about: &str) -> El {
-    if about.is_empty() { row } else { row.help(streamer::plain(&about)).help_side(rune::Side::Right) }
+    if about.is_empty() { row } else { row.help(streamer::plain(about)).help_side(rune::Side::Right) }
 }
 
 /// Every choice of one agent setting, under its name. What the agent says about them shows

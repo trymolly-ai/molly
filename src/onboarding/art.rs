@@ -128,7 +128,7 @@ impl Art {
     /// Motion each step has a picture of its own, and one fades into the next.
     pub fn layer(&self, dark: bool, ground: Color, side: f32, reduced: bool) -> Option<El> {
         let (picture, shape) = self.picture(dark)?;
-        let shader = rune::ElementShader::new(&SPEC.with(Clone::clone));
+        let shader = rune::ElementShader::new(SPEC.with(Clone::clone));
         let shader = if reduced { shader.uniform_vec4([self.aside.to, self.filled.to, 1.0, self.opening()]) } else { shader.live_vec4(&self.live) } // 0..3
             .uniform_vec4([ground.r, ground.g, ground.b, side])                      // 4..7
             .uniform_vec4([FOCUS[usize::from(dark)], DOT_PITCH, if dark { 1.0 } else { 0.0 }, shape]); // 8..11

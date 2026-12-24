@@ -337,7 +337,7 @@ fn a_permission_with_no_work_to_go_back_to_folds_behind_the_box() {
 fn agent_asks() -> Runtime<Molly> { window(crate::pages::trail_scenes::team_question, (1240.0, 780.0)) }
 
 fn agent_state(rt: &Runtime<Molly>) -> Option<FormState> {
-    rt.state.threads.iter().find(|t| t.id == 2)?.items.iter().find_map(|i| match i { Item::Form { state, .. } => Some(state.clone()), _ => None })
+    rt.state.threads.iter().find(|t| t.id == 2)?.items.iter().find_map(|i| match i { Item::Form { state, .. } => Some(*state), _ => None })
 }
 
 #[test]

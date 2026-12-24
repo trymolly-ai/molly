@@ -175,7 +175,6 @@ pub(super) fn list(s: &Molly, t: &Thread, i: usize, cwd: Option<&str>, k: &Kit, 
         .child(rows))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn one(t: &Thread, i: usize, at: usize, file: Changed, shared: bool, cwd: Option<&str>, k: &Kit, mc: &MollyColors) -> El {
     let short = crate::trail::trim_cwd(&file.path, cwd).to_owned();
     let name = crate::trail::file_name(&short);

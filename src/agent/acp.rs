@@ -972,11 +972,10 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
                 }
                 let mut detail = if tool == "Folder" { wanted(call) } else { raw_detail(call) };
                 // Agents often send the arguments only with the call itself.
-                if tool != "Folder" && detail.is_empty() && changes.is_empty() {
-                    if let Some(input) = call["toolCallId"].as_str().and_then(|id| self.inputs.get(id)) {
+                if tool != "Folder" && detail.is_empty() && changes.is_empty()
+                    && let Some(input) = call["toolCallId"].as_str().and_then(|id| self.inputs.get(id)) {
                         detail = raw_detail(&json!({ "rawInput": input }));
                     }
-                }
                 let writes = seen_writes(call, &self.cwd);
                 if !writes.is_empty() {
                     let allows = options.iter().filter(|o| o.kind.allows()).map(|o| o.id.clone()).collect();
@@ -1190,11 +1189,10 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
         if patch.state == Some(ToolState::Done) && patch.diffs.is_empty() {
             patch.diffs.extend(new_file(call, &self.cwd));
         }
-        if patch.output.is_none() && patch.state.is_some() {
-            if let Some(raw) = raw_output(&call["rawOutput"]) {
+        if patch.output.is_none() && patch.state.is_some()
+            && let Some(raw) = raw_output(&call["rawOutput"]) {
                 patch.output = Some(raw);
             }
-        }
         io.emit(AgentEvent::Tool(patch));
     }
 
@@ -1223,11 +1221,9 @@ fn on_response(&mut self, id: u64, v: &Value, io: &Io) {
         let live = !self.replaying;
         // One message can follow another with nothing between them, such as when the connection
         // dropped and the agent carries on from half an answer.
-        if live && matches!(kind, "agent_message_chunk" | "agent_thought_chunk") {
-            if let Some(id) = u["messageId"].as_str().filter(|id| self.message.as_deref() != Some(id)) {
-                if self.message.replace(id.to_owned()).is_some() { io.emit(AgentEvent::Text(String::new())); }
-            }
-        }
+        if live && matches!(kind, "agent_message_chunk" | "agent_thought_chunk")
+            && let Some(id) = u["messageId"].as_str().filter(|id| self.message.as_deref() != Some(id))
+                && self.message.replace(id.to_owned()).is_some() { io.emit(AgentEvent::Text(String::new())); }
         match kind {
             "agent_message_chunk" if live => {
                 if let Some(t) = block_text(&u["content"]) {
@@ -1383,9 +1379,8 @@ impl Driver for Acp {
                         Self::reply_error(io, &call.id, -32002, "Out-of-checkout access denied or path changed.");
                     }
                 } else if let Some(rid) = self.permissions.remove(&request_id) {
-                    if let Some((allows, writes)) = self.would_write.remove(&request_id) {
-                        if allows.contains(&option_id) { self.may_write.extend(writes); }
-                    }
+                    if let Some((allows, writes)) = self.would_write.remove(&request_id)
+                        && allows.contains(&option_id) { self.may_write.extend(writes); }
                     Self::reply(io, &rid, json!({ "outcome": { "outcome": "selected", "optionId": option_id } }));
                 }
             }
@@ -1892,15 +1887,11 @@ fn auth_methods(list: &Value) -> Vec<AuthMethod> {
             let legacy = &m["_meta"]["terminal-auth"];
             let terminal = if m["type"] == "terminal" {
                 Some(TerminalLogin { command: None, args: strings(&m["args"]), env: env(&m["env"]) })
-            } else if let Some(command) = legacy["command"].as_str().filter(|c| !c.is_empty()) {
-                Some(TerminalLogin {
+            } else { legacy["command"].as_str().filter(|c| !c.is_empty()).map(|command| TerminalLogin {
                     command: Some(command.to_owned()),
                     args: strings(&legacy["args"]),
                     env: env(&legacy["env"]),
-                })
-            } else {
-                None
-            };
+                }) };
             // Methods of a type Molly doesn't know can't be offered.
             if !(m["type"].is_null() || m["type"] == "agent" || terminal.is_some()) {
                 return None;

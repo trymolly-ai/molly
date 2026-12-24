@@ -877,7 +877,7 @@ impl Molly {
     /// for it when Molly's browser isn't set up or can't show it whole.
     pub fn open_file(&mut self, path: &str, tx: &mut Tx) {
         if !Path::new(path).is_file() { return self.notify(crate::pages::attachments::FILE_GONE); }
-        let Some(file) = Some(path).filter(|_| self.browser.set_up()).and_then(preview) else {
+        let Some(file) = self.browser.set_up().then_some(path).and_then(preview) else {
             if tx.open_path(path).is_err() { return self.notify(format!("Couldn’t open {}.", crate::media::name(path))); }
             if !crate::board::design::is_page_file(path.as_ref()) { return; }
             let page = path.to_owned();
@@ -896,7 +896,7 @@ impl Molly {
     /// one to download, what's in the page is better than nothing at all.
     pub(crate) fn read_page_instead(&mut self, path: &str) {
         self.route = Route::Chat;
-        if let Some(file) = Some(path).filter(|_| BrowserHost::engine_downloadable()).and_then(preview) {
+        if let Some(file) = BrowserHost::engine_downloadable().then_some(path).and_then(preview) {
             self.show_browser();
             if !self.browser.open_file(file, path) { self.notify(TAB_LIMIT); }
             return;

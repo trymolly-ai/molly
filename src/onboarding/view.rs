@@ -162,7 +162,6 @@ pub(super) fn ghost(id: &'static str, label: &'static str, k: &Kit, mc: &MollyCo
 
 // ── The card ──
 
-#[allow(clippy::too_many_arguments)]
 fn card(s: &Molly, step: Step, (width, height): (f32, f32), reduced: bool, dark: bool) -> El {
     let (k, mc) = (&theme::kit(dark, reduced), &theme::colors(dark));
     let ob = &s.onboarding;
@@ -221,7 +220,6 @@ fn over_keys(short: bool) -> f32 { if short { GUTTER } else { 3.0 * GUTTER } }
 /// One key, and a quieter one under it: a way back where there is something behind, or the other
 /// agents. Over a list in a short window it's beside it instead, which leaves the list another row.
 /// The key is a filled one, and Return's, only while there is something to go on with.
-#[allow(clippy::too_many_arguments)]
 fn footer(s: &Molly, step: Step, lead: Option<Lead>, column: f32, short: bool, around: f32, k: &Kit, mc: &MollyColors) -> El {
     let back = step == Step::Projects || s.onboarding.again;
     let id = "onboarding-next";

@@ -1,4 +1,4 @@
-//! Molly: native Rust/Rune ADE ported from the original Molly UI.
+//! Molly, a desktop app for working with coding agents.
 // A release build on Windows is a windowed app: no console window opens beside it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 

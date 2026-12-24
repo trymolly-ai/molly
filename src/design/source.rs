@@ -1116,7 +1116,7 @@ fn closed(value: &str) -> bool {
             _ if quoted => {}
             '(' => ends.push(')'),
             '[' => ends.push(']'),
-            ')' | ']' => if ends.pop() != Some(c) { return false; },
+            ')' | ']' if ends.pop() != Some(c) => { return false; },
             _ => {}
         }
     }

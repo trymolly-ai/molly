@@ -179,5 +179,6 @@ fn pictured_in(name: &str) -> Option<(PageId, [u32; 2])> {
     let (id, size) = name.strip_suffix(".png")?.split_once('-')?;
     let (w, h) = size.split_once('x')?;
     let id = PageId(id.to_owned());
-    Some((id.clone(), [w.parse().ok()?, h.parse().ok()?])).filter(|_| id.is_sound())
+    let size = [w.parse().ok()?, h.parse().ok()?];
+    id.is_sound().then_some((id, size))
 }

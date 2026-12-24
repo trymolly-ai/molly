@@ -276,7 +276,8 @@ fn remove_until(path: &str, force: bool, underway: Option<&Underway>, deadline: 
     // On Windows something that just ended in the folder (an agent, a shell) can hold it a
     // moment longer: git then leaves the emptied folder behind, or deletes nothing yet.
     let dir = Path::new(path);
-    for _ in 0..if cfg!(windows) { 10 } else { 0 } {
+    let tries = if cfg!(windows) { 10 } else { 0 };
+    for _ in 0..tries {
         if !dir.exists() {
             break;
         }

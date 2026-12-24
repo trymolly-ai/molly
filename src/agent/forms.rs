@@ -372,11 +372,10 @@ pub(crate) fn snapshot(t: &crate::thread::Thread, drafts: &HashMap<String, FormD
     if !drafts.keys().any(|key| key.starts_with(&prefix)) { return saved; }
     for item in &t.items {
         let Item::Form { source, fields, request_id, state: FormState::Pending, .. } = item else { continue };
-        if let Some(draft) = drafts.get(&draft_key(t.id, request_id)) {
-            if let Some(edits) = Edits::capture(source, fields, draft) {
+        if let Some(draft) = drafts.get(&draft_key(t.id, request_id))
+            && let Some(edits) = Edits::capture(source, fields, draft) {
                 saved.insert(request_id.clone(), edits);
             }
-        }
     }
     saved
 }
@@ -490,11 +489,10 @@ impl Molly {
         match form_content(&fields, &draft) {
             Ok((content, shown)) => {
                 let run = self.threads.iter_mut().find(|t| t.id == thread_id).and_then(|t| t.remote.as_mut());
-                if let Some(run) = run {
-                    if let Some(edits) = Edits::capture(&source, &fields, &draft) {
+                if let Some(run) = run
+                    && let Some(edits) = Edits::capture(&source, &fields, &draft) {
                         run.forms.insert(request_id.to_owned(), edits);
                     }
-                }
                 self.finish_form(thread_id, request_id, json!({ "action": "accept", "content": content }), FormState::Sent, shown);
             }
             Err(errors) => {
@@ -530,8 +528,8 @@ impl Molly {
         let delivered = self.agents.send(thread_id, Cmd::Form { request_id: request_id.to_owned(), reply });
         if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
             for item in t.items.iter_mut().rev() {
-                if let Item::Form { request_id: r, state, answers, .. } = item {
-                    if r == request_id && *state == FormState::Pending {
+                if let Item::Form { request_id: r, state, answers, .. } = item
+                    && r == request_id && *state == FormState::Pending {
                         *state = match (delivered, t.remote.is_some()) {
                             (false, _) => FormState::Expired,
                             (true, true) => FormState::Sending,
@@ -540,7 +538,6 @@ impl Molly {
                         *answers = shown;
                         break;
                     }
-                }
             }
             t.touch();
         }

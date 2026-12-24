@@ -76,6 +76,6 @@ mod tests {
         for [x, y] in MIDDLES {
             assert!([x, y].iter().all(|n| n - SIDE / 2.0 >= 0.0 && n + SIDE / 2.0 <= BOX));
         }
-        assert!(PITCH - SIDE > 1.0);
+        const { assert!(PITCH - SIDE > 1.0) };
     }
 }

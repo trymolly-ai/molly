@@ -71,6 +71,7 @@ struct Login {
     terminal: u64,
 }
 
+#[derive(Default)]
 pub struct Onboarding {
     step: Option<Step>,
     /// Opened again later: nothing is saved about where it is.
@@ -127,15 +128,6 @@ pub struct Onboarding {
     ahead: Option<rune::Image>,
 }
 
-impl Default for Onboarding {
-    fn default() -> Self {
-        Onboarding {
-            step: None, again: false, back: false, shown: false,
-            login: None, signed: None, unfinished: None, installs: Vec::new(), terminal: None, more_agents: false, others: false, leading: false, waiting: false, met_agents: false, stepped: None, recents: None, worked_in: None, gone: Default::default(), looking: None, looked: false, chats: None, finding_chats: false, chose: false, kept: Vec::new(), opened_in: None, listed: 0,
-            art: art::Art::default(), arrival: None, ahead: None,
-        }
-    }
-}
 
 impl Onboarding {
     pub fn is_open(&self) -> bool { self.step.is_some() }

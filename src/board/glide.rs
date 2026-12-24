@@ -100,7 +100,7 @@ pub(super) fn tick(s: &mut Molly, key: BoardKey, tx: &mut Tx) -> bool {
             changed = true;
             tx.animated();
         }
-        glide.next = Some(next).filter(|_| !glide.waiting.is_empty());
+        glide.next = (!glide.waiting.is_empty()).then_some(next);
     }
     if glide.moves() || !glide.waiting.is_empty() { tx.wake_after_key(WAKE, Duration::ZERO); }
     changed

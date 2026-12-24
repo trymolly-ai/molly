@@ -287,7 +287,7 @@ fn the_keyboard_chooses_places_and_leaves() {
         key(&mut rt, arrow);
         assert_eq!(chosen(&rt).drawn, want);
     }
-    let page = rt.state.route.clone();
+    let page = rt.state.route;
     key(&mut rt, Key::Escape);
     assert_eq!((rt.state.overlay, &rt.state.route), (None, &page), "Escape only closes the picker");
 

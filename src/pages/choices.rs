@@ -198,7 +198,6 @@ pub(crate) const ARROW: f32 = 28.0;
 /// The answers beside each other, the main one last, with an arrow to the ones that last. Up to
 /// three stand under each other where they don't fit in `room` with their words on one line.
 /// `more`: where that arrow opens, or none where only the plain answers are given.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn line(s: &Molly, prefix: &str, thread: usize, request: &str, choices: &[Choice], more: Option<At>, room: f32, answer: fn(&mut Molly, usize, &str, &str), k: &Kit, mc: &theme::MollyColors) -> El {
     let (rest, answers): (Vec<_>, Vec<_>) = choices.iter().partition(|c| c.more);
     // What was picked behind the arrow shows on the button it belongs to.

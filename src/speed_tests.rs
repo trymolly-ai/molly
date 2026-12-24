@@ -336,7 +336,7 @@ fn searching(s: Molly, words: &str) -> Cost {
     settle(&mut rt);
     let words: Vec<char> = words.chars().collect();
     cost(words.len(), |n| {
-        press(&mut rt, Key::Text(words[n].to_string().into()), Mods::default());
+        press(&mut rt, Key::Text(words[n].to_string()), Mods::default());
         frame(&mut rt, n);
     })
 }

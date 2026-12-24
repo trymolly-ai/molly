@@ -1,3 +1,5 @@
+//! The dialog that adds another account of a coding agent.
+
 use rune::{El, col, icon, row, text};
 use rune_kit::{Kit, TextInput};
 

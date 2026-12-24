@@ -181,7 +181,7 @@ pub(crate) fn tick(s: &mut Molly, tx: &mut rune::Tx) -> bool {
     if !ui.placed.get() || ui.gesture != Gesture::Idle || ui.paper.is_some() { return arrived; }
     let (seen, view, news) = (ui.seen(), ui.view(), ui.news.len());
     let Some(board) = s.board_mut(key) else { return arrived };
-    let looks = Some(view).filter(|_| !board.cards.is_empty());
+    let looks = (!board.cards.is_empty()).then_some(view);
     if board.view != looks { board.view = looks; }
     let met: Vec<CardId> = board.cards.iter().filter(|c| model::overlaps(seen, c.rect())).map(|c| c.id).collect();
     if let Some(ui) = s.boards.get_mut(&key).filter(|_| news > 0) { for id in met { ui.news.remove(&id); } }

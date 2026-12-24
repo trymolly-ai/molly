@@ -593,7 +593,7 @@ fn every_attached_file_shows_the_key_that_takes_it_out() {
     rt.frame(0.0);
     press(&mut rt, Key::Tab, Mods::default());
     rt.settle_all();
-    rt.update(|_, tx| assert_eq!(tx.focused().as_deref(), Some("composer-clear-attachments")));
+    rt.update(|_, tx| assert_eq!(tx.focused(), Some("composer-clear-attachments")));
     rt.frame(0.0);
     assert_eq!(seen(&rt, "composer-clear-attachments"), 1.0);
     let (strip, clear) = (rect(&rt, "attachment-strip"), rect(&rt, "composer-clear-attachments"));

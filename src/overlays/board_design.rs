@@ -129,7 +129,7 @@ fn picker(s: &Molly, key: BoardKey, id: CardId, width: f32, k: &Kit) -> Option<E
     Some(ColorPicker::new(color.hsv).size(width, 120.0).swatches(swatches)
         .inputs(&color.fields, move |s: &mut Molly| {
             let ui = s.boards.entry(key).or_default();
-            &mut ui.color.get_or_insert_with(|| design::Coloring::plain()).fields
+            &mut ui.color.get_or_insert_with(design::Coloring::plain).fields
         })
         .on_change(move |s: &mut Molly, hsv, _| design::set_color(s, key, id, hsv, false))
         .on_commit(move |s: &mut Molly, hsv, _| design::set_color(s, key, id, hsv, true))

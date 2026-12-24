@@ -747,11 +747,10 @@ impl Hub {
     fn send(&self, thread_id: usize, cmd: Cmd) -> bool {
         #[cfg(test)]
         self.sent.borrow_mut().push((thread_id, format!("{cmd:?}")));
-        if let Some(s) = self.sessions.get(&thread_id) {
-            if let Some(link) = &s.remote {
+        if let Some(s) = self.sessions.get(&thread_id)
+            && let Some(link) = &s.remote {
                 return link.command(cmd, Wiring { thread_id, generation: s.generation, events: self.tx.clone(), waker: self.waker.clone() });
             }
-        }
         self.sessions
             .get(&thread_id)
             .and_then(|s| s.conn.as_ref())
@@ -1338,11 +1337,10 @@ fn terminal_login_command(program: &str, args: &[String], env: &[(String, String
 impl Molly {
     /// The installed, enabled agent new chats use: the selected model's, else the first ready.
     pub fn default_provider(&self) -> Option<&'static str> {
-        if let Some(m) = self.default_model() {
-            if self.provider_ready(m.provider) {
+        if let Some(m) = self.default_model()
+            && self.provider_ready(m.provider) {
                 return Some(m.provider);
             }
-        }
         PROVIDERS.iter().map(|p| p.id).find(|id| self.provider_ready(id))
     }
 
@@ -1748,11 +1746,10 @@ impl Molly {
                 t.model = model;
                 false
             } else {
-                if !t.provider.is_empty() {
-                    if let Some(sid) = t.session_id.take() {
+                if !t.provider.is_empty()
+                    && let Some(sid) = t.session_id.take() {
                         t.sessions.insert(from.clone(), sid);
                     }
-                }
                 t.provider = provider.to_owned();
                 t.account = Some(account.unwrap_or_default());
                 t.session_id = t.sessions.remove(&key);
@@ -2393,11 +2390,10 @@ impl Molly {
         }
         let repo = self.threads.iter().find(|t| t.id == thread_id).and_then(|t| t.project).and_then(|id| self.projects.iter().find(|p| p.id == id)).map(|p| p.path.clone());
         self.spawn_job(move || {
-            if crate::worktrees::park(&path) == crate::worktrees::Parked::Removed {
-                if let Some(repo) = repo {
+            if crate::worktrees::park(&path) == crate::worktrees::Parked::Removed
+                && let Some(repo) = repo {
                     let _ = crate::git_process::run(git_command().args(["branch", "-d", &branch]).current_dir(repo));
                 }
-            }
             Box::new(|_: &mut Molly| {})
         });
     }
@@ -2432,8 +2428,8 @@ impl Molly {
                 let mut servers = self.enabled_mcp_servers();
                 // Agents get Molly's browser as an MCP server for their chat, so a call can be
                 // shown in that chat and allowed there (browser_agent.rs).
-                if !cfg!(test) && !rune::is_headless() {
-                    if let (Some(socket), Ok(exe)) = (crate::browser_agent::socket_path(), std::env::current_exe()) {
+                if !cfg!(test) && !rune::is_headless()
+                    && let (Some(socket), Ok(exe)) = (crate::browser_agent::socket_path(), std::env::current_exe()) {
                         servers.push(crate::mcp::McpServer {
                             name: crate::browser_agent::SERVER.to_owned(),
                             enabled: true,
@@ -2447,7 +2443,6 @@ impl Molly {
                             },
                         });
                     }
-                }
                 servers
             },
             codex: CodexOptions {
@@ -2715,8 +2710,7 @@ impl Molly {
                 self.hold_pending_turns(id);
                 continue;
             }
-            loop {
-                let Some(saved) = self.agents.pending_turns.get(&id).and_then(|q| q.front()?.saved.as_ref()) else { break };
+            while let Some(saved) = self.agents.pending_turns.get(&id).and_then(|q| q.front()?.saved.as_ref()) {
                 match saved.try_recv() {
                     Err(TryRecvError::Empty) => break,
                     Ok(false) | Err(TryRecvError::Disconnected) => {
@@ -3363,9 +3357,8 @@ impl Molly {
             }
             msgs.push(msg);
         }
-        if received == FRAME_EVENTS {
-            if let Some(wake) = &self.agents.waker { wake(); }
-        }
+        if received == FRAME_EVENTS
+            && let Some(wake) = &self.agents.waker { wake(); }
         if msgs.is_empty() {
             return self.poll_turn_intents() | self.mark_active_read();
         }
@@ -3624,7 +3617,7 @@ impl Molly {
             }
             AgentEvent::Context(breakdown) => {
                 // After compacting there may be no count to go with it until now.
-                let used = t.usage.get_or_insert_with(|| Usage { used: breakdown.used, size: breakdown.size, cost: None }).used;
+                let used = t.usage.get_or_insert(Usage { used: breakdown.used, size: breakdown.size, cost: None }).used;
                 t.context.landed(breakdown, used);
             }
             AgentEvent::Title(title) => {
@@ -4168,14 +4161,13 @@ impl Molly {
         };
         t.move_to(path.clone(), key);
         // Older saved chats may have a notice without a persisted prompt.
-        if t.held.is_empty() {
-            if let Some(last) = t.items[..notice.min(t.items.len())].iter().rev().find_map(|i| match i {
+        if t.held.is_empty()
+            && let Some(last) = t.items[..notice.min(t.items.len())].iter().rev().find_map(|i| match i {
                 Item::User { text, attachments, context, .. } => Some(Prompt::of(text, attachments, context)),
                 _ => None,
             }) {
                 t.held.push(last);
             }
-        }
         t.notice(format!("This chat works in {} now.", tilde(&path)), false);
         self.send_held(thread_id);
         self.refresh_thread_status(thread_id);
@@ -4220,8 +4212,8 @@ impl Molly {
 const MAX_STEPS: usize = 300;
 
 fn apply_tool(t: &mut Thread, start: usize, p: ToolPatch) {
-    if let Some(parent) = p.parent.clone() {
-        if let Some(Item::Tool { steps, .. }) = t.tool_mut(start, &parent) {
+    if let Some(parent) = p.parent.clone()
+        && let Some(Item::Tool { steps, .. }) = t.tool_mut(start, &parent) {
             match steps.iter_mut().rev().find(|s| s.id == p.id) {
                 Some(step) => {
                     if let Some(n) = p.name {
@@ -4249,7 +4241,6 @@ fn apply_tool(t: &mut Thread, start: usize, p: ToolPatch) {
             t.touch();
             return;
         }
-    }
     match t.tool_mut(start, &p.id) {
         Some(Item::Tool {
             name,

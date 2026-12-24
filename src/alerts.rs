@@ -458,7 +458,7 @@ mod tests {
         s.window_focused(None, false);
         ask(&mut s, 1);
         finish(&mut s, 2, "The redirect **keeps** the `query` now.");
-        let sent: Vec<_> = s.alerts.sent.drain(..).collect();
+        let sent: Vec<_> = std::mem::take(&mut s.alerts.sent);
         assert_eq!(sent, [
             Notification::new("chat-1", "Chat 1").body(chat(&mut s, 1).activity_detail(false)).info(CHAT, "1"),
             Notification::new("chat-2", "Chat 2").body("The redirect keeps the query now.").info(CHAT, "2"),

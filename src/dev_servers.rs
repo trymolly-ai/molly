@@ -601,6 +601,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(1500));
         let found = scan(&[], &Probes::default(), &mut Probes::default());
         let _ = child.kill();
+        let _ = child.wait();
         let _ = std::fs::remove_dir_all(&dir);
         let mine = found.iter().find(|s| s.port == 47123).unwrap_or_else(|| panic!("{found:?}"));
         assert_eq!(mine.title, "Scan check");

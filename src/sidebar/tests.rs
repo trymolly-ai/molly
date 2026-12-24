@@ -150,7 +150,7 @@ fn marks_counts_and_times_end_on_one_line() {
     let folded = said(&rt, "project-2", "1 unread").rect;
     let mut ends = vec![("status-waiting", keyed(&rt, "status-waiting").rect), ("status-unread", keyed(&rt, "status-unread").rect),
         ("folded project", folded), ("chat time", said(&rt, "thread-1", "2m").rect)];
-    let chevron = rt.elements().into_iter().filter(|e| e.role == "icon" && e.path.contains("/sidebar-snoozed/")).last().unwrap();
+    let chevron = rt.elements().into_iter().rfind(|e| e.role == "icon" && e.path.contains("/sidebar-snoozed/")).unwrap();
     ends.push(("snoozed chevron", chevron.rect));
     let drawn = Drawn::of(&mut rt);
     for (name, rect) in ends {

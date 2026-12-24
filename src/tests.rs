@@ -5360,7 +5360,7 @@ fn code_blocks_and_messages_copy_what_they_show() {
     assert!(rt.state.morphs.answered(&format!("{chat}/msg-2-code-0-copy")) && !rt.state.morphs.answered(&format!("{chat}/msg-2-copy")), "only the key that was pressed answers");
     assert!(rt.state.toast.is_none());
     // The first message is above the fold.
-    rt.update(|_, tx| tx.scroll_to(&crate::pages::chat::timeline_key(1), 0.0, 0.0));
+    rt.update(|_, tx| tx.scroll_to(crate::pages::chat::timeline_key(1), 0.0, 0.0));
     for _ in 0..60 {
         rt.frame(1.0 / 60.0);
     }
@@ -7407,7 +7407,7 @@ fn reviews_surface_failed_checks_and_change_requests_once_and_recover_from_long_
             for id in [412, 409, 388] {
                 assert!(rect_of(&rt, &format!("pr-row-{id}"))[1] < normal, "a draft of someone else's waits below what needs you");
             }
-            rt.update(|s, _| s.pr_search = rune::TextEdit::new(&"字".repeat(8000)));
+            rt.update(|s, _| s.pr_search = rune::TextEdit::new("字".repeat(8000)));
             rt.frame(0.016);
             let [x, _, w, _] = rect_of(&rt, "pr-refresh");
             assert!(x + w < width);
@@ -8648,7 +8648,7 @@ fn glass_puts_a_system_material_under_the_whole_window_and_gives_way() {
     rt.frame(0.0);
     // Solid until the window has been asked to be transparent.
     assert!(rt.find("glass-material").is_none(), "no material before the window is transparent");
-    rt.update(|s, tx| crate::glass::sync(s, tx));
+    rt.update(crate::glass::sync);
     assert!(rt.state.glass_applied, "the window was asked for transparency");
     rt.set_transparent(true);
     rt.frame(0.0);
@@ -8672,7 +8672,7 @@ fn glass_puts_a_system_material_under_the_whole_window_and_gives_way() {
     rt.frame(0.0);
     click(&mut rt, "glass");
     assert!(!rt.state.settings.glass);
-    rt.update(|s, tx| crate::glass::sync(s, tx));
+    rt.update(crate::glass::sync);
     assert!(!rt.state.glass_applied, "the window was given its opaque surface back");
     rt.frame(0.0);
     assert!(rt.find("glass-material").is_none());

@@ -414,12 +414,10 @@ fn shortcut(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if matches!(ev.key, Key::PageUp | Key::PageDown) && ev.mods == rune::Mods::default()
         && s.route == Route::Chat && !s.board_showing() && s.overlay.is_none() && !tx.focus_within("rail-sheet")
         && (!tx.text_focused() || (tx.focus_within(crate::browser::COMPOSER_KEY) && s.composer.text.is_empty()))
-    {
-        if let Some(id) = s.active_thread {
+        && let Some(id) = s.active_thread {
             tx.scroll_page(crate::pages::chat::timeline_key(id), if ev.key == Key::PageUp { -1 } else { 1 });
             return true;
         }
-    }
     if plain_command(ev, '.') && !tx.key_repeat() && s.active_turn_running() {
         s.stop_active_turn();
         return true;
@@ -429,12 +427,11 @@ fn shortcut(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
         s.focus_composer();
         return true;
     }
-    if ev.key == Key::Enter && !ev.mods.shift && !ev.mods.cmd && !ev.mods.alt && !ev.mods.ctrl {
-        if s.renaming_thread.is_some() {
+    if ev.key == Key::Enter && !ev.mods.shift && !ev.mods.cmd && !ev.mods.alt && !ev.mods.ctrl
+        && s.renaming_thread.is_some() {
             s.commit_rename();
             return true;
         }
-    }
     if ev.is_command('g') && !ev.mods.alt && !extra_ctrl(ev) && s.overlay.is_none() && s.step_find(ev.mods.shift, tx) { return true; }
     if ev.is_command('g') && !ev.mods.alt && !extra_ctrl(ev) && s.overlay.is_none() && s.message_match().is_some() {
         s.step_match(ev.mods.shift, tx);

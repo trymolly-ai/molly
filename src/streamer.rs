@@ -336,7 +336,7 @@ impl Dice {
 
     /// Up to `n`, not including it.
     fn next(&mut self, n: usize) -> usize {
-        (self.0 ^= self.0 << 13, self.0 ^= self.0 >> 7, self.0 ^= self.0 << 17);
+        self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17;
         (self.0 % n as u64) as usize
     }
 }
@@ -667,7 +667,7 @@ pub fn markdown(make: impl FnOnce(String) -> Markdown, place: &str, drawn: &str,
     } else {
         let many = said.spots().count() > RICH;
         for (at, words) in said.spots() {
-            hidden.extend(cover(words, many).iter().map(|l| (vec![at + l.over.start..at + l.over.end], look(l))));
+            hidden.extend(cover(words, many).iter().map(|l| (std::iter::once(at + l.over.start..at + l.over.end).collect(), look(l))));
         }
     }
     let veil = Veil { place: place.to_owned(), marks, said, diagrams };

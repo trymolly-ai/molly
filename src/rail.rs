@@ -521,7 +521,7 @@ pub(crate) fn note_card(n: NoteCard, k: &Kit, mc: &theme::MollyColors) -> El {
                 .center_y()
                 .child(field.grow(1.0).min_w(0.0))
                 .child(crate::browser_view::icon_btn(format!("{}-cancel", n.key), &icons::CLOSE, "Cancel comment", None, k, mc, close))
-                .child(button(format!("{}-add", n.key), "Add to chat", true, true, k, mc, move |s, tx| add(s, tx))),
+                .child(button(format!("{}-add", n.key), "Add to chat", true, true, k, mc, add)),
         )
 }
 

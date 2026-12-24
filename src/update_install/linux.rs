@@ -1,3 +1,5 @@
+//! Installs an update on Linux: unpacks it beside the running copy, swaps the two and starts the new one.
+
 use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::{self, Seek};

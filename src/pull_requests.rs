@@ -930,7 +930,7 @@ mod tests {
         };
         let rollup = |runs: &[String]| parse(&format!(r#"[{{"number": 1, "statusCheckRollup": [{}]}}]"#, runs.join(","))).unwrap()[0].checks;
         let skipped = run("docs", "SKIPPED", "10:00", "10:00");
-        assert_eq!(rollup(&[skipped.clone()]), Some(Checks::Skipped));
+        assert_eq!(rollup(std::slice::from_ref(&skipped)), Some(Checks::Skipped));
         assert_eq!(rollup(&[skipped.clone(), run("test", "SUCCESS", "10:00", "10:05")]), Some(Checks::Passing));
         assert_eq!(rollup(&[skipped, run("test", "FAILURE", "10:00", "10:05")]), Some(Checks::Failing));
         // In whatever order GitHub lists them.

@@ -169,7 +169,7 @@ fn standing(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Standing {
         let means = if d.mergeable == Mergeable::Unstable { "Not required to merge".into() }
             else if one.is_some() { format!("{} of {} passed", d.checks.len() - 1 - count(Checks::Pending) - count(Checks::Skipped), d.checks.len()) }
             else { failed() };
-        let label = one.map_or_else(|| plural(count(Checks::Failing), "check"), |name| name) + " failed";
+        let label = one.unwrap_or_else(|| plural(count(Checks::Failing), "check")) + " failed";
         return over("failing", &icons::ALERT, mc.danger_text, label, means);
     }
     if d.review == Some(Review::ChangesRequested) {
@@ -665,7 +665,7 @@ fn files(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors, dark: bool) -> El {
         let (tag, why) = d.diffs.is_ok().then(|| no_lines(f, diff)).flatten().unwrap_or_default();
         let about = format!("{about}, {}", counts(f.additions, f.deletions));
         let about = if why.is_empty() { about } else { format!("{about}. {why}") };
-        let mut r = crate::tips::cut_and(row().key(format!("pr-file-{i}")), if dir.is_empty() { "name" } else { "folder" }, streamer::plain(&f.path), &why)
+        let mut r = crate::tips::cut_and(row().key(format!("pr-file-{i}")), if dir.is_empty() { "name" } else { "folder" }, streamer::plain(&f.path), why)
             .h(32.0)
             .mx(-theme::GUTTER)
             .px(theme::GUTTER)

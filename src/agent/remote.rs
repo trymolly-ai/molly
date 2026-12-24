@@ -322,12 +322,11 @@ impl Molly {
         self.persist_now();
         let barrier = self.store.as_ref().map(|store| store.barrier());
         let result = std::thread::Builder::new().name("molly-host-follow".into()).spawn(move || {
-            if let Some(saved) = barrier {
-                if !matches!(saved.recv_timeout(Duration::from_secs(10)), Ok(true)) {
+            if let Some(saved) = barrier
+                && !matches!(saved.recv_timeout(Duration::from_secs(10)), Ok(true)) {
                     wiring.emit(AgentEvent::Offline("Couldn’t save the turn. Check available disk space and reconnect.".into()));
                     return;
                 }
-            }
             if let Err(why) = link.follow(start, &wiring) {
                 wiring.emit(AgentEvent::Offline(format!("Couldn’t confirm the turn on {name}. {why}")));
             }

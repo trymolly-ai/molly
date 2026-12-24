@@ -230,7 +230,6 @@ fn chat_tree(s: &Molly, t: &Thread, rows: &ChatRows, k: &Kit, mc: &MollyColors, 
 /// A chat: its agent's logo and title, over one quiet line of facts (`chat_facts.rs`). A
 /// subagent chat inside its parent's tree stays one line: the parent above it already says
 /// where it runs, and five of them shouldn't push the rest of the list off the screen.
-#[allow(clippy::too_many_arguments)]
 fn chat_row(s: &Molly, t: &Thread, rows: &ChatRows, k: &Kit, mc: &MollyColors, nested: bool, in_tree: bool, kids: &[&Thread], open: bool) -> El {
     let id = t.id;
     let selected = s.route == Route::Chat && s.active_thread == Some(id);
@@ -410,7 +409,6 @@ pub(crate) fn in_sight(s: &Molly, id: usize) -> bool {
 }
 
 /// A collapsible group under Recent ("Snoozed 2 ▸"), and its rows while open.
-#[allow(clippy::too_many_arguments)]
 fn chat_group(s: &Molly, key: &'static str, title: &'static str, chats: &[&Thread], open: bool, rows: &ChatRows, k: &Kit, dark: bool, mc: &MollyColors, toggle: fn(&mut Molly)) -> Option<El> {
     if chats.is_empty() {
         return None;

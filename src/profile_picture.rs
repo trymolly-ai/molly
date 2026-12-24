@@ -235,7 +235,7 @@ fn end(jpeg: &[u8]) -> End {
         let (marker, Some(part)) = (jpeg[at + 1], jpeg.get(at + 4..at + 2 + length)) else { return End::Short };
         at += 2 + length;
         match marker {
-            0xc0..=0xc2 => missing = part.get(6..).unwrap_or_default().chunks_exact(3).map(|colour| (colour[0], [u8::MAX; 64])).collect(),
+            0xc0..=0xc2 => missing = part.get(6..).unwrap_or_default().as_chunks::<3>().0.iter().map(|colour| (colour[0], [u8::MAX; 64])).collect(),
             0xda => {
                 let colours = 2 * usize::from(part.first().copied().unwrap_or_default());
                 let (Some(which), Some(&[from, to, bits])) = (part.get(1..1 + colours), part.get(1 + colours..4 + colours)) else { return End::Short };

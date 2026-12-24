@@ -240,12 +240,11 @@ impl Molly {
 
     /// Unlinks one of the chat's links.
     pub fn unlink_item(&mut self, at: usize) {
-        if let Some(t) = self.active_thread.and_then(|id| self.threads.iter_mut().find(|t| t.id == id)) {
-            if at < t.links.len() {
+        if let Some(t) = self.active_thread.and_then(|id| self.threads.iter_mut().find(|t| t.id == id))
+            && at < t.links.len() {
                 t.links.remove(at);
                 t.touch();
             }
-        }
     }
 
     /// Reads every linked item's state (and each pull request's checks) with gh, off the UI
@@ -283,13 +282,12 @@ impl Molly {
                 })
             });
             // Left as reading, it would never be read again.
-            if !started {
-                if let Some(slot) = self.threads.iter_mut().find(|t| t.id == tid)
+            if !started
+                && let Some(slot) = self.threads.iter_mut().find(|t| t.id == tid)
                     .and_then(|t| t.links.iter_mut().find(|l| l.url == url && l.refresh == pending))
                 {
                     slot.refresh = Refresh::Failed("Couldn’t start GitHub CLI");
                 }
-            }
         }
     }
 

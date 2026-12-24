@@ -1,7 +1,7 @@
 //! The board as a whole: saving, moving between chats, and what people and agents do on it.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rune::TextEdit;
 use serde_json::{Value, json};
@@ -40,16 +40,16 @@ fn words(s: &Molly, id: CardId) -> &str {
 }
 
 /// Everything saved and opened again, as the next launch finds it.
-fn reopened(root: &PathBuf, s: &Molly) -> Molly {
-    let (mut store, _) = Store::open_at(root.clone());
+fn reopened(root: &Path, s: &Molly) -> Molly {
+    let (mut store, _) = Store::open_at(root.to_path_buf());
     store.sync(s);
     assert!(store.saved());
     drop(store);
     opened(root)
 }
 
-fn opened(root: &PathBuf) -> Molly {
-    let (store, loaded) = Store::open_at(root.clone());
+fn opened(root: &Path) -> Molly {
+    let (store, loaded) = Store::open_at(root.to_path_buf());
     assert_eq!(store.alert(), None);
     let mut s = crate::tests::hermetic();
     s.apply_workspace(loaded);

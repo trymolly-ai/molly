@@ -407,7 +407,6 @@ impl Look<'_> {
 }
 
 /// One row of work. `words` draws what the agent said, as the rest of the chat does.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn build(s: &Molly, t: &Thread, rows: &Rows, row: usize, tail: Tail, stamp: u64, cwd: Option<&str>, narrow: bool, k: &Kit, mc: &MollyColors, words: &dyn Fn(usize) -> El) -> El {
     let look = Look { s, t, cwd, k, mc, narrow };
     let (from, to) = (rows.starts[row], rows.end(row, t.items.len()));
@@ -658,7 +657,6 @@ impl Run {
 
     /// The line over the steps. `told`: the steps in view say how it went, so it only says what
     /// is happening.
-    #[allow(clippy::too_many_arguments)]
     fn line(&self, look: Look<'_>, steps: &[Step<'_>], sum: &trail::Outcome, trouble: Option<usize>, open: bool, opens: bool, told: bool) -> El {
         let Look { s, t, cwd, k, mc, .. } = look;
         let (id, first) = (t.id, self.first);
@@ -678,7 +676,7 @@ impl Run {
                 Some(secs) => format!("{} for {}", if only_thought { "Thought" } else { "Worked" }, trail::took(secs.max(1))),
                 // Midway it rests on the last thing it did itself. Until there is one, it's still at it.
                 None if self.latest && t.status != ThreadStatus::Idle => steps.iter()
-                    .rposition(|s| matches!(s, Step::Calls { kind, calls } if *kind != Kind::Agent && !calls.iter().all(Call::to_agent)))
+                    .rposition(|s| matches!(s, Step::Calls { kind, calls } if *kind != Kind::Agent && !calls.iter().all(Call::asks_agent)))
                     .map_or_else(|| WORKING.to_owned(), |at| trail::summary(&steps[at..=at], cwd)),
                 None => what.clone(),
             }
@@ -878,7 +876,7 @@ impl Run {
         let opens = thought.opens();
         let open = opens && look.open(&toggle);
         let title = if open && !thought.headed { "Thought" } else { &thought.title };
-        let head = pressable(title_line(name.clone(), look).label(streamer::plain(&title)), name.clone(), t.id, open, opens, toggle, look)
+        let head = pressable(title_line(name.clone(), look).label(streamer::plain(title)), name.clone(), t.id, open, opens, toggle, look)
             .child(one_line(title.to_owned()).font(k.ty.ui).color(mc.text_muted).shrink().min_w(0.0))
             .children(opens.then(|| chevron(open, open, k)));
         let mut body = col().w_full().child(held(head));
