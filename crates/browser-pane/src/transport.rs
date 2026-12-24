@@ -847,10 +847,6 @@ fn expects_answer(msg: &HostMsg) -> bool {
             | HostMsg::Reload { .. }
             | HostMsg::SiteCookies { .. }
             | HostMsg::ClearSite { .. }
-            | HostMsg::ListExtensions { .. }
-            | HostMsg::UninstallExtension { .. }
-            | HostMsg::ReloadExtension { .. }
-            | HostMsg::ClickExtension { .. }
     )
 }
 
@@ -1038,7 +1034,6 @@ pub(crate) fn wire_stream(stream: UnixStream, mach_service: Option<String>, link
         mach_service,
         pid: std::process::id(),
         prompts: true,
-        extensions: true,
         download_save: true,
         tab_lifecycle: true,
     })

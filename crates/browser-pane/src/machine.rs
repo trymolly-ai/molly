@@ -658,7 +658,6 @@ pub(crate) enum EngineCaps {
         preview: bool,
         permission_sync: bool,
         frame_authority: bool,
-        cookies: bool,
         agent_files: bool,
         passkeys: bool,
         trace_isolation: bool,

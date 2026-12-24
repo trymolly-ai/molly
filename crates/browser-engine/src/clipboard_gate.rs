@@ -18,15 +18,14 @@
 //!   `ev.clipboardData`.
 //! - Human-driven tabs (`!is_preview && !agent_driven`): same-origin trustworthy contexts
 //!   (`https:` or loopback) work as in Chrome; cross-origin frames and insecure origins are refused.
-//! - Extension pages and popups: allowed iff the extension declared `"clipboardWrite"` in its
-//!   manifest (and the tab is non-isolated, non-preview, non-agent-driven).
+//! - Extension frames (Chromium's PDF viewer): refused.
 //! - The same script makes `window.print()` a no-op on blocked web pages (agent-driven and preview
 //!   tabs; extension pages excepted): see the `print` block in `clipboard_gate_script`.
 //! - Clipboard reads remain separately gated by `TabPermissionHandler::on_show_permission_prompt`
 //!   (`CEF_PERMISSION_TYPE_CLIPBOARD` -> `PermissionKind::ClipboardRead`) and inherited-grant checks.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 
 use serde::Deserialize;
@@ -79,7 +78,6 @@ pub fn clipboard_gate_script(
     sync_fn: &str,
     secret: &str,
     initial_blocked: bool,
-    ext_clipboard_write: bool,
     host_clipboard: bool,
 ) -> String {
     let binding_json = serde_json::to_string(binding).unwrap_or_else(|_| "\"_cb\"".to_owned());
@@ -87,7 +85,6 @@ pub fn clipboard_gate_script(
     let sync_json = serde_json::to_string(sync_fn).unwrap_or_else(|_| "\"_cs\"".to_owned());
     let secret_json = serde_json::to_string(secret).unwrap_or_else(|_| "\"_ck\"".to_owned());
     let init_js = if initial_blocked { "true" } else { "false" };
-    let ext_js = if ext_clipboard_write { "true" } else { "false" };
     let bridge_js = if host_clipboard { "true" } else { "false" };
     let max_write = crate::menu_extras::MAX_COPIED_TEXT_BYTES;
     let max_write_json = MAX_WRITE_TEXT_JSON_UNITS;
@@ -100,7 +97,7 @@ pub fn clipboard_gate_script(
     try {{ delete globalThis[{binding_json}] }} catch {{}}
   }}
   if (Object.getOwnPropertyDescriptor(globalThis, {sync_json})) {{
-    try {{ globalThis[{sync_json}]({init_js}, {ext_js}, secret) }} catch {{}}
+    try {{ globalThis[{sync_json}]({init_js}, secret) }} catch {{}}
     return
   }}
   const apply = Reflect.apply
@@ -133,7 +130,6 @@ pub fn clipboard_gate_script(
   const waiting = new MapCtor()
   let next = 0
   let blocked = {init_js}
-  let extWriteAllowed = {ext_js}
   const denied = () => new DomExc("Write permission denied.", "NotAllowedError")
 
   // Freeze frame-origin and secure-context checks ONCE at document boot (before page JS can
@@ -177,17 +173,16 @@ pub fn clipboard_gate_script(
   }})
 
   define(globalThis, {sync_json}, {{
-    value: (nextBlocked, nextExtAllowed, tok) => {{
+    value: (nextBlocked, tok) => {{
       if (tok !== secret) return
       blocked = nextBlocked === true
-      if (typeof nextExtAllowed === "boolean") extWriteAllowed = nextExtAllowed
     }},
     writable: false,
     configurable: false,
     enumerable: false,
   }})
 
-  const canWriteSync = () => !blocked && isSameOriginTop && (isExtPage ? extWriteAllowed : isSecureWeb)
+  const canWriteSync = () => !blocked && isSameOriginTop && isSecureWeb
 
   const bridgeWriteText = (self, args) => {{
     let ownClip = null
@@ -381,25 +376,23 @@ struct ContextState {
 /// The URL a new tab must hold until its gate script is in place (#643 first-load race, READER-7 22 Nov): a tab born
 /// agent-driven opens on `about:blank` and `TabClipboardGate::take_first_load` loads it once the root script is
 /// confirmed, so its first document never runs before the wrap. Not for tabs whose context already defers the first
-/// load, extension URLs, or `about:blank` itself.
-pub fn first_load_hold(agent_driven: bool, context_defers: bool, extension_url: bool, url: &str) -> Option<String> {
-    (agent_driven && !context_defers && !extension_url && !url.trim().eq_ignore_ascii_case("about:blank")).then(|| url.to_owned())
+/// load, or `about:blank` itself.
+pub fn first_load_hold(agent_driven: bool, context_defers: bool, url: &str) -> Option<String> {
+    (agent_driven && !context_defers && !url.trim().eq_ignore_ascii_case("about:blank")).then(|| url.to_owned())
 }
 
 /// A new tab's `(initial URL, address-bar URL)`, setting `hold` to the URL it must hold (`first_load_hold`).
-pub fn first_load_urls(agent_driven: bool, context_defers: bool, extension_url: bool, url: &str, hold: &mut Option<String>) -> (String, String) {
-    *hold = first_load_hold(agent_driven, context_defers, extension_url, url);
+pub fn first_load_urls(agent_driven: bool, context_defers: bool, url: &str, hold: &mut Option<String>) -> (String, String) {
+    *hold = first_load_hold(agent_driven, context_defers, url);
     let init = if context_defers || hold.is_some() { "about:blank" } else { url };
     (init.to_owned(), hold.as_deref().unwrap_or(init).to_owned())
 }
 
 pub struct TabClipboardGate {
-    pass_through_popup: bool,
     host_clipboard: bool,
     is_preview: bool,
     blocked: AtomicBool,
     focused: AtomicBool,
-    ext_clipboard_write_ids: Arc<Mutex<HashSet<String>>>,
     generation: AtomicU64,
     binding: String,
     answer: String,
@@ -416,25 +409,16 @@ pub struct TabClipboardGate {
 
 impl TabClipboardGate {
     pub fn new(
-        is_popup: bool,
         is_preview: bool,
         agent_driven: bool,
-        initial_ext_cw: bool,
         host_clipboard: bool,
-        ext_clipboard_write_ids: Arc<Mutex<HashSet<String>>>,
         first_load: Option<String>,
     ) -> Self {
-        // Extension popups that explicitly declared `"clipboardWrite"` (e.g. Bitwarden) pass
-        // through without page-side wrapping unless `host_clipboard` must bridge writes to Wayland.
-        let pass_through_popup = !host_clipboard && is_popup && initial_ext_cw && !is_preview && !agent_driven;
-        let initially_blocked = !pass_through_popup && (is_preview || agent_driven || (is_popup && !initial_ext_cw));
         Self {
-            pass_through_popup,
             host_clipboard,
             is_preview,
-            blocked: AtomicBool::new(initially_blocked),
+            blocked: AtomicBool::new(is_preview || agent_driven),
             focused: AtomicBool::new(false),
-            ext_clipboard_write_ids,
             generation: AtomicU64::new(0),
             binding: crate::passkeys::random_token(),
             answer: crate::passkeys::random_token(),
@@ -492,13 +476,9 @@ impl TabClipboardGate {
     pub fn set_focused(&self, focused: bool) { self.focused.store(focused, Ordering::Release); }
     pub fn is_focused(&self) -> bool { self.focused.load(Ordering::Acquire) }
 
-    pub fn ext_has_clipboard_write(&self, ext_id: &str) -> bool {
-        self.ext_clipboard_write_ids.lock().unwrap().contains(ext_id)
-    }
-
     fn build_cdp(&self, method: &str, params: Value, session_id: Option<&str>) -> (i32, String) {
         // Strictly bounded to `1_575_000_000..1_590_000_000`, disjoint from `TabPasskeyGate`
-        // (`1_500M..1_550M`), `TabMediaGate` (`1_550M..1_575M`), and `SW_WAKE_ID_BASE` (`1_590M`).
+        // (`1_500M..1_550M`), `TabMediaGate` and (`1_550M..1_575M`).
         let id = CLIPBOARD_GATE_ID_BASE + self.next_id.fetch_add(1, Ordering::Relaxed).rem_euclid(15_000_000);
         let mut payload = json!({ "id": id, "method": method, "params": params });
         if let Some(sid) = session_id.filter(|s| !s.is_empty()) {
@@ -508,9 +488,7 @@ impl TabClipboardGate {
     }
 
     fn add_script_msg(&self, session_id: Option<&str>, blocked: bool, epoch: u64, run_immediately: bool) -> String {
-        // Non-popup extension contexts start fail-closed (`false`) and receive their exact
-        // per-extension verdict in `Runtime.executionContextCreated` (`#643-B4`).
-        let source = clipboard_gate_script(&self.binding, &self.answer, &self.sync_fn, &self.secret, blocked, false, self.host_clipboard);
+        let source = clipboard_gate_script(&self.binding, &self.answer, &self.sync_fn, &self.secret, blocked, self.host_clipboard);
         let (id, msg) = self.build_cdp(
             "Page.addScriptToEvaluateOnNewDocument",
             json!({ "source": source, "runImmediately": run_immediately }),
@@ -532,23 +510,18 @@ impl TabClipboardGate {
         .1
     }
 
-    fn sync_context_msg_with_ext(&self, blocked: bool, ext_ok: bool, context_id: i64, session_id: Option<&str>) -> String {
+    fn sync_context_msg(&self, blocked: bool, context_id: i64, session_id: Option<&str>) -> String {
         let sync_json = serde_json::to_string(&self.sync_fn).unwrap_or_else(|_| "\"\"".to_owned());
         let secret_json = serde_json::to_string(&self.secret).unwrap_or_else(|_| "\"\"".to_owned());
         self.build_cdp(
             "Runtime.evaluate",
             json!({
-                "expression": format!("globalThis[{sync_json}]?.({blocked}, {ext_ok}, {secret_json})"),
+                "expression": format!("globalThis[{sync_json}]?.({blocked}, {secret_json})"),
                 "contextId": context_id,
             }),
             session_id,
         )
         .1
-    }
-
-    fn ext_ok_for_origin(&self, origin: &str) -> bool {
-        crate::extensions::manifest::extension_id_from_url(origin)
-            .is_some_and(|id| self.ext_has_clipboard_write(id))
     }
 
     fn answer_msg(&self, ask_id: u32, allowed: bool, context_id: i64, session_id: Option<&str>) -> String {
@@ -566,11 +539,8 @@ impl TabClipboardGate {
     }
 
     /// Installs the hidden binding and page-side clipboard gate on root (`None`) or a paused web
-    /// OOPIF session (`Some(sid)`). No-op for extension popups with declared `"clipboardWrite"`.
+    /// OOPIF session (`Some(sid)`).
     pub fn attach_messages(&self, session_id: Option<&str>) -> Vec<String> {
-        if self.pass_through_popup {
-            return Vec::new();
-        }
         let blocked = self.blocked.load(Ordering::Acquire);
         let epoch = self.generation.load(Ordering::Acquire);
         vec![
@@ -581,9 +551,6 @@ impl TabClipboardGate {
 
     /// `Runtime.addBinding` for the wrapper's channel. Re-sent after any `Runtime.disable`.
     pub fn binding_msg(&self, session_id: Option<&str>) -> Option<String> {
-        if self.pass_through_popup {
-            return None;
-        }
         Some(self.build_cdp("Runtime.addBinding", json!({ "name": self.binding }), session_id).1)
     }
 
@@ -593,9 +560,6 @@ impl TabClipboardGate {
     /// `Page.addScriptToEvaluateOnNewDocument` script for future navigations and `about:blank`
     /// child iframes.
     pub fn set_blocked_messages(&self, next_blocked: bool) -> Vec<String> {
-        if self.pass_through_popup {
-            return Vec::new();
-        }
         let prev = self.blocked.load(Ordering::Acquire);
         let effective = prev || self.is_preview || next_blocked;
         if prev == effective {
@@ -605,45 +569,19 @@ impl TabClipboardGate {
         self.broadcast_state(effective)
     }
 
-    /// Updates ONLY contexts whose recorded origin belongs to `ext_id` (preventing any
-    /// cross-extension clobber on reload/uninstall; READER-7 `#643-B4`).
-    pub fn sync_ext_contexts_for(&self, ext_id: &str, ext_allowed: bool) -> Vec<String> {
-        if self.pass_through_popup {
-            return Vec::new();
-        }
-        let blocked = self.blocked.load(Ordering::Acquire);
-        let matching: Vec<(String, i64)> = self
-            .state
-            .lock()
-            .unwrap()
-            .contexts
-            .iter()
-            .filter(|(_, origin)| crate::extensions::manifest::extension_id_from_url(origin) == Some(ext_id))
-            .map(|(k, _)| k.clone())
-            .collect();
-        matching
-            .into_iter()
-            .map(|(sid, ctx_id)| {
-                let sess = (!sid.is_empty()).then_some(sid.as_str());
-                self.sync_context_msg_with_ext(blocked, ext_allowed, ctx_id, sess)
-            })
-            .collect()
-    }
-
     fn broadcast_state(&self, effective: bool) -> Vec<String> {
         let epoch = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
-        let (contexts, sessions, old_scripts): (Vec<(String, i64, String)>, Vec<String>, Vec<(String, String)>) = {
+        let (contexts, sessions, old_scripts): (Vec<(String, i64)>, Vec<String>, Vec<(String, String)>) = {
             let mut st = self.state.lock().unwrap();
-            let contexts = st.contexts.iter().map(|((s, id), o)| (s.clone(), *id, o.clone())).collect();
+            let contexts = st.contexts.keys().cloned().collect();
             let sessions = st.sessions.iter().cloned().collect();
             let old_scripts = st.script_ids.drain().collect();
             (contexts, sessions, old_scripts)
         };
         let mut out = Vec::with_capacity(contexts.len() + sessions.len() + old_scripts.len());
-        for (sid, ctx_id, origin) in contexts {
+        for (sid, ctx_id) in contexts {
             let sess = (!sid.is_empty()).then_some(sid.as_str());
-            let ext_ok = self.ext_ok_for_origin(&origin);
-            out.push(self.sync_context_msg_with_ext(effective, ext_ok, ctx_id, sess));
+            out.push(self.sync_context_msg(effective, ctx_id, sess));
         }
         for (sid, ident) in old_scripts {
             let sess = (!sid.is_empty()).then_some(sid.as_str());
@@ -697,9 +635,6 @@ impl TabClipboardGate {
         params: &Value,
         session_id: Option<&str>,
     ) -> (bool, Vec<String>, Option<ClipboardAsk>) {
-        if self.pass_through_popup {
-            return (false, Vec::new(), None);
-        }
         let sid = session_id.unwrap_or("").to_owned();
         match method {
             "Target.detachedFromTarget" => {
@@ -719,15 +654,11 @@ impl TabClipboardGate {
                     && let Some(id) = ctx["id"].as_i64()
                 {
                     let origin = ctx["origin"].as_str().unwrap_or("").to_owned();
-                    let is_ext_ctx = crate::extensions::manifest::is_extension_scheme(&origin);
-                    let ext_ok = is_ext_ctx && self.ext_ok_for_origin(&origin);
                     self.state.lock().unwrap().contexts.insert((sid.clone(), id), origin);
-                    // Always push per-extension `ext_ok` on `chrome-extension://<id>` contexts
-                    // (covers web tabs navigated to extension pages; `#643-B4`), and also push
-                    // on any context created after a `blocked` generation swap.
-                    if is_ext_ctx || self.generation.load(Ordering::Acquire) > 0 {
+                    // A context made after `blocked` changed starts with the state its script had.
+                    if self.generation.load(Ordering::Acquire) > 0 {
                         let sess = session_id.filter(|s| !s.is_empty());
-                        sync.push(self.sync_context_msg_with_ext(self.blocked.load(Ordering::Acquire), ext_ok, id, sess));
+                        sync.push(self.sync_context_msg(self.blocked.load(Ordering::Acquire), id, sess));
                     }
                 }
                 (false, sync, None)

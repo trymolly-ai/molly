@@ -12,8 +12,7 @@ use serde_json::{Value, json};
 
 pub use crate::cef_runtime::CefRuntime;
 use crate::handlers::{
-    CdpPending, FrameRing, PendingClear, TabCdpObserver, TabDisplayHandler, TabExtPolicy,
-    TabLoadHandler, TabRenderHandler, TabRequestHandler, ViewRectState, cef_mods, event_flag,
+    CdpPending, FrameRing, PendingClear, TabCdpObserver, TabDisplayHandler, TabLoadHandler, TabRenderHandler, TabRequestHandler, ViewRectState, cef_mods, event_flag,
 };
 use crate::keys::send_key;
 use crate::preview::{PreviewGrant, PreviewRegistry};
@@ -29,11 +28,7 @@ pub(crate) struct ManagedTab {
     pub(crate) browser: Browser,
     pub(crate) host: BrowserHost,
     file_roots: Arc<Mutex<Vec<String>>>,
-    allowed_ext_ids: Arc<Mutex<Vec<String>>>,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    allow_extension_pages: bool,
     pub(crate) isolated: bool,
-    pub(crate) is_popup: bool,
     pub(crate) preview: Option<Arc<PreviewGrant>>,
     #[cfg(target_os = "linux")]
     preview_spec: Option<PreviewSpec>,
@@ -89,21 +84,11 @@ pub struct EngineManager {
     mach_port: Arc<AtomicU32>,
     out_tx: crate::output::Output,
     events: std::sync::mpsc::Sender<crate::Event>,
-    extensions: Option<crate::extensions::ExtensionHost>,
-    rejected_exts: Vec<String>,
-    app_handles_ext_tabs: bool,
-    next_ext_open_req: u64,
-    pending_ext_opens: HashMap<u64, (String, i64, String)>,
-    unmanaged_ext_tabs: usize,
-    seed_probe: Option<BrowserHost>,
-    next_ext_tab_id: u64,
     pub(super) next_cdp_id: Arc<AtomicI32>,
     next_eref: u64,
     /// Agent commands waiting, in arrival order, for their tab's `WebAuthn.enable` reply.
     passkey_held: Vec<HostMsg>,
     default_locked: bool, // `context::lock_chrome_services` held on `Default`
-    pub(super) ext_clipboard_write_ids: Arc<Mutex<std::collections::HashSet<String>>>,
-    pub(super) registered_ext_ids: Arc<Mutex<std::collections::HashSet<String>>>,
     /// The app's scheme, once it said (`HostMsg::SetColorScheme`).
     dark: Option<bool>,
     /// The user's home directory, for filtering overly broad workspace `file_roots`.
@@ -120,10 +105,8 @@ pub struct EngineManager {
     previews: Arc<PreviewRegistry>,
     /// Shared pool of isolated `CefRequestContext`s for previews and remote servers.
     contexts: crate::context::ContextPool,
-    /// `CefCookieManager` list/import/delete/probe/clear and the two-way remote cookie mirror.
+    /// `CefCookieManager` clear and the two-way remote cookie mirror.
     cookies: crate::cookies::CookieController,
-    /// The `Default` profile's cache path, where the startup probe cookie is verified on disk.
-    profile_cache: String,
     /// Windows: the D3D11 device frames are copied on; None renders on the CPU instead.
     #[cfg(windows)]
     gpu: Option<Arc<crate::d3d_frames::Gpu>>,
@@ -142,8 +125,6 @@ impl EngineManager {
         previews: Arc<PreviewRegistry>,
         #[cfg(windows)] gpu: Option<Arc<crate::d3d_frames::Gpu>>,
         #[cfg(target_os = "linux")] transport: crate::dmabuf_frames::Transport,
-        extensions: Option<crate::extensions::ExtensionHost>,
-        rejected_exts: Vec<String>,
     ) -> Self {
         if let Some(global) = cef::request_context_get_global_context() {
             crate::permissions::block_device_permission_guards(&global);
@@ -152,8 +133,6 @@ impl EngineManager {
         }
         // Chrome services official lacks, off on `Default` too; else `Default` tabs are refused (N9).
         let default_locked = cef::request_context_get_global_context().is_some_and(|g| crate::context::lock_chrome_services(&g));
-        let ext_clipboard_write_ids = Arc::new(Mutex::new(extensions.as_ref().map(|e| e.clipboard_write_ext_ids()).unwrap_or_default()));
-        let registered_ext_ids = Arc::new(Mutex::new(extensions.as_ref().map(|e| e.registered_ext_ids()).unwrap_or_default()));
         Self {
             tabs: HashMap::new(),
             hibernated_downloads: HashMap::new(),
@@ -164,20 +143,10 @@ impl EngineManager {
             mach_port: Arc::new(AtomicU32::new(0)),
             out_tx,
             events: events.clone(),
-            extensions,
-            rejected_exts,
-            app_handles_ext_tabs: false,
-            next_ext_open_req: 1,
-            pending_ext_opens: HashMap::new(),
-            unmanaged_ext_tabs: 0,
-            seed_probe: None,
-            next_ext_tab_id: 1_000_000,
             next_cdp_id: Arc::new(AtomicI32::new(100)),
             next_eref: 1,
             passkey_held: Vec::new(),
             default_locked,
-            ext_clipboard_write_ids,
-            registered_ext_ids,
             dark: None,
             home: crate::profile::home_dir(),
             downloads: crate::downloads::Downloads::open(&downloads),
@@ -187,7 +156,6 @@ impl EngineManager {
             previews,
             contexts: crate::context::ContextPool::new(events.clone()),
             cookies: crate::cookies::CookieController::new(events),
-            profile_cache: downloads.profile.join("Default").to_string_lossy().into_owned(),
             #[cfg(windows)]
             gpu,
             #[cfg(target_os = "linux")]
@@ -217,9 +185,8 @@ impl EngineManager {
 
     fn handle_msg(&mut self, msg: HostMsg) -> bool {
         match msg {
-            HostMsg::Hello { mach_service, prompts, extensions, download_save, tab_lifecycle, .. } => {
+            HostMsg::Hello { mach_service, prompts, download_save, tab_lifecycle, .. } => {
                 self.prompt_shared.enabled.store(prompts, Ordering::Relaxed);
-                self.app_handles_ext_tabs = extensions;
                 self.downloads.set_download_save_enabled(download_save);
                 self.on_hello_lifecycle(tab_lifecycle);
                 #[cfg(not(target_os = "macos"))]
@@ -245,8 +212,6 @@ impl EngineManager {
                     permission_sync: true,
                     preview_credit: true,
                     frame_authority: true,
-                    extensions: true,
-                    cookies: true,
                     agent_files: true,
                     passkeys: true,
                     trace_isolation: true,
@@ -267,14 +232,6 @@ impl EngineManager {
                     } else {
                         t.prompts.dismiss_all();
                     }
-                }
-                for ext_id in &self.rejected_exts {
-                    let _ = self.out_tx.send(EngineMsg::ExtensionIntegrityFailed {
-                        ext_id: ext_id.clone(),
-                    });
-                }
-                if self.extensions.as_ref().is_none_or(|e| e.filters_ready()) {
-                    let _ = self.out_tx.send(EngineMsg::ExtensionFiltersReady);
                 }
                 if !self.tabs.is_empty() {
                     let list: Vec<TabSnapshot> = self
@@ -316,9 +273,6 @@ impl EngineManager {
                 preview,
                 agent_driven,
                 isolated,
-                allow_extension_pages,
-                is_popup,
-                ext_open_request_id,
             } => {
                 // Raw `file://` is banned unconditionally engine-wide; local workspace previews use
                 // isolated `oc-preview://` grants instead of `file_roots`.
@@ -334,17 +288,8 @@ impl EngineManager {
                     preview,
                     agent_driven,
                     isolated,
-                    allow_extension_pages,
-                    is_popup,
-                    ext_open_request_id,
                 );
             }
-            HostMsg::ClickExtension { ext_id } => self.cmd_click_extension(&ext_id),
-            HostMsg::ListExtensions { request_id } => self.cmd_list_extensions(request_id),
-            HostMsg::UninstallExtension { ext_id } => self.cmd_uninstall_extension(&ext_id),
-            HostMsg::ReloadExtension { ext_id } => self.cmd_reload_extension(&ext_id),
-            HostMsg::CancelExtensionOpenTab { request_id } => self.cmd_cancel_extension_open_tab(request_id),
-            HostMsg::ExtensionMetrics { request_id } => self.cmd_extension_metrics(request_id),
             HostMsg::SetTabPolicy { tab_id, file_roots: _ } => {
                 if let Some(t) = self.tabs.get(&tab_id) {
                     t.file_roots.lock().unwrap().clear();
@@ -358,19 +303,12 @@ impl EngineManager {
             HostMsg::HibernateTab { tab_id } => self.handle_hibernate_tab(tab_id),
             HostMsg::DropHiddenFrame { tab_id } => self.handle_drop_hidden_frame(tab_id),
             HostMsg::Navigate { tab_id, url } => {
-                if let Some((is_preview, is_popup, snap_url, is_agent, isolated, ext_allowed, roots)) =
+                if let Some((is_preview, is_agent, isolated, roots)) =
                     self.tabs.get(&tab_id).map(|t| {
-                        let snap_url = t.snap.lock().unwrap().url.clone();
-                        let is_agent = t.prompts.agent_driven.load(Ordering::Relaxed);
-                        let ext_allowed = crate::extensions::manifest::extension_id_from_url(&url)
-                            .is_some_and(|id| t.allowed_ext_ids.lock().unwrap().iter().any(|a| a == id));
                         (
                             t.preview.is_some(),
-                            t.is_popup,
-                            snap_url,
-                            is_agent,
+                            t.prompts.agent_driven.load(Ordering::Relaxed),
                             t.isolated,
-                            ext_allowed,
                             t.file_roots.lock().unwrap().clone(),
                         )
                     })
@@ -383,20 +321,7 @@ impl EngineManager {
                         });
                         return true;
                     }
-                    // Popups stay strictly on their own `chrome-extension://<id>/` origin.
-                    if is_popup {
-                        let own = crate::extensions::manifest::extension_id_from_url(&snap_url);
-                        let target = crate::extensions::manifest::extension_id_from_url(&url);
-                        if own != target || target.is_none() {
-                            let _ = self.out_tx.send(EngineMsg::Refused {
-                                tab_id,
-                                reason: browser_policy::Refusal::Blocked.code().to_owned(),
-                            });
-                            return true;
-                        }
-                    }
-                    let ext_ok = !is_agent && !isolated && ext_allowed;
-                    if !ext_ok && let Some(why) = browser_policy::frame_guard(&url, true, &roots) {
+                    if let Some(why) = browser_policy::frame_guard(&url, true, &roots) {
                         let _ = self.out_tx.send(EngineMsg::Refused {
                             tab_id,
                             reason: why.code().to_owned(),
@@ -705,7 +630,6 @@ impl EngineManager {
                 // closes it if a page opened it (`closesUnshown`, `window-open.ts`).
                 if self.downloads.answer_save(tab_id, id, path.as_deref(), ready)
                     && let Some(t) = self.tabs.get(&tab_id)
-                    && !t.is_popup
                     && t.snap.lock().unwrap().document == 0
                     && t.browser.can_go_back() == 0 && !t.prompts.agent_owns_dialogs()
                 {
@@ -723,7 +647,7 @@ impl EngineManager {
                     let not_ready = (!self.contexts.is_tab_ready(tab_id)).then(|| self.contexts.not_ready_reason(tab_id));
                     crate::cdp_ledger::handle_typed_cdp_call(
                         tab_id, request_id, not_ready, t, &self.prompt_shared, &self.permissions, &self.next_cdp_id,
-                        &self.out_tx, self.extensions.is_some(), method, params, session_id, frame_id,
+                        &self.out_tx, method, params, session_id, frame_id,
                     );
                 }
             }
@@ -800,16 +724,6 @@ impl EngineManager {
                         );
                     let follow_up = t.menu.execute(tab_id, t.download_gen, id, action, &t.browser, &t.host, &roots, block_downloads, &self.downloads);
                     match follow_up {
-                        Some(crate::menu::MenuFollowUp::Extension { ext_id, item_id, target }) => {
-                            if !t.isolated
-                                && !t.is_popup
-                                && t.preview.is_none()
-                                && let Some(ext) = self.extensions.as_mut()
-                            {
-                                let effects = ext.on_context_menu_clicked(tab_id, &ext_id, &item_id, &target);
-                                self.run_ext_effects(effects);
-                            }
-                        }
                         Some(crate::menu::MenuFollowUp::CopyImage { url, frame_id }) => {
                             crate::menu_extras::start_copy_image(tab_id, t, &self.next_cdp_id, &url, frame_id, &self.out_tx);
                         }
@@ -880,11 +794,7 @@ impl EngineManager {
                 }
                 self.contexts.drop_context(&context);
             }
-            msg @ (HostMsg::ProfileCookiesList { .. }
-            | HostMsg::ProfileCookiesSet { .. }
-            | HostMsg::ProfileCookieDelete { .. }
-            | HostMsg::ProfileProbeCookies { .. }
-            | HostMsg::ClearProfileData { .. }
+            msg @ (HostMsg::ClearProfileData { .. }
             | HostMsg::SetShareSignIns { .. }
             | HostMsg::SyncRemoteCookies { .. }) => self.handle_profile_cookies(msg),
             HostMsg::PreviewResponseHead { req_id, ok, status, mime, content_length, content_range } => {
@@ -896,12 +806,7 @@ impl EngineManager {
             HostMsg::PreviewResponseEnd { req_id, ok } => {
                 self.previews.deliver_end(req_id, ok);
             }
-            HostMsg::ExtensionNotificationEvent { ext_id, notif_id, clicked, by_user } => self.notification_event(&ext_id, &notif_id, clicked, by_user),
-            HostMsg::SetNotificationsEnabled { enabled } => {
-                if let Some(ext) = &mut self.extensions {
-                    ext.set_notifications_enabled(enabled);
-                }
-            }
+            HostMsg::NotificationEvent { tab_id, notif_id, clicked } => self.notification_event(tab_id, &notif_id, clicked),
             HostMsg::Shutdown => {
                 self.permissions.shutdown();
                 let drained: Vec<_> = self.tabs.drain().collect();
@@ -942,9 +847,6 @@ impl EngineManager {
         preview_spec: Option<PreviewSpec>,
         agent_driven: bool,
         isolated_flag: bool,
-        allow_extension_pages: bool,
-        is_popup: bool,
-        ext_open_request_id: Option<u64>,
     ) {
         // Cleanly release any prior browser/grant/context on duplicate `tab_id` before opening.
         if let Some(prev) = self.tabs.remove(&tab_id) {
@@ -959,11 +861,6 @@ impl EngineManager {
                 self.downloads.close_tab(tab_id, old_gen);
             }
             self.release_tab_context(tab_id);
-            if !prev.isolated && !prev.is_popup
-                && let Some(ext) = &mut self.extensions
-            {
-                ext.on_tab_closed(tab_id);
-            }
         }
         // Normalize legacy `isolated: true` into a dedicated per-tab `ContextKind::Private`.
         let mut effective_context = if isolated_flag && context.is_default() && preview_spec.is_none() {
@@ -979,9 +876,7 @@ impl EngineManager {
         let deferred_initial;
         let tab_generation;
         let mut proxy_cfg = None;
-        let mut is_allowed_ext_url: Option<String> = None;
-        let mut allowed_ext_list: Vec<String> = Vec::new();
-        let (initial_url, display_url, isolated, allow_extension_pages, is_popup) = if let Some(spec) = preview_spec.clone() {
+        let (initial_url, display_url, isolated) = if let Some(spec) = preview_spec.clone() {
             let (grant, internal, display) = match self.previews.create_grant(tab_id, spec, self.home.as_deref()) {
                 Ok(v) => v,
                 Err(code) => {
@@ -1024,36 +919,10 @@ impl EngineManager {
             } else {
                 internal
             };
-            (init, display, true, false, false)
+            (init, display, true)
         } else {
             let isolated = effective_context.is_isolated();
-            let allow_ext = allow_extension_pages && !isolated && !agent_driven;
-            let is_popup_valid = is_popup && allow_ext;
-            let loaded_ext_list: Vec<String> = if allow_ext {
-                self.extensions
-                    .as_ref()
-                    .map(|e| e.list_actions().into_iter().map(|a| a.ext_id).collect())
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            let matched_ext = crate::extensions::manifest::extension_id_from_url(url)
-                .filter(|id| loaded_ext_list.iter().any(|allowed| allowed == id))
-                .map(str::to_owned);
-            if is_popup && (!is_popup_valid || matched_ext.is_none()) {
-                let _ = self.out_tx.send(EngineMsg::Refused {
-                    tab_id,
-                    reason: browser_policy::Refusal::Blocked.code().to_owned(),
-                });
-                return;
-            }
-            // Only tabs opened directly on an extension URL may navigate main frames inside that
-            // extension's origin; regular web tabs keep `allowed_ext_list` empty.
-            allowed_ext_list = matched_ext.clone().into_iter().collect();
-            is_allowed_ext_url = matched_ext;
-            let target_url = if is_allowed_ext_url.is_some() {
-                url
-            } else if let Some(why) = browser_policy::frame_guard(url, true, &file_roots) {
+            let target_url = if let Some(why) = browser_policy::frame_guard(url, true, &file_roots) {
                 refused_reason = Some(why.code().to_owned());
                 "about:blank"
             } else if agent_driven
@@ -1102,12 +971,11 @@ impl EngineManager {
             if sign_in_defers {
                 deferred_initial.store(true, Ordering::Release);
             }
-            let (init, display) = crate::clipboard_gate::first_load_urls(agent_driven, resolved_ctx.defer_initial_load || sign_in_defers, is_allowed_ext_url.is_some(), target_url, &mut first_load_url);
-            (init, display, isolated, allow_ext, is_popup_valid)
+            let (init, display) = crate::clipboard_gate::first_load_urls(agent_driven, resolved_ctx.defer_initial_load || sign_in_defers, target_url, &mut first_load_url);
+            (init, display, isolated)
         };
         let is_preview = preview_grant.is_some();
         let file_roots = Arc::new(Mutex::new(if is_preview { Vec::new() } else { file_roots }));
-        let allowed_ext_ids = Arc::new(Mutex::new(allowed_ext_list));
         let view_state = Arc::new(Mutex::new(ViewRectState {
             width_pt: width_pt.max(1.0),
             height_pt: height_pt.max(1.0),
@@ -1181,7 +1049,6 @@ impl EngineManager {
             scope_id.clone(),
             favicon,
             self.out_tx.clone(),
-            self.events.clone(),
         );
         let load = TabLoadHandler::new(
             tab_id,
@@ -1193,18 +1060,13 @@ impl EngineManager {
             diagnostics.clone(),
             deferred_initial.clone(),
             self.out_tx.clone(),
-            self.events.clone(),
         );
         let input_guard = Arc::new(Mutex::new(crate::input_guard::InputGuard::default()));
         let emulation_scale = Arc::new(std::sync::atomic::AtomicU32::new(1.0f32.to_bits()));
         let request = TabRequestHandler::new(
             tab_id,
             file_roots.clone(),
-            TabExtPolicy {
-                allowed_ext_ids: allowed_ext_ids.clone(),
-                popup_ext_id: is_popup.then(|| is_allowed_ext_url.clone()).flatten(),
-                isolated,
-            },
+            isolated,
             preview_grant.clone(),
             context_ready.clone(),
             snap.clone(),
@@ -1218,12 +1080,10 @@ impl EngineManager {
             scope_id,
             diagnostics,
             self.out_tx.clone(),
-            self.events.clone(),
         );
         let download_gen = self.downloads.alloc_tab_gen();
         let download_alive = Arc::new(AtomicBool::new(true));
-        let block_downloads = is_popup
-            || is_preview
+        let block_downloads = is_preview
             || matches!(
                 effective_context,
                 crate::wire::ContextKind::Preview { .. } | crate::wire::ContextKind::Artifact { .. }
@@ -1272,22 +1132,18 @@ impl EngineManager {
             self.out_tx.clone(),
             std::sync::Arc::new(crate::find::FindState::default()),
         );
-        let ext_menus = (!isolated && !is_popup && preview_grant.is_none())
-            .then(|| self.extensions.as_ref().map(|e| e.context_menu_catalog()))
-            .flatten();
         let context_menu = crate::menu::TabContextMenuHandler::new(
             tab_id,
             self.prompt_shared.clone(),
             prompts.clone(),
             file_roots.clone(),
             preview_grant.clone(),
-            ext_menus,
             menu_state.clone(),
             self.out_tx.clone(),
         );
         let mut client = SidecarTabClient::new(
             render, display, load, request, download, life_span, jsdialog, permission, dialog, find,
-            context_menu, crate::tab_client::TabFrameHandler::new(tab_id, prompts.clone(), self.events.clone()), prompts.clone(),
+            context_menu, crate::tab_client::TabFrameHandler::new(tab_id, prompts.clone()), prompts.clone(),
         );
 
         let mut win_info = WindowInfo::default().set_as_windowless(Default::default());
@@ -1308,9 +1164,6 @@ impl EngineManager {
             return;
         }
 
-        // Tell ExtensionHost what kind of OSR target CEF is about to create synchronously.
-        self.expect_ext_tab_target(isolated, is_preview, is_popup, is_allowed_ext_url.as_deref());
-
         let Some(browser) = cef::browser_host_create_browser_sync(
             Some(&win_info),
             Some(&mut client),
@@ -1321,15 +1174,6 @@ impl EngineManager {
         ) else {
             self.release_preview(tab_id, preview_grant.as_ref());
             self.release_tab_context(tab_id);
-            if let Some(ext) = &mut self.extensions {
-                ext.cancel_expected_target();
-            }
-            if let Some(req_id) = ext_open_request_id
-                && let Some((sid, rpc_id, _)) = self.pending_ext_opens.remove(&req_id)
-                && let Some(ext) = &mut self.extensions
-            {
-                ext.fail_tab_create(&sid, rpc_id, "Could not create browser tab.");
-            }
             let _ = self.out_tx.send(EngineMsg::Refused {
                 tab_id,
                 reason: "browser.context.unavailable".to_owned(),
@@ -1339,9 +1183,6 @@ impl EngineManager {
         let Some(host) = browser.host() else {
             self.release_preview(tab_id, preview_grant.as_ref());
             self.release_tab_context(tab_id);
-            if let Some(ext) = &mut self.extensions {
-                ext.cancel_expected_target();
-            }
             let _ = self.out_tx.send(EngineMsg::Refused {
                 tab_id,
                 reason: "browser.context.unavailable".to_owned(),
@@ -1352,27 +1193,25 @@ impl EngineManager {
         // uniformly via `self.on_tab_opened` right after insertion into `self.tabs`.
 
         let cdp_id_map = Arc::new(Mutex::new(HashMap::new()));
-        let cdp_ledger = Arc::new(Mutex::new(crate::cdp_ledger::EngineCdpLedger::with_registered_exts(self.registered_ext_ids.clone())));
+        let cdp_ledger = Arc::new(Mutex::new(crate::cdp_ledger::EngineCdpLedger::default()));
         let passkeys = Arc::new(crate::passkeys::TabPasskeyGate::new(tab_id, agent_driven));
         let notification_gate = Arc::new(crate::notification_gate::TabNotificationGate::new());
-        let ext_cw = is_allowed_ext_url.as_deref().is_some_and(|id| self.ext_clipboard_write_ids.lock().unwrap().contains(id));
         #[cfg(target_os = "linux")]
         let host_clipboard = crate::linux_gpu::uses_host_clipboard();
         #[cfg(not(target_os = "linux"))]
         let host_clipboard = false;
-        let clipboard_gate = Arc::new(crate::clipboard_gate::TabClipboardGate::new(is_popup, is_preview, agent_driven, ext_cw, host_clipboard, self.ext_clipboard_write_ids.clone(), first_load_url));
+        let clipboard_gate = Arc::new(crate::clipboard_gate::TabClipboardGate::new(is_preview, agent_driven, host_clipboard, first_load_url));
         let internal_picked = Arc::new(Mutex::new(Vec::new()));
         let pending_clears = Arc::new(Mutex::new(Vec::new()));
         let mut observer = TabCdpObserver::new(
-            tab_id, is_popup, isolated, is_preview, preview_grant.clone(), snap.clone(), cdp_id_map.clone(),
+            tab_id, isolated, is_preview, preview_grant.clone(), snap.clone(), cdp_id_map.clone(),
             internal_picked.clone(), pending_clears.clone(), cdp_ledger.clone(), passkeys.clone(),
-            media_gate.clone(), notification_gate.clone(), clipboard_gate.clone(), allowed_ext_ids.clone(), context_ready, self.prompt_shared.clone(), input_guard.clone(), emulation_scale.clone(),
+            media_gate.clone(), notification_gate.clone(), clipboard_gate.clone(), context_ready, self.prompt_shared.clone(), input_guard.clone(), emulation_scale.clone(),
             self.next_cdp_id.clone(), prompts.clone(), self.permissions.clone(),
-            self.extensions.is_some(), self.events.clone(), self.out_tx.clone(),
+            self.events.clone(), self.out_tx.clone(),
         );
         let cdp_reg = host.add_dev_tools_message_observer(Some(&mut observer));
-        // Extension tabs/popups use `arm_extension_tab` (`ExtensionDeferred`, #695-B1) so gates keep `Page`/`Runtime` while `Target.setAutoAttach` waits for any web commit.
-        let mut arm = if is_popup || is_allowed_ext_url.is_some() { cdp_ledger.lock().unwrap().arm_extension_tab() } else { cdp_ledger.lock().unwrap().arm() };
+        let mut arm = cdp_ledger.lock().unwrap().arm();
         arm.extend(passkeys.attach_messages(None));
         arm.extend(media_gate.attach_messages(None));
         arm.extend(notification_gate.attach_messages(None));
@@ -1397,10 +1236,7 @@ impl EngineManager {
                 browser,
                 host,
                 file_roots,
-                allowed_ext_ids,
-                allow_extension_pages,
                 isolated,
-                is_popup,
                 preview: preview_grant,
                 #[cfg(target_os = "linux")]
                 preview_spec,
@@ -1435,10 +1271,7 @@ impl EngineManager {
                 screen_info_sync: crate::frame_crop::ScreenInfoSync::Idle,
             },
         );
-        self.on_tab_opened(tab_id, focused, is_popup);
-        if !isolated && !is_preview && !is_popup {
-            self.notify_ext_tab_opened(tab_id, &initial_url, width_pt, height_pt, focused, ext_open_request_id, agent_driven);
-        }
+        self.on_tab_opened(tab_id, focused);
         if let Some(reason) = refused_reason {
             let _ = self.out_tx.send(EngineMsg::Refused { tab_id, reason });
         }
@@ -1488,9 +1321,9 @@ fn unstyled_pages_get_an_opaque_white_background() {
     assert_eq!(settings.background_color, 0xFFFF_FFFF);
 }
 
-pub(crate) use extensions::{Surface, classify_surface};
+pub(crate) use tab_guards::{Surface, classify_surface};
 mod emulation;
-mod extensions;
+mod tab_guards;
 mod frames;
 mod lifecycle;
 mod picks;

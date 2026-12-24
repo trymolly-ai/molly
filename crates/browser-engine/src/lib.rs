@@ -14,7 +14,6 @@ mod downloads;
 #[cfg(target_os = "linux")]
 mod dmabuf_frames;
 mod engine;
-mod extensions;
 pub mod helper;
 mod output;
 mod permissions;
@@ -102,18 +101,6 @@ pub enum Event {
     Host(Box<HostMsg>),
     /// CEF wants `cef::do_message_loop_work` in this many milliseconds (now when 0 or less).
     Pump(i64),
-    /// Background parallel SHA-256 tree verification finished for startup `--extension` specs.
-    ExtensionsVerified(extensions::integrity::StartupExtensions),
-    /// Main-frame metadata update for a non-isolated tab (feeds extension `tabs`/`webNavigation`).
-    TabMeta {
-        tab_id: u64,
-        url: Option<String>,
-        title: Option<String>,
-        loading: Option<bool>,
-        audible: Option<bool>,
-    },
-    /// Frame-level navigation signal for `chrome.webNavigation` (main frame + subframes).
-    WebNav(extensions::web_nav::WebNavSignal),
     /// Linux: a tab's frames can't come the way they do.
     #[cfg(target_os = "linux")]
     FramesFailed(dmabuf_frames::Failure),
@@ -216,16 +203,6 @@ pub fn run_browser(
     end_children_with_engine();
     #[cfg(windows)]
     let mut high_res_timer = HighResTimer::new();
-    let ext_specs: Vec<String> = args
-        .windows(2)
-        .filter(|w| w[0] == "--extension")
-        .map(|w| w[1].clone())
-        .collect();
-    // Unix: reserve FDs 3 and 4 BEFORE `UnixListener::bind` so the IPC socket lands on FD >= 5
-    // and is never clobbered when `CdpPipe::create` places Chromium's pipe ends on FDs 3 and 4.
-    if !ext_specs.is_empty() {
-        extensions::pipe::reserve_unix_fds();
-    }
     let sock_path = arg("--socket").map(PathBuf::from).unwrap_or_else(default_socket_path);
     if let Some(parent) = sock_path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -246,7 +223,7 @@ pub fn run_browser(
     }
     step("listening");
 
-    // Lossless unbounded control event channel (`TabMeta`, `Pump`, `FramesFailed`, `Host` control
+    // Lossless unbounded control event channel (`Pump`, `FramesFailed`, `Host` control
     // messages are never dropped and never wait behind preview stream bytes).
     let (events, rx) = mpsc::channel::<Event>();
     let previews = preview::PreviewRegistry::new();
@@ -262,60 +239,6 @@ pub fn run_browser(
         std::env::set_var("TEMP", &temp);
     }
 
-    // Fast (<1 ms) pre-CEF preparation: validate only MV3 manifest + key->id and write 100-byte
-    // inert exemption stubs (0 perms, 0 scripts, 0 DNR) so `--disable-extensions-except` locks
-    // Chromium's exemption set without adding ~1.7 s to `cef::initialize()`.
-    let prepared = extensions::integrity::prepare_startup_stubs(&ext_specs, &profile.root);
-    let mut pre_rejected = prepared.pre_rejected_ids;
-    let mut stub_root = prepared.stub_root;
-    let mut stub_lock = prepared.stub_lock;
-    let mut stub_dirs = prepared.stub_dirs;
-    let mut stub_dirs_by_id = prepared.stub_dirs_by_id;
-    let mut candidates = prepared.candidates;
-
-    // Create the private in-process anonymous CDP pipe BEFORE spawning any threads or
-    // `cef::initialize` (single-threaded on Unix so `dup2` + `FD_CLOEXEC` has zero fork race).
-    // Fail closed to `--disable-extensions` if pipe creation fails (`review-rd274.md` §7).
-    let ext_pipe_bundle = if !stub_dirs.is_empty() {
-        let created = extensions::pipe::CdpPipe::create(events.clone());
-        if created.is_none() {
-            for cand in std::mem::take(&mut candidates) {
-                pre_rejected.push(cand.id);
-            }
-            stub_dirs.clear();
-            stub_dirs_by_id.clear();
-            drop(stub_lock.take());
-            if let Some(root) = stub_root.take() {
-                extensions::integrity::cleanup_stub_root(&root);
-            }
-            extensions::pipe::release_reserved_unix_fds();
-        }
-        created
-    } else {
-        if !ext_specs.is_empty() {
-            extensions::pipe::release_reserved_unix_fds();
-        }
-        None
-    };
-    let io_pipes_switch = ext_pipe_bundle
-        .as_ref()
-        .and_then(|(p, _, _)| p.io_pipes_switch().map(str::to_owned));
-
-    // Full parallel hardware-accelerated SHA-256 tree verification runs concurrently with
-    // `cef::initialize()` (~35-60 ms hidden completely behind CEF's ~135 ms init).
-    if !candidates.is_empty() {
-        let verify_tx = events.clone();
-        let verify_stub_root = stub_root.clone();
-        let _ = std::thread::Builder::new()
-            .name("engine-ext-verify".into())
-            .spawn(move || {
-                let res = extensions::integrity::verify_candidates_parallel(
-                    candidates,
-                    verify_stub_root.as_deref(),
-                );
-                let _ = verify_tx.send(Event::ExtensionsVerified(res));
-            });
-    }
     let client_writer: Arc<Mutex<Option<(u64, Arc<UnixStream>)>>> = Arc::default();
     accept_connections(listener, events.clone(), Arc::clone(&previews));
 
@@ -346,27 +269,11 @@ pub fn run_browser(
         profile,
         adapter_luid,
         locale.as_deref(),
-        &stub_dirs,
-        stub_root.clone(),
-        stub_lock,
-        io_pipes_switch,
         events.clone(),
         sandbox_info,
         main_args_override,
     );
     context::lockdown_global_native_messaging();
-    let menu_storage_dir = _cef.download_roots().profile.join("molly-ext-menus");
-    let ext_host = ext_pipe_bundle.map(|(pipe, rx_in, wake)| {
-        pipe.mark_adopted_by_cef();
-        extensions::ExtensionHost::new(
-            pipe,
-            rx_in,
-            wake,
-            stub_dirs_by_id,
-            stub_root.clone(),
-            Some(menu_storage_dir),
-        )
-    });
     step("cef_initialized");
     #[cfg(windows)]
     modal_pump::install();
@@ -407,8 +314,6 @@ pub fn run_browser(
         events.clone(),
         previews,
         gpu.join().ok().flatten(),
-        ext_host,
-        pre_rejected,
     );
     #[cfg(target_os = "linux")]
     let mut manager = EngineManager::new(
@@ -417,8 +322,6 @@ pub fn run_browser(
         events.clone(),
         previews,
         linux_gpu::transport(gpu.join().ok().flatten()),
-        ext_host,
-        pre_rejected,
     );
     #[cfg(target_os = "macos")]
     let mut manager = EngineManager::new(
@@ -426,8 +329,6 @@ pub fn run_browser(
         _cef.download_roots(),
         events.clone(),
         previews,
-        ext_host,
-        pre_rejected,
     );
     step("manager");
     let mut first_message = true;
@@ -490,21 +391,6 @@ pub fn run_browser(
                     pump_at = Some(pump_at.map_or(at, |current| current.min(at)));
                     true
                 }
-                Event::ExtensionsVerified(startup) => {
-                    step("extensions_verified");
-                    busy_until = Instant::now() + BUSY_FOR;
-                    pump_at = Some(Instant::now());
-                    manager.on_extensions_verified(startup);
-                    true
-                }
-                Event::TabMeta { tab_id, url, title, loading, audible } => {
-                    manager.on_tab_meta(tab_id, url, title, loading, audible);
-                    true
-                }
-                Event::WebNav(sig) => {
-                    manager.on_web_navigation(sig);
-                    true
-                }
             }
         };
     }
@@ -522,10 +408,6 @@ pub fn run_browser(
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => break 'run,
             }
-        }
-        if manager.poll_extensions() {
-            busy_until = Instant::now() + BUSY_FOR;
-            pump_at = Some(Instant::now());
         }
         let now = Instant::now();
         #[cfg(target_os = "macos")]
@@ -600,7 +482,6 @@ pub fn run_browser(
             break;
         }
     }
-    manager.shutdown_extensions();
     let _ = std::fs::remove_file(&sock_path);
     0
 }

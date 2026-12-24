@@ -1,7 +1,7 @@
 //! Payloads shared by the native browser pane and the standalone CEF engine.
 //! Keep this module independent of both Rune and CEF.
 
-use super::{device, ExtensionActionSnapshot};
+use super::device;
 use serde_json::Value;
 use serde::{Deserialize, Serialize};
 
@@ -191,42 +191,6 @@ pub struct AuthChallenge {
     pub scheme: String,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExtensionMenuItemKind {
-    #[default]
-    Normal,
-    Checkbox,
-    Radio,
-    Separator,
-}
-
-fn default_menu_enabled() -> bool {
-    true
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExtensionMenuItem {
-    pub id: String,
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub kind: ExtensionMenuItemKind,
-    #[serde(default)]
-    pub checked: bool,
-    #[serde(default = "default_menu_enabled")]
-    pub enabled: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub children: Vec<ExtensionMenuItem>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExtensionMenuGroup {
-    pub ext_id: String,
-    pub title: String,
-    pub items: Vec<ExtensionMenuItem>,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageContextMenu {
     pub id: u64,
@@ -269,8 +233,6 @@ pub struct PageContextMenu {
     /// Offerable spellcheck BCP-47 dictionary tags (empty on macOS, as official).
     #[serde(default)]
     pub dictionaries: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub extensions: Vec<ExtensionMenuGroup>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -371,7 +333,6 @@ pub enum ContextMenuCommand {
     AddToDictionary { word: String },
     ToggleSpellcheck,
     ToggleLanguage { value: String },
-    ExtensionItem { ext_id: String, item_id: String },
 }
 
 fn default_cookie_path() -> String {
@@ -407,24 +368,6 @@ pub struct WireCookie {
     pub same_site: CookieSameSite,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct ShimMetrics {
-    pub sw_boots: u64,
-    pub sw_attach_to_resume_us: Vec<u64>,
-    pub sw_shim_eval_us: Vec<u64>,
-    pub page_boots: u64,
-    pub page_attach_to_resume_us: Vec<u64>,
-    pub page_shim_eval_us: Vec<u64>,
-    pub rpc_calls: u64,
-    pub sw_restarts: u64,
-    #[serde(default)]
-    pub sw_uncaught_exceptions: u64,
-    #[serde(default)]
-    pub sw_exception_samples: Vec<String>,
-    #[serde(default)]
-    pub sw_wakes: u64,
-}
-
 fn is_false(b: &bool) -> bool {
     !*b
 }
@@ -432,16 +375,12 @@ fn is_false(b: &bool) -> bool {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostMsg {
-    ExtensionMetrics { request_id: u64 },
     Hello {
         mach_service: Option<String>,
         pid: u32,
         /// This app shows and answers page dialogs, permissions, and HTTP auth (`prompts.rs`).
         #[serde(default)]
         prompts: bool,
-        /// This app handles extension-initiated tab opens (`EngineMsg::ExtensionOpenTab`).
-        #[serde(default)]
-        extensions: bool,
         /// This app handles `EngineMsg::DownloadSaveRequest` via a native OS Save dialog.
         #[serde(default)]
         download_save: bool,
@@ -467,31 +406,6 @@ pub enum HostMsg {
         /// Legacy shorthand for a private tab when the context is default.
         #[serde(default, skip_serializing_if = "is_false")]
         isolated: bool,
-        /// Allows navigating to loaded `chrome-extension://` pages (user tabs & popups only;
-        /// never set for agent-driven or isolated tabs).
-        #[serde(default, skip_serializing_if = "is_false")]
-        allow_extension_pages: bool,
-        /// True when this tab is an anchored extension popup (enables content auto-sizing).
-        #[serde(default, skip_serializing_if = "is_false")]
-        is_popup: bool,
-        /// When answering `EngineMsg::ExtensionOpenTab`, correlates this newly opened pane tab.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        ext_open_request_id: Option<u64>,
-    },
-    ClickExtension {
-        ext_id: String,
-    },
-    ListExtensions {
-        request_id: u64,
-    },
-    UninstallExtension {
-        ext_id: String,
-    },
-    ReloadExtension {
-        ext_id: String,
-    },
-    CancelExtensionOpenTab {
-        request_id: u64,
     },
     SetTabPolicy {
         tab_id: u64,
@@ -519,7 +433,7 @@ pub enum HostMsg {
         frozen: bool,
     },
     /// Closes the underlying CEF browser for `tab_id` to reclaim its renderer process while
-    /// preserving completed downloads, staged uploads, and `ExtensionHost` discarded tab state.
+    /// preserving completed downloads, and staged uploads.
     HibernateTab {
         tab_id: u64,
     },
@@ -720,27 +634,6 @@ pub enum HostMsg {
     DropContext {
         context: ContextKind,
     },
-    ProfileCookiesList {
-        request_id: u64,
-        #[serde(default)]
-        partition: Option<String>,
-    },
-    ProfileCookiesSet {
-        request_id: u64,
-        #[serde(default)]
-        partition: Option<String>,
-        cookies: Vec<WireCookie>,
-    },
-    ProfileCookieDelete {
-        request_id: u64,
-        #[serde(default)]
-        partition: Option<String>,
-        url: String,
-        name: String,
-    },
-    ProfileProbeCookies {
-        request_id: u64,
-    },
     /// `sites`: origins the engine checks after the clear (an older engine ignores them).
     ClearProfileData {
         request_id: u64,
@@ -804,22 +697,18 @@ pub enum HostMsg {
         req_id: u64,
         ok: bool,
     },
-    /// User clicked or dismissed an OS notification posted by an extension (`chrome.notifications`).
-    ExtensionNotificationEvent {
-        ext_id: String,
+    /// The person clicked or closed a page's notification (`EngineMsg::NotificationShow`).
+    NotificationEvent {
+        tab_id: u64,
         notif_id: String,
         clicked: bool,
-        by_user: bool,
     },
-    /// Whether the app's OS notification sink & Settings > Notifications allow extension toasts.
-    SetNotificationsEnabled { enabled: bool },
     Shutdown,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EngineMsg {
-    ExtensionMetrics { request_id: u64, metrics: ShimMetrics },
     Ready {
         chromium_major: u32,
         pid: u32,
@@ -860,18 +749,12 @@ pub enum EngineMsg {
         /// The engine emits `EngineMsg::PreviewCredit` for end-to-end preview flow control.
         #[serde(default)]
         preview_credit: bool,
-        /// The engine hosts verified MV3 extensions over its private in-process CDP pipe.
-        #[serde(default)]
-        extensions: bool,
         /// The engine owns `Target.setAutoAttach` and frame exclusion authority (`EngineCdpLedger`).
         #[serde(default)]
         frame_authority: bool,
         /// The engine stages agent files for confined `UploadFiles` and `DropFiles`.
         #[serde(default)]
         agent_files: bool,
-        /// The engine exposes `CefCookieManager` list/import/delete/probe/clear & two-way remote cookie mirroring.
-        #[serde(default)]
-        cookies: bool,
         /// The engine enforces the WebAuthn / passkey gate and emits `PasskeyRefused`.
         #[serde(default)]
         passkeys: bool,
@@ -884,7 +767,7 @@ pub enum EngineMsg {
         /// The engine supports `SetVisibleTabs` and `SetTabUnthrottled` tab visibility lifecycle.
         #[serde(default)]
         tab_lifecycle: bool,
-        /// The engine supports `FreezeTab`, `HibernateTab`, and `ExtensionWakeTab`.
+        /// The engine supports `FreezeTab` and `HibernateTab`.
         #[serde(default)]
         tab_hibernation: bool,
         /// The engine supports host-bridged text copy/cut/paste (`CopySelection`, `PasteText`,
@@ -897,20 +780,6 @@ pub enum EngineMsg {
         /// The engine retains a bounded LRU of single last-frame snapshots across tab switches.
         #[serde(default)]
         retain_hidden_frame: bool,
-    },
-    ProfileCookies {
-        request_id: u64,
-        cookies: Vec<WireCookie>,
-    },
-    ProfileCookiesImported {
-        request_id: u64,
-        imported: u32,
-        failed: u32,
-    },
-    ProfileProbeReady {
-        request_id: u64,
-        written: bool,
-        cache_dir: String,
     },
     ProfileActionDone {
         request_id: u64,
@@ -1116,65 +985,20 @@ pub enum EngineMsg {
         pool: u64,
         slot: u32,
     },
-    ExtensionsState {
-        request_id: Option<u64>,
-        extensions: Vec<ExtensionActionSnapshot>,
-    },
-    ExtensionAction {
-        action: ExtensionActionSnapshot,
-    },
-    ExtensionPopupRequested {
-        ext_id: String,
-        url: String,
-    },
-    ExtensionPopupResized {
-        ext_id: String,
-        width: u32,
-        height: u32,
-    },
-    ExtensionOpenTab {
-        request_id: u64,
-        ext_id: String,
-        url: String,
-        active: bool,
-    },
-    ExtensionFocusTab {
+    /// A page showed a notification: its title, and its text with the site's name under it.
+    NotificationShow {
         tab_id: u64,
-    },
-    /// An extension targeted a discarded (hibernated) tab (`chrome.tabs.{update,reload,highlight}`);
-    /// asks the app to wake `tab_id` and apply the requested focus/navigation/reload.
-    ExtensionWakeTab {
-        tab_id: u64,
-        #[serde(default)]
-        focus: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        url: Option<String>,
-        #[serde(default)]
-        reload: bool,
-    },
-    ExtensionFiltersReady,
-    ExtensionUninstalled {
-        ext_id: String,
-        ok: bool,
-        error: Option<String>,
-    },
-    ExtensionReloaded {
-        ext_id: String,
-        ok: bool,
-        error: Option<String>,
-    },
-    ExtensionIntegrityFailed {
-        ext_id: String,
-    },
-    ExtensionNotificationShow {
-        ext_id: String,
-        ext_name: String,
         notif_id: String,
+        title: String,
         body: String,
     },
-    ExtensionNotificationClear {
-        ext_id: String,
+    NotificationClear {
+        tab_id: u64,
         notif_id: String,
+    },
+    /// The person clicked a tab's notification, so its tab comes forward.
+    TabWantsFocus {
+        tab_id: u64,
     },
     /// Active IME composition/caret bounds from `OnImeCompositionRangeChanged` in view points.
     ImeCursor {

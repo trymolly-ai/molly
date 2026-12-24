@@ -14,8 +14,6 @@ use crate::profile::Profile;
 
 pub struct CefRuntime {
     profile: Profile,
-    stub_root: Option<std::path::PathBuf>,
-    stub_lock: Option<std::fs::File>,
     #[cfg(target_os = "macos")]
     _loader: cef::library_loader::LibraryLoader,
 }
@@ -28,10 +26,6 @@ impl CefRuntime {
         profile: Profile,
         adapter_luid: Option<(i32, u32)>,
         locale: Option<&str>,
-        ext_dirs: &[std::path::PathBuf],
-        stub_root: Option<std::path::PathBuf>,
-        stub_lock: Option<std::fs::File>,
-        io_pipes: Option<String>,
         pump: Sender<crate::Event>,
         windows_sandbox_info: *mut std::ffi::c_void,
         main_args_override: Option<cef::MainArgs>,
@@ -82,17 +76,8 @@ impl CefRuntime {
         #[cfg(not(target_os = "linux"))]
         let browser_subprocess_path = CefString::default();
 
-        let ext_except = (!ext_dirs.is_empty()).then(|| {
-            ext_dirs
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join(",")
-        });
         let mut app = SidecarCefApp::new(
             adapter_luid.map(|(high, low)| format!("{high},{low}")),
-            ext_except,
-            io_pipes,
             pump,
         );
         let settings = Settings {
@@ -148,8 +133,6 @@ impl CefRuntime {
 
         Self {
             profile,
-            stub_root,
-            stub_lock,
             #[cfg(target_os = "macos")]
             _loader: loader,
         }
@@ -168,12 +151,6 @@ impl CefRuntime {
 impl Drop for CefRuntime {
     fn drop(&mut self) {
         cef::shutdown();
-        // Release the lock and remove `<stub_root>` (including `_rt/<ext_id>-<seq>` mirrors)
-        // strictly AFTER `cef::shutdown()` so Windows has closed every Chromium handle inside it.
-        drop(self.stub_lock.take());
-        if let Some(root) = self.stub_root.take() {
-            crate::extensions::integrity::cleanup_stub_root(&root);
-        }
         // The pages' downloads and staged agent uploads end with the engine.
         crate::downloads::remove_owned(&self.profile.root);
         crate::downloads::remove_owned_isolated(&self.profile.isolated_downloads_base, std::process::id());
@@ -188,11 +165,6 @@ wrap_app! {
     struct SidecarCefApp {
         // Chromium's `use-adapter-luid` (`HIGH,LOW`): the GPU the app's frames open on.
         adapter_luid: Option<String>,
-        // Managed user-approved extension directories (`--disable-extensions-except`), or None to
-        // pass `--disable-extensions`. Never allows host registry or external loaders.
-        ext_except: Option<String>,
-        // Windows only: anonymous non-inheritable pipe HANDLE pair for `--remote-debugging-pipe`.
-        io_pipes: Option<String>,
         pump: Sender<crate::Event>,
     }
     impl App {
@@ -266,19 +238,10 @@ wrap_app! {
             // Rune owns the window. CEF paints offscreen even when no display server is running.
             #[cfg(target_os = "linux")]
             crate::linux_gpu::configure(cmd);
-            // Keep Chrome's host registry, component background extensions, & external loaders off:
-            // with 0 user-approved extensions pass `--disable-extensions`; with >= 1 pass
-            // `--disable-extensions-except=<inert_stub_dirs>` plus our private in-process CDP pipe.
+            // No extension runs here, from any loader Chrome has: Molly offers none. Chromium's own PDF
+            // viewer still works, because it's part of the browser.
             cmd.append_switch(Some(&"disable-component-extensions-with-background-pages".into()));
-            if let Some(dirs) = &self.ext_except {
-                cmd.append_switch_with_value(Some(&"disable-extensions-except".into()), Some(&dirs.as_str().into()));
-                cmd.append_switch(Some(&"remote-debugging-pipe".into()));
-                if let Some(pipes) = &self.io_pipes {
-                    cmd.append_switch_with_value(Some(&"remote-debugging-io-pipes".into()), Some(&pipes.as_str().into()));
-                }
-            } else {
-                cmd.append_switch(Some(&"disable-extensions".into()));
-            }
+            cmd.append_switch(Some(&"disable-extensions".into()));
             // Let `TabRequestHandler::auth_credentials` handle HTTP 401 challenges in OSR instead
             // of Chrome's native login dialog (which fails with `ERR_INVALID_AUTH_CREDENTIALS` on
             // windowless browsers; CEF issue #3603).

@@ -11,11 +11,6 @@
 //!   holding bytes fails the clear. The known sites are what the app passes (every site the profile
 //!   had cookies for) plus the open tabs'. The caller counts the cookies left.
 //!
-//! Storage types: `all` without installed extensions, as official's `clearStorageData()`. With
-//! extensions every type but service workers, then every service worker registration that is not an
-//! extension's (`chrome-extension://`) is unregistered: official's `clearData({ excludeOrigins })`
-//! (`profile/index.ts:524-528`) keeps only the extensions' workers.
-//!
 //! Every call goes through a hidden page made for it, never a tab: an `about:blank` windowless
 //! browser in the context being cleared (`None`: the global context, the shared profile's), marked
 //! hidden, never in the engine's tab list (so neither the app nor an agent reaches it), opening no
@@ -37,28 +32,19 @@ use cef::{
 };
 use serde_json::{Value, json};
 
-/// Every `Storage.clearDataForOrigin` type but `service_workers`.
-const WITHOUT_WORKERS: &str =
-    "cookies,file_systems,indexeddb,local_storage,shader_cache,websql,cache_storage,interest_groups,shared_storage,storage_buckets";
-
-/// `Storage.getUsageAndQuota` `usageBreakdown` types a clear empties. The known sites are web
-/// origins, so their service workers go in either mode.
+/// `Storage.getUsageAndQuota` `usageBreakdown` types a clear empties.
 const CHECKED: &[&str] =
     &["file_systems", "indexeddb", "websql", "cache_storage", "shared_storage", "storage_buckets", "service_workers"];
 
 /// A clear that has not ended by then has failed.
 const GIVE_UP_MS: i64 = 30_000;
 
-/// How long registrations may take to arrive after `ServiceWorker.enable` answers.
-const WORKERS_SETTLE_MS: i64 = 1_000;
-
-/// At most this many sites are cleared one by one or checked, and workers unregistered.
+/// At most this many sites are cleared one by one or checked.
 const MAX_SITES: usize = 400;
-const MAX_WORKERS: usize = 400;
 
 /// How many DevTools ids a clear over `sites` sites takes from `base`.
 pub fn ids_for(sites: usize) -> i32 {
-    (4 + 2 * sites.min(MAX_SITES) + 2 * MAX_WORKERS) as i32
+    (1 + 2 * sites.min(MAX_SITES)) as i32
 }
 
 type Done = Box<dyn FnOnce(bool) + Send>;
@@ -69,10 +55,6 @@ enum Phase {
     Clearing,
     /// Each site on its own, after the context-wide clear errored.
     OneByOne,
-    /// `ServiceWorker.enable` (`base + 1`), then the registrations it lists.
-    Listing,
-    /// Each listed site worker's `ServiceWorker.unregister`.
-    Unregistering,
     /// Each site's remaining bytes.
     Checking,
 }
@@ -85,10 +67,6 @@ struct State {
     observed: bool,
     started: bool,
     finished: bool,
-    /// Site (not extension) worker registrations alive, by scope, as the events tell.
-    workers: std::collections::BTreeSet<String>,
-    /// Extension worker registrations seen and kept.
-    kept: usize,
 }
 
 /// One clear in one context. The observer, the hidden page's handlers and the give-up task hold it;
@@ -97,7 +75,6 @@ struct State {
 struct Pending {
     base: i32,
     sites: Vec<String>,
-    keep_workers: bool,
     state: Mutex<State>,
     host: Mutex<Option<BrowserHost>>,
     registration: Mutex<Option<Registration>>,
@@ -124,8 +101,7 @@ impl Pending {
             s.phase = Phase::Clearing;
             s.waiting = HashSet::from([self.base]);
         }
-        let types = if self.keep_workers { WITHOUT_WORKERS } else { "all" };
-        if !self.send(self.base, "Storage.clearDataForOrigin", json!({ "origin": "", "storageTypes": types })) {
+        if !self.send(self.base, "Storage.clearDataForOrigin", json!({ "origin": "", "storageTypes": "all" })) {
             self.answered(self.base, false, None);
         }
     }
@@ -149,72 +125,11 @@ impl Pending {
     }
 
     fn sites_first(&self) -> i32 {
-        self.base + 4
+        self.base + 1
     }
 
     fn check_first(&self) -> i32 {
-        self.base + 4 + self.sites.len() as i32
-    }
-
-    fn workers_first(&self) -> i32 {
-        self.base + 4 + 2 * self.sites.len() as i32
-    }
-
-    /// After the storage clear: the site workers when extensions keep theirs, then the check.
-    fn after_clear(self: &Arc<Self>) {
-        if !self.keep_workers {
-            return self.check();
-        }
-        {
-            let mut s = self.state.lock().unwrap();
-            s.phase = Phase::Listing;
-            s.waiting = HashSet::from([self.base + 1]);
-        }
-        if !self.send(self.base + 1, "ServiceWorker.enable", json!({})) {
-            self.state.lock().unwrap().leftover = true;
-            self.check();
-        }
-    }
-
-    /// Each live site worker: unregistered, and its origin's workers cleared from storage (an
-    /// unregistered worker that never finished installing would otherwise stay listed).
-    fn unregister(self: &Arc<Self>) {
-        let (scopes, origins): (Vec<String>, Vec<String>) = {
-            let s = self.state.lock().unwrap();
-            let scopes: Vec<String> = s.workers.iter().take(MAX_WORKERS).cloned().collect();
-            let mut origins: Vec<String> = scopes.iter().filter_map(|scope| url::Url::parse(scope).ok()).map(|u| u.origin().ascii_serialization()).collect();
-            origins.sort();
-            origins.dedup();
-            eprintln!("clear-storage: {} site worker(s) to remove, {} extension worker registration(s) kept", scopes.len(), s.kept);
-            (scopes, origins)
-        };
-        let ids: Vec<i32> = (0..(scopes.len() + origins.len()) as i32).map(|i| self.workers_first() + i).collect();
-        {
-            let mut s = self.state.lock().unwrap();
-            s.phase = Phase::Unregistering;
-            s.waiting = ids.iter().copied().collect();
-        }
-        let calls = scopes
-            .iter()
-            .map(|scope| ("ServiceWorker.unregister", json!({ "scopeURL": scope })))
-            .chain(origins.iter().map(|o| ("Storage.clearDataForOrigin", json!({ "origin": o, "storageTypes": "service_workers" }))));
-        for ((method, params), id) in calls.zip(&ids) {
-            if !self.send(*id, method, params) {
-                let mut s = self.state.lock().unwrap();
-                s.waiting.remove(id);
-                s.leftover = true;
-            }
-        }
-        self.settle();
-    }
-
-    /// Lists the site workers again: the domain off and on sends every registration there is.
-    fn relist(self: &Arc<Self>) {
-        self.state.lock().unwrap().workers.clear();
-        let _ = self.send(self.base + 2, "ServiceWorker.disable", json!({}));
-        let _ = self.send(self.base + 3, "ServiceWorker.enable", json!({}));
-        let mut later = Step::new(self.clone(), 4);
-        cef::post_delayed_task(ThreadId::UI, Some(&mut later), WORKERS_SETTLE_MS);
+        self.base + 1 + self.sites.len() as i32
     }
 
     fn check(self: &Arc<Self>) {
@@ -233,22 +148,13 @@ impl Pending {
             return;
         }
         match phase {
-            Phase::Clearing | Phase::Listing => {}
-            Phase::OneByOne => self.after_clear(),
-            Phase::Unregistering => {
-                // The list is read again from scratch (removals are not always told as events).
-                self.relist();
-            }
+            Phase::Clearing => {}
+            Phase::OneByOne => self.check(),
             Phase::Checking => {
-                // With extensions, the site workers the events still list count as left.
-                let workers_left = self.keep_workers && !self.state.lock().unwrap().workers.is_empty();
-                if leftover || workers_left {
-                    eprintln!("clear-storage: left after the clear: storage {leftover}, site workers {:?}", self.state.lock().unwrap().workers);
+                if leftover {
+                    eprintln!("clear-storage: storage left after the clear");
                 }
-                if self.keep_workers {
-                    let _ = self.send(self.base + 2, "ServiceWorker.disable", json!({}));
-                }
-                self.finish(!leftover && !workers_left)
+                self.finish(!leftover)
             }
         }
     }
@@ -262,28 +168,18 @@ impl Pending {
             s.phase
         };
         match phase {
-            Phase::Clearing if success => self.after_clear(),
+            Phase::Clearing if success => self.check(),
             Phase::Clearing => {
                 // This Chromium refused the empty origin: each known site on its own instead. With
                 // none known, nothing says the clear happened.
                 if self.sites.is_empty() {
                     return self.finish(false);
                 }
-                let types = if self.keep_workers { WITHOUT_WORKERS } else { "all" };
                 self.each(Phase::OneByOne, self.sites_first(), &self.sites.clone(), "Storage.clearDataForOrigin", |site| {
-                    json!({ "origin": site, "storageTypes": types })
+                    json!({ "origin": site, "storageTypes": "all" })
                 });
             }
-            Phase::Listing => {
-                if !success {
-                    self.state.lock().unwrap().leftover = true;
-                    return self.check();
-                }
-                // Registrations come as events after the answer: give them a moment.
-                let mut later = Step::new(self.clone(), 1);
-                cef::post_delayed_task(ThreadId::UI, Some(&mut later), WORKERS_SETTLE_MS);
-            }
-            Phase::OneByOne | Phase::Unregistering => {
+            Phase::OneByOne => {
                 if !success {
                     self.state.lock().unwrap().leftover = true;
                 }
@@ -302,29 +198,6 @@ impl Pending {
                     self.state.lock().unwrap().leftover = true;
                 }
                 self.settle();
-            }
-        }
-    }
-
-    /// A site's service worker registration, from `ServiceWorker.workerRegistrationUpdated`.
-    fn event(&self, method: &str, params: Option<&[u8]>) {
-        if method != "ServiceWorker.workerRegistrationUpdated" {
-            return;
-        }
-        let Some(body) = params.and_then(|b| serde_json::from_slice::<Value>(b).ok()) else { return };
-        let mut s = self.state.lock().unwrap();
-        for r in body["registrations"].as_array().into_iter().flatten() {
-            let scope = r["scopeURL"].as_str().unwrap_or_default();
-            let deleted = r["isDeleted"].as_bool().unwrap_or(false);
-            if scope.is_empty() {
-                continue;
-            }
-            if scope.starts_with("chrome-extension://") {
-                s.kept += usize::from(!deleted);
-            } else if deleted {
-                s.workers.remove(scope);
-            } else if s.workers.len() < MAX_WORKERS * 2 {
-                s.workers.insert(scope.to_owned());
             }
         }
     }
@@ -365,7 +238,7 @@ impl Drop for Pending {
     }
 }
 
-// `what`: `1` removes the listed site workers, `4` checks, `2` tears down, `3` gives up.
+// `what`: `2` tears down, `3` gives up.
 wrap_task! {
     struct Step {
         pending: Arc<Pending>,
@@ -375,8 +248,6 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             match self.what {
-                1 => self.pending.unregister(),
-                4 => self.pending.check(),
                 2 => self.pending.teardown(),
                 _ => self.pending.finish(false),
             }
@@ -400,12 +271,6 @@ wrap_dev_tools_message_observer! {
             self.pending.answered(message_id, success != 0, result);
         }
 
-        fn on_dev_tools_event(&self, _browser: Option<&mut Browser>, method: Option<&CefString>, params: Option<&[u8]>) {
-            if let Some(method) = method {
-                self.pending.event(&method.to_string(), params);
-            }
-        }
-
         fn on_dev_tools_agent_detached(&self, _browser: Option<&mut Browser>) {
             self.pending.finish(false);
         }
@@ -415,12 +280,11 @@ wrap_dev_tools_message_observer! {
 /// Clears every site's stored data in `context` (`None`: the global context, the shared profile's)
 /// through a hidden page, then checks `sites` (origins such as `https://example.com`); `done` gets
 /// whether it all went. Uses DevTools ids `base .. base + ids_for(sites.len())`.
-pub fn clear_context(context: Option<RequestContext>, keep_workers: bool, mut sites: Vec<String>, base: i32, done: Done) {
+pub fn clear_context(context: Option<RequestContext>, mut sites: Vec<String>, base: i32, done: Done) {
     sites.truncate(MAX_SITES);
     let pending = Arc::new(Pending {
         base,
         sites,
-        keep_workers,
         state: Mutex::new(State {
             phase: Phase::Clearing,
             waiting: HashSet::new(),
@@ -429,8 +293,6 @@ pub fn clear_context(context: Option<RequestContext>, keep_workers: bool, mut si
             observed: false,
             started: false,
             finished: false,
-            workers: Default::default(),
-            kept: 0,
         }),
         host: Mutex::new(None),
         registration: Mutex::new(None),

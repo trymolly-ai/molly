@@ -1,7 +1,6 @@
 //! Line-delimited JSON wire protocol between `crates/browser-pane` and `molly-browser-engine`.
 
 use rune::{Cursor, KeyPlatform, Mods, PointerButton};
-use serde::{Deserialize, Serialize};
 use crate::device;
 
 #[path = "wire_types.rs"]
@@ -55,33 +54,6 @@ impl CursorKind {
             Self::Move => Cursor::Move,
         }
     }
-}
-
-/// Live toolbar button snapshot for one loaded extension (`apps/browser-engine/src/extensions/mod.rs`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExtensionActionSnapshot {
-    pub ext_id: String,
-    pub name: String,
-    pub version: String,
-    pub title: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub popup: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub options: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-    #[serde(default)]
-    pub badge_text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub badge_color: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub badge_text_color: Option<String>,
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 /// A human download awaiting an OS Save dialog choice in the host app (`EngineMsg::DownloadSaveRequest`).

@@ -81,9 +81,8 @@ pub use profile::shared_profile_dir;
 pub use protocol::CursorKind;
 pub use protocol::{
     AuthChallenge, ContextKind, ContextMenuCommand, CookieSameSite, DialogKind, DownloadFile,
-    DownloadSaveRequest, DownloadState, ExtensionActionSnapshot, ExtensionMenuGroup,
-    ExtensionMenuItem, ExtensionMenuItemKind, PageContextMenu, PageDialog,
-    PermissionKind, PermissionPrompt, PreviewKindTag, PreviewSpec, RemoteProxyConfig, WireCookie,
+    DownloadSaveRequest, DownloadState, PageContextMenu, PageDialog, PermissionKind, PermissionPrompt,
+    PreviewKindTag, PreviewSpec, RemoteProxyConfig, WireCookie,
 };
 pub use preview::{PreviewFetchRequest, PreviewResponder};
 pub use protocol::PickedElement;

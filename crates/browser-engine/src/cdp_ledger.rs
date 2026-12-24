@@ -66,8 +66,7 @@ pub(crate) fn granted_origin(
 
 /// Validates and dispatches one `HostMsg::TypedCdpCall`: whole extension tabs are refused,
 /// `Input.*` routes through the serialized per-tab [`crate::input_guard::InputGuard`],
-/// `Page.handleJavaScriptDialog` refuses while a user prompt/leave dialog is active, profiling is
-/// refused while extensions are active (a recorded difference), and the ledger decides the rest.
+/// `Page.handleJavaScriptDialog` refuses while a user prompt/leave dialog is active, and the ledger decides the rest.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_typed_cdp_call(
     tab_id: u64,
@@ -78,7 +77,6 @@ pub(crate) fn handle_typed_cdp_call(
     permissions: &crate::permissions::PermissionTracker,
     next_cdp_id: &std::sync::atomic::AtomicI32,
     out_tx: &crate::output::Output,
-    extensions_active: bool,
     method: String,
     mut params: Value,
     session_id: Option<String>,
@@ -88,7 +86,7 @@ pub(crate) fn handle_typed_cdp_call(
     use serde_json::json;
     use std::sync::atomic::Ordering;
 
-    let surface = crate::engine::classify_surface(Some(&t.browser), t.is_popup, &t.snap, &t.prompts, &t.cdp_ledger);
+    let surface = crate::engine::classify_surface(Some(&t.browser), &t.snap, &t.prompts, &t.cdp_ledger);
     let profiling = ["HeapProfiler.", "Profiler.", "Tracing."].iter().any(|p| method.starts_with(p));
     let reach = grant_gated(t).then(|| {
         t.cdp_ledger.lock().unwrap().reach(&method, session_id.as_deref(), frame_id.as_deref(), &params)
@@ -133,7 +131,6 @@ pub(crate) fn handle_typed_cdp_call(
             &t.input_guard,
             &t.browser,
             &t.host,
-            t.is_popup,
             t.isolated,
             t.preview.is_some(),
             &t.snap,
@@ -162,8 +159,6 @@ pub(crate) fn handle_typed_cdp_call(
         Err(crate::permissions::INHERITED_PERMISSION_MSG.into())
     } else if surface == crate::engine::Surface::WholeTab {
         Err(EXTENSION_SURFACE.into())
-    } else if profiling && extensions_active {
-        Err("Agent browser tools cannot profile pages while browser extensions are active.".into())
     } else if profiling && session_id.is_some() {
         Err("Agent profiling commands only target the tab's own main renderer process.".into())
     } else if method == "Tracing.start" && params.get("transferMode").and_then(Value::as_str) != Some("ReportEvents") {
@@ -443,7 +438,6 @@ pub struct PendingClear {
 wrap_dev_tools_message_observer! {
     pub struct TabCdpObserver {
         tab_id: u64,
-        is_popup: bool,
         isolated: bool,
         is_preview: bool,
         preview: Option<Arc<crate::preview::PreviewGrant>>,
@@ -456,7 +450,6 @@ wrap_dev_tools_message_observer! {
         media_gate: Arc<crate::media_gate::TabMediaGate>,
         notification_gate: Arc<crate::notification_gate::TabNotificationGate>,
         clipboard_gate: Arc<crate::clipboard_gate::TabClipboardGate>,
-        allowed_ext_ids: Arc<Mutex<Vec<String>>>,
         context_ready: Arc<std::sync::atomic::AtomicBool>,
         prompt_shared: crate::prompts::PromptShared,
         input_guard: Arc<Mutex<crate::input_guard::InputGuard>>,
@@ -464,7 +457,6 @@ wrap_dev_tools_message_observer! {
         next_cdp_id: Arc<std::sync::atomic::AtomicI32>,
         prompts: Arc<crate::prompts::TabPrompts>,
         permissions: Arc<crate::permissions::PermissionTracker>,
-        extensions_active: bool,
         events: std::sync::mpsc::Sender<crate::Event>,
         out_tx: Output,
     }
@@ -481,9 +473,6 @@ wrap_dev_tools_message_observer! {
                 let body = result.and_then(|b| serde_json::from_slice::<Value>(b).ok());
                 let send = self.cdp_ledger.lock().unwrap().on_internal_reply(message_id, success != 0, body.as_ref());
                 self.send_all(browser.as_deref(), send.unwrap_or_default());
-                return;
-            }
-            if message_id >= crate::extensions::sw_wake::SW_WAKE_ID_BASE {
                 return;
             }
             if message_id >= crate::passkeys::PASSKEY_ID_BASE {
@@ -541,7 +530,6 @@ wrap_dev_tools_message_observer! {
                     success != 0,
                     val,
                     browser.as_deref(),
-                    self.is_popup,
                     self.isolated,
                     self.is_preview,
                     &self.snap,
@@ -750,9 +738,6 @@ wrap_dev_tools_message_observer! {
                     self.send_all(browser.as_deref(), send.unwrap_or_default());
                     return 1;
                 }
-                if msg_id >= crate::extensions::sw_wake::SW_WAKE_ID_BASE {
-                    return 1;
-                }
                 if msg_id >= crate::clipboard_gate::CLIPBOARD_GATE_ID_BASE {
                     if let Some(rm) = self.clipboard_gate.on_reply(msg_id, ok, Some(&payload)) {
                         self.send_all(browser.as_deref(), vec![rm]);
@@ -783,7 +768,6 @@ wrap_dev_tools_message_observer! {
                         ok,
                         payload,
                         browser.as_deref(),
-                        self.is_popup,
                         self.isolated,
                         self.is_preview,
                         &self.snap,
@@ -891,15 +875,6 @@ wrap_dev_tools_message_observer! {
                     let _ = self.out_tx.send(EngineMsg::TabUpdate { tab: s.clone() });
                 }
             }
-            if let Some(audible) = mg.playback_audible_changed {
-                let _ = self.events.send(crate::Event::TabMeta {
-                    tab_id: self.tab_id,
-                    url: None,
-                    title: None,
-                    loading: None,
-                    audible: Some(audible),
-                });
-            }
             if let Some(ask) = mg.ask
                 && let Some(deny) = self.hold_media_ask(browser.as_deref(), ask)
             {
@@ -907,19 +882,18 @@ wrap_dev_tools_message_observer! {
             }
             let (ng_consumed, ng_effect) = self.notification_gate.observe_event(&method, &params, session_id.as_deref());
             match ng_effect {
-                // `page:<tab>` keeps them apart from extensions' own; the origin goes under the
-                // page's text, so a page can't pass for the app or another site.
+                // The origin goes under the page's text, so a page can't pass for the app or another site.
                 Some(crate::notification_gate::NotificationEffect::Show { notif_id, origin, title, body }) => {
                     let host = url::Url::parse(&origin).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or(origin);
-                    let _ = self.out_tx.send(EngineMsg::ExtensionNotificationShow {
-                        ext_id: format!("page:{}", self.tab_id),
-                        ext_name: title,
+                    let _ = self.out_tx.send(EngineMsg::NotificationShow {
+                        tab_id: self.tab_id,
                         notif_id,
+                        title,
                         body: if body.is_empty() { host } else { format!("{body}\n{host}") },
                     });
                 }
                 Some(crate::notification_gate::NotificationEffect::Close { notif_id }) => {
-                    let _ = self.out_tx.send(EngineMsg::ExtensionNotificationClear { ext_id: format!("page:{}", self.tab_id), notif_id });
+                    let _ = self.out_tx.send(EngineMsg::NotificationClear { tab_id: self.tab_id, notif_id });
                 }
                 None => {}
             }
@@ -952,12 +926,9 @@ wrap_dev_tools_message_observer! {
                     });
                 }
             }
-            // `#274` Round-5 §4: with extensions active, `Page.*` events stay in the engine (frames
-            // reach the app through pruned `Page.getFrameTree` replies), and pop-up/navigation
-            // requests are never forwarded.
+            // Pop-up and navigation requests are never forwarded.
             if !obs.forward
                 || method.starts_with("ServiceWorker.")
-                || (self.extensions_active && method.starts_with("Page."))
                 || matches!(method.as_str(), "Page.frameRequestedNavigation" | "Page.windowOpen")
                 || whole_tab
                 || blocked
@@ -1068,23 +1039,12 @@ impl TabCdpObserver {
             .or_else(|| Some(self.snap.lock().unwrap().url.clone()))
             .unwrap_or_default();
         let req_raw = ask.origin.as_deref().unwrap_or("");
-        let allowed = if crate::extensions::manifest::is_extension_scheme(req_raw) {
-            let req_id = crate::extensions::manifest::extension_id_from_url(req_raw);
-            let top_id = crate::extensions::manifest::extension_id_from_url(&top_raw);
-            !self.isolated
-                && req_id.is_some()
-                && req_id == top_id
-                && req_id.is_some_and(|id| {
-                    self.clipboard_gate.ext_has_clipboard_write(id)
-                        && self.allowed_ext_ids.lock().unwrap().iter().any(|a| a == id)
-                })
-        } else {
-            let top = crate::prompts::origin_of(&top_raw);
-            let origin = crate::prompts::origin_of(req_raw);
-            origin.is_some()
-                && origin == top
-                && origin.as_deref().is_some_and(crate::prompts::is_secure_origin)
-        };
+        let top = crate::prompts::origin_of(&top_raw);
+        let origin = crate::prompts::origin_of(req_raw);
+        let allowed = !browser_policy::extension_origin(req_raw)
+            && origin.is_some()
+            && origin == top
+            && origin.as_deref().is_some_and(crate::prompts::is_secure_origin);
         if allowed {
             if let Some(text) = ask.text
                 && !text.is_empty()
@@ -1098,7 +1058,7 @@ impl TabCdpObserver {
     }
 
     fn surface(&self, browser: Option<&Browser>) -> crate::engine::Surface {
-        crate::engine::classify_surface(browser, self.is_popup, &self.snap, &self.prompts, &self.cdp_ledger)
+        crate::engine::classify_surface(browser, &self.snap, &self.prompts, &self.cdp_ledger)
     }
 
     /// Guard 1b: the tab's committed origin holds an inherited `Default` grant (controlled tabs only).

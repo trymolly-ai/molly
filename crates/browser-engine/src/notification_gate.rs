@@ -5,8 +5,7 @@
 //! Windows and no notification rights on macOS, so `new Notification()` fired `show` and vanished.
 //! The page's `Notification` and `ServiceWorkerRegistration.showNotification` therefore go through
 //! a hidden CDP binding (as the media gate's `getUserMedia` does) once Chromium's own permission
-//! for the site is `granted`; the engine sends them to the app as extension-style toasts under
-//! `page:<tab id>`, and a toast's click or close comes back as the page's `click` / `close`.
+//! for the site is `granted`; the engine sends them to the app under the tab's id, and a toast's click or close comes back as the page's `click` / `close`.
 //!
 //! Like the other gates, every CDP message produced inside a `DevToolsMessageObserver` callback is
 //! returned for the ledger's outbox, never sent re-entrantly.

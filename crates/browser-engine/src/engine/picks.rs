@@ -19,7 +19,6 @@ impl EngineManager {
                 &t.input_guard,
                 &t.browser,
                 &t.host,
-                t.is_popup,
                 t.isolated,
                 t.preview.is_some(),
                 &t.snap,

@@ -131,7 +131,6 @@ impl BrowserHost {
                     preview,
                     permission_sync,
                     frame_authority,
-                    cookies,
                     agent_files,
                     passkeys,
                     trace_isolation,
@@ -152,7 +151,7 @@ impl BrowserHost {
                     self.caps = EngineCaps::Known {
                         downloads, policy, prompts, popups, find, context_menu,
                         partitions, remote_proxy, agent_tools, preview,
-                        permission_sync, frame_authority, cookies, agent_files, passkeys, trace_isolation,
+                        permission_sync, frame_authority, agent_files, passkeys, trace_isolation,
                         menu_extras, tab_lifecycle, tab_hibernation, host_clipboard, x11_clipboard, retain_hidden_frame,
                     };
                     self.sync_site_permissions();
@@ -448,7 +447,6 @@ impl BrowserHost {
                 }
                 // The socket reader delivers frames directly to the tab's retained Rune surface.
                 EngineMsg::SharedFrame { .. } | EngineMsg::CpuFrame { .. } | EngineMsg::DmabufPool { .. } | EngineMsg::DmabufFrame { .. } => {}
-                // Answers to what Molly never asks for: extensions, and cookies from other browsers.
                 _ => {}
             }
         }

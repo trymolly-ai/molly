@@ -267,8 +267,6 @@ pub struct MediaGateOutcome {
     pub ask: Option<MediaAsk>,
     /// `Some(audible)` whenever combined `snap.audible` (`capture || playback`) transitioned.
     pub snap_audible_changed: Option<bool>,
-    /// `Some(audible)` whenever sound playback (`ExtTab.audible`) transitioned.
-    pub playback_audible_changed: Option<bool>,
 }
 
 #[derive(Default)]
@@ -282,12 +280,8 @@ struct ContextState {
 }
 
 impl ContextState {
-    fn is_playback_audible(&self) -> bool {
-        !self.playback_contexts.is_empty()
-    }
-
     fn is_snap_audible(&self) -> bool {
-        self.capture || self.is_playback_audible()
+        self.capture || !self.playback_contexts.is_empty()
     }
 }
 
@@ -309,7 +303,7 @@ impl TabMediaGate {
     }
 
     /// Updates active camera/microphone capture state and returns `Some(audible)` when the
-    /// tab's combined `snap.audible` state changed (not forwarded to `ExtTab.audible`).
+    /// tab's combined `snap.audible` state changed.
     pub fn set_capture(&self, active: bool) -> Option<bool> {
         let mut st = self.state.lock().unwrap();
         let prev = st.is_snap_audible();
@@ -319,14 +313,10 @@ impl TabMediaGate {
     }
 
     /// Clears capture and playback tracking (on main-frame navigation or renderer crash).
-    /// Returns `(was_snap_audible, was_playback_audible)`.
-    pub fn reset_audible(&self) -> (bool, bool) {
+    pub fn reset_audible(&self) {
         let mut st = self.state.lock().unwrap();
-        let was_snap = st.is_snap_audible();
-        let was_playback = st.is_playback_audible();
         st.capture = false;
         st.playback_contexts.clear();
-        (was_snap, was_playback)
     }
 
     fn build_cdp(&self, method: &str, params: Value, session_id: Option<&str>) -> String {
@@ -375,13 +365,10 @@ impl TabMediaGate {
                 if let Some(detached) = params.get("sessionId").and_then(Value::as_str) {
                     let mut st = self.state.lock().unwrap();
                     let prev_snap = st.is_snap_audible();
-                    let prev_play = st.is_playback_audible();
                     st.contexts.retain(|(s, _), _| s != detached);
                     st.playback_contexts.retain(|(s, _)| s != detached);
                     let next_snap = st.is_snap_audible();
-                    let next_play = st.is_playback_audible();
                     outcome.snap_audible_changed = (next_snap != prev_snap).then_some(next_snap);
-                    outcome.playback_audible_changed = (next_play != prev_play).then_some(next_play);
                 }
                 outcome
             }
@@ -400,29 +387,23 @@ impl TabMediaGate {
                 if let Some(id) = params["executionContextId"].as_i64() {
                     let mut st = self.state.lock().unwrap();
                     let prev_snap = st.is_snap_audible();
-                    let prev_play = st.is_playback_audible();
                     st.contexts.remove(&(sid.clone(), id));
                     st.playback_contexts.remove(&(sid, id));
                     let next_snap = st.is_snap_audible();
-                    let next_play = st.is_playback_audible();
                     outcome.snap_audible_changed = (next_snap != prev_snap).then_some(next_snap);
-                    outcome.playback_audible_changed = (next_play != prev_play).then_some(next_play);
                 }
                 outcome
             }
             "Runtime.executionContextsCleared" => {
                 let mut st = self.state.lock().unwrap();
                 let prev_snap = st.is_snap_audible();
-                let prev_play = st.is_playback_audible();
                 st.contexts.retain(|(s, _), _| s != &sid);
                 st.playback_contexts.retain(|(s, _)| s != &sid);
                 let next_snap = st.is_snap_audible();
-                let next_play = st.is_playback_audible();
                 MediaGateOutcome {
                     consumed: false,
                     ask: None,
                     snap_audible_changed: (next_snap != prev_snap).then_some(next_snap),
-                    playback_audible_changed: (next_play != prev_play).then_some(next_play),
                 }
             }
             "Runtime.bindingCalled" => {
@@ -440,19 +421,16 @@ impl TabMediaGate {
                     Ok(BindingPayload::Playback { playback }) => {
                         let mut st = self.state.lock().unwrap();
                         let prev_snap = st.is_snap_audible();
-                        let prev_play = st.is_playback_audible();
                         if playback {
                             st.playback_contexts.insert((sid, ctx_id));
                         } else {
                             st.playback_contexts.remove(&(sid, ctx_id));
                         }
                         let next_snap = st.is_snap_audible();
-                        let next_play = st.is_playback_audible();
                         MediaGateOutcome {
                             consumed: true,
                             ask: None,
                             snap_audible_changed: (next_snap != prev_snap).then_some(next_snap),
-                            playback_audible_changed: (next_play != prev_play).then_some(next_play),
                         }
                     }
                     Ok(BindingPayload::Ask { id, audio, video }) => {
@@ -482,7 +460,6 @@ impl TabMediaGate {
                                 deny_msg: self.answer_msg(id, false, ctx_id, session),
                             }),
                             snap_audible_changed: None,
-                            playback_audible_changed: None,
                         }
                     }
                     Err(_) => MediaGateOutcome { consumed: true, ..Default::default() },

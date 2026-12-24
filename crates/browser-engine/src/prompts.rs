@@ -288,7 +288,7 @@ impl TabPrompts {
         set.retain(|id| {
             live_frames
                 .get(id)
-                .is_some_and(|url| !crate::extensions::manifest::is_extension_scheme(url))
+                .is_some_and(|url| !browser_policy::extension_origin(url))
         });
         !set.is_empty()
     }

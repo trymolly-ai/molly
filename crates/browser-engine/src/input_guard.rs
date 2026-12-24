@@ -309,7 +309,6 @@ impl InputGuard {
         ok: bool,
         val: Value,
         browser: Option<&Browser>,
-        is_popup: bool,
         isolated: bool,
         is_preview: bool,
         snap: &Mutex<TabSnapshot>,
@@ -548,7 +547,7 @@ impl InputGuard {
                     fail(self, call.request_id, call.group_id, INHERITED_PERMISSION_MSG);
                     return !self.queue.is_empty();
                 }
-                let surface_ok = classify_surface(browser, is_popup, snap, prompts, ledger) != Surface::WholeTab;
+                let surface_ok = classify_surface(browser, snap, prompts, ledger) != Surface::WholeTab;
                 let main_ok = browser_main_input_ok(browser, ledger);
                 if !scroll_ok || !hit2_ok || !ledger_ok || !surface_ok || !main_ok {
                     fail(self, call.request_id, call.group_id, CHANGED);
@@ -580,7 +579,6 @@ pub(crate) fn pump(
     guard: &Mutex<InputGuard>,
     browser: &Browser,
     host: &BrowserHost,
-    is_popup: bool,
     isolated: bool,
     is_preview: bool,
     snap: &Mutex<TabSnapshot>,
@@ -631,7 +629,6 @@ pub(crate) fn pump(
                 match prepare_call(
                     &mut call,
                     browser,
-                    is_popup,
                     isolated,
                     is_preview,
                     snap,
@@ -707,7 +704,6 @@ pub(crate) fn pump(
 fn prepare_call(
     call: &mut InputCall,
     browser: &Browser,
-    is_popup: bool,
     isolated: bool,
     is_preview: bool,
     snap: &Mutex<TabSnapshot>,
@@ -720,7 +716,7 @@ fn prepare_call(
     if prompts.is_covered() {
         return Err(COVERED);
     }
-    if classify_surface(Some(browser), is_popup, snap, prompts, ledger) == Surface::WholeTab {
+    if classify_surface(Some(browser), snap, prompts, ledger) == Surface::WholeTab {
         return Err(WHOLE_TAB);
     }
     let (unprepared, start_excl_rev, whole_tab_granted) = {

@@ -10,7 +10,7 @@ use crate::residency::{ResidencyEvent, step};
 use super::BrowserHost;
 
 impl BrowserHost {
-    /// Whether the connected engine supports `FreezeTab`, `HibernateTab`, and `ExtensionWakeTab`.
+    /// Whether the connected engine supports `FreezeTab` and `HibernateTab`.
     pub fn engine_tab_hibernation(&self) -> bool {
         self.caps.tab_hibernation()
     }

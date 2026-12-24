@@ -540,9 +540,6 @@ impl crate::BrowserHost {
             context,
             preview,
             agent_driven,
-            allow_extension_pages: false,
-            is_popup: false,
-            ext_open_request_id: None,
         });
         if agent_driven {
             self.send(crate::protocol::HostMsg::SetAgentDriven { tab_id, agent_driven: true });
@@ -593,9 +590,6 @@ impl crate::BrowserHost {
                     context: crate::protocol::ContextKind::Default,
                     preview: None,
                     agent_driven,
-                    allow_extension_pages: false,
-                    is_popup: false,
-                    ext_open_request_id: None,
                 },
             ));
         }

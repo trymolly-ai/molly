@@ -347,29 +347,6 @@ wrap_render_handler! {
     }
 }
 
-fn emit_web_nav(
-    events: &std::sync::mpsc::Sender<crate::Event>,
-    tab_id: u64,
-    frame: Option<&Frame>,
-    url: String,
-    kind: crate::extensions::web_nav::WebNavKind,
-) {
-    let Some(f) = frame else { return };
-    let is_main = f.is_main() == 1;
-    let cef_frame_id = CefString::from(&f.identifier()).to_string();
-    let parent_cef_id = (!is_main)
-        .then(|| f.parent().map(|p| CefString::from(&p.identifier()).to_string()))
-        .flatten();
-    let _ = events.send(crate::Event::WebNav(crate::extensions::web_nav::WebNavSignal {
-        tab_id,
-        cef_frame_id,
-        parent_cef_id,
-        is_main,
-        url,
-        kind,
-    }));
-}
-
 wrap_display_handler! {
     pub struct TabDisplayHandler {
         tab_id: u64,
@@ -381,7 +358,6 @@ wrap_display_handler! {
         context_scope_id: Option<String>,
         favicon: Arc<crate::favicon::TabFavicon>,
         out_tx: Output,
-        events: std::sync::mpsc::Sender<crate::Event>,
     }
 
     impl DisplayHandler {
@@ -391,12 +367,7 @@ wrap_display_handler! {
             frame: Option<&mut Frame>,
             url: Option<&CefString>,
         ) {
-            if let Some(f) = frame.as_deref()
-                && f.is_main() != 1
-            {
-                if let Some(u) = url {
-                    emit_web_nav(&self.events, self.tab_id, Some(f), u.to_string(), crate::extensions::web_nav::WebNavKind::AddressChanged);
-                }
+            if frame.is_some_and(|f| f.is_main() != 1) {
                 return;
             }
             if let Some(url) = url {
@@ -453,14 +424,6 @@ wrap_display_handler! {
                 self.prompts.set_pending_top_url(None);
                 s.url = url.clone();
                 let _ = self.out_tx.send(EngineMsg::TabUpdate { tab: s.clone() });
-                let _ = self.events.send(crate::Event::TabMeta {
-                    tab_id: self.tab_id,
-                    url: Some(url.clone()),
-                    title: None,
-                    loading: None,
-                    audible: None,
-                });
-                emit_web_nav(&self.events, self.tab_id, frame.as_deref(), url, crate::extensions::web_nav::WebNavKind::AddressChanged);
             }
         }
 
@@ -496,13 +459,6 @@ wrap_display_handler! {
                 };
                 s.title = display.clone();
                 let _ = self.out_tx.send(EngineMsg::TabUpdate { tab: s.clone() });
-                let _ = self.events.send(crate::Event::TabMeta {
-                    tab_id: self.tab_id,
-                    url: None,
-                    title: Some(display),
-                    loading: None,
-                    audible: None,
-                });
             }
         }
 
@@ -567,7 +523,6 @@ wrap_load_handler! {
         diagnostics: Arc<crate::diagnostics::TabDiagnostics>,
         deferred_initial: Arc<AtomicBool>,
         out_tx: Output,
-        events: std::sync::mpsc::Sender<crate::Event>,
     }
 
     impl LoadHandler {
@@ -589,13 +544,6 @@ wrap_load_handler! {
             s.can_go_back = can_go_back != 0;
             s.can_go_forward = can_go_forward != 0;
             let _ = self.out_tx.send(EngineMsg::TabUpdate { tab: s.clone() });
-            let _ = self.events.send(crate::Event::TabMeta {
-                tab_id: self.tab_id,
-                url: None,
-                title: None,
-                loading: Some(effective_loading),
-                audible: None,
-            });
         }
 
         fn on_load_start(
@@ -606,24 +554,14 @@ wrap_load_handler! {
         ) {
             let Some(frame) = frame else { return };
             let url = CefString::from(&frame.url()).to_string();
-            emit_web_nav(&self.events, self.tab_id, Some(frame), url.clone(), crate::extensions::web_nav::WebNavKind::Committed);
             if frame.is_main() == 1 {
                 self.prompts.clear_all_ext_frame_tracking();
-                let (_, was_playback) = self.media_gate.reset_audible();
+                self.media_gate.reset_audible();
                 let mut s = self.snap.lock().unwrap();
                 s.document += 1;
                 s.audible = false;
                 let _ = self.out_tx.send(EngineMsg::TabUpdate { tab: s.clone() });
-                if was_playback {
-                    let _ = self.events.send(crate::Event::TabMeta {
-                        tab_id: self.tab_id,
-                        url: None,
-                        title: None,
-                        loading: None,
-                        audible: Some(false),
-                    });
-                }
-            } else if crate::extensions::manifest::is_extension_scheme(&url) {
+            } else if browser_policy::extension_origin(&url) {
                 let fid = CefString::from(&frame.identifier()).to_string();
                 self.prompts.mark_pending_ext_subframe(fid);
             }
@@ -634,9 +572,8 @@ wrap_load_handler! {
         fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, http_status_code: i32) {
             if let Some(f) = frame.as_deref() {
                 let url = CefString::from(&f.url()).to_string();
-                emit_web_nav(&self.events, self.tab_id, Some(f), url.clone(), crate::extensions::web_nav::WebNavKind::Completed);
                 if f.is_main() != 1 {
-                    if crate::extensions::manifest::is_extension_scheme(&url) {
+                    if browser_policy::extension_origin(&url) {
                         let fid = CefString::from(&f.identifier()).to_string();
                         self.prompts.clear_pending_ext_subframe(&fid);
                     }
@@ -665,23 +602,12 @@ wrap_load_handler! {
         ) {
             use sys::cef_errorcode_t as E;
             let code = *error_code.as_ref();
-            let err_desc = error_text.map(CefString::to_string).unwrap_or_default();
-            if code != E::ERR_ABORTED {
-                let fail_u = failed_url.map(CefString::to_string).unwrap_or_default();
-                emit_web_nav(
-                    &self.events,
-                    self.tab_id,
-                    frame.as_deref(),
-                    fail_u,
-                    crate::extensions::web_nav::WebNavKind::ErrorOccurred { error: err_desc.clone() },
-                );
-            }
             if let Some(f) = frame
                 && f.is_main() != 1
             {
                 if failed_url
                     .map(CefString::to_string)
-                    .is_some_and(|u| crate::extensions::manifest::is_extension_scheme(&u))
+                    .is_some_and(|u| browser_policy::extension_origin(&u))
                 {
                     let fid = CefString::from(&f.identifier()).to_string();
                     self.prompts.clear_pending_ext_subframe(&fid);
@@ -795,7 +721,7 @@ wrap_resource_request_handler! {
                 return;
             }
             let target = new_url.to_string();
-            if crate::extensions::manifest::is_pdf_extension_url(&target) {
+            if is_pdf_viewer(&target) {
                 *new_url = CefString::from("");
                 return;
             }
@@ -813,7 +739,7 @@ wrap_resource_request_handler! {
             } else if self.is_main_navigation {
                 self.prompts.set_pending_top_url(Some(target));
             } else if self.is_subframe_navigation
-                && crate::extensions::manifest::is_extension_scheme(&target)
+                && browser_policy::extension_origin(&target)
                 && let Some(f) = frame
             {
                 // Track strictly sub-frame navigations (`is_navigation && !is_main`), never
@@ -839,19 +765,23 @@ wrap_resource_request_handler! {
     }
 }
 
-/// Extension & isolation navigation policy attached to a managed tab's `TabRequestHandler`.
-#[derive(Clone)]
-pub struct TabExtPolicy {
-    pub allowed_ext_ids: Arc<Mutex<Vec<String>>>,
-    pub popup_ext_id: Option<String>,
-    pub isolated: bool,
+/// Whether `url` is a page of Chromium's own PDF viewer: an extension by its address, and part of the
+/// browser. Any other case, or a `blob:` or `filesystem:` address of the viewer's, counts too.
+fn is_pdf_viewer(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    let mut page = lower.as_str();
+    while let Some(inner) = page.strip_prefix("blob:").or_else(|| page.strip_prefix("filesystem:")) {
+        page = inner.trim_start();
+    }
+    let Some(rest) = page.strip_prefix("chrome-extension://") else { return false };
+    rest.split(['/', '\\', '?', '#']).next() == Some("mhjfbmdgcfjbbpaeojofohoefgiehjai")
 }
 
 wrap_request_handler! {
     pub struct TabRequestHandler {
         tab_id: u64,
         file_roots: Arc<Mutex<Vec<String>>>,
-        ext_policy: TabExtPolicy,
+        isolated: bool,
         preview: Option<Arc<crate::preview::PreviewGrant>>,
         context_ready: Arc<AtomicBool>,
         snap: Arc<Mutex<TabSnapshot>>,
@@ -865,15 +795,13 @@ wrap_request_handler! {
         context_scope_id: Option<String>,
         diagnostics: Arc<crate::diagnostics::TabDiagnostics>,
         out_tx: Output,
-        events: std::sync::mpsc::Sender<crate::Event>,
     }
 
     impl RequestHandler {
         // Navigation and redirect guard (`chromium.ts:432-446`): main-frame navigations require
-        // `about:blank`, credential-free `http:`/`https:`, a `file:` URL inside `file_roots`, or
-        // (for non-isolated, non-agent user/popup tabs only) a loaded `chrome-extension://<id>/`
-        // page; preview tabs stay strictly confined to their own `oc-preview://<grant_host>/`
-        // origin; popup main frames stay strictly on their own `chrome-extension://<id>/` origin;
+        // `about:blank`, credential-free `http:`/`https:` or a `file:` URL inside `file_roots`;
+        // preview tabs stay strictly confined to their own `oc-preview://<grant_host>/`
+        // origin;
         // isolated tabs refuse `chrome-extension:` in every frame; sub-frames additionally forbid
         // `file:` URLs outside `file_roots`.
         fn on_before_browse(
@@ -938,7 +866,7 @@ wrap_request_handler! {
             // Chromium's PDF viewer, as official's Electron shows it: only as the frame Chromium puts
             // in a PDF document (official lets the viewer's own frames through, `chromium.ts:963`).
             // A page can't frame it (none of its pages is web-accessible) and no main frame goes there.
-            if crate::extensions::manifest::is_pdf_extension_url(&url) {
+            if is_pdf_viewer(&url) {
                 if !is_main {
                     return 0;
                 }
@@ -950,8 +878,8 @@ wrap_request_handler! {
             }
             // Block extension-origin URLs (`chrome-extension:`, `blob:chrome-extension:`, ...) in
             // EVERY frame (main AND sub-frames) on isolated tabs and agent-driven tabs (`review-rd274.md` §1).
-            if (self.ext_policy.isolated || is_agent)
-                && crate::extensions::manifest::is_extension_scheme(&url)
+            if (self.isolated || is_agent)
+                && browser_policy::extension_origin(&url)
             {
                 let _ = self.out_tx.send(EngineMsg::Refused {
                     tab_id: self.tab_id,
@@ -963,40 +891,16 @@ wrap_request_handler! {
             if is_agent
                 && user_gesture == 0
                 && !referrer.is_empty()
-                && crate::extensions::manifest::is_extension_scheme(&referrer)
+                && browser_policy::extension_origin(&referrer)
             {
                 return 1;
-            }
-            if is_main && let Some(own_id) = &self.ext_policy.popup_ext_id {
-                let target = crate::extensions::manifest::extension_id_from_url(&url);
-                if !is_agent
-                    && target == Some(own_id.as_str())
-                    && self.ext_policy.allowed_ext_ids.lock().unwrap().iter().any(|id| id == own_id)
-                {
-                    self.prompts.set_pending_top_url(Some(url));
-                    return 0;
-                }
-                let _ = self.out_tx.send(EngineMsg::Refused {
-                    tab_id: self.tab_id,
-                    reason: browser_policy::Refusal::Blocked.code().to_owned(),
-                });
-                return 1;
-            }
-            if is_main
-                && !is_agent
-                && let Some(ext_id) = crate::extensions::manifest::extension_id_from_url(&url)
-                && self.ext_policy.allowed_ext_ids.lock().unwrap().iter().any(|id| id == ext_id)
-            {
-                self.prompts.set_pending_top_url(Some(url));
-                return 0;
             }
             let roots = self.file_roots.lock().unwrap().clone();
             if let Some(why) = browser_policy::frame_guard(&url, is_main, &roots) {
                 if is_main
                     && user_gesture != 0
                     && !is_agent
-                    && !self.ext_policy.isolated
-                    && self.ext_policy.popup_ext_id.is_none()
+                    && !self.isolated
                     && browser_policy::classify_app_link(&url, browser_policy::AppSchemeSource::Page).is_some()
                 {
                     let _ = self.out_tx.send(EngineMsg::AppLinkBlocked { tab_id: self.tab_id, url });
@@ -1010,18 +914,11 @@ wrap_request_handler! {
             }
             if is_main {
                 self.prompts.set_pending_top_url(Some(url.clone()));
-            } else if crate::extensions::manifest::is_extension_scheme(&url)
+            } else if browser_policy::extension_origin(&url)
                 && let Some(fid) = sub_frame_id
             {
                 self.prompts.mark_pending_ext_subframe(fid);
             }
-            emit_web_nav(
-                &self.events,
-                self.tab_id,
-                frame.as_deref(),
-                url,
-                crate::extensions::web_nav::WebNavKind::BeforeNavigate,
-            );
             0
         }
 
@@ -1064,15 +961,15 @@ wrap_request_handler! {
                 return 1;
             }
             let is_agent = self.prompts.agent_driven.load(Ordering::Relaxed);
-            if crate::extensions::manifest::is_pdf_extension_url(&url) {
+            if is_pdf_viewer(&url) {
                 let _ = self.out_tx.send(EngineMsg::Refused {
                     tab_id: self.tab_id,
                     reason: browser_policy::Refusal::Blocked.code().to_owned(),
                 });
                 return 1;
             }
-            if (self.ext_policy.isolated || is_agent)
-                && crate::extensions::manifest::is_extension_scheme(&url)
+            if (self.isolated || is_agent)
+                && browser_policy::extension_origin(&url)
             {
                 let _ = self.out_tx.send(EngineMsg::Refused {
                     tab_id: self.tab_id,
@@ -1088,73 +985,6 @@ wrap_request_handler! {
                     | D::CEF_WOD_NEW_POPUP
                     | D::CEF_WOD_NEW_WINDOW
             );
-            if let Some(own_id) = &self.ext_policy.popup_ext_id {
-                let target = crate::extensions::manifest::extension_id_from_url(&url);
-                if !is_agent
-                    && target == Some(own_id.as_str())
-                    && self.ext_policy.allowed_ext_ids.lock().unwrap().iter().any(|id| id == own_id)
-                {
-                    if opens_new_tab {
-                        if url.len() > crate::prompts::MAX_POPUP_URL_BYTES
-                            || user_gesture == 0
-                            || !self.prompts.popup_credit.swap(false, Ordering::AcqRel)
-                        {
-                            return 1;
-                        }
-                        let background = *target_disposition.as_ref() == D::CEF_WOD_NEW_BACKGROUND_TAB;
-                        let _ = self.out_tx.send(EngineMsg::PopupOpen {
-                            tab_id: self.tab_id,
-                            url,
-                            background,
-                        });
-                        return 1;
-                    }
-                    return 0;
-                }
-                // Links opened in a new tab from a popup (`target="_blank"`) require a user
-                // gesture, one-shot `popup_credit`, and `MAX_POPUP_URL_BYTES` (`popup.ts:169-180`;
-                // READER-12 #441 Should-Fix #2).
-                if opens_new_tab
-                    && url.len() <= crate::prompts::MAX_POPUP_URL_BYTES
-                    && user_gesture != 0
-                    && browser_policy::destination_origin(&url).is_some()
-                    && self.prompts.popup_credit.swap(false, Ordering::AcqRel)
-                {
-                    let background = *target_disposition.as_ref() == D::CEF_WOD_NEW_BACKGROUND_TAB;
-                    let _ = self.out_tx.send(EngineMsg::PopupOpen {
-                        tab_id: self.tab_id,
-                        url,
-                        background,
-                    });
-                    return 1;
-                }
-                let _ = self.out_tx.send(EngineMsg::Refused {
-                    tab_id: self.tab_id,
-                    reason: browser_policy::Refusal::Blocked.code().to_owned(),
-                });
-                return 1;
-            }
-            if !is_agent
-                && let Some(ext_id) = crate::extensions::manifest::extension_id_from_url(&url)
-                && self.ext_policy.allowed_ext_ids.lock().unwrap().iter().any(|id| id == ext_id)
-            {
-                if opens_new_tab {
-                    if url.len() > crate::prompts::MAX_POPUP_URL_BYTES
-                        || user_gesture == 0
-                        || !self.prompts.popup_credit.swap(false, Ordering::AcqRel)
-                    {
-                        return 1;
-                    }
-                    let background = *target_disposition.as_ref() == D::CEF_WOD_NEW_BACKGROUND_TAB;
-                    let _ = self.out_tx.send(EngineMsg::PopupOpen {
-                        tab_id: self.tab_id,
-                        url,
-                        background,
-                    });
-                    return 1;
-                }
-                return 0;
-            }
             let roots = self.file_roots.lock().unwrap().clone();
             if url.len() > crate::prompts::MAX_POPUP_URL_BYTES {
                 let _ = self.out_tx.send(EngineMsg::Refused {
@@ -1166,8 +996,7 @@ wrap_request_handler! {
             if let Some(why) = browser_policy::frame_guard(&url, true, &roots) {
                 if user_gesture != 0
                     && !is_agent
-                    && !self.ext_policy.isolated
-                    && self.ext_policy.popup_ext_id.is_none()
+                    && !self.isolated
                     && browser_policy::classify_app_link(&url, browser_policy::AppSchemeSource::Page).is_some()
                 {
                     let _ = self.out_tx.send(EngineMsg::AppLinkBlocked { tab_id: self.tab_id, url });
@@ -1304,7 +1133,7 @@ wrap_request_handler! {
                 .unwrap()
                 .reset_all(self.tab_id, &self.out_tx, "The page crashed before input completed.");
             let err_str = error_string.map(CefString::to_string).unwrap_or_default();
-            let (_, was_playback) = self.media_gate.reset_audible();
+            self.media_gate.reset_audible();
             let (url, was_loading) = {
                 let mut s = self.snap.lock().unwrap();
                 let was_loading = s.loading;
@@ -1314,15 +1143,6 @@ wrap_request_handler! {
                 let _ = self.out_tx.send(EngineMsg::TabUpdate { tab: s.clone() });
                 (s.url.clone(), was_loading)
             };
-            if was_playback {
-                let _ = self.events.send(crate::Event::TabMeta {
-                    tab_id: self.tab_id,
-                    url: None,
-                    title: None,
-                    loading: None,
-                    audible: Some(false),
-                });
-            }
             self.diagnostics.report_renderer_terminated(
                 self.tab_id,
                 status,

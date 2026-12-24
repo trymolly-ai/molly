@@ -1,7 +1,7 @@
 //! Agent file handlers for `experimental.browser` v4: confined `UploadFiles` and `DropFiles`.
 //!
 //! Security boundary:
-//! - Both refuse extension surfaces (`engine::tab_is_extension_surface`), as `TypedCdpCall` does.
+//! - Both refuse extension surfaces (`engine::classify_surface`), as `TypedCdpCall` does.
 //! - `UploadFiles` and `DropFiles` verify every path is a regular file strictly inside the
 //!   marker-guarded `<profile>/molly-page-uploads/<tab_id>/` staging directory (`<= 8` files,
 //!   `<= 5 MiB` total, canonical symlink-free check) before invoking Chromium's `DOM.setFileInputFiles`
@@ -57,7 +57,7 @@ pub fn handle_upload_files(
         send_err(out_tx, tab_id, request_id, reason);
         return;
     }
-    if crate::engine::classify_surface(Some(&t.browser), t.is_popup, &t.snap, &t.prompts, &t.cdp_ledger)
+    if crate::engine::classify_surface(Some(&t.browser), &t.snap, &t.prompts, &t.cdp_ledger)
         != crate::engine::Surface::Clean
     {
         send_err(out_tx, tab_id, request_id, "Agent browser tools cannot upload files into extension pages or tabs with extension frames.");
@@ -112,7 +112,7 @@ pub fn handle_drop_files(
         send_err(out_tx, tab_id, request_id, reason);
         return;
     }
-    if crate::engine::classify_surface(Some(&t.browser), t.is_popup, &t.snap, &t.prompts, &t.cdp_ledger)
+    if crate::engine::classify_surface(Some(&t.browser), &t.snap, &t.prompts, &t.cdp_ledger)
         != crate::engine::Surface::Clean
     {
         send_err(out_tx, tab_id, request_id, "Agent browser tools cannot drop files onto extension pages or tabs with extension frames.");
@@ -174,7 +174,6 @@ pub fn handle_drop_files(
         &t.input_guard,
         &t.browser,
         &t.host,
-        t.is_popup,
         t.isolated,
         t.preview.is_some(),
         &t.snap,

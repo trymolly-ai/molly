@@ -49,7 +49,6 @@ pub fn read_cef_string_list(list: &CefStringList) -> Vec<String> {
 struct HeldMenu {
     id: u64,
     src_url: Option<String>,
-    target: crate::extensions::context_menus::MenuTarget,
     /// The menu was for an editable field: only then do Spellcheck / Languages run.
     editable: bool,
     /// Full (wire-bounded) selection captured at menu open for host-clipboard Copy/Cut.
@@ -63,8 +62,6 @@ struct HeldMenu {
 
 /// What the engine still does after a menu command ran.
 pub enum MenuFollowUp {
-    /// An extension's item: the engine tells the extension (`contextMenus.onClicked`).
-    Extension { ext_id: String, item_id: String, target: crate::extensions::context_menus::MenuTarget },
     /// Copy image: the engine reads and re-encodes the image (`menu_extras.rs`).
     CopyImage { url: String, frame_id: Option<String> },
     /// Host-bridged Copy/Cut: text captured directly from `ContextMenuParams::selection_text`.
@@ -194,9 +191,6 @@ impl TabMenuState {
             ContextMenuCommand::AddToDictionary { word } => {
                 host.add_word_to_dictionary(Some(&CefString::from(word.as_str())));
             }
-            ContextMenuCommand::ExtensionItem { ext_id, item_id } => {
-                return Some(MenuFollowUp::Extension { ext_id, item_id, target: held.target });
-            }
         }
         None
     }
@@ -231,7 +225,6 @@ wrap_context_menu_handler! {
         prompts: Arc<crate::prompts::TabPrompts>,
         file_roots: Arc<Mutex<Vec<String>>>,
         preview: Option<Arc<crate::preview::PreviewGrant>>,
-        ext_menus: Option<Arc<Mutex<crate::extensions::context_menus::ExtensionContextMenuCatalog>>>,
         menu_state: Arc<TabMenuState>,
         out_tx: Output,
     }
@@ -295,24 +288,12 @@ wrap_context_menu_handler! {
             let edit = params.edit_state_flags().as_ref().0 as u32;
             let media_enum = *params.media_type().as_ref();
             let is_image = media_enum == sys::cef_context_menu_media_type_t::CM_MEDIATYPE_IMAGE;
-            let media_type = match media_enum {
-                sys::cef_context_menu_media_type_t::CM_MEDIATYPE_IMAGE => Some("image".to_owned()),
-                sys::cef_context_menu_media_type_t::CM_MEDIATYPE_VIDEO => Some("video".to_owned()),
-                sys::cef_context_menu_media_type_t::CM_MEDIATYPE_AUDIO => Some("audio".to_owned()),
-                _ => None,
-            };
             let id = self.shared.next_id();
             let clean_page_url = crate::prompts::sanitize_wire_line(&page_url, 4096);
             let clean_frame_url = crate::prompts::sanitize_wire_line(&frame_url, 4096);
             let link_url = allowed_menu_url(&raw_link, &roots, self.preview.as_ref())
                 .filter(|u| u.len() <= crate::prompts::MAX_POPUP_URL_BYTES);
             let src_url = if is_image && self.preview.is_none() {
-                allowed_menu_url(&raw_src, &roots, None)
-                    .filter(|u| u.len() <= crate::prompts::MAX_POPUP_URL_BYTES)
-            } else {
-                None
-            };
-            let ext_src_url = if self.preview.is_none() {
                 allowed_menu_url(&raw_src, &roots, None)
                     .filter(|u| u.len() <= crate::prompts::MAX_POPUP_URL_BYTES)
             } else {
@@ -327,23 +308,6 @@ wrap_context_menu_handler! {
                 .map(|ctx| crate::menu_extras::spellcheck_state(&ctx))
                 .unwrap_or_default();
             let sel_capped: String = selection_text.chars().take(512).collect();
-            let target = crate::extensions::context_menus::MenuTarget {
-                page_url: clean_page_url.clone(),
-                frame_url: clean_frame_url.clone(),
-                link_url: link_url.clone(),
-                src_url: ext_src_url,
-                media_type,
-                is_editable,
-                selection_text: sel_capped.clone(),
-            };
-            let extensions = if self.preview.is_none()
-                && !self.prompts.agent_driven.load(Ordering::Acquire)
-                && let Some(catalog) = &self.ext_menus
-            {
-                catalog.lock().unwrap().build_groups(&target)
-            } else {
-                Vec::new()
-            };
             let menu = PageContextMenu {
                 id,
                 x: params.xcoord(),
@@ -364,7 +328,6 @@ wrap_context_menu_handler! {
                 misspelled_word: (!misspelled_raw.is_empty())
                     .then(|| crate::prompts::sanitize_wire_line(&misspelled_raw, 256)),
                 suggestions,
-                extensions,
                 spellcheck,
                 languages,
                 dictionaries,
@@ -376,7 +339,6 @@ wrap_context_menu_handler! {
             if let Some(prev) = self.menu_state.held.lock().unwrap().replace(HeldMenu {
                 id,
                 src_url: menu.src_url.clone().filter(|_| menu.has_image_contents),
-                target,
                 editable: is_editable,
                 selection_text: full_selection,
                 can_copy: menu.can_copy,

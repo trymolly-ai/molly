@@ -1,5 +1,4 @@
 //! Compile the same JSON protocol as the pane without linking Rune.
-use crate::extensions::ExtensionActionSnapshot;
 
 #[path = "../../browser-pane/src/device.rs"]
 pub mod device;

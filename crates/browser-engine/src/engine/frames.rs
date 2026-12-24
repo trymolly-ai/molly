@@ -53,7 +53,6 @@ impl EngineManager {
             }
             t.host.was_resized();
         }
-        self.on_tab_resize_extensions(tab_id, width_pt, height_pt);
     }
 
     /// Updates the display-matched off-screen frame rate on all live non-boosted tabs.
@@ -150,16 +149,10 @@ impl EngineManager {
                     for old_gen in tab.prior_download_gens {
                         self.downloads.close_tab(tab_id, old_gen);
                     }
-                    if !tab.isolated && !tab.is_popup
-                        && let Some(ext) = &mut self.extensions
-                    {
-                        ext.on_tab_closed(tab_id);
-                    }
                     self.release_tab_context(tab_id);
                     let url = tab.snap.lock().unwrap().url.clone();
                     let v = tab.view_state.lock().unwrap().clone();
                     let roots = tab.file_roots.lock().unwrap().clone();
-                    let allow_ext = tab.allow_extension_pages && !was_agent;
                     let ctx = tab.context.clone();
                     let focused = match self.lifecycle_mode {
                         super::lifecycle::LifecycleMode::Explicit => self.focused_tab == Some(tab_id),
@@ -177,9 +170,6 @@ impl EngineManager {
                         tab.preview_spec,
                         was_agent,
                         tab.isolated,
-                        allow_ext,
-                        tab.is_popup,
-                        None,
                     );
                     if !self.tabs.contains_key(&tab_id) {
                         self.release_tab_context(tab_id);
