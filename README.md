@@ -4,7 +4,7 @@
 
 A calm desktop app for working with AI coding agents. Molly runs the agents you already have, side by side, on your own computer. It's written in Rust and drawn with [Rune](https://github.com/anomalyco/rune), so there's no web page inside the window.
 
-**[Download for Mac](https://github.com/ChloeVPin/Molly-releases/releases/latest)** · [Website](https://trymollyai.com) · [Discord](https://discord.gg/SW83FxMm6J)
+**[Download for Mac, Windows or Linux](https://github.com/trymolly-ai/molly/releases/latest)** · [Website](https://trymollyai.com) · [Discord](https://discord.gg/SW83FxMm6J)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.webp">
@@ -23,9 +23,9 @@ A calm desktop app for working with AI coding agents. Molly runs the agents you 
 
 ## Where it runs
 
-Downloads are for macOS 13 or later, on Apple silicon and Intel. Molly isn't notarized by Apple yet, so macOS may block the first launch. [How to open it](https://support.apple.com/en-us/102445)
-
-Linux and Windows build from this code and don't have downloads yet.
+- **macOS** 13 or later, on Apple silicon and Intel. Molly isn't notarized by Apple yet, so macOS may block the first launch. [How to open it](https://support.apple.com/en-us/102445)
+- **Windows** 10 or later. The installer isn't signed yet, so Windows may stop it: choose **More info**, then **Run anyway**.
+- **Linux**, x64 and ARM: Ubuntu 22.04, Debian 12, Fedora 36 or later. Unpack the archive and run `./install.sh`.
 
 ## Build it
 
