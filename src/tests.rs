@@ -3864,7 +3864,11 @@ fn a_usage_limit_sits_on_the_chat_box_and_not_in_the_conversation() {
         assert!(rt.find("limit-resume-1").is_none() && rt.find("limit-model-1").is_none(), "{w}");
         assert!(place(&rt, "limit-now-1").2 <= place(&rt, "limit-1").2 && tall(&rt) == wide, "{w}");
         assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Resume with this model?")), "{w}");
-        let waiting = run(|s| { s.resume_at_reset(1, 2); s.threads[0].model = Some("another".into()); }, w);
+        let waiting = run(|s| { s.resume_at_reset(1, 2);
+            // Late in the evening the reset is tomorrow, which takes more room.
+            if let crate::thread::Item::Notice { text, .. } = &mut s.threads[0].items[2] {
+                *text = "Usage limit reached. Resumes at 10:00 AM.".into();
+            } s.threads[0].model = Some("another".into()); }, w);
         assert!(waiting.find("limit-now-1").is_some() && waiting.find("limit-model-1").is_none(), "{w}");
         assert_eq!(waiting.find("limit-cancel-1").is_some(), w > 400.0);
     }
