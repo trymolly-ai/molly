@@ -699,8 +699,9 @@ fn model_menu_fits_short_lists_and_keeps_provider_settings_beside_search() {
         let short = rect(&rt, "models");
         assert_eq!(rect(&rt, "thumb")[3], 0.0);
         let trigger = rect(&rt, "composer-model");
-        let top = rect(&rt, "popover-model")[1];
-        assert!(top >= trigger[1] + trigger[3], "below the editor when space permits: {top} vs {trigger:?}");
+        let end = |[_, y, _, h]: [f32; 4]| y + h;
+        let foot = end(rect(&rt, "popover-model"));
+        assert!(foot <= trigger[1], "over the button, where a whole list has room: {foot} vs {trigger:?}");
         assert!(short[3] >= 60.0 && short[3] < 80.0, "one row plus heading: {short:?}");
         rt.update(|s, _| {
             for n in 0..30 {
@@ -710,13 +711,15 @@ fn model_menu_fits_short_lists_and_keeps_provider_settings_beside_search() {
                 s.models.push(m);
             }
         });
-        rt.frame(0.016);
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
         let panel = rect(&rt, "popover-model");
-        assert_eq!(panel[1], top, "growing the list must not flip the picker");
+        assert!((end(panel) - foot).abs() < 0.5, "growing the list must not flip the picker: {panel:?} vs {foot}");
         let manage = rect(&rt, "model-manage-providers");
         let search = rect(&rt, "model-search");
         let long = rect(&rt, "models");
-        assert!(long[3] > short[3] && long[3] < 230.0, "{long:?}");
+        assert!(long[3] > 300.0, "ten rows, not cut short: {long:?}");
         assert!(manage[0] >= search[0] + search[2] && manage[0] + manage[2] <= panel[0] + panel[2]);
         assert_eq!(manage[1] + manage[3] / 2.0, search[1] + search[3] / 2.0);
         rt.update(|_, tx| tx.scroll_into_view("model-pick-extra-29"));
@@ -889,15 +892,12 @@ fn picker_side_and_send_clearance_follow_the_available_space() {
             let [_, list_top, _, list_height] = rect_of(&rt, "models");
             let second = 28.0 + 2.0 * crate::theme::PICKER_ROW_H;
             assert!(second <= list_height, "at {w}: the second row clips: {list_top} {list_height}");
-            // Under the key where there's room for a few models, and over it otherwise.
-            if h - top - key >= 192.0 {
+            // Under the key where a whole list has room or there's more of it than over the key, and over it otherwise.
+            let under = h - top - key;
+            if under >= 400.0 || under >= top {
                 assert!(y >= top + key, "at {w}: menu {y}, key {top}");
             } else {
-                assert!(
-                    y >= top + key || y + height <= top,
-                    "at {w}: the menu {y}–{} covers its key {top}",
-                    y + height
-                );
+                assert!(y + height <= top, "at {w}: the menu {y}–{} covers its key {top}", y + height);
             }
             rt.update(|s, _| {
                 s.close_composer_menu();

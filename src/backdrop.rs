@@ -1237,9 +1237,7 @@ pub fn layers(
     };
     let b = &s.settings.backdrop;
     *s.backdrop_drawn.borrow_mut() = Some(b.clone());
-    // The examples for a first chat stand on the picture too, over more of it than the heading.
-    let roomy =
-        landing && height >= HEADING_MIN_H && (b.effect == Effect::Dots || !crate::pages::launch::offers_asks(s));
+    let roomy = landing && height >= HEADING_MIN_H;
     let light = prepared.heading.filter(|_| roomy).unwrap_or(prepared.tone);
     let mut v = veils(light, b.visibility, card, ink, target);
     // Dots leave a new chat's heading on the bare card: with nothing else needing a veil, the

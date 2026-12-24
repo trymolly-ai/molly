@@ -1556,7 +1556,9 @@ pub(super) fn build(s: &Molly, k: &Kit, mc: &theme::MollyColors, cx: &rune::Cx<M
     s.picker.anchor.set(anchor);
     let [x, y, button, h] = anchor.map_or([0.0, height, 0.0, 0.0], |(at, _)| at);
     let below = height - y - h - DROP - GAP;
-    let down = below >= 170.0;
+    // It opens on the side with room for a whole list, down if both have it. Going by the models
+    // there are would move it from one side to the other as they arrive.
+    let down = below >= HEAD + LIST_H || below >= y - DROP - GAP;
 
     // Every agent's models are listed: picking another agent's model continues the chat there.
     let models = s.picker_models();

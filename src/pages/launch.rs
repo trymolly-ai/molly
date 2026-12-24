@@ -40,9 +40,9 @@ fn title(words: impl Into<String>, k: &Kit, mc: &MollyColors) -> El {
     one_line(words).font(k.ty.ui_medium).color(mc.text).min_w(0.0).shrink()
 }
 
-/// A title, and what's said about it at the other end.
-fn ends() -> El {
-    row().center_y().justify_between().gap(theme::SETTINGS_PAD)
+/// A title, and what's said about it at the other end, or under it in a narrow pane.
+fn words_in(across: bool) -> El {
+    if across { row().center_y().justify_between().gap(theme::SETTINGS_PAD) } else { col().gap(theme::ITEM_GAP) }
 }
 
 /// The chats New chat lists to go back to, with a draft waiting in one.
@@ -124,8 +124,7 @@ fn resume(s: &Molly, k: &Kit, dark: bool, mc: &MollyColors, width: f32) -> Optio
                 .child(one_line(detail).font(k.ty.small).color(mc.text_muted).min_w(0.0).shrink());
             if across { line.max_w(width * 0.5) } else { line }
         });
-        let words = if across { ends() } else { col().gap(theme::ITEM_GAP) };
-        line(format!("resume-{id}"), words.child(title(t.title.clone(), k, mc)).children(detail), mc)
+        line(format!("resume-{id}"), words_in(across).child(title(t.title.clone(), k, mc)).children(detail), mc)
             .label(streamer::plain(&format!("Resume {hint}")))
             .help(streamer::plain(&hint))
             .on_press(move |s: &mut Molly| s.open_chat(id))
@@ -161,33 +160,28 @@ const PROJECT_ASKS: [Ask; 3] = [
     ["launch-ask-change", "Make a change", "Say what, in your own words", "Change "],
 ];
 
-/// For someone who has never had a chat: what one can be about, in plain words lined up over what
-/// they would write. Once the person writes something of their own, or a line on the box has something
-/// to say (`said`), they go and leave their place, so nothing under them moves.
-fn asks(s: &Molly, said: bool, k: &Kit, mc: &MollyColors) -> Option<El> {
+/// For someone who has never had a chat: what one can be about, and what that gets them, in the list
+/// recent chats take later. Once the person writes something of their own they go and leave their place.
+fn asks(s: &Molly, k: &Kit, dark: bool, mc: &MollyColors, width: f32) -> Option<El> {
     if !offers_asks(s) {
         return None;
     }
     let asks = if s.current_project().is_some() { PROJECT_ASKS } else { ASKS };
-    let rows = col()
-        .key("launch-asks")
-        .role("group")
-        .label("Things to ask for")
-        .w_full()
-        .px(theme::GUTTER)
+    let across = width >= theme::CHAT_COMFORT_W;
+    let rows = list("launch-asks", "Things to ask for")
         .children(asks.map(|[key, name, about, words]| {
-            line(key, one_line(name).font(k.ty.ui).color(mc.text), mc)
+            let about = one_line(about).font(k.ty.small).color(mc.text_muted).min_w(0.0).shrink();
+            line(key, words_in(across).child(title(name, k, mc)).child(about), mc)
                 .label(name)
-                .help(about)
-                .px(theme::GUTTER + theme::TRAY_INSET)
                 .on_press(move |s: &mut Molly| s.begin_with(words))
         }))
         .opacity_motion(k.motion.control);
-    Some(if s.unwritten() && !said { rows } else { rows.inert().a11y_hidden().opacity(0.0) })
+    let rows = crate::backdrop::frosted(s, rows, dark, mc.card_panel, mc.text_muted);
+    Some(if s.unwritten() { rows } else { rows.inert().a11y_hidden().opacity(0.0) })
 }
 
 /// Nobody has had a chat here yet, and the window has room to say what one can be about.
-pub(crate) fn offers_asks(s: &Molly) -> bool {
+fn offers_asks(s: &Molly) -> bool {
     s.viewport.get().1 >= composer::SHORT
         && !s.threads.iter().any(|t| !t.items.is_empty())
         && s.draft_protection(None).is_none()
@@ -336,18 +330,13 @@ fn ready(s: &Molly, k: &Kit, dark: bool, mc: &MollyColors, width: f32) -> (El, O
     let lines: Vec<_> = news.into_iter().chain(super::storage_line::build(s, k, mc)).chain(waiting).collect();
     let said = !lines.is_empty();
     let editor = col().w_full().gap(theme::GUTTER).child(composer::shelf("composer", None, lines, k, mc)).child(editor);
-    // Keep the space occupied by recent chats so filtering doesn't move the caret, except in a
+    // Keep the space of the list under the box so filtering doesn't move the caret, except in a
     // window so short that the suggestions need that space themselves.
     let tiny = s.viewport.get().1 < composer::TINY;
-    let recent = resume(s, k, dark, mc, width)
+    let below = resume(s, k, dark, mc, width)
+        .or_else(|| asks(s, k, dark, mc, width))
         .filter(|_| !tiny || picker.is_none())
         .map(|list| if picker.is_some() { list.inert().a11y_hidden().opacity(0.0) } else { list });
-    let asks = if recent.is_none() { asks(s, said, k, mc) } else { None };
-    // The line takes the place of the examples it hides. With none, the heading makes room for it.
-    let lifts = said && asks.is_none();
-    let asks = asks.map(|asks| {
-        arrival::come(s, Part::Recent, asks).mb(if said { -composer::shelf_rise("composer") } else { 0.0 })
-    });
     let question = if s.store.as_ref().is_some_and(crate::store::Store::write_protected) {
         "Molly can’t save your chats"
     } else {
@@ -365,10 +354,10 @@ fn ready(s: &Molly, k: &Kit, dark: bool, mc: &MollyColors, width: f32) -> (El, O
                 .w_full()
                 .gap(theme::SETTINGS_GAP)
                 .child(heading(s, question, mc, width))
-                .child(col().w_full().gap(theme::GUTTER).children(asks).child(arrival::come(s, Part::Box, editor))),
+                .child(col().w_full().gap(theme::GUTTER).child(arrival::come(s, Part::Box, editor))),
         )
-        .children(recent.map(|below| arrival::come(s, Part::Recent, below)));
-    // Without recent chats the scroll view stops at the editor and would clip the picker.
+        .children(below.map(|below| arrival::come(s, Part::Recent, below.frame_motion(rune::Anim::INSTANT))));
+    // Without that list the scroll view stops at the editor and would clip the picker.
     // In a short one it opens over the heading, which would leave it no room for a whole row.
     let beside = if tiny { "composer" } else { "launch-entry" };
     let overlay = picker.map(|p| {
@@ -377,7 +366,7 @@ fn ready(s: &Molly, k: &Kit, dark: bool, mc: &MollyColors, width: f32) -> (El, O
             .anchored_fit(beside, rune::Side::Bottom, rune::Align::Start, theme::GUTTER)
             .anchored_in("empty-landing")
     });
-    (content, overlay, lifts)
+    (content, overlay, said)
 }
 
 pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32) -> El {
@@ -391,8 +380,18 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32) -> El {
         .fill(crate::backdrop::page_fill(s, mc.page_card))
         .items_center()
         .child(above_heading().mb(if lifts { -heading_rise() } else { 0.0 }));
-    page.child(col().key("launch-scroll").w_full().min_h(0.0).shrink().child(body).scroll(ScrollSpec::default()))
-        .children(picker)
+    page.child(
+        col()
+            .key("launch-scroll")
+            .w_full()
+            .min_h(0.0)
+            .shrink()
+            // The box stays put as a line comes and goes on it, so the heading's rise can't glide.
+            .frame_motion(rune::Anim::INSTANT)
+            .child(body)
+            .scroll(ScrollSpec::default()),
+    )
+    .children(picker)
 }
 
 #[cfg(test)]
@@ -455,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn the_examples_line_up_over_what_they_would_write() {
+    fn the_examples_stand_under_the_box_in_line_with_its_words() {
         for (width, text) in [(1240.0, 1.0), (640.0, 1.0), (640.0, 1.25), (1240.0, 1.35)] {
             let mut rt = first_chat();
             rt.set_system_reduced_motion(true);
@@ -465,11 +464,11 @@ mod tests {
                 rt.frame(0.016);
             }
             rt.settle_all();
-            let [[x, top, w, _], [left, y, across, tall]] =
+            let [[x, top, w, h], [left, y, across, _]] =
                 ["composer", "launch-asks"].map(|key| crate::tests::rect_of(&rt, key));
             assert!(
-                (x - left).abs() < 0.5 && (w - across).abs() < 0.5 && y + tall <= top,
-                "{width} at {text}: {:?} over {:?}",
+                (x - left).abs() < 0.5 && (w - across).abs() < 0.5 && y >= top + h,
+                "{width} at {text}: {:?} under {:?}",
                 (left, across),
                 (x, w)
             );
@@ -553,11 +552,20 @@ mod tests {
         assert_eq!(shift_tab(&mut rt).as_deref(), Some("Chat mode"));
         assert_eq!(rt.presented_focus_key(), Some("input"));
 
+        // All the way round to the box, from what comes after it.
         rt.update(|_, tx| tx.focus("launch-ask-plan", true));
-        crate::tests::press(&mut rt, rune::Key::Tab, Default::default());
-        assert_eq!(rt.presented_focus_key(), Some("input"));
+        let mut before = None;
+        for _ in 0..40 {
+            let from = rt.presented_focus_key().map(str::to_owned);
+            crate::tests::press(&mut rt, rune::Key::Tab, Default::default());
+            if rt.presented_focus_key() == Some("input") {
+                before = from;
+                break;
+            }
+        }
+        assert!(before.is_some());
         assert_eq!(shift_tab(&mut rt), None);
-        assert_eq!(rt.presented_focus_key(), Some("launch-ask-plan"));
+        assert_eq!(rt.presented_focus_key(), before.as_deref());
         assert_eq!(rt.state.mode, crate::state::InteractionMode::Chat);
 
         // With words in the box it's the mode's again.
@@ -567,23 +575,29 @@ mod tests {
     }
 
     #[test]
-    fn a_line_on_the_box_takes_the_examples_place() {
+    fn a_line_on_the_box_moves_neither_the_box_nor_the_examples() {
         let mut rt = first_chat();
+        let placed = |rt: &rune::Runtime<Molly>| ["composer", "launch-asks"].map(|key| crate::tests::rect_of(rt, key));
+        rt.settle_all();
+        let without = placed(&rt);
         rt.update(|s, _| {
             crate::scene_recovery(s, &[("workspace.json", "{"), ("workspace.json.bak", "{")]);
         });
-        rt.frame(0.016);
+        for _ in 0..12 {
+            rt.frame(0.016);
+        }
         rt.settle_all();
         let offered = |rt: &rune::Runtime<Molly>| rt.accessibility_json().to_string().contains(ASKS[0][1]);
-        // How tall the line is shows a frame after it has been laid out.
-        rt.frame(0.016);
-        rt.settle_all();
-        let heading = crate::tests::rect_of(&rt, "launch-heading");
-        assert!(rt.find("workspace-save-error").is_some() && !offered(&rt));
+        assert_eq!(placed(&rt), without);
+        assert!(rt.find("workspace-save-error").is_some() && offered(&rt));
         rt.click("storage-close");
+        for step in 0..40 {
+            rt.frame(0.016);
+            assert_eq!(placed(&rt), without, "{step}");
+        }
         rt.settle_all();
         assert!(rt.find("workspace-save-error").is_none() && offered(&rt));
-        assert_eq!(crate::tests::rect_of(&rt, "launch-heading"), heading);
+        assert_eq!(placed(&rt), without);
     }
 
     #[test]
