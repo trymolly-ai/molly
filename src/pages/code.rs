@@ -51,16 +51,16 @@ pub(super) struct Piece {
 pub(super) fn pieces(path: &str, patch: &str, most: usize) -> Vec<Piece> {
     const OLD: usize = 0;
     const NEW: usize = 1;
-    let mut sides = [String::new(), String::new()];
+    let mut sides = [Side::default(), Side::default()];
     let mut runs: Vec<(char, usize, Range<usize>)> = Vec::new();
     for line in patch.lines() {
         let kind = line.chars().next().filter(|c| matches!(c, '+' | '-' | '…')).unwrap_or(' ');
         let said = if kind == '…' { line } else { line.strip_prefix(kind).unwrap_or(line) };
         let side = if kind == '-' { OLD } else { NEW };
-        let start = sides[side].len();
+        let start = sides[side].code.len();
         for side in if kind == ' ' { OLD..=NEW } else { side..=side } {
-            sides[side].push_str(said);
-            sides[side].push('\n');
+            sides[side].code.push_str(said);
+            sides[side].code.push('\n');
         }
         let end = start + said.len();
         match runs.last_mut() {
@@ -72,23 +72,45 @@ pub(super) fn pieces(path: &str, patch: &str, most: usize) -> Vec<Piece> {
         }
     }
     let lang = lang_for_path(path);
-    let marks: [Rc<[Highlight]>; 2] = [OLD, NEW].map(|side| highlight(lang, &sides[side]));
+    for side in &mut sides {
+        side.marks = highlight(lang, &side.code);
+    }
     runs.into_iter()
         .map(|(kind, lines, range)| {
             let side = if kind == '-' { OLD } else { NEW };
-            Piece { kind, lines, code: sides[side][range.clone()].to_owned(), marks: within(&marks[side], range) }
+            let (code, marks) = sides[side].cut(range);
+            Piece { kind, lines, code, marks }
         })
         .collect()
 }
 
-/// The part of `marks` inside `range`, counted from its start.
-fn within(marks: &[Highlight], range: Range<usize>) -> Vec<Highlight> {
-    let first = marks.partition_point(|(r, _)| r.end <= range.start);
-    marks[first..]
-        .iter()
-        .take_while(|(r, _)| r.start < range.end)
-        .map(|(r, paint)| (r.start.max(range.start) - range.start..r.end.min(range.end) - range.start, *paint))
-        .collect()
+/// The file before a change or after it, as far as the diff shows it. Its lines are cut off in order.
+#[derive(Default)]
+struct Side {
+    code: String,
+    marks: Rc<[Highlight]>,
+    /// How many marks ended before the last cut.
+    done: usize,
+}
+
+impl Side {
+    /// The code at `run`, and its marks counted from where it starts. A mark that goes on past
+    /// the end, such as a long comment's, colours the next cut too.
+    fn cut(&mut self, run: Range<usize>) -> (String, Vec<Highlight>) {
+        let code = self.code[run.clone()].to_owned();
+        let mut marks = Vec::new();
+        for (at, paint) in &self.marks[self.done..] {
+            if at.start >= run.end {
+                break;
+            }
+            if at.end <= run.start {
+                self.done += 1;
+                continue;
+            }
+            marks.push((at.start.saturating_sub(run.start)..(at.end - run.start).min(code.len()), *paint));
+        }
+        (code, marks)
+    }
 }
 
 /// What the gaps in a diff say: that the lines there didn't change, or how many didn't fit.

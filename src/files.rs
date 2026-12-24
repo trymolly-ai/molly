@@ -477,27 +477,6 @@ fn scheme(href: &str) -> Option<&str> {
     Some(name)
 }
 
-/// `%20` and the like, decoded; a malformed escape stays as written.
-pub(crate) fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = |b: u8| (b as char).to_digit(16);
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
-        {
-            out.push((h * 16 + l) as u8);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8(out).unwrap_or_else(|_| s.to_owned())
-}
-
 /// A number of 1 or more.
 fn position(s: &str) -> Option<usize> {
     s.parse::<usize>().ok().filter(|n| *n > 0)
@@ -572,7 +551,7 @@ pub fn resolve_link(href: &str, folder: Option<&Path>, home: Option<&Path>) -> L
         None => (raw, None),
     };
     let raw = raw.split_once('?').map_or(raw, |(p, _)| p);
-    let decoded = percent_decode(raw);
+    let decoded = crate::percent::decode(raw);
     let (path, mut line, mut col) = split_position(&decoded);
     if line.is_none()
         && let Some((l, c)) = fragment.and_then(fragment_position)

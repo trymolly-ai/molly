@@ -211,30 +211,41 @@
     // An id, or being the only one of its kind (`main`, `body`), is as good as the words.
     return el && (/#[^>]*$/.test(a.path) || doc.getElementsByTagName(a.tag).length === 1) ? el : null;
   };
-  // What an element is, in the words Molly's chat uses: `button "Sign in"` and a short selector.
-  const about = (el) => {
-    const tag = el.localName;
-    const part = (n) => {
-      if (n.id) return n.localName + '#' + esc(n.id);
-      const cls = typeof n.className === 'string' ? n.className.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((c) => '.' + esc(c)).join('') : '';
-      let s = n.localName + cls;
-      if (!cls && n.parentElement) {
-        const same = [...n.parentElement.children].filter((c) => c.localName === n.localName);
-        if (same.length > 1) s += ':nth-of-type(' + (same.indexOf(n) + 1) + ')';
-      }
-      return s;
-    };
-    const chain = [];
-    for (let e = el; e && chain.length < 4; e = e.parentElement) {
-      chain.unshift(part(e));
-      if (e.id) break;
+  // The shortest selector that finds only `el`, for an agent to look it up in the page or in the
+  // code: what the page's makers gave it first (an id, a test's name, a class), its place among
+  // its siblings only when none of those will do.
+  const selectorOf = (el) => {
+    const from = el.getRootNode();
+    let below = '';
+    for (let e = el, steps = 0; e && steps < 12; e = e.parentElement, steps++) {
+      const kind = esc(e.localName), test = e.getAttribute('data-testid');
+      const given = [e.id && '#' + esc(e.id), test && '[data-testid="' + esc(test) + '"]', ...[...e.classList].slice(0, 6).map((c) => '.' + esc(c)), ''];
+      for (const g of given) if (typeof g === 'string' && one(from, kind + g + below, el)) return kind + g + below;
+      const beside = e.parentNode ? [...e.parentNode.children] : [e];
+      const alone = beside.every((c) => c === e || c.localName !== e.localName);
+      const step = alone ? kind : kind + ':nth-child(' + (beside.indexOf(e) + 1) + ')';
+      if (one(from, step + below, el)) return step + below;
+      below = ' > ' + step + below;
     }
-    const attr = (n) => el.getAttribute(n) || '';
-    const role = attr('role') || (tag === 'a' ? 'link' : tag === 'input' ? el.type || 'textbox' : tag === 'button' ? tag : '');
-    const text = fold(el.innerText || el.textContent, 160);
-    const name = fold(attr('aria-label') || attr('alt') || attr('placeholder') || (tag === 'button' || tag === 'a' ? text : ''), 80);
-    return { selector: chain.join(' > '), role, name, text };
+    return below.slice(3);
   };
+  // What the page calls an element: a label made for it, or the words on it if it's a control.
+  const nameOf = (el) => {
+    const from = el.getRootNode();
+    const labels = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => id && from.getElementById(id)).filter(Boolean);
+    const said = [labels.map((l) => l.textContent).join(' '), el.ariaLabel, el.labels && el.labels.length && el.labels[0].textContent, el.alt,
+      el.matches('a, button, summary, [role]') && (el.innerText || el.textContent), el.placeholder, el.title];
+    for (const s of said) if (typeof s === 'string' && fold(s, 80)) return fold(s, 80);
+    return '';
+  };
+  const ROLES = { a: 'link', button: 'button', summary: 'button', select: 'list', textarea: 'text box' };
+  const INPUTS = { checkbox: 'checkbox', radio: 'radio button', button: 'button', submit: 'button', reset: 'button', image: 'button', range: 'slider', file: 'file' };
+  const about = (el) => ({
+    selector: selectorOf(el),
+    role: el.getAttribute('role') || (el.localName === 'input' ? INPUTS[el.type] || 'text box' : ROLES[el.localName]) || '',
+    name: nameOf(el),
+    text: fold(el.innerText || el.textContent, 160),
+  });
   // The words inside a dragged region.
   const wordsIn = (el, b) => {
     const walk = el.ownerDocument.createTreeWalker(el, 4);

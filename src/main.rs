@@ -87,6 +87,7 @@ mod overlays;
 mod pages;
 mod panes;
 mod patch_preview;
+mod percent;
 mod pictures;
 mod pr_create;
 mod pr_detail;

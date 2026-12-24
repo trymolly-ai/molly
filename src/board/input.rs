@@ -1441,13 +1441,18 @@ pub(crate) fn write(s: &mut Molly, key: BoardKey, id: CardId, tx: &mut Tx) {
     reveal(ui, [x, y, w, h], tx);
 }
 
-/// A picture's size the way it's shown: a phone's photo often lies on its side in its file.
-fn upright(path: &str) -> Option<(u32, u32)> {
-    use image::{ImageDecoder, metadata::Orientation::*};
-    let mut decoder = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
-    let (w, h) = decoder.dimensions();
-    let turned = matches!(decoder.orientation(), Ok(Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH));
-    Some(if turned { (h, w) } else { (w, h) })
+/// How wide and tall a picture file shows. A camera held on its side saves the picture lying down
+/// with a note to turn it, and turning by a quarter swaps the two.
+fn picture_shape(path: &str) -> Option<[f32; 2]> {
+    let mut file = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    // In that note 1 to 4 keep the picture's sides where they are, and 5 to 8 swap them.
+    let on_its_side = image::ImageDecoder::orientation(&mut file).is_ok_and(|turn| turn.to_exif() > 4);
+    let (across, down) = image::ImageDecoder::dimensions(&file);
+    let mut shape = [across, down].map(|side| side.max(1) as f32);
+    if on_its_side {
+        shape.reverse();
+    }
+    Some(shape)
 }
 
 /// How large a new card is.
@@ -1462,7 +1467,7 @@ pub(crate) fn first_size(kind: &Kind) -> [f32; 2] {
             [w, cards::natural_height(kind, w).unwrap_or(MIN_H)]
         }
         Kind::File { path } if is_picture(path) => {
-            let (w, h) = upright(path).map_or((4.0, 3.0), |(w, h)| (w.max(1) as f32, h.max(1) as f32));
+            let [w, h] = picture_shape(path).unwrap_or([4.0, 3.0]);
             let fit = (PICTURE / w).min(PICTURE / h);
             [(w * fit).max(MIN_W), (h * fit * (MIN_W / (w * fit)).max(1.0)).max(MIN_H)]
         }

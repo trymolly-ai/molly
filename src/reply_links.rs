@@ -316,7 +316,7 @@ impl Links {
         look.files
             .values()
             .any(|link| link == url)
-            .then(|| streamer::plain(&format!("Open {}", crate::files::percent_decode(url))).into_owned())
+            .then(|| streamer::plain(&format!("Open {}", crate::percent::decode(url))).into_owned())
     }
 
     /// The code in `src` that opens a file keeps its chip, which Rune drops from code that is a link.

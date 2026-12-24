@@ -31,12 +31,12 @@ pub fn file_url(path: &str) -> String {
         let path = path.replace('\\', "/");
         let path = path.trim_start_matches('/');
         if let [b'A'..=b'Z' | b'a'..=b'z', b':', ..] = path.as_bytes() {
-            format!("file:///{}{}", &path[..2], uri_path(&path[2..]))
+            format!("file:///{}{}", &path[..2], crate::percent::encode(&path[2..], "/"))
         } else {
-            format!("file:///{}", uri_path(path))
+            format!("file:///{}", crate::percent::encode(path, "/"))
         }
     } else {
-        format!("file://{}", uri_path(path))
+        format!("file://{}", crate::percent::encode(path, "/"))
     }
 }
 
@@ -287,16 +287,6 @@ pub fn pick_files_by_tool(title: &str) -> Option<Vec<PathBuf>> {
     None
 }
 
-/// `path` as the path of a `file://` URI: every byte but unreserved ones and `/` escaped.
-fn uri_path(path: &str) -> String {
-    path.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,13 +326,6 @@ mod tests {
         std::fs::write(dir.join("Shop.png"), "").unwrap();
         assert_eq!(named("Shop"), "Shop", "one that's there isn't written over unasked");
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    #[cfg(not(windows))]
-    fn file_uris_escape_what_a_path_can_hold() {
-        assert_eq!(uri_path("/home/me/My Project/a#1.rs"), "/home/me/My%20Project/a%231.rs");
-        assert_eq!(uri_path("/tmp/é"), "/tmp/%C3%A9");
     }
 
     #[test]

@@ -169,16 +169,6 @@ fn plist_string(plist: &str, key: &str) -> Option<String> {
     Some(rest[start..end].trim().to_owned()).filter(|v| !v.is_empty())
 }
 
-/// `s` as one URL query value.
-fn query_value(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
 /// A new GitHub issue on Molly's repository, its body naming this build and system.
 /// The person writes and sends it themselves; Molly sends nothing.
 pub fn report_url() -> String {
@@ -186,7 +176,7 @@ pub fn report_url() -> String {
         "**What happened?**\n\n\n**What did you expect to happen?**\n\n\n---\nMolly {VERSION}\n{}\n",
         os_version()
     );
-    format!("{NEW_ISSUE}?body={}", query_value(&body))
+    format!("{NEW_ISSUE}?body={}", crate::percent::encode(&body, ""))
 }
 
 /// One request to GitHub.
@@ -529,7 +519,7 @@ mod tests {
         assert_eq!(urls.len(), 1);
         assert!(urls[0].starts_with("https://github.com/trymolly-ai/molly/issues/new?body="), "{}", urls[0]);
         assert!(urls[0].contains(&format!("Molly%20{VERSION}")), "names the version: {}", urls[0]);
-        assert!(urls[0].contains(&query_value(&os_version())), "names the system: {}", urls[0]);
+        assert!(urls[0].contains(&crate::percent::encode(&os_version(), "")), "names the system: {}", urls[0]);
     }
 
     #[test]
@@ -537,7 +527,6 @@ mod tests {
         let plist = "<dict>\n\t<key>ProductName</key>\n\t<string>macOS</string>\n\t<key>ProductVersion</key>\n\t<string>15.5</string>\n</dict>";
         assert_eq!(plist_string(plist, "ProductVersion").as_deref(), Some("15.5"));
         assert_eq!(plist_string(plist, "BuildVersion"), None);
-        assert_eq!(query_value("Molly 0.2.0\n**a&b=c**"), "Molly%200.2.0%0A%2A%2Aa%26b%3Dc%2A%2A");
         assert!(os_version().contains(std::env::consts::ARCH));
     }
 
