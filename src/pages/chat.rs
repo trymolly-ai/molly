@@ -516,7 +516,7 @@ pub(crate) fn limit_line(s: &Molly, t: &Thread, width: f32, k: &Kit, mc: &MollyC
         _ => None,
     };
     // A chat in its own window has no model menu to open. In the tightest room the box's own does.
-    let room = width >= LIMIT_MODEL + longer || go_on.is_none();
+    let room = width >= if waits { LIMIT_CANCEL } else { LIMIT_MODEL } + longer || go_on.is_none();
     let now = free.then(|| {
         key("now", if asks && width < LIMIT_RESETS { "Resume" } else { "Resume now" }, |s, id, _| s.resume_now(id))
     });
@@ -567,6 +567,8 @@ const LIMIT_WIDE: f32 = 656.0;
 const LIMIT_LETTER: f32 = 8.0;
 /// The narrowest with room for the model's key beside the way on.
 const LIMIT_MODEL: f32 = 480.0;
+/// The same for the shorter Cancel beside Resume now.
+const LIMIT_CANCEL: f32 = 428.0;
 /// The narrowest with room for "Resets" before the time.
 const LIMIT_RESETS: f32 = 368.0;
 

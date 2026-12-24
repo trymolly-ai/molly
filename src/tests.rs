@@ -4493,6 +4493,32 @@ fn a_usage_limit_sits_on_the_chat_box_and_not_in_the_conversation() {
         assert!(waiting.find("limit-now-1").is_some() && waiting.find("limit-model-1").is_none(), "{w}");
         assert_eq!(waiting.find("limit-cancel-1").is_some(), w > 400.0);
     }
+    // Cancel stays for as long as it fits, whatever the time is.
+    for when in ["at 3:40 PM", "at 12:40 AM", "tomorrow at 12:40 AM", "Wednesday at 12:40 AM", "on Mar 30 at 12:40 AM"]
+    {
+        let mut shown = Vec::new();
+        for w in (350..=700).step_by(10) {
+            let mut s = hermetic();
+            crate::limits::scene(&mut s, true, false);
+            s.threads[0].model = Some("another".into());
+            for item in &mut s.threads[0].items {
+                if let crate::thread::Item::Notice { text, .. } = item {
+                    *text = format!("Resumes {when}");
+                }
+            }
+            let mut rt = Runtime::new(s, view, (w as f32, 780.0), Env::new(false, 1.0));
+            for i in 0..30 {
+                rt.frame(f64::from(i) * 0.05);
+            }
+            assert!(rt.find("limit-now-1").is_some(), "{when} at {w}");
+            if rt.find("limit-cancel-1").is_some() {
+                assert_eq!(tall(&rt), wide, "{when} at {w}: one line");
+                assert!(place(&rt, "limit-now-1").2 <= place(&rt, "limit-1").2, "{when} at {w}");
+                shown.push(w);
+            }
+        }
+        assert!(shown[0] <= 540, "{when}: Cancel only shows from {}", shown[0]);
+    }
     let named = run(|s| s.threads[0].model = Some("claude-opus-5-5".into()), 1240.0);
     let name = &named.state.models.iter().find(|m| m.id == "claude-opus-5-5").unwrap().name;
     assert!(named.elements().iter().any(|e| e.text.as_deref() == Some(&format!("Resume with {name}?"))));
