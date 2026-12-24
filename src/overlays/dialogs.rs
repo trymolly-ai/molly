@@ -7,6 +7,22 @@ use rune_kit::Kit;
 use crate::state::Molly;
 use crate::{icons, theme};
 
+thread_local! {
+    /// The left edge and width of the page beside the sidebar, and the window's width, for the
+    /// dialog being built.
+    pub(super) static PAGE: std::cell::Cell<([f32; 2], f32)> = const { std::cell::Cell::new(([0.0; 2], 0.0)) };
+}
+
+/// The left edge and width of a dialog's card, at most `width` wide and `inset` from the window's
+/// sides: over the middle of the page, which is where the eye takes the middle to be while the
+/// sidebar is open. A page too narrow for the card lends it the room beside.
+pub(super) fn over_page(width: f32, inset: f32) -> [f32; 2] {
+    let ([left, page], window) = PAGE.get();
+    let card = width.min(window - 2.0 * inset).max(0.0);
+    let furthest = (window - inset - card).max(inset);
+    [(left + (page - card) / 2.0).clamp(inset, furthest), card]
+}
+
 /// A dialog to read or fill in, with a close button in its corner.
 pub(crate) fn modal_frame(key: &'static str, title: String, width: f32, k: &Kit, mc: &theme::MollyColors, body: El, footer: impl Into<Option<El>>) -> El {
     frame(key, title, width, k, mc, body, footer.into(), true)
@@ -73,6 +89,8 @@ fn frame(
 
 /// The dialog's card and scrim alone, for one whose words say what it is without a heading.
 pub(crate) fn modal_card(key: &'static str, label: String, width: f32, mc: &theme::MollyColors, parts: impl IntoIterator<Item = El>) -> El {
+    const INSET: f32 = 24.0;
+    let [left, width] = over_page(width, INSET);
     let card = col()
         .key(key)
         .role("dialog")
@@ -80,7 +98,7 @@ pub(crate) fn modal_card(key: &'static str, label: String, width: f32, mc: &them
         // Focus can't fall behind the dialog; Esc or a click outside closes it.
         .modal(true, crate::second_press::dismiss)
         .on_any_press(crate::second_press::note)
-        .w_full().max_w(width)
+        .w(width)
         .shrink().min_h(0.0)
         .radius(theme::RADIUS_PANEL)
         .fill(mc.popover_bg)
@@ -93,7 +111,8 @@ pub(crate) fn modal_card(key: &'static str, label: String, width: f32, mc: &them
     let place = col()
         .key(format!("{key}-backdrop"))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center().padding(24.0)
+        .items_start().justify_center()
+        .pl(left).py(INSET)
         .on_press(|s: &mut Molly| s.overlay = None);
     crate::motion::dialog(place, mc.scrim, card)
 }

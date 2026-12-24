@@ -362,6 +362,31 @@ fn search_opens_over_the_middle_of_the_page_not_of_the_window() {
 }
 
 #[test]
+fn dialogs_open_over_the_middle_of_the_page_too() {
+    use Overlay::*;
+    for (overlay, key) in [(ConfirmDelete(1), "dialog-confirm-delete"), (CiLog, "ci-log-dialog"), (CloneRepo, "clone-repo-dialog"),
+        (CreatePr, "pr-create"), (GitHubSignIn, "github-sign-in"), (Update, "update-dialog"), (Agents { send: false }, "agents-sheet")] {
+        let mut s = hermetic();
+        s.threads.push(crate::thread::Thread::new(1, "Review changes".into(), None));
+        s.ci_log = Some(crate::pr_detail::CiLog { url: "https://github.com/o/r/actions/runs/42".into(), request: 1, result: Some(Ok("Check output\n".repeat(80))) });
+        s.overlay = Some(overlay);
+        let mut rt = Runtime::new(s, view, (1440.0, 900.0), Env::new(false, 1.0));
+        rt.set_system_reduced_motion(true);
+        // In a small window the card goes over the sidebar before it goes over the window's edge.
+        for (size, sidebar) in [((1440.0, 900.0), true), ((1440.0, 900.0), false), ((900.0, 600.0), true), ((480.0, 600.0), true)] {
+            rt.set_viewport(size, 1.0);
+            rt.update(|s, _| if s.sidebar.is_open() != sidebar { s.sidebar.toggle(); });
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            let [x, y, w, h] = rect_of(&rt, key);
+            let [left, _, width, _] = rect_of(&rt, "main-sheet");
+            assert!(x >= 15.9 && x + w <= size.0 - 15.9 && y >= 15.9 && y + h <= size.1 - 15.9, "{key} {x} {y} {w} {h} in {size:?}");
+            if size.0 > 1000.0 { assert!((x + w / 2.0 - left - width / 2.0).abs() < 1.0, "{key} {x} {w} on {left} {width}"); }
+        }
+    }
+}
+
+#[test]
 fn command_palette_finds_open_settings_by_its_displayed_label() {
     let mut rt = keyed_runtime();
     press(&mut rt, Key::Command('k'), cmd());

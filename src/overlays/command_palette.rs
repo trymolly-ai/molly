@@ -423,15 +423,7 @@ fn groups(s: &Molly, dark: bool) -> Vec<Group> {
 
 const CARD_W: f32 = 540.0;
 
-/// The card's left edge and width: over the middle of the page, which is where the eye takes the
-/// middle to be while the sidebar is open. A page too narrow for the card lends it the room beside.
-fn over([left, width]: [f32; 2], window: f32) -> [f32; 2] {
-    let card = CARD_W.min(window - 2.0 * theme::SETTINGS_PAD).max(0.0);
-    let furthest = (window - theme::SETTINGS_PAD - card).max(theme::SETTINGS_PAD);
-    [(left + (width - card) / 2.0).clamp(theme::SETTINGS_PAD, furthest), card]
-}
-
-pub fn build(s: &Molly, k: &Kit, dark: bool, page: [f32; 2], window: f32) -> El {
+pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
     let c = &k.c;
     let mc = theme::colors(dark);
     // Each heading, and the row it goes above.
@@ -516,7 +508,7 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, page: [f32; 2], window: f32) -> El 
         col().w_full().padding(4.0).role("listbox").label("Commands, chats, files, notes, settings and messages").children(items)
     };
 
-    let [left, width] = over(page, window);
+    let [left, width] = super::dialogs::over_page(CARD_W, theme::SETTINGS_PAD);
     let dialog = col()
         .key("command-palette")
         .role("dialog")

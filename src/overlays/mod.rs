@@ -49,10 +49,11 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, page: [f32; 2], cx: &rune::Cx<Molly
     let Some(ov) = s.overlay else {
         return Vec::new();
     };
+    dialogs::PAGE.set((page, cx.window_size().0));
     match ov {
         Overlay::AddAccount(provider) => vec![add_account::build(s, provider, k, dark)],
         Overlay::Agents { send } => vec![crate::onboarding::sheet::build(s, send, k, dark)],
-        Overlay::CommandPalette => vec![command_palette::build(s, k, dark, page, cx.window_size().0)],
+        Overlay::CommandPalette => vec![command_palette::build(s, k, dark)],
         Overlay::Workflows => vec![workflows::build(s, k, dark)],
         Overlay::EditWorkflow(id) => vec![workflows::editor(s, id, k, dark)],
         Overlay::RemoveWorkflow(id) => vec![workflows::remove(id, k, dark)],

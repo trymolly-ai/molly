@@ -16,6 +16,7 @@ use crate::{icons, theme};
 
 const INPUT_KEY: &str = "clone-repo-input";
 const LIST_KEY: &str = "clone-repo-list";
+const PICKER_W: f32 = 520.0;
 const PROGRESS_W: f32 = 440.0;
 const BAR_H: f32 = 4.0;
 
@@ -34,21 +35,22 @@ fn step_selection(current: usize, len: usize, key: &Key) -> Option<usize> {
 
 pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
     let mc = theme::colors(dark);
-    let card = if let Some(progress) = &s.clone_repo.cloning {
-        build_progress_card(progress, k, &mc)
+    let (card, width) = if let Some(progress) = &s.clone_repo.cloning {
+        (build_progress_card(progress, k, &mc), PROGRESS_W)
     } else {
-        build_picker_card(s, k, &mc)
+        (build_picker_card(s, k, &mc), PICKER_W)
     };
+    let [left, width] = dialogs::over_page(width, theme::SETTINGS_PAD);
 
     let place = col()
         .key("clone-repo-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .items_center()
-        .px(theme::SETTINGS_PAD)
+        .items_start()
+        .pl(left)
         .pb(theme::SETTINGS_PAD)
         .pt(96.0)
         .on_press(|s: &mut Molly| s.overlay = None);
-    crate::motion::dialog(place, mc.scrim, card)
+    crate::motion::dialog(place, mc.scrim, card.w(width))
 }
 
 fn split_repo_name(label: &str, k: &Kit, mc: &theme::MollyColors, medium: bool) -> El {
@@ -168,8 +170,6 @@ fn build_progress_card(progress: &CloneProgress, k: &Kit, mc: &theme::MollyColor
         .label(streamer::plain(&format!("Cloning {}", progress.label)))
         .modal(true, crate::second_press::dismiss)
         .on_any_press(crate::second_press::note)
-        .w_full()
-        .max_w(PROGRESS_W)
         .min_h(0.0)
         .shrink()
         .radius(theme::RADIUS_PANEL)
@@ -412,8 +412,6 @@ fn build_picker_card(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
         .label("Clone from GitHub")
         .modal(true, crate::second_press::dismiss)
         .on_any_press(crate::second_press::note)
-        .w_full()
-        .max_w(520.0)
         .min_h(0.0)
         .shrink()
         .radius(theme::RADIUS_PANEL)
