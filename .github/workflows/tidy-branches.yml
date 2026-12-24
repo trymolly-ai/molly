@@ -1,0 +1,35 @@
+# Deletes each branch once its work is in main, so only unfinished ones are left. Once an hour, or by
+# hand from the Actions tab, where it can also only list what it would delete.
+name: Tidy branches
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only list them
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: tidy-branches
+jobs:
+  tidy:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    name: Delete finished branches
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # The one job that keeps its credentials: it needs them to delete a branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: scripts/delete-finished-branches.sh $DRY
+        env:
+          DRY: ${{ inputs.dry-run && '--dry-run' || '' }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
