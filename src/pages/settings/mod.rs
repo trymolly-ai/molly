@@ -67,11 +67,6 @@ pub(crate) fn rows(s: &Molly) -> impl Iterator<Item = (SettingsSection, &'static
 /// The row on Appearance that opens the search for more themes.
 const ADD_THEME: &str = "add-theme";
 
-/// Whether `key` is on the part of its page that waits behind a press ([`Molly::settings_rest`]).
-pub(crate) fn waits(key: &str) -> bool {
-    key.starts_with("advanced-") && key != crate::updates::CHECK_KEY || key == "auto-download" || key == SETUP_KEY
-}
-
 /// Molly's pill switch. The track sits in a 40×28 hit area that carries the hover and
 /// press layers. `label` is what VoiceOver reads: the row's visible title.
 /// The knob springs across with `k.motion.control` (none under Reduce Motion).
@@ -127,24 +122,24 @@ pub(crate) fn toggle(key: impl Into<String>, label: impl Into<String>, on: bool,
 }
 
 /// A row that is one button, name and all, and fills when it's pointed at. `end` says what it holds
-/// now and carries one small mark for what a press does. The fill reaches past the words, which
-/// stay on the page's edge.
-fn press_row(key: impl Into<String>, title: impl Into<String>, help: impl Into<String>, end: El, k: &Kit, mc: &theme::MollyColors) -> El {
-    let (title, help): (String, String) = (title.into(), help.into());
+/// now and what a press does. The fill reaches past the words to the card's inner edge
+/// ([`ROW_INSET`]), so the words of every row start on one line.
+fn press_row(key: impl Into<String>, title: impl Into<String>, about: impl Into<String>, end: El, k: &Kit, mc: &theme::MollyColors) -> El {
+    let (title, about): (String, String) = (title.into(), about.into());
     let line = row().key(key.into()).role("button").label(streamer::plain(&title)).focusable(true).hover_group()
-        .min_h(theme::SETTINGS_LINE).mx(-theme::GUTTER).px(theme::GUTTER).py(theme::GUTTER).gap(2.0 * theme::GUTTER).center_y()
-        .radius(theme::RADIUS_ROW).hover(mc.hover).press(mc.press)
-        .child(row_name(title, !help.is_empty(), k)).child(end);
-    explained(described(line, &help), help)
+        .min_h(row_height(&about)).mx(-ROW_INSET).px(ROW_INSET).py(theme::GUTTER).gap(theme::SETTINGS_PAD).center_y()
+        .radius(theme::RADIUS_ROW).hover(mc.hover).press(mc.press);
+    described(line, &about).child(row_text(title, about, k)).child(end)
 }
 
 /// A setting that's on or off: the whole row is its switch.
-fn switch_row(key: &'static str, title: &'static str, help: impl Into<String>, on: bool, k: &Kit, dark: bool, on_toggle: impl Fn(&mut Molly) + 'static) -> El {
+fn switch_row(key: &'static str, title: &'static str, about: impl Into<String>, on: bool, k: &Kit, dark: bool, on_toggle: impl Fn(&mut Molly) + 'static) -> El {
     let mc = theme::colors(dark);
-    press_row(key, title, help, switch_track(key, on, k, &mc), k, &mc).role("switch").checked(on).on_press(on_toggle)
+    press_row(key, title, about, switch_track(key, on, k, &mc), k, &mc).role("switch").checked(on).on_press(on_toggle)
 }
 
-/// The end of a [`press_row`]: what it holds now, if that's worth saying, and its mark.
+/// The end of a [`press_row`] that opens a page or a dialog: what it holds now, if that's worth
+/// saying, and its mark.
 fn now(value: impl Into<String>, glyph: &'static rune::Icon, k: &Kit, mc: &theme::MollyColors) -> El {
     let value: String = value.into();
     row().gap(theme::GUTTER).center_y().shrink().min_w(0.0)
@@ -152,24 +147,26 @@ fn now(value: impl Into<String>, glyph: &'static rune::Icon, k: &Kit, mc: &theme
         .child(mark(glyph, mc))
 }
 
+/// What the menu of the setting `key` hangs from.
+pub(crate) fn menu_anchor(key: &str) -> String { format!("{key}-now") }
+
+/// The end of a [`press_row`] that opens a menu: the value in use, in a field that looks like the
+/// menu it is, so it can't be taken for a switch or a way to another page.
+fn picks(key: &str, value: impl Into<String>, k: &Kit, mc: &theme::MollyColors) -> El {
+    row().key(menu_anchor(key)).h(28.0).pl(12.0).pr(theme::GUTTER).gap(theme::GUTTER).center_y().shrink_by(0.0)
+        .radius(theme::RADIUS_ROW).fill(mc.hover)
+        .child(text(value.into()).font(k.ty.ui).color(mc.text))
+        .child(mark(&icons::CHEVRON_DOWN, mc))
+}
+
 fn mark(glyph: &'static rune::Icon, mc: &theme::MollyColors) -> El {
     icon(glyph, theme::ICON_DETAIL).color(mc.text_muted).shrink_by(0.0).a11y_hidden()
 }
 
-/// A plus, which becomes an arrow out of the window once its row is pointed at if that's where a
-/// press goes.
-fn adds(outside: bool, mc: &theme::MollyColors) -> El {
-    if !outside { return mark(&icons::PLUS, mc); }
-    el().size(theme::ICON_DETAIL, theme::ICON_DETAIL).shrink_by(0.0)
-        .child(mark(&icons::PLUS, mc).absolute(0.0, 0.0).group_opacity(1.0, 0.0))
-        .child(mark(&icons::EXTERNAL, mc).absolute(0.0, 0.0).group_opacity(0.0, 1.0))
-}
-
-/// The end of a [`press_row`] whose name doesn't say what a press does: its mark, then the word for
-/// it once the pointer or the keyboard is on the row.
+/// The end of a [`press_row`] whose name doesn't say what a press does: the word for it, and its mark.
 fn does(word: &'static str, glyph: &'static rune::Icon, k: &Kit, mc: &theme::MollyColors) -> El {
     row().gap(theme::GUTTER).center_y().shrink_by(0.0)
-        .child(text(word).font(k.ty.ui).color(mc.text_muted).group_opacity(0.0, 1.0).a11y_hidden())
+        .child(text(word).font(k.ty.ui).color(mc.text_muted).a11y_hidden())
         .child(mark(glyph, mc))
 }
 
@@ -186,11 +183,11 @@ pub fn link_key(page: SettingsSection) -> &'static str {
 }
 
 /// A list too long for the page it belongs to: its name, what it holds now, and the way there.
-fn link_row(page: SettingsSection, title: &'static str, holds: impl Into<String>, k: &Kit, dark: bool) -> El {
+fn link_row(page: SettingsSection, title: &'static str, about: &'static str, holds: impl Into<String>, k: &Kit, dark: bool) -> El {
     let mc = theme::colors(dark);
     let holds: String = holds.into();
     let said = if holds.is_empty() { title.to_owned() } else { format!("{title}: {holds}") };
-    press_row(link_key(page), title, "", now(holds, &icons::CHEVRON_RIGHT, k, &mc), k, &mc)
+    press_row(link_key(page), title, about, now(holds, &icons::CHEVRON_RIGHT, k, &mc), k, &mc)
         .label(streamer::plain(&said)).on_press(move |s: &mut Molly| s.open_settings(page))
 }
 
@@ -212,16 +209,9 @@ fn icon_shell(key: String, label: String, tip: &'static str, mc: &theme::MollyCo
         .hover(mc.hover).press(mc.press).on_press(on_press)
 }
 
-/// An action every row of a list repeats, out of sight until the row is pointed at
-/// ([`when_pointed`]), so a long list isn't a column of buttons. The words end on the rows' edge.
+/// An action at the end of a row: a button with its word, always in sight.
 pub fn row_action(key: impl Into<String>, label: &'static str, k: &Kit, mc: &theme::MollyColors, on_press: impl Fn(&mut Molly) + 'static) -> El {
-    when_pointed(crate::overlays::dialogs::quiet_labeled(key, label, k, mc, on_press), mc).px(theme::GUTTER).mr(-theme::GUTTER)
-}
-
-/// [`row_action`] that stays in sight: what a row offers right after something was done to it, or
-/// the one thing a short list is there for.
-pub fn in_sight(key: impl Into<String>, label: &'static str, k: &Kit, mc: &theme::MollyColors, on_press: impl Fn(&mut Molly) + 'static) -> El {
-    crate::overlays::dialogs::quiet_labeled(key, label, k, mc, on_press).fill(mc.transparent).px(theme::GUTTER).mr(-theme::GUTTER)
+    crate::overlays::dialogs::quiet_labeled(key, label, k, mc, on_press).shrink_by(0.0)
 }
 
 /// The row of something that was just removed or put back, in its old place
@@ -243,121 +233,81 @@ fn done_word(done: &'static str, k: &Kit, mc: &theme::MollyColors) -> El {
 /// The room of the widest button that [`done_word`] answers, "Restore chat".
 const DONE_W: f32 = 12.0 * theme::GUTTER;
 
-/// What a row can do, out of sight until the pointer or the keyboard is on the row, which is a
-/// `hover_group`. It keeps its room, so nothing moves.
-pub fn when_pointed(action: El, mc: &theme::MollyColors) -> El { action.fill(mc.transparent).group_opacity(0.0, 1.0) }
-
-/// A row that opens and closes what sits under it.
-fn disclosure_row(key: impl Into<String>, title: impl Into<String>, open: bool, k: &Kit, mc: &theme::MollyColors, on_press: impl Fn(&mut Molly) + 'static) -> El {
-    press_row(key, title, "", crate::shell::disclosure(open, k, mc.text_muted), k, mc).expanded(open).on_press(on_press)
-}
-
-/// A row's name. With `hint`, a help mark shows beside it while the pointer or the keyboard is
-/// on the row, to say its tooltip has more.
-fn row_name(title: impl Into<String>, hint: bool, k: &Kit) -> El {
-    let title: String = title.into();
-    row().grow(1.0).shrink().min_w(0.0).gap(6.0).center_y()
-        .child(if crate::streamer::hides(&title) { crate::streamer::words("settings", &title, k.ty.ui, k.c.text_base) } else { text(title).font(k.ty.ui).color(k.c.text_base).wrap().shrink().min_w(0.0) })
-        .children(hint.then(|| icon(&icons::HELP_CIRCLE, theme::ICON_DETAIL).color(k.c.text_muted).group_opacity(0.0, 1.0).a11y_hidden()))
-}
-
-/// A row's name over a fact about it that changes (an address, a state), in a list where every
-/// row has one. What a setting does goes in its tooltip instead ([`setting_row`]).
-pub fn row_text(title: impl Into<String>, detail: impl Into<String>, k: &Kit) -> El {
-    let c = &k.c;
-    let detail: String = detail.into();
-    let mut t = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .gap(theme::ITEM_GAP)
-        .child(text(title.into()).font(k.ty.ui).color(c.text_base).wrap());
-    if !detail.is_empty() {
+/// A row's name, over what it does or a fact about it.
+pub fn row_text(title: impl Into<String>, about: impl Into<String>, k: &Kit) -> El {
+    let (title, about): (String, String) = (title.into(), about.into());
+    let name = if streamer::hides(&title) { streamer::words("settings", &title, k.ty.ui, k.c.text_base) } else {
+        text(title).font(k.ty.ui).color(k.c.text_base).wrap()
+    };
+    col().grow(1.0).shrink().min_w(0.0).gap(theme::ITEM_GAP).child(name)
         // It may be a path, which has no spaces to break at.
-        t = t.child(text(detail).font(k.ty.small).color(c.text_muted).wrap_anywhere());
-    }
-    t
+        .children((!about.is_empty()).then(|| text(about).font(k.ty.small).color(k.c.text_muted).wrap_anywhere()))
 }
 
-/// Says what a row's name can't: a tooltip for the pointer, a description for VoiceOver.
-fn explained(line: El, help: String) -> El {
-    if help.is_empty() { line } else { line.hover_group().help(breakable(&streamer::plain(&help))) }
+/// Every row with a second line has one height, and every row without one another.
+fn row_height(about: &str) -> f32 { if about.is_empty() { theme::SETTINGS_LINE } else { theme::SETTINGS_ROW } }
+
+/// Says to a screen reader what the row's second line says.
+fn described(control: El, about: &str) -> El {
+    if about.is_empty() { control } else { control.description(streamer::plain(about)) }
 }
 
-/// A tooltip only wraps between words, so a long path would run out of a narrow window: it gets
-/// places to break that don't show.
-fn breakable(help: &str) -> String {
-    let mut out = String::with_capacity(help.len());
-    let mut run = 0;
-    for c in help.chars() {
-        run = if c.is_whitespace() { 0 } else { run + 1 };
-        if run > 40 { out.push('\u{200B}'); run = 1; }
-        out.push(c);
-    }
-    out
-}
+/// The narrowest a row's words get before its control goes under them.
+const WORDS_W: f32 = 22.0 * theme::GUTTER;
 
-fn described(control: El, help: &str) -> El {
-    if help.is_empty() { control } else { control.description(streamer::plain(help)) }
-}
-
-/// A setting on one line: its name, then its control. `help` is for what the name can't say.
-pub fn setting_row(
-    title: impl Into<String>,
-    help: impl Into<String>,
-    control: El,
-    k: &Kit,
-) -> El {
-    let help: String = help.into();
-    let line = list_row().flex_wrap().gap(theme::GUTTER)
-        .child(row_name(title, !help.is_empty(), k).w(28.0 * theme::GUTTER))
-        .child(described(control, &help));
-    explained(line, help)
+/// A setting: its name, what it does, then its control.
+pub fn setting_row(title: impl Into<String>, about: impl Into<String>, control: El, k: &Kit) -> El {
+    let about: String = about.into();
+    list_row().min_h(row_height(&about)).flex_wrap().gap(theme::GUTTER)
+        .child(row_text(title, about.clone(), k).min_w(WORDS_W))
+        .child(described(control, &about))
 }
 
 /// A setting whose control is too wide to sit beside its name, so it goes under it.
-pub fn stacked_row(
-    title: impl Into<String>,
-    help: impl Into<String>,
-    control: El,
-    k: &Kit,
-) -> El {
-    let help: String = help.into();
-    let line = col().w_full().py(theme::GUTTER).gap(theme::GUTTER)
-        .child(row().w_full().child(row_name(title, !help.is_empty(), k)))
-        .child(described(control, &help));
-    explained(line, help)
+pub fn stacked_row(title: impl Into<String>, about: impl Into<String>, control: El, k: &Kit) -> El {
+    let about: String = about.into();
+    col().w_full().py(theme::GUTTER).gap(theme::GUTTER)
+        .child(row().w_full().child(row_text(title, about.clone(), k)))
+        .child(described(control, &about))
 }
 
-/// A row that also shows a changing fact under its name ([`row_text`]).
-pub fn detail_row(
-    title: impl Into<String>,
-    detail: impl Into<String>,
-    control: El,
-    k: &Kit,
-) -> El {
-    list_row().flex_wrap().gap(theme::GUTTER)
-        .child(row_text(title, detail, k).w(28.0 * theme::GUTTER))
-        .child(control)
-}
-
-/// An empty row frame in a settings list, for rows with their own text side. Rows are told apart by
-/// their even height and the one edge their controls end on, not by lines.
+/// An empty row frame in a settings list, for rows with their own text side.
 pub fn list_row() -> El {
     row().w_full().min_h(theme::SETTINGS_LINE).py(theme::GUTTER).gap(theme::SETTINGS_PAD).center_y()
 }
 
-pub fn group_title(label: &'static str, k: &Kit) -> El {
-    text(label).role("heading").level(2).font(k.ty.ui_medium).color(k.c.text_base)
+/// How far a row's fill reaches past its words, and what's left from there to the card's edge. The
+/// two make [`theme::SETTINGS_PAD`], so words in a card start where the title over it does.
+const ROW_INSET: f32 = 12.0;
+const CARD_INSET: f32 = theme::SETTINGS_PAD - ROW_INSET;
+
+/// A section of a page: its title, then a card with its rows and a line between each two.
+pub fn setting_group(title: &str, rows: Vec<El>, k: &Kit) -> El { section(title, "", rows, k) }
+
+/// [`setting_group`] with a sentence under its title, for what is true of every row in it.
+pub fn section(title: &str, about: &str, rows: Vec<El>, k: &Kit) -> El {
+    let head = (!title.is_empty()).then(|| col().w_full().px(theme::SETTINGS_PAD).gap(theme::ITEM_GAP)
+        .child(text(title.to_owned()).role("heading").level(2).font(k.ty.ui_medium).color(k.c.text_base))
+        .children((!about.is_empty()).then(|| text(about.to_owned()).font(k.ty.small).color(k.c.text_muted).wrap())));
+    col().w_full().gap(theme::GUTTER).children(head).child(card(lined(rows, k), k))
 }
 
-/// A section of a page: its rows, under a title when the page needs one. Space sets it apart from
-/// the next ([`SECTION_GAP`]), so nothing here has a line or a box around it.
-pub fn setting_group(label: &'static str, rows: Vec<El>, k: &Kit) -> El {
-    col().w_full().px(theme::SETTINGS_PAD)
-        .children((!label.is_empty()).then(|| group_title(label, k).py(theme::GUTTER / 2.0)))
-        // In a column of their own, so a title that comes with the first row doesn't move the rest.
-        .child(col().w_full().children(rows))
+/// The card itself: its corners are a row's and the space round the row.
+fn card(body: El, k: &Kit) -> El {
+    let mc = theme::colors(k.dark);
+    col().w_full().px(theme::SETTINGS_PAD).py(CARD_INSET).radius(theme::RADIUS_ROW + CARD_INSET)
+        .fill(mc.card_panel).border(1.0, mc.card_edge).child(body)
+}
+
+/// Rows with a hairline between each two.
+fn lined(rows: Vec<El>, k: &Kit) -> El {
+    let edge = theme::colors(k.dark).card_edge;
+    let mut list = col().w_full();
+    for (i, line) in rows.into_iter().enumerate() {
+        if i > 0 { list = list.child(rune::el().w_full().h(1.0).my(theme::ITEM_GAP).fill(edge).a11y_hidden()); }
+        list = list.child(line);
+    }
+    list
 }
 
 /// A search field in Settings: Esc empties it, and with nothing in it goes back, as it does on the
@@ -379,7 +329,7 @@ fn tools(s: &Molly, section: SettingsSection, k: &Kit, mc: &theme::MollyColors) 
     }
 }
 
-/// Between one section and the next: more than twice what lies between two rows, so it needs no line.
+/// Between one section and the next: more than twice what lies between a title and its card.
 const SECTION_GAP: f32 = 4.0 * theme::GUTTER;
 
 /// The pane width that fits a page's tools beside its title; under it they lead the page.
@@ -399,7 +349,7 @@ pub fn build(s: &Molly, section: SettingsSection, k: &Kit, dark: bool, width: f3
         SettingsSection::Mcp => mcp::build(s, k, dark),
         SettingsSection::Chats => chats::build(s, k, dark),
         SettingsSection::BringIn => crate::bring_in::view::build(s, k, dark, inner),
-        other => sections::build(s, other, k, dark, inner),
+        other => sections::build(s, other, k, dark),
     };
 
     let mc = theme::colors(dark);

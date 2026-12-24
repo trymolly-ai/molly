@@ -1,11 +1,12 @@
-//! A setting with a few fixed values. Its row says the one in use, and a press opens the rest in a
-//! menu at the row's end, so a page never shows a choice nobody is making.
+//! A setting with a few fixed values. Two stand side by side in its row. With more, the row says the
+//! one in use, and a press opens the rest in a menu under it.
 use rune::El;
 use rune_kit::{Kit, Placement, popover, scrim};
 
-use super::{now, press_row};
+use super::{menu_anchor, picks, press_row, setting_row};
 use crate::keys;
 use crate::overlays::context_menus::{card, menu_row};
+use crate::segmented::{self, SegOption};
 use crate::state::{ChangedLines, Contrast, EnvMode, FollowupBehavior, GlassOpacity, Molly, Overlay, SendShortcut};
 use crate::theme;
 
@@ -139,10 +140,23 @@ impl Choice {
     }
 }
 
-pub(super) fn choice_row(s: &Molly, choice: Choice, help: impl Into<String>, k: &Kit, dark: bool) -> El {
+/// The setting's row. Two values stand side by side, both in sight. More of them open from the one
+/// in use.
+pub(super) fn choice_row(s: &Molly, choice: Choice, about: impl Into<String>, k: &Kit, dark: bool) -> El {
     let mc = theme::colors(dark);
-    let (title, value) = (choice.title(), choice.in_use(s));
-    press_row(choice.key(), title, help, now(value, &crate::icons::CHEVRON_DOWN, k, &mc), k, &mc)
+    let title = choice.title();
+    let values = choice.values(s);
+    if values.len() == 2 {
+        let options = [&values[0], &values[1]].map(|&(key, label, _, _)| SegOption { key, label });
+        let chosen = usize::from(values[1].2);
+        let width = segmented::least_width(&options, k).ceil();
+        let both = segmented::build(choice.key(), title, &options, chosen, 28.0, Some(width), k, dark, move |s: &mut Molly, i| {
+            if let Some((_, _, _, choose)) = choice.values(s).into_iter().nth(i) { choose(s); }
+        });
+        return setting_row(title, about, both.shrink_by(0.0), k);
+    }
+    let value = choice.in_use(s);
+    press_row(choice.key(), title, about, picks(choice.key(), value, k, &mc), k, &mc)
         .label(format!("{title}: {value}"))
         .on_press(move |s: &mut Molly| s.toggle_overlay(Overlay::SettingMenu(choice)))
 }
@@ -158,6 +172,6 @@ pub fn menu(s: &Molly, choice: Choice, k: &Kit, dark: bool) -> Vec<El> {
     vec![
         scrim("setting-scrim", |s: &mut Molly| s.overlay = None),
         popover::anchored(k, card("setting-menu", 192.0, theme::RADIUS_PANEL, &mc, body).focus_return(choice.key()),
-            choice.key(), Placement::BottomEnd, 4.0),
+            &menu_anchor(choice.key()), Placement::BottomEnd, 4.0),
     ]
 }

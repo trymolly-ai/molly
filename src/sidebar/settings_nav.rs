@@ -49,10 +49,6 @@ fn open(s: &mut Molly, section: SettingsSection) {
         }
     }
     s.open_settings(section);
-    if section == SettingsSection::Providers && ["executable", "binary", "path", "variable", "environment"].iter().any(|term| q.contains(term))
-        && let Some(id) = s.provider_focus {
-            s.provider_details.insert(id);
-        }
     if section == SettingsSection::General {
         // What sits further down the page than its first screen, or is a field to write in.
         const PLACES: [(&[&str], &str); 5] = [
@@ -63,7 +59,6 @@ fn open(s: &mut Molly, section: SettingsSection) {
             (&["log", "crash"], "advanced-show-logs"),
         ];
         if let Some((_, key)) = PLACES.iter().find(|(words, key)| words.iter().any(|w| if *key == "settings-name" { q == *w } else { q.contains(w) })) {
-            s.settings_rest = crate::pages::settings::waits(key);
             s.pending_focus = Some(key);
         }
     }

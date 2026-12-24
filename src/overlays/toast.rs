@@ -518,7 +518,7 @@ done
         // Settings › General › Logs shows the logs folder.
         rt.update(|s, _| s.open_settings(SettingsSection::General));
         rt.frame(0.0);
-        click(&mut rt, "about-molly");
+        rt.update(|_, tx| tx.scroll_into_view("advanced-show-logs"));
         rt.settle_all();
         rt.frame(0.0);
         click(&mut rt, "advanced-show-logs");

@@ -29,6 +29,11 @@ fn at(step: Step, size: (f32, f32)) -> Runtime<Molly> {
 }
 
 fn press(rt: &mut Runtime<Molly>, key: &str) {
+    // The row that opens setup again is below the first screen of its page.
+    if key == crate::pages::settings::SETUP_KEY {
+        rt.update(|_, tx| tx.scroll_into_view(crate::pages::settings::SETUP_KEY));
+        settle(rt);
+    }
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);

@@ -1,7 +1,7 @@
 //! Settings › Agents: every agent as a row that opens to its accounts, options and advanced
 //! settings, then the machines Molly is paired with.
 use super::choice::{Choice, choice_row};
-use super::{count, detail_row, disclosure_row, icon_action, in_sight, just_done, link_row, list_row, press_row, row_action, setting_group, setting_row, stacked_row};
+use super::{count, icon_action, just_done, lined, link_row, list_row, molly_switch, press_row, row_action, row_text, section, setting_group, setting_row, stacked_row};
 use crate::hosts::Pairing;
 use crate::overlays::dialogs::quiet_labeled;
 use crate::pages::welcome::{self, AgentState};
@@ -47,13 +47,14 @@ fn host_rows(s: &Molly, k: &Kit, dark: bool, width: f32) -> Vec<El> {
                     .child(detail))
                     .child(actions)
             } else {
-                detail_row(h.name.clone(), description, actions, k)
+                setting_row(h.name.clone(), description, actions, k)
             }
         })
         .collect();
     let pairing = s.show_pairing || !matches!(s.pairing, Pairing::Idle);
     if !matches!(s.pairing, Pairing::Waiting) {
-        let toggle = disclosure_row("host-setup", "Pair another machine", pairing, k, &mc, move |s| {
+        let toggle = press_row("host-setup", "Pair another machine", "Work with an agent that runs on another computer.",
+            crate::shell::disclosure(pairing, k, mc.text_muted), k, &mc).expanded(pairing).on_press(move |s: &mut Molly| {
             s.show_pairing = !pairing;
             if s.show_pairing {
                 s.pending_focus = Some("host-address");
@@ -138,12 +139,12 @@ fn provider_entry(s: &Molly, p: &ProviderInfo, k: &Kit, dark: bool, width: f32) 
     let status = account.unwrap_or_else(|| if checking { "Checking models".to_owned() } else { welcome::status_label(state).to_owned() });
     let has = if state == AgentState::Ready { has(s, id) } else { String::new() };
     let quiet = state == AgentState::Ready && !checking && !s.agent_accounts.contains_key(id) && !has.is_empty();
-    // A ready agent's step is signing out, which waits inside.
+    // A ready agent's step is signing out, which is inside.
     let step = (state != AgentState::Ready).then(|| welcome::next_step("prov", p, state, k, &mc)).flatten();
     let line = row().key(format!("provider-chip-{id}")).role("button")
         .label(format!("{} · {}", p.name, streamer::spoken(&format!("provider/{id}"), &status)))
         .expanded(open).focusable(true)
-        .mx(-theme::GUTTER).px(theme::GUTTER).h(6.0 * theme::GUTTER).gap(12.0).center_y().radius(theme::RADIUS_ROW)
+        .mx(-super::ROW_INSET).px(super::ROW_INSET).h(theme::SETTINGS_ROW).gap(12.0).center_y().radius(theme::RADIUS_ROW)
         .hover(mc.hover).press(mc.press)
         .on_press(move |s: &mut Molly| {
             s.revealed_env = None;
@@ -156,24 +157,24 @@ fn provider_entry(s: &Molly, p: &ProviderInfo, k: &Kit, dark: bool, width: f32) 
                 .children((!quiet).then(|| streamer::words(&format!("provider/{id}"), &status, k.ty.small, mc.text_muted)))
                 .children((!has.is_empty()).then(|| one_line(has).font(k.ty.small).color(mc.text_muted).shrink().min_w(0.0)))))
         .children(step)
+        .child(molly_switch(format!("prov-{id}"), format!("Use {}", p.name), p.enabled, k, dark, move |s: &mut Molly| {
+            if let Some(p) = s.providers.iter_mut().find(|p| p.id == id) { p.enabled = !p.enabled; }
+        }))
         .child(crate::shell::disclosure(open, k, mc.text_muted));
     let inset = if width < 56.0 * theme::GUTTER { 0.0 } else { DETAIL_INSET };
     // Installing one carries its row up from the agents to add, over the rows it passes.
-    col().key(format!("provider-place-{id}")).w_full().fill(k.c.bg_base).matched(format!("provider-place-{id}")).matched_crop().child(line).children(open.then(|| {
+    col().key(format!("provider-place-{id}")).w_full().fill(mc.card_panel).matched(format!("provider-place-{id}")).matched_crop().child(line).children(open.then(|| {
         col().key(format!("provider-{id}")).w_full().pl(inset).pb(theme::GUTTER)
-            .children(provider_rows(s, p, state, k, dark, width - inset))
+            .child(lined(provider_rows(s, p, state, k, dark, width - inset), k))
     }))
 }
 
-/// The agents that aren't on this computer, two to a line. Pressing one starts its next step, which
-/// shows once the row is pointed at. Beside that is the way to say where a program Molly didn't
-/// find is, which opens across the page under its line.
+/// The agents that aren't on this computer. Pressing one starts its next step, which its row names.
+/// The folder beside that is the way to say where a program Molly didn't find is, which opens
+/// under the row.
 fn available(s: &Molly, agents: Vec<&ProviderInfo>, k: &Kit, dark: bool, width: f32) -> El {
     let mc = theme::colors(dark);
-    // Two to a line only where each has room for its name and its step.
-    let columns = if width < 72.0 * theme::GUTTER { 1 } else { 2 };
-    let inset = theme::SETTINGS_PAD - theme::GUTTER;
-    let cell = |p: &ProviderInfo| {
+    let rows = agents.into_iter().map(|p| {
         let id = p.id;
         let open = s.provider_focus == Some(id);
         let set = move |s: &mut Molly| {
@@ -182,35 +183,30 @@ fn available(s: &Molly, agents: Vec<&ProviderInfo>, k: &Kit, dark: bool, width: 
         };
         let step = welcome::install(s, p);
         let key = if step.is_some() { format!("prov-{id}-install") } else { format!("provider-chip-{id}") };
-        let line = row().key(key).role("button").focusable(true).hover_group()
-            .w(0.0).grow(1.0).min_w(0.0).h(5.0 * theme::GUTTER).px(theme::GUTTER).gap(theme::GUTTER).center_y().radius(theme::RADIUS_ROW)
-            .fill(if open { mc.selected } else { mc.transparent }).hover(mc.hover).press(mc.press)
+        let line = row().key(key).role("button").focusable(true)
+            .mx(-super::ROW_INSET).px(super::ROW_INSET).h(theme::SETTINGS_LINE).gap(theme::GUTTER).center_y().radius(theme::RADIUS_ROW)
+            .hover(mc.hover).press(mc.press)
             .child(crate::shell::provider_mark(id, theme::ICON_TOOL, mc.text, k, &mc))
             .child(one_line(p.name).font(k.ty.ui_compact).color(mc.text).pl(4.0).grow(1.0).min_w(0.0));
         // The row is matched so that installing the agent carries it up to the others.
         let line = line.matched(format!("provider-place-{id}")).matched_crop();
-        let Some(step) = step else {
-            return line.label(format!("Choose the program for {}", p.name)).expanded(open).on_press(set).child(super::does("Choose program", &icons::PLUS, k, &mc));
+        let line = match step {
+            None => line.label(format!("Choose the program for {}", p.name)).expanded(open).on_press(set)
+                .child(super::does("Choose program", &icons::PLUS, k, &mc)),
+            Some(step) => {
+                let place = icon_action(format!("provider-chip-{id}"), &icons::FOLDER, format!("Say where {} is", p.name), "It’s here already", mc.text_muted, &mc, set)
+                    .expanded(open);
+                let glyph = if step.outside { &icons::EXTERNAL } else { &icons::PLUS };
+                // While it installs there's nothing to add, only the word for it.
+                let end = if step.going { text(step.word).font(k.ty.ui).color(mc.text_muted).a11y_hidden() } else { super::does(step.word, glyph, k, &mc) };
+                line.label(step.said).help(step.help).child(place).child(end)
+                    .on_press_tx(move |s: &mut Molly, tx| (step.press)(s, tx))
+            }
         };
-        let place = icon_action(format!("provider-chip-{id}"), &icons::FOLDER, format!("Say where {} is", p.name), "It’s here already", mc.text_muted, &mc, set)
-            .expanded(open).group_opacity(if open { 1.0 } else { 0.0 }, 1.0);
-        let word = text(step.word).font(k.ty.ui).color(mc.text_muted).a11y_hidden();
-        // An install that's going, or that failed, says so without being pointed at.
-        let word = if step.going { word } else { word.group_opacity(0.0, 1.0) };
-        line.label(step.said).help(step.help).child(place).child(word).child(super::adds(step.outside, &mc))
-            .on_press_tx(move |s: &mut Molly, tx| (step.press)(s, tx))
-    };
-    let mut list = col().key("other-providers").w_full().px(inset).gap(theme::ITEM_GAP);
-    for line in agents.chunks(columns) {
-        let mut cells = row().w_full().gap(theme::GUTTER).children(line.iter().map(|p| cell(p)));
-        if line.len() < columns { cells = cells.child(row().w(0.0).grow(1.0).px(theme::GUTTER)); }
-        list = list.child(cells);
-        if let Some(p) = line.iter().find(|p| s.provider_focus == Some(p.id)) {
-            list = list.child(col().key(format!("provider-{}", p.id)).w_full().px(theme::GUTTER).pb(theme::GUTTER)
-                .children(provider_rows(s, p, AgentState::NotInstalled, k, dark, width - 2.0 * theme::SETTINGS_PAD)));
-        }
-    }
-    list
+        col().w_full().child(line).children(open.then(|| col().key(format!("provider-{id}")).w_full().pb(theme::GUTTER)
+            .child(lined(provider_rows(s, p, AgentState::NotInstalled, k, dark, width), k))))
+    }).collect();
+    section("Add an agent", "Already have one that Molly didn’t find? Press its folder to say where it is.", rows, k).key("other-providers")
 }
 
 /// How much an agent brings: the models it offers and the accounts it can run as.
@@ -238,13 +234,7 @@ fn provider_rows(s: &Molly, p: &ProviderInfo, state: AgentState, k: &Kit, dark: 
     } else {
         None
     };
-    rows.extend(note.map(|note| text(note).font(k.ty.small).color(mc.text_muted).wrap().pb(theme::GUTTER)));
-    if !missing {
-        rows.push(press_row(format!("prov-{id}"), format!("Use {}", p.name), "", super::switch_track(&format!("prov-{id}"), p.enabled, k, &mc), k, &mc)
-            .role("switch").checked(p.enabled).on_press(move |s: &mut Molly| {
-                if let Some(p) = s.providers.iter_mut().find(|p| p.id == id) { p.enabled = !p.enabled; }
-            }));
-    }
+    rows.extend(note.map(|note| text(note).font(k.ty.small).color(mc.text_muted).wrap().py(theme::GUTTER)));
     if state == AgentState::Ready && let Some(sign_out) = welcome::next_step("prov", p, state, k, &mc) {
         rows.push(setting_row("Signed in", "", sign_out, k));
     }
@@ -256,16 +246,13 @@ fn provider_rows(s: &Molly, p: &ProviderInfo, state: AgentState, k: &Kit, dark: 
         (None, Some(found), true) => found.display().to_string(),
         (None, None, true) => format!("Couldn’t find {} on your path.", p.binary),
     };
-    // The field shows the program in use until it's given another; only a wrong path is worth a line.
-    let wrong = custom.is_none() && !saved.trim().is_empty();
-    let hint = p.path.as_ref().filter(|_| !wrong).map_or_else(|| "Custom path".to_owned(), |found| found.display().to_string());
     let temp = s.path_edits.get(id).cloned().unwrap_or_else(|| rune::TextEdit::new(&saved));
     let stacked = width < 64.0 * theme::GUTTER;
     let mut input = TextInput::new(&temp)
         .label(format!("{} program path", p.name))
         .height(28.0)
         .width((!stacked).then_some(240.0))
-        .placeholder(hint)
+        .placeholder("Custom path")
         .on_edit(move |s: &mut Molly| {
             let saved = s.settings.provider_paths.get(id).cloned().unwrap_or_default();
             s.path_edits.entry(id).or_insert_with(|| rune::TextEdit::new(&saved))
@@ -278,13 +265,7 @@ fn provider_rows(s: &Molly, p: &ProviderInfo, state: AgentState, k: &Kit, dark: 
         }));
     }
     let executable = input.build(k).key(format!("binary-path-{id}"));
-    let executable = match (stacked, wrong) {
-        (true, true) => col().w_full().py(theme::GUTTER).gap(theme::GUTTER)
-            .child(super::row_text("Program", desc, k)).child(executable.w_full()),
-        (false, true) => detail_row("Program", desc, executable, k),
-        (true, false) => stacked_row("Program", desc, executable.w_full(), k),
-        (false, false) => setting_row("Program", desc, executable, k),
-    };
+    let executable = if stacked { stacked_row("Program", desc, executable.w_full(), k) } else { setting_row("Program", desc, executable, k) };
     if crate::accounts::supports(id) {
         let add = match &s.account_login {
             Some(login) => one_line(format!("Connecting {}", streamer::plain(&login.account.label))).font(k.ty.small)
@@ -292,7 +273,7 @@ fn provider_rows(s: &Molly, p: &ProviderInfo, state: AgentState, k: &Kit, dark: 
             None => quiet_labeled(format!("account-add-{id}"), "Add account", k, &mc,
                 move |s| s.open_account_form(id)),
         };
-        rows.push(setting_row("Accounts", "Keep work, personal and API key accounts side by side. New chats start with the one in use, and each chat keeps its own.",
+        rows.push(setting_row("Accounts", "Keep work, personal and API key accounts side by side. New chats start with the one in use. Unlinking one keeps its profile and doesn’t sign it out.",
             add, k));
         let listed = s.listed_accounts(id);
         if !listed.is_empty() {
@@ -344,10 +325,9 @@ fn provider_rows(s: &Molly, p: &ProviderInfo, state: AgentState, k: &Kit, dark: 
             let (rename_id, remove_id, pick) = (account_id.clone(), account_id.clone(), account_id.clone());
             let controls = row().gap(theme::GUTTER).center_y()
                 .child(row_action(format!("account-rename-{id}-{n}"), "Rename", k, &mc,
-                    move |s: &mut Molly| s.begin_account_rename(&rename_id, &known)).label(format!("Rename {said}")).mr(0.0))
+                    move |s: &mut Molly| s.begin_account_rename(&rename_id, &known)).label(format!("Rename {said}")))
                 .child(row_action(format!("account-remove-{id}-{n}"), "Unlink", k, &mc,
-                    move |s: &mut Molly| s.remove_provider_account(id, &remove_id)).label(format!("Unlink {said}")).mr(0.0)
-                    .help("Remove from Molly without deleting the profile or signing out."))
+                    move |s: &mut Molly| s.remove_provider_account(id, &remove_id)).label(format!("Unlink {said}")))
                 .child(if in_use { in_use_word(k) } else {
                     row_action(format!("account-use-{id}-{n}"), "Use", k, &mc, move |s: &mut Molly| s.use_provider_account(id, Some(&pick))).label(format!("Use {said}"))
                 });
@@ -357,15 +337,7 @@ fn provider_rows(s: &Molly, p: &ProviderInfo, state: AgentState, k: &Kit, dark: 
     if id == "codex" && p.installed {
         rows.extend(codex_rows(s, k, dark));
     }
-    let open = s.provider_details.contains(id);
-    let executable = if missing { rows.push(executable); None } else { Some(executable) };
-    let more = if missing { "Environment variables" } else { "Advanced" };
-    rows.push(disclosure_row(format!("provider-more-{id}"), more, open, k, &mc, move |s| {
-        s.revealed_env = None;
-        if !s.provider_details.remove(id) { s.provider_details.insert(id); }
-    }));
-    if !open { return rows; }
-    rows.extend(executable);
+    rows.push(executable);
     {
         for (n, ((name, value), gone)) in s.listed_env(id).into_iter().enumerate() {
             let key = name.clone();
@@ -435,7 +407,7 @@ fn provider_rows(s: &Molly, p: &ProviderInfo, state: AgentState, k: &Kit, dark: 
                 .w_full()
                 .gap(theme::GUTTER)
                 .py(theme::GUTTER)
-                .child(text("Environment variable").font(k.ty.ui).color(mc.text))
+                .child(row_text("Environment variables", format!("Given to {} each time it starts.", p.name), k))
                 .child(
                     (if stacked { col() } else { row().center_y() })
                         .w_full()
@@ -488,18 +460,17 @@ fn provider_rows(s: &Molly, p: &ProviderInfo, state: AgentState, k: &Kit, dark: 
 /// The row of something just taken out of its list, with the way to put it back.
 fn undo_row(key: String, name: &str, done: &'static str, doing: &'static str, k: &Kit, mc: &theme::MollyColors, undo: impl Fn(&mut Molly) + 'static) -> El {
     let said = format!("Undo {doing} {}", streamer::plain(name));
-    just_done(name, done, Some(in_sight(key, "Undo", k, mc, undo).label(said)), k, mc)
+    just_done(name, done, Some(row_action(key, "Undo", k, mc, undo).label(said)), k, mc)
 }
 
 /// One of an agent's accounts, with the number it has in the model menu.
 fn account_row(id: &str, number: usize, name: &str, dir: &str, control: El, k: &Kit, dark: bool) -> El {
     let mc = theme::colors(dark);
-    let line = super::list_row().flex_wrap().gap(theme::GUTTER)
-        .child(row().w(28.0 * theme::GUTTER).grow(1.0).shrink().min_w(0.0).gap(12.0).center_y()
+    list_row().flex_wrap().gap(theme::GUTTER)
+        .child(row().grow(1.0).shrink().min_w(super::WORDS_W).gap(12.0).center_y()
             .child(crate::shell::account_mark(id, Some(number), theme::ICON_TOOL, mc.text_muted, k, &mc).shrink_by(0.0))
-            .child(super::row_name(name, !dir.is_empty(), k)))
-        .child(control);
-    super::explained(line.hover_group(), streamer::plain(dir).into_owned())
+            .child(row_text(name, dir, k)))
+        .child(control)
 }
 
 fn in_use_word(k: &Kit) -> El { text("In use").font(k.ty.ui).color(k.c.text_muted) }
@@ -519,21 +490,19 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32) -> Vec<El> {
     let mut groups = Vec::new();
     if !installed.is_empty() {
         let rows = installed.into_iter().map(|p| provider_entry(s, p, k, dark, inner)).collect();
-        groups.push(setting_group("", rows, k));
+        groups.push(section("Your agents", "Press one for its accounts, options and program.", rows, k));
     }
     // Another machine is a row among these until there's one to list.
     let mut machines = host_rows(s, k, dark, width);
     let mut more = vec![
-        link_row(SettingsSection::Models, "Model for new chats", s.default_model().map_or("", |m| m.name.as_str()), k, dark),
-        link_row(SettingsSection::Mcp, "Extra tools (MCP servers)", count(s.mcp_servers.iter().filter(|m| m.enabled).count()), k, dark),
+        link_row(SettingsSection::Models, "Models", "For new chats and for the titles of chats.", s.default_model().map_or("", |m| m.name.as_str()), k, dark),
+        link_row(SettingsSection::Mcp, "Extra tools (MCP servers)", "Programs that give agents more to work with.", count(s.mcp_servers.iter().filter(|m| m.enabled).count()), k, dark),
     ];
     if s.listed_hosts().is_empty() { more.append(&mut machines); }
-    groups.push(setting_group("", more, k));
+    groups.push(setting_group("For every agent", more, k));
     if !machines.is_empty() { groups.push(setting_group("Other machines", machines, k)); }
     if !others.is_empty() {
-        groups.push(col().w_full()
-            .child(super::group_title("Add an agent", k).px(theme::SETTINGS_PAD).py(theme::GUTTER / 2.0))
-            .child(available(s, others, k, dark, width)));
+        groups.push(available(s, others, k, dark, inner));
     }
     groups
 }

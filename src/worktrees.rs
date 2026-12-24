@@ -19,7 +19,7 @@ use crate::git_process::{self, Cancel};
 use crate::jobs::Apply;
 use crate::overlays::dialogs;
 use crate::pages::empty::empty;
-use crate::pages::settings::{in_sight, just_done, list_row, setting_group};
+use crate::pages::settings::{just_done, list_row, row_action, setting_group};
 use crate::overlays::dialogs::action_btn as button;
 use crate::state::{EnvMode, JustNow, Molly, Overlay, Route, SettingsSection, Toast};
 use crate::thread::{Item, NoticeAction};
@@ -1245,7 +1245,7 @@ pub fn section(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
     let entry = |id: usize, title: &str, branch: String, folder: Option<String>, chat: bool| -> El {
         let back = s.threads.iter().any(|t| t.id == id && t.worktree_parked && t.preparing.is_some());
         if back || removed(id) {
-            let undo = (!back).then(|| in_sight(format!("worktree-undo-{id}"), "Undo", k, &mc, move |s| s.undo_remove_worktree(id)).label("Undo removing the copy"));
+            let undo = (!back).then(|| row_action(format!("worktree-undo-{id}"), "Undo", k, &mc, move |s| s.undo_remove_worktree(id)).label("Undo removing the copy"));
             return just_done(title, if back { "Restoring" } else { "Removed" }, undo, k, &mc);
         }
         let gone = folder.is_none();
@@ -1255,11 +1255,9 @@ pub fn section(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
             None => "Checking changes".to_owned(),
         };
         let what = if chat { "Open chat" } else { crate::desktop::REVEAL };
-        // What removing it would lose is the one thing that tells these rows apart, so a copy with
-        // nothing in it says nothing. The branch is the name again, and waits for the pointer.
-        let holds = (s.worktrees.status.get(&id) != Some(&Status::Clean)).then(|| status.clone());
-        let more = streamer::plain(&if holds.is_some() { branch.clone() } else { format!("{branch}\n{status}") }).into_owned();
-        let open = crate::tips::cut_and(row().key(format!("worktree-open-{id}")), "title", streamer::plain(title), &more).role("button")
+        // What removing it would lose, then its branch.
+        let holds = [status.clone(), branch.clone()].into_iter().filter(|said| !said.is_empty()).collect::<Vec<_>>().join(" · ");
+        let open = crate::tips::when_cut(row().key(format!("worktree-open-{id}")), "words/title", streamer::plain(title)).role("button")
             .label(streamer::plain(&format!("{what}: {title}, {branch}, {status}")))
             .focusable(true).grow(1.0).min_w(0.0).center_y().gap(theme::GUTTER)
             // The fill reaches past the words, which stay on the page's line.
@@ -1271,10 +1269,10 @@ pub fn section(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
                 }
                 open_chat_of(s, id);
             })
-            .child(one_line(title.to_owned()).key("title").font(k.ty.ui).color(mc.text).min_w(0.0))
-            .child(row().grow(1.0).shrink_by(0.0).children(holds.map(|holds| one_line(holds).font(k.ty.ui).color(mc.text_muted).max_w(280.0))))
-            .child(icon(&crate::icons::CHEVRON_RIGHT, 12.0).color(mc.text_muted).group_opacity(0.0, 1.0))
-            .hover_group();
+            .child(col().key("words").grow(1.0).min_w(0.0).gap(theme::ITEM_GAP)
+                .child(one_line(title.to_owned()).key("title").font(k.ty.ui).color(mc.text).min_w(0.0))
+                .child(one_line(holds).font(k.ty.small).color(mc.text_muted).min_w(0.0)))
+            .child(icon(&crate::icons::CHEVRON_RIGHT, 12.0).color(mc.text_muted));
         let key = format!("worktree-remove-{id}");
         let remove = if gone {
             text("Open to restore").font(k.ty.small).color(mc.text_muted)
@@ -1286,10 +1284,10 @@ pub fn section(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
             crate::git_actions::steady_button(key, "Removing".into(), "Removing", "Remove copy", k, &mc).busy(true).aria_disabled(true)
         } else {
             // In sight on every row: it's what this page is for, and the list is short.
-            in_sight(key, "Remove", k, &mc, move |s| s.remove_worktree(id))
+            row_action(key, "Remove", k, &mc, move |s| s.remove_worktree(id))
                 .label(streamer::plain(&format!("Remove the copy for {title}"))).help("Remove the copy and keep its branch")
         };
-        list_row().hover_group().gap(theme::GUTTER).child(open).child(remove)
+        list_row().min_h(theme::SETTINGS_ROW).gap(theme::GUTTER).child(open).child(remove)
             .on_secondary_press(move |s: &mut Molly, p, _| s.open_row_menu(crate::row_actions::RowTarget::Copy(id), p.x, p.y))
     };
     let mut groups = Vec::new();

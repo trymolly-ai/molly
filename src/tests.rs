@@ -1073,9 +1073,7 @@ fn an_agent_can_run_with_its_own_environment() {
     let mut rt = runtime();
     rt.update(|s, _| s.open_settings(SettingsSection::Providers));
     rt.frame(0.0);
-    assert!(rt.find("env-name-claude").is_none(), "folded until asked for");
-    click(&mut rt, "provider-more-claude");
-    assert!(rt.find("env-name-claude").is_some(), "the variables form shows");
+    assert!(rt.find("env-name-claude").is_some(), "the variables form shows with its agent");
     rt.update(|s, _| {
         s.env_edits
             .insert("claude", (rune::TextEdit::new("ANTHROPIC_BASE_URL"), rune::TextEdit::new("https://proxy.test")));
@@ -1092,8 +1090,8 @@ fn an_agent_can_run_with_its_own_environment() {
     rt.frame(0.016);
     click(&mut rt, "env-show-claude-0");
     assert_eq!(rt.state.revealed_env.as_ref().unwrap().1, "ANTHROPIC_BASE_URL");
-    click(&mut rt, "provider-more-claude");
-    assert!(rt.state.revealed_env.is_none());
+    click(&mut rt, "provider-chip-claude");
+    assert!(rt.state.revealed_env.is_none(), "folding the agent hides it again");
     // A name that isn't a variable name is refused.
     rt.update(|s, _| {
         s.env_edits.insert("claude", (rune::TextEdit::new("not a name"), rune::TextEdit::new("x")));
@@ -1116,7 +1114,6 @@ fn saved_provider_environment_values_copy_without_revealing() {
             s.settings.provider_env.insert("claude".into(), vec![("AUDIT_TOKEN".into(), "fixture-only".into())]);
         });
         rt.frame(0.0);
-        click(&mut rt, "provider-more-claude");
         // Its rows open first.
         rt.settle_all();
         rt.frame(0.016);
@@ -1188,7 +1185,7 @@ fn account_setup_offers_provider_methods_and_discards_abandoned_keys() {
         s.open_settings(SettingsSection::Providers);
     });
     rt.frame(0.016);
-    assert!(rt.find("env-name-claude").is_none());
+    assert!(rt.find("env-name-claude").is_some());
     assert!(rt.find("provider-chip-opencode").is_some());
     click(&mut rt, "account-add-claude");
     assert!(rt.find("account-console").is_some());
@@ -1361,7 +1358,6 @@ fn unlinked_accounts_removed_variables_and_forgotten_machines_can_come_back() {
         s.threads[0].sessions.insert("claude".into(), "own".into());
         (s.threads[1].account, s.threads[1].session_id) = (Some(String::new()), Some("own".into()));
         s.threads[1].sessions.insert("claude@claude-two".into(), "as two".into());
-        s.provider_details.insert("claude");
         s.provider_focus = Some("claude");
         s.open_settings(SettingsSection::Providers);
     });
@@ -1417,7 +1413,6 @@ fn settings_says_what_went_wrong_beside_what_was_pressed() {
     let mut rt = polled_runtime();
     let error = |rt: &Runtime<Molly>, key: &str| rt.elements().iter().any(|e| e.path.contains(key));
     rt.update(|s, _| {
-        s.provider_details.insert("claude");
         s.provider_focus = Some("claude");
         s.open_settings(SettingsSection::Providers);
         s.env_edits.insert("claude", (rune::TextEdit::new("not a name"), rune::TextEdit::new("x")));
@@ -4557,6 +4552,27 @@ fn asking_about_a_pull_request_keeps_its_context_in_the_new_chat_draft() {
     assert!(rt.state.composer_context.is_empty(), "the existing chat does not inherit the PR");
 }
 
+/// What a setting does stands in its row, so nobody has to point at it to find out.
+#[test]
+fn every_setting_says_what_it_does_in_its_row() {
+    let mut rt = runtime();
+    let mut seen = 0;
+    for section in [SettingsSection::General, SettingsSection::Appearance, SettingsSection::Chats] {
+        rt.update(|s, _| s.open_settings(section));
+        rt.frame(0.0);
+        let on_page: Vec<_> = rt.elements().into_iter().filter(|e| e.path.contains("/main-sheet/")).collect();
+        for row in on_page.iter().filter(|e| ["switch", "radiogroup"].contains(&e.role) || e.role == "button" && e.label.as_deref().is_some_and(|said| said.contains(": "))) {
+            let key = row.key.as_deref().unwrap_or_default();
+            // The pictures say what they are.
+            if ["seg-color-mode", "backdrop-sources"].contains(&key) { continue; }
+            let about = row.description.as_deref().unwrap_or_else(|| panic!("{key} doesn't say what it does"));
+            assert!(on_page.iter().any(|e| e.text.as_deref() == Some(about)), "{key} doesn't show {about:?}");
+            seen += 1;
+        }
+    }
+    assert!(seen >= 15, "only {seen} settings were found");
+}
+
 /// The switches on a Settings section, in order, the ones behind a press too.
 fn switches_on(rt: &mut Runtime<Molly>, section: SettingsSection) -> Vec<String> {
     rt.update(move |s, _| {
@@ -4602,7 +4618,7 @@ fn every_general_appearance_and_chats_switch_changes_something_outside_settings(
         s.threads.clear();
         s.active_thread = None;
     });
-    assert_eq!(switches_on(&mut rt, SettingsSection::Chats), ["chats-design", "chats-del", "chats-arch", "resume-after-limit", "rich-text-composer", "resize-image-attachments"]);
+    assert_eq!(switches_on(&mut rt, SettingsSection::Chats), ["rich-text-composer", "resize-image-attachments", "resume-after-limit", "chats-design", "chats-del", "chats-arch"]);
     // Designs on the board: agents have /design to make them with.
     let designs = |s: &Molly| crate::skills::leading("/design a page", s.skills.offered(s.settings.design)).is_some();
     assert!(!designs(&rt.state));
@@ -5775,17 +5791,13 @@ fn minimum_window_advanced_workspace_path_does_not_overflow_its_column() {
     let mut rt = minimum_window(s);
     rt.update(|_, tx| tx.scroll_into_view("advanced-reveal-storage"));
     rt.frame(0.0);
-    // The row says where it is in its tooltip, and to a screen reader on its button.
+    // The row says where it is under its name, and to a screen reader on its button.
     let reveal = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("advanced-reveal-storage")).unwrap();
     assert_eq!(reveal.description.as_deref(), Some(displayed_path.as_str()));
-    let [_, y, _, h] = reveal.rect;
-    rt.pointer_move(60.0, y + h / 2.0);
-    for _ in 0..120 { rt.frame(1.0 / 60.0); }
-    let (tip, path_rect) = rt.help_tooltip().expect("the row's tooltip");
-    assert_eq!(tip.replace('\u{200B}', ""), displayed_path);
-    assert!(path_rect[0] >= 0.0 && path_rect[0] + path_rect[2] <= 560.0, "the unbroken path stays in the window: {path_rect:?}");
-    assert!(path_rect[3] > 30.0, "the unbroken path must wrap: {path_rect:?}");
-    snap_window(&mut rt, "workspace-path-tooltip");
+    let path = rt.elements().into_iter().find(|e| e.text.as_deref() == Some(displayed_path.as_str())).expect("the path is in view").rect;
+    assert!(path[0] >= reveal.rect[0] && path[0] + path[2] <= reveal.rect[0] + reveal.rect[2], "the unbroken path stays in its row: {path:?}");
+    assert!(path[3] > 30.0, "the unbroken path must wrap: {path:?}");
+    snap_window(&mut rt, "workspace-path");
 }
 
 #[test]
@@ -5837,8 +5849,7 @@ fn minimum_window_masked_provider_name_does_not_overlap_actions() {
     let mut s = hermetic();
     s.open_settings(SettingsSection::Providers);
     s.settings.provider_env.insert("claude".into(), vec![("MOLLY_FIXTURE_VALUE".into(), "fixture-only".into())]);
-    let mut rt = minimum_window(s);
-    click(&mut rt, "provider-more-claude");
+    let rt = minimum_window(s);
     let name = rt.elements().into_iter().find(|e| e.text.as_deref() == Some("MOLLY_FIXTURE_VALUE")).unwrap().rect;
     for key in ["env-show-claude-0", "env-copy-claude-0", "env-remove-claude-0"] {
         let [x, y, w, h] = rect_of(&rt, key);
@@ -5910,9 +5921,9 @@ fn switches_honour_reduce_motion() {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         click(&mut rt, "chats-del");
-        // The knob sits 2pt into the 32pt track, or 16pt once on. The track ends where the row's words do.
+        // The knob sits 2pt into the 32pt track, or 16pt once on. The track ends 12pt inside the row's fill.
         let [left, _, width, _] = rect_of(&rt, "chats-del");
-        let end = left + width - crate::theme::GUTTER - 32.0 + if rt.state.settings.confirm_delete { 16.0 } else { 2.0 };
+        let end = left + width - 12.0 - 32.0 + if rt.state.settings.confirm_delete { 16.0 } else { 2.0 };
         let knob = rect_of(&rt, "chats-del-knob")[0];
         assert_eq!((knob - end).abs() < 0.5, reduced, "reduced motion {reduced}: knob at {knob}, end {end}");
     }
@@ -6100,7 +6111,7 @@ fn a_models_name_is_whole_at_every_window_width() {
 /// Settings › Models: a model's whole row makes it the one for new chats, says so once it's pointed
 /// at, and keeps a tick.
 #[test]
-fn a_models_row_chooses_it_for_new_chats_and_says_so_when_pointed_at() {
+fn a_models_row_chooses_it_for_new_chats_or_for_titles() {
     let mut rt = runtime();
     rt.update(|s, _| {
         turn_on(s.providers.iter_mut().find(|p| p.id == "claude").unwrap());
@@ -6139,10 +6150,18 @@ fn a_models_row_chooses_it_for_new_chats_and_says_so_when_pointed_at() {
     assert_ne!(px(&mut rt), at_rest, "hover changes the fill");
     click(&mut rt, &key);
     assert_eq!(rt.state.selected_model.as_deref(), key.strip_prefix("settings-model-pick-"));
-    click(&mut rt, "settings-model-titles-claude-opus-5-5");
+    // The same list chooses the model for titles, and says which one that is.
+    click(&mut rt, "models-for-titles");
+    assert!(ticked(&rt, "settings-model-titles-clear") && !ticked(&rt, &key));
+    click(&mut rt, "settings-model-pick-claude-opus-5-5");
+    rt.frame(0.0);
     assert_eq!(rt.state.title_model.as_deref(), Some("claude-opus-5-5"));
+    assert!(ticked(&rt, "settings-model-pick-claude-opus-5-5"));
     click(&mut rt, "settings-model-titles-clear");
     assert!(rt.state.title_model.is_none());
+    click(&mut rt, "models-for-chats");
+    rt.frame(0.0);
+    assert!(ticked(&rt, &key));
     assert_eq!(rt.state.selected_model.as_deref(), key.strip_prefix("settings-model-pick-"));
     // Arrows go from row to row and back, and choose nothing until Space does.
     let from = key.clone();
@@ -6336,7 +6355,6 @@ fn settings_sections_and_search_recovery_fit_the_window() {
                 }
                 if section == SettingsSection::Providers {
                     click(&mut rt, "provider-chip-codex");
-                    click(&mut rt, "provider-more-codex");
                     for key in ["env-name-codex", "env-value-codex"] {
                         let [left, _, field, h] = rect_of(&rt, key);
                         assert!(field >= 100.0 && h >= 28.0 && left >= x && left + field <= x + w, "{width} {key} {field}x{h}");
@@ -6472,7 +6490,7 @@ fn settings_search_opens_an_agent_and_its_account_controls_from_the_keyboard() {
     assert_eq!(rt.state.provider_focus, Some("codex"));
     assert!(rt.state.settings_search.text.is_empty());
     assert!(rt.find("account-add-codex").is_some());
-    assert!(rt.find("env-name-codex").is_none());
+    assert!(rt.find("env-name-codex").is_some(), "nothing waits behind another press");
 }
 
 #[test]

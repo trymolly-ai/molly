@@ -1009,11 +1009,12 @@ pub struct Molly {
     pub provider_focus: Option<&'static str>,
     pub revealed_env: Option<(&'static str, String)>,
     /// The agents whose accounts and environment are open in Settings › Agents.
-    pub provider_details: HashSet<&'static str>,
     pub show_pairing: bool,
     /// The part of a settings page that waits behind a press is open: what's under Molly's version
     /// on General, adding a theme on Appearance. Another page starts with it closed.
     pub settings_rest: bool,
+    /// Settings › Models chooses the model for chat titles, not the one for new chats.
+    pub models_for_titles: bool,
     /// The custom binary path being typed in Settings, per agent.
     pub path_edits: HashMap<&'static str, TextEdit>,
     pub account_form: crate::accounts::Form,
@@ -1409,9 +1410,9 @@ impl Default for Molly {
             ultracode: false,
             provider_focus: None,
             revealed_env: None,
-            provider_details: HashSet::new(),
             show_pairing: false,
             settings_rest: false,
+            models_for_titles: false,
             path_edits: HashMap::new(),
             account_form: Default::default(),
             account_login: None,
@@ -2077,6 +2078,7 @@ impl Molly {
         }
         self.revealed_env = None;
         self.settings_rest = false;
+        self.models_for_titles = false;
         self.shortcuts_from = None;
         self.just_now.clear();
         self.env_refused = None;

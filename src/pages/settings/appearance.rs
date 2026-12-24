@@ -3,7 +3,7 @@ use rune::{El, col, el, icon, row, text};
 use rune_kit::{Kit, TextInput};
 
 use super::choice::{Choice, choice_row};
-use super::{detail_row, does, icon_action, press_row, setting_group, switch_row};
+use super::{does, icon_action, press_row, setting_group, setting_row, switch_row};
 use crate::overlays::dialogs::quiet_labeled;
 use crate::segmented::{self, SegOption};
 use crate::state::{ColorMode, Molly};
@@ -98,7 +98,7 @@ fn color_mode(s: &Molly, k: &Kit, dark: bool, width: f32) -> El {
 pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32) -> Vec<El> {
     let st = &s.settings;
     let mc = theme::colors(dark);
-    let modes = row().w_full().px(theme::SETTINGS_PAD).child(color_mode(s, k, dark, width - 2.0 * theme::SETTINGS_PAD));
+    let modes = row().w_full().py(12.0).child(color_mode(s, k, dark, width - 2.0 * theme::SETTINGS_PAD));
     let auto = if cfg!(target_os = "macos") { "A Mac has no text size for apps to follow, so Auto is 100%." } else { "Auto follows the system text size." };
     // The row says High while the computer asks for more than Standard.
     let about = if s.contrast() == st.contrast { "Stronger text, dividers and pane edges." } else { "Your computer asks every app for more contrast." };
@@ -106,15 +106,18 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32) -> Vec<El> {
     if crate::glass::available() {
         rows.push(switch_row("glass", "Glass window", "Blurs the desktop behind the sidebar. Reduce Transparency turns it off.",
             st.glass, k, dark, |s| s.settings.glass = !s.settings.glass));
-        if st.glass { rows.push(choice_row(s, Choice::GlassOpacity, "", k, dark)); }
+        if st.glass { rows.push(choice_row(s, Choice::GlassOpacity, "How much of the desktop shows through.", k, dark)); }
     }
     if crate::window_buttons::AVAILABLE {
-        rows.push(switch_row("window-buttons", "Window buttons", "", st.window_buttons, k, dark, Molly::toggle_window_buttons));
+        rows.push(switch_row("window-buttons", "Window buttons", "Close, minimize and zoom, at the top of the sidebar.", st.window_buttons, k, dark, Molly::toggle_window_buttons));
     }
-    rows.push(choice_row(s, Choice::ChangedLines, "Blue and orange are easier to tell apart if you're color-blind.", k, dark));
-    rows.push(switch_row("chats-wrap", "Wrap long lines in Changes", "", st.diff_line_wrap, k, dark, Molly::toggle_diff_wrap));
-    let mut groups = vec![modes, setting_group("", rows, k), chat_background(s, k, dark, &mc)];
+    let changes = vec![choice_row(s, Choice::ChangedLines, "Blue and orange are easier to tell apart if you're color-blind.", k, dark),
+        switch_row("chats-wrap", "Wrap long lines in Changes", "Off, a long line scrolls sideways.", st.diff_line_wrap, k, dark, Molly::toggle_diff_wrap)];
+    let mut look = vec![modes];
+    look.extend(add_theme(s, k, &mc));
+    let mut groups = vec![setting_group("Theme", look, k)];
     groups.extend(theme_library(s, k, &mc));
+    groups.extend([setting_group("Window", rows, k), chat_background(s, k, dark, &mc), setting_group("Code changes", changes, k)]);
     groups
 }
 
@@ -176,7 +179,7 @@ fn chat_background(s: &Molly, k: &Kit, dark: bool, mc: &theme::MollyColors) -> E
         rows.push(status(why.clone(), true, k, mc).py(4.0));
     }
     // Everything else is tried live (`pages/backdrop_preview.rs`): one row in, and what's
-    // chosen now in its tooltip.
+    // chosen now under its name.
     let summary = if b.source == Source::Off {
         String::new()
     } else {
@@ -226,24 +229,26 @@ fn mode_themes(s: &Molly, of: bool, k: &Kit, mc: &theme::MollyColors) -> Vec<El>
         let remove = installed.filter(|_| !themes.changing).map(|t| {
             let id = t.id.clone();
             icon_action(format!("vsx-remove-{id}"), &icons::TRASH, format!("Remove theme {name}"), "Remove theme", mc.text_muted, mc,
-                move |s| s.remove_vsx_theme(id.clone())).group_opacity(0.0, 1.0)
+                move |s| s.remove_vsx_theme(id.clone()))
         });
-        let line = super::list_row().key(format!("vsx-installed-{slug}")).gap(12.0).hover_group()
+        super::list_row().key(format!("vsx-installed-{slug}")).gap(12.0)
             .child(swatch(of, installed))
-            .child(super::row_text(name, "", k))
-            .child(row().gap(4.0).center_y().children(remove).child(choose));
-        match installed { Some(t) => line.help(crate::streamer::plain(&t.package)), None => line }
+            .child(super::row_text(name, installed.map_or("", |t| &t.package), k))
+            .child(row().gap(4.0).center_y().children(remove).child(choose))
     }).collect()
 }
 
-/// The themes of each mode, once there's more than Molly's, then the row that adds more: pressed,
-/// it opens a search under it.
+/// The themes of each mode, once there's more than Molly's.
 fn theme_library(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Vec<El> {
+    [false, true].into_iter().filter(|&of| s.vsx_themes.installed.iter().any(|t| t.dark == of))
+        .map(|of| setting_group(if of { "Dark theme" } else { "Light theme" }, mode_themes(s, of, k, mc), k)).collect()
+}
+
+/// The row that adds more themes: pressed, it opens a search under it.
+fn add_theme(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Vec<El> {
     let themes = &s.vsx_themes;
-    let group = |of: bool| themes.installed.iter().any(|t| t.dark == of)
-        .then(|| setting_group(if of { "Dark theme" } else { "Light theme" }, mode_themes(s, of, k, mc), k));
     let open = s.settings_rest;
-    let mut rows = vec![press_row(super::ADD_THEME, "Add a theme", "Adds colors only. Molly never runs extensions.",
+    let mut rows = vec![press_row(super::ADD_THEME, "Add a theme", "VS Code themes, from Open VSX. Only their colors: Molly never runs extensions.",
         crate::shell::turned(&icons::PLUS, if open { std::f32::consts::FRAC_PI_4 } else { 0.0 }, k, mc.text_muted), k, mc)
         .expanded(open).on_press(move |s: &mut Molly| {
             s.settings_rest = !open;
@@ -252,7 +257,7 @@ fn theme_library(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Vec<El> {
     rows.extend(themes.library_error.iter().map(|error| status(error.clone(), true, k, mc).py(theme::GUTTER)));
     if themes.changing { rows.push(status("Updating installed themes", false, k, mc).py(theme::GUTTER)); }
     if open { rows.extend(theme_search(s, k, mc)); }
-    group(false).into_iter().chain(group(true)).chain([setting_group("", rows, k)]).collect()
+    rows
 }
 
 /// A search of Open VSX and what it found.
@@ -288,7 +293,7 @@ fn theme_search(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Vec<El> {
             quiet_labeled(format!("vsx-install-{package}"), "Install themes", k, mc, move |s| s.install_vsx_theme(ext.clone()))
                 .label(format!("Install themes from {title}"))
         };
-        detail_row(title, package.clone(), action, k).key(format!("vsx-result-{package}"))
+        setting_row(title, package.clone(), action, k).key(format!("vsx-result-{package}"))
     }));
     rows
 }

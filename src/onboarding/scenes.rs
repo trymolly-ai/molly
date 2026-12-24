@@ -141,7 +141,6 @@ pub fn again(s: &mut Molly) {
     s.settings.onboarding = None;
     s.onboarding = Default::default();
     s.open_settings(crate::state::SettingsSection::General);
-    s.settings_rest = true;
 }
 
 /// The last step, with a workspace to come into: its key plays the way to the app (`arrival.rs`).

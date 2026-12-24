@@ -278,7 +278,6 @@ impl Molly {
         match self.route {
             _ if !again => self.start_new_chat(),
             Route::Settings(SettingsSection::General) => {
-                self.settings_rest = true;
                 self.pending_focus = Some(crate::pages::settings::SETUP_KEY);
             }
             Route::Chat => self.focus_composer_soon(),

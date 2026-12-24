@@ -536,7 +536,7 @@ pub(super) fn when_agents_ask(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         rune_kit::scrim("when-agents-ask-scrim", |s: &mut Molly| s.overlay = None),
         popover::anchored(k, surface("when-agents-ask-menu", 320.0, &mc, scrolling(body))
             .modal(true, crate::second_press::dismiss).on_any_press(crate::second_press::note_in_menu).modal_secondary_repost(false)
-            .focus_return("when-agents-ask"), "when-agents-ask", Placement::BottomEnd, 4.0),
+            .focus_return("when-agents-ask"), &crate::pages::settings::menu_anchor("when-agents-ask"), Placement::BottomEnd, 4.0),
     ]
 }
 

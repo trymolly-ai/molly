@@ -6,7 +6,7 @@ use crate::streamer::text;
 use rune_kit::{Kit, TextInput};
 
 use crate::pages::empty::empty;
-use super::{in_sight, disclosure_row, icon_action, just_done, now, press_row, setting_group, setting_row, toggle};
+use super::{card, icon_action, just_done, now, press_row, row_action, section, setting_row, toggle};
 use crate::overlays::dialogs::action_btn as button;
 use crate::state::Molly;
 use crate::{icons, theme};
@@ -24,7 +24,7 @@ fn add_button(k: &Kit, mc: &theme::MollyColors) -> El {
         s.mcp_adding = true;
         s.mcp_form.error = None;
         s.pending_focus = Some("mcp-name");
-    }).help(REACH)
+    })
 }
 
 pub fn build(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
@@ -36,20 +36,19 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
     if listed.is_empty() {
         return vec![empty("An MCP server gives Antigravity, OpenCode and Copilot CLI more tools", None, Some(add_button(k, &mc)), k)];
     }
-    // What a server runs, or where it is, waits for the pointer: its name is what tells it apart.
     let rows = listed.into_iter().map(|(srv, removed)| {
         let (gone, toggled) = (srv.name.clone(), srv.name.clone());
         if removed {
-            let undo = in_sight(format!("mcp-undo-{gone}"), "Undo", k, &mc, move |s| s.undo_remove_mcp_server(&gone)).label(format!("Undo removing {}", srv.name));
+            let undo = row_action(format!("mcp-undo-{gone}"), "Undo", k, &mc, move |s| s.undo_remove_mcp_server(&gone)).label(format!("Undo removing {}", srv.name));
             return just_done(&srv.name, "Removed", Some(undo), k, &mc);
         }
         let controls = row().gap(4.0).center_y()
             .child(icon_action(format!("mcp-remove-{}", srv.name), &icons::TRASH, format!("Remove {}", srv.name), "Remove server",
-                mc.text_muted, &mc, move |s| s.remove_mcp_server(&gone)).group_opacity(0.0, 1.0))
+                mc.text_muted, &mc, move |s| s.remove_mcp_server(&gone)))
             .child(toggle(format!("mcp-on-{}", srv.name), format!("Use {}", srv.name), srv.enabled, k, dark, move |s: &mut Molly| s.toggle_mcp_server(&toggled)));
-        setting_row(srv.name.clone(), srv.target(), controls, k).key(format!("mcp-row-{}", srv.name)).hover_group()
+        setting_row(srv.name.clone(), srv.target(), controls, k).key(format!("mcp-row-{}", srv.name))
     }).collect();
-    vec![setting_group("", rows, k)]
+    vec![section("Your servers", REACH, rows, k)]
 }
 
 fn add_form(s: &Molly, k: &Kit, dark: bool) -> El {
@@ -98,24 +97,19 @@ fn add_form(s: &Molly, k: &Kit, dark: bool) -> El {
     let mut form = col()
         .key("mcp-add-form")
         .w_full()
-        .px(theme::SETTINGS_PAD)
+        .py(theme::GUTTER)
         .gap(theme::SETTINGS_PAD)
         // The short way: no form at all.
-        .child(press_row("mcp-import", "Import from Claude Code", "", now(if f.nothing_new { "No new servers" } else { "" }, &icons::CHEVRON_RIGHT, k, &mc), k, &mc).on_press(Molly::import_claude_mcp))
+        .child(press_row("mcp-import", "Import from Claude Code", "Adds the servers it already uses.", now(if f.nothing_new { "No new servers" } else { "" }, &icons::CHEVRON_RIGHT, k, &mc), k, &mc).on_press(Molly::import_claude_mcp))
         .child(field("Name", name))
         .child(field("Command or URL", target));
-    // Most servers need neither, so they wait behind a press.
-    let open = s.settings_rest || !f.args.text.is_empty() || !f.env.text.is_empty();
-    form = form.child(disclosure_row("mcp-more", if web { "Headers" } else { "Arguments and environment variables" }, open, k, &mc, move |s| s.settings_rest = !open));
-    if open {
-        if !web { form = form.child(field("Arguments", args)); }
-        form = form.child(field(if web { "Headers" } else { "Environment variables" }, env))
-            .child(text("Molly keeps these values in its settings file.").font(k.ty.small).color(mc.text_muted).wrap());
-    }
+    if !web { form = form.child(field("Arguments", args)); }
+    form = form.child(field(if web { "Headers" } else { "Environment variables" }, env))
+        .child(text("Molly keeps these values in its settings file.").font(k.ty.small).color(mc.text_muted).wrap());
     if let Some(e) = &f.error {
         form = form.child(text(e.clone()).font(k.ty.small).color(mc.danger_text).wrap());
     }
-    form.child(
+    card(form.child(
         row()
             .w_full()
             .gap(8.0)
@@ -126,5 +120,5 @@ fn add_form(s: &Molly, k: &Kit, dark: bool) -> El {
                 s.mcp_form = crate::mcp::McpForm::default();
             }))
             .child(button("mcp-save".into(), "Add server".into(), true, k, &mc, |s: &mut Molly| s.add_mcp_server())),
-    )
+    ), k)
 }

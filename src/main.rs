@@ -1323,7 +1323,7 @@ fn main() {
             ("light-folder-missing", |s: &mut state::Molly| scene_folder_missing(s, true)),
             ("settings-about", |s| {
                 s.open_settings(state::SettingsSection::General);
-                s.settings_rest = true;
+                s.pending_focus = Some("advanced-show-logs");
             }),
             ("settings-theme-add", |s| {
                 s.open_settings(state::SettingsSection::Appearance);

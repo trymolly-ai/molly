@@ -287,8 +287,8 @@ mod tests {
                 &["composer-model", "composer-effort", "composer-add", "sidebar-help"]),
             (|s| { crate::pages::model_scenes::in_chat(s); s.overlay = None; },
                 &["composer-model", "composer-effort", "composer-add", "thread-menu-trigger", "sidebar-chats-sort", "sidebar-add-project"]),
-            (|s| s.open_settings(SettingsSection::Chats), &["when-agents-ask", "new-chats-in", "send-shortcut"]),
-            (|s| s.open_settings(SettingsSection::Appearance), &["interface-scale", "changed-lines"]),
+            (|s| s.open_settings(SettingsSection::Chats), &["when-agents-ask"]),
+            (|s| s.open_settings(SettingsSection::Appearance), &["interface-scale", "appearance-contrast"]),
         ];
         for (page, keys) in pages {
             let mut s = crate::tests::hermetic();

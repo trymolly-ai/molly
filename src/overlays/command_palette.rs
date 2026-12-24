@@ -330,7 +330,6 @@ fn settings(s: &Molly) -> Vec<Entry> {
         let (glyph, _) = crate::sidebar::settings_nav::section_info(section);
         Entry::new(format!("cmd-setting-{key}"), glyph, name, None, |_| {}).run_tx(move |s, tx| {
             open(s, section);
-            s.settings_rest = crate::pages::settings::waits(key);
             tx.scroll_into_view(key);
             tx.focus_when_shown(key, true);
         }).alias(terms).place(section.label())
