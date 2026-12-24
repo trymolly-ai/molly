@@ -1249,8 +1249,9 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     // one folder edit the same files, so it says how many are at work there while there's room.
     let offers_copy = launch && !protected && (s.env_mode == EnvMode::Worktree || s.current_project().is_some());
     let own_copy = offers_copy.then(|| {
-        let words = Some(own_copy_words(s)).filter(|words| room - own_copy_takes(words) >= PLACE_LEAST.max(place_wants)).unwrap_or_else(|| EnvMode::Worktree.label().to_owned());
-        let words = wide.then_some(words);
+        // Without room for its own words it keeps its glyph, so it never cuts the project's name short.
+        let words = [own_copy_words(s), EnvMode::Worktree.label().to_owned()].into_iter()
+            .find(|words| wide && room - own_copy_takes(words) >= PLACE_LEAST.max(place_wants));
         (words.as_ref().map_or(32.0, |words| own_copy_takes(words)), own_copy_switch(s, words, k, &mc))
     });
     let own_said = own_copy.as_ref().map_or(0.0, |(w, _)| *w);

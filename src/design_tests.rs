@@ -381,7 +381,7 @@ fn send_is_one_arrow_unless_it_goes_in_right_away() {
 }
 
 #[test]
-fn a_pane_leaves_saying_it_works_to_the_chat_in_it() {
+fn a_pane_leaves_saying_it_works_or_asks_to_the_chat_in_it() {
     let mut s = hermetic();
     crate::panes::scenes::trio(&mut s);
     s.threads[1].status = ThreadStatus::Working;
@@ -391,9 +391,8 @@ fn a_pane_leaves_saying_it_works_to_the_chat_in_it() {
         let name = element(&rt, &format!("pane-name-{pane}")).rect;
         rt.elements().iter().any(|e| e.text.as_deref() == Some(words) && e.rect[1] >= name[1] && e.rect[1] < name[1] + name[3] && e.rect[0] >= name[0] && e.rect[0] < name[0] + name[2])
     };
-    assert!(!reads(2, "In progress"));
-    assert!(reads(3, "Needs input"));
-    assert!(label(&rt, "pane-name-2").contains("In progress"), "a screen reader hears it with the name");
+    assert!(!reads(2, "In progress") && !reads(3, "Needs input"));
+    assert!(label(&rt, "pane-name-2").contains("In progress") && label(&rt, "pane-name-3").contains("Needs input"), "a screen reader hears it with the name");
 }
 
 #[test]

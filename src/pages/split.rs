@@ -219,8 +219,8 @@ fn pane(s: &Molly, k: &Kit, dark: bool, mc: &MollyColors, id: usize, width: f32,
     let name = row().key(format!("pane-name-{id}")).shrink().min_w(28.0)
         .h(28.0).px(theme::GUTTER).gap(theme::GUTTER).center_y().radius(theme::RADIUS_ROW)
         .child(one_line(t.title.clone()).key("title").font(k.ty.ui_medium).color(ink).min_w(0.0).shrink())
-        // The pane itself shows a chat at work.
-        .children(t.attention().filter(|a| *a != Attention::Running).map(|a| one_line(a.label()).font(k.ty.small).color(mc.text_muted).min_w(0.0).shrink()));
+        // The pane itself shows a chat at work, and what one asks.
+        .children(t.attention().filter(|a| *a == Attention::Unread).map(|a| one_line(a.label()).font(k.ty.small).color(mc.text_muted).min_w(0.0).shrink()));
     let name = if focused {
         shell::chat_title_menu(s, name, &t.title, &label, mc)
     } else {
