@@ -421,7 +421,17 @@ fn groups(s: &Molly, dark: bool) -> Vec<Group> {
     groups
 }
 
-pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
+const CARD_W: f32 = 540.0;
+
+/// The card's left edge and width: over the middle of the page, which is where the eye takes the
+/// middle to be while the sidebar is open. A page too narrow for the card lends it the room beside.
+fn over([left, width]: [f32; 2], window: f32) -> [f32; 2] {
+    let card = CARD_W.min(window - 2.0 * theme::SETTINGS_PAD).max(0.0);
+    let furthest = (window - theme::SETTINGS_PAD - card).max(theme::SETTINGS_PAD);
+    [(left + (width - card) / 2.0).clamp(theme::SETTINGS_PAD, furthest), card]
+}
+
+pub fn build(s: &Molly, k: &Kit, dark: bool, page: [f32; 2], window: f32) -> El {
     let c = &k.c;
     let mc = theme::colors(dark);
     // Each heading, and the row it goes above.
@@ -506,6 +516,7 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
         col().w_full().padding(4.0).role("listbox").label("Commands, chats, files, notes, settings and messages").children(items)
     };
 
+    let [left, width] = over(page, window);
     let dialog = col()
         .key("command-palette")
         .role("dialog")
@@ -513,7 +524,7 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
         // Focus stays inside (the search field takes it) and Esc or a click outside closes it.
         .modal(true, crate::second_press::dismiss)
         .on_any_press(crate::second_press::note)
-        .w_full().max_w(540.0).min_h(0.0).shrink()
+        .w(width).min_h(0.0).shrink()
         .radius(theme::RADIUS_PANEL)
         .fill(mc.popover_bg)
         .border(1.0, mc.card_edge)
@@ -526,8 +537,8 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
     let place = col()
         .key("palette-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .items_center()
-        .px(theme::SETTINGS_PAD).pb(theme::SETTINGS_PAD)
+        .items_start()
+        .pl(left).pb(theme::SETTINGS_PAD)
         .pt(96.0)
         .on_press(|s: &mut Molly| s.overlay = None);
     crate::motion::dialog(place, mc.scrim, dialog)

@@ -1201,7 +1201,7 @@ fn view_with_appearance(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
     root = root.children(crate::ask_words::layer(s, cx, &k, &mc).into_iter().map(|el| el.paint_order(CHROME)));
     root = root.children(crate::context_card::layer(s, cx.window_key(), cx.window_size(), zoom, &k, &mc).map(|el| el.paint_order(OVERLAY)));
     root = root.children(crate::board::cards::writing(s, &k, dark).map(|el| el.paint_order(OVERLAY)));
-    for overlay in theme::on_solid(s, || overlays::build(s, &theme::kit(dark, reduced), dark, cx)) {
+    for overlay in theme::on_solid(s, || overlays::build(s, &theme::kit(dark, reduced), dark, [sheet_left, sheet_width], cx)) {
         root = root.child(overlay.paint_order(OVERLAY));
     }
     // The pointer at the model menu after a sign-in, until dismissed.

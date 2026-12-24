@@ -317,6 +317,50 @@ fn command_palette_takes_typing_at_once_and_enter_runs_the_match() {
     assert_eq!(rt.state.overlay, None);
 }
 
+/// How far the middle of search is from the middle of the page beside the sidebar.
+fn search_off_the_page(rt: &Runtime<Molly>) -> f32 {
+    let [x, _, w, _] = rect_of(rt, "command-palette");
+    let [left, _, width, _] = rect_of(rt, "main-sheet");
+    x + w / 2.0 - left - width / 2.0
+}
+
+#[test]
+fn search_opens_over_the_middle_of_the_page_not_of_the_window() {
+    let mut rt = keyed_runtime();
+    rt.set_viewport((1440.0, 900.0), 1.0);
+    rt.frame(0.0);
+    let middle = |rt: &Runtime<Molly>| { let [x, _, w, _] = rect_of(rt, "command-palette"); x + w / 2.0 };
+    press(&mut rt, Key::Command('k'), cmd());
+    rt.settle_all();
+    assert!(rt.state.sidebar_visible() && middle(&rt) > 800.0, "beside the sidebar: {}", middle(&rt));
+    assert!(search_off_the_page(&rt).abs() < 1.0);
+
+    // The sidebar closes under it, and the two go to the middle of the window as one.
+    rt.update(|s, _| s.toggle_sidebar());
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+        assert!(search_off_the_page(&rt).abs() < 1.5, "{} off the page on the way", search_off_the_page(&rt));
+    }
+    rt.settle_all();
+    assert!((middle(&rt) - 720.0).abs() < 1.0, "{}", middle(&rt));
+
+    // The tools take their side of the window from the page.
+    rt.update(|s, _| { s.toggle_sidebar(); s.rail.toggle(); });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(rt.find("rail-edge").is_some(), "the tools are open");
+    assert!(search_off_the_page(&rt).abs() < 1.0, "{} off, {:?} on {:?}", search_off_the_page(&rt), rect_of(&rt, "command-palette"), rect_of(&rt, "main-sheet"));
+
+    // A page narrower than search: it stays whole and in the window.
+    for width in [1000.0, 840.0, 680.0, 480.0] {
+        rt.set_viewport((width, 600.0), 1.0);
+        rt.frame(0.0);
+        rt.settle_all();
+        let [x, _, w, _] = rect_of(&rt, "command-palette");
+        assert!((w - 540.0_f32.min(width - 32.0)).abs() < 1.0 && x >= 15.9 && x + w <= width - 15.9, "{x} + {w} in {width}");
+    }
+}
+
 #[test]
 fn command_palette_finds_open_settings_by_its_displayed_label() {
     let mut rt = keyed_runtime();

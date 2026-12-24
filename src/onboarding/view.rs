@@ -99,7 +99,7 @@ pub fn build(s: &Molly, step: Step, zoom: f32, cx: &mut Cx<Molly>) -> El {
                 .children(named.then(|| small_mark(s.onboarding.art.settled(), &mc, still)))
         }))
         .children(crate::overlays::toast::dock(s, &k, dark, 20.0, None, true).map(|el| el.paint_order(shell::OVERLAY)));
-    crate::overlays::build(s, &k, dark, cx).into_iter().fold(root, |root, overlay| root.child(overlay.paint_order(shell::OVERLAY)))
+    crate::overlays::build(s, &k, dark, [0.0, cx.window_size().0], cx).into_iter().fold(root, |root, overlay| root.child(overlay.paint_order(shell::OVERLAY)))
         .children(s.theme_reveal.layer().map(|el| el.paint_order(shell::REVEAL)))
         .children(crate::window_buttons::layer(s, cx).into_iter().map(|el| el.paint_order(shell::LIGHTS)))
 }
