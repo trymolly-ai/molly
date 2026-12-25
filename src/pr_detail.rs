@@ -914,9 +914,35 @@ const ACTIONS: &str = "pr-actions-done";
 /// What `perform` says of a merge that's done, rather than waiting its turn.
 const MERGED: &str = "Pull request merged";
 
+/// Whether GitHub shows that `action` was done with `body`, for one whose answer never came: said to
+/// have failed, a comment would be posted twice. `d` is the pull request as it was before.
+fn did_it(gh: &Path, dir: &str, action: PrAction, d: &PrDetail, body: &str) -> bool {
+    let Ok((Some(0), out, _)) = run_gh(gh, &["pr", "view", &d.url, "--json", FIELDS], dir) else { return false };
+    let Ok(now) = parse(&out) else { return false };
+    let left = |verdict: Option<Verdict>| {
+        // Without knowing who is signed in, it could be anyone's.
+        let mine = |e: &&PrEvent| d.me.as_ref() == Some(&e.author);
+        let same = |e: &&PrEvent| e.verdict == verdict && e.body.trim() == body.trim();
+        let count = |events: &[PrEvent]| events.iter().filter(mine).filter(same).count();
+        count(&now.events) > count(&d.events)
+    };
+    match action {
+        PrAction::Merge(_) | PrAction::AutoMerge(_) => now.status == PrStatus::Merged,
+        PrAction::Ready => now.status == PrStatus::Open,
+        PrAction::ToDraft => now.status == PrStatus::Draft,
+        PrAction::Close => now.status == PrStatus::Closed,
+        PrAction::Reopen => matches!(now.status, PrStatus::Open | PrStatus::Draft),
+        PrAction::Approve => left(Some(Verdict::Approved)),
+        PrAction::RequestChanges => left(Some(Verdict::ChangesRequested)),
+        PrAction::Comment => left(None),
+    }
+}
+
 /// Runs an action and says what it did. A merge is read back: a branch with a merge queue takes it
-/// without merging yet, and an answer that never came may still have merged.
-fn perform(gh: &Path, dir: &str, action: PrAction, url: &str, args: &[String]) -> Result<&'static str, String> {
+/// without merging yet. So is anything that failed, since an answer that never came may still have
+/// been a yes.
+fn perform(gh: &Path, dir: &str, action: PrAction, d: &PrDetail, body: &str) -> Result<&'static str, String> {
+    let (url, args) = (d.url.as_str(), action.args(d, body));
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let ran = match run_gh(gh, &refs, dir) {
         Ok((Some(0), _, _)) => Ok(()),
@@ -927,7 +953,10 @@ fn perform(gh: &Path, dir: &str, action: PrAction, url: &str, args: &[String]) -
         Err(e) => Err(e.to_string()),
     };
     if !action.merges() {
-        return ran.map(|()| action.done());
+        return match ran {
+            Err(why) if !did_it(gh, dir, action, d, body) => Err(why),
+            _ => Ok(action.done()),
+        };
     }
     let now = run_gh(gh, &["pr", "view", url, "--json", "state,autoMergeRequest"], dir)
         .ok()
@@ -1330,7 +1359,7 @@ impl Molly {
             self.notify("Refresh the pull request before merging.");
             return;
         }
-        let (args, url) = (action.args(detail, &body), detail.url.clone());
+        let detail = detail.clone();
         self.pr_detail.busy = Some((key.clone(), action));
         self.pr_detail.done = None;
         let (dir, number) = key.clone();
@@ -1338,7 +1367,7 @@ impl Molly {
         let started = self.try_spawn_job(move || {
             let result = match gh {
                 None => Err("GitHub CLI isn't installed".to_owned()),
-                Some(gh) => perform(&gh, &dir, action, &url, &args),
+                Some(gh) => perform(&gh, &dir, action, &detail, &body),
             };
             Box::new(move |s: &mut Molly| {
                 s.pr_detail.busy = None;
@@ -1888,6 +1917,46 @@ esac
             "GitHub action failed on #412. Head branch was modified. Review and try the merge again. (mergePullRequest)"
         );
         assert_eq!(s.pr_shown().unwrap().as_ref().unwrap().mergeable, Mergeable::Blocked);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_github_did_without_answering_isnt_called_a_failure() {
+        let gh = FakeGh::new("unanswered");
+        gh.write("threads.json", r#"{"data": {"viewer": {"login": "chloe"}}}"#);
+        let mut s = gh.molly();
+        let key = s.detail_key().unwrap();
+        let with =
+            |state: &str, more: &str| FakeGh::view(state, "CLEAN", "false").replacen('{', &format!("{{{more}"), 1);
+        gh.write("act.err", "Post \"https://api.github.com/graphql\": unexpected EOF\n");
+        let said = |s: &mut Molly, action| {
+            (s.toast, s.said) = (None, None);
+            s.pr_action(action);
+            s.said.clone().or_else(|| s.toast.as_ref().map(|t| t.message.clone())).unwrap_or_default()
+        };
+        // The same words from before, or from someone else, aren't the comment just sent.
+        let old =
+            r#""comments": [{"author": {"login": "chloe"}, "body": "Thanks", "createdAt": "2026-12-09T10:00:00Z"}"#;
+        gh.write("view.json", &with("OPEN", &format!("{old}],")));
+        s.refresh_pr();
+        s.pr_detail.replies.insert(key.clone(), rune::TextEdit::new("Thanks\n"));
+        assert!(said(&mut s, PrAction::Comment).contains("failed"));
+        assert_eq!(s.pr_detail.replies[&key].text, "Thanks\n", "still there to send");
+        let theirs = format!("{old}, {{\"author\": {{\"login\": \"sam\"}}, \"body\": \"Thanks\"}}],");
+        gh.write("after.json", &with("OPEN", &theirs));
+        assert!(said(&mut s, PrAction::Comment).contains("failed"), "someone else's");
+        let sent = format!("{old}, {{\"author\": {{\"login\": \"chloe\"}}, \"body\": \"Thanks\"}}],");
+        gh.write("after.json", &with("OPEN", &sent));
+        assert_eq!(said(&mut s, PrAction::Comment), "#412 · Comment posted");
+        assert!(!s.pr_detail.replies.contains_key(&key), "sending it again would post it twice");
+        let approved = r#""reviews": [{"author": {"login": "chloe"}, "state": "APPROVED", "body": ""}],"#;
+        gh.write("after.json", &with("OPEN", approved));
+        assert_eq!(said(&mut s, PrAction::Approve), "#412 · Approved");
+        assert!(said(&mut s, PrAction::Approve).contains("failed"), "that was the one before");
+        gh.write("after.json", &with("CLOSED", ""));
+        s.pr_action(PrAction::Close);
+        assert_eq!(said(&mut s, PrAction::Close), "#412 · Pull request closed");
+        assert!(said(&mut s, PrAction::Reopen).contains("failed"));
     }
 
     #[cfg(unix)]
