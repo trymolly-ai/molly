@@ -1725,3 +1725,44 @@ fn a_workspace_that_did_not_change_reads_the_same_every_time() {
         assert!(workspace_json(&s) == first);
     }
 }
+
+/// The writer tries again every two seconds by itself, and a start with nothing new writes nothing.
+#[test]
+fn nothing_is_handed_to_the_writer_again_while_the_disk_is_full_or_nothing_changed() {
+    let root = std::env::temp_dir().join(format!("molly-quiet-{}", uuid::Uuid::now_v7()));
+    let mut s = saved_once(&root);
+    let full = root.join("workspace.json.tmp");
+    std::fs::create_dir(&full).unwrap();
+    s.composer.text.push('!');
+    s.persist_now();
+    assert!(!s.store.as_mut().unwrap().saved());
+    let handed = |s: &mut Molly| {
+        let (jobs, taken) = mpsc::channel();
+        let writer = std::mem::replace(&mut s.store.as_mut().unwrap().jobs, jobs);
+        for _ in 0..5 {
+            s.store.as_mut().unwrap().last_sync = None;
+            s.persist();
+        }
+        s.store.as_mut().unwrap().jobs = writer;
+        taken.try_iter().count()
+    };
+    assert_eq!(handed(&mut s), 0, "nothing changed since the save that failed");
+    s.composer.text.push('!');
+    assert_eq!(handed(&mut s), 1, "what's typed meanwhile goes along with the next try");
+    s.persist_now();
+    std::fs::remove_dir(&full).unwrap();
+    s.composer.text.push('!');
+    s.persist_now();
+    assert!(s.store.as_mut().unwrap().saved());
+    s.store = None;
+    let mut s = reopen(&root);
+    s.persist_now();
+    assert!(s.store.as_mut().unwrap().saved());
+    s.store = None;
+    let mut s = reopen(&root);
+    assert_eq!(handed(&mut s), 0, "opened again with nothing new");
+    s.composer.text.push('?');
+    assert_eq!(handed(&mut s), 1);
+    drop(s);
+    std::fs::remove_dir_all(root).unwrap();
+}
