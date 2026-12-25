@@ -57,6 +57,25 @@ pub struct Discarded {
     /// What was staged, when the discard changed that too.
     staged: Option<String>,
     paths: Vec<String>,
+    /// Those the outer repository tracked, which may be in a repository of their own.
+    tracked: Vec<String>,
+}
+
+/// Which of `paths` are files that `top`'s repository tracks: staged, or in the last commit.
+fn tracked(top: &str, paths: &[String]) -> Vec<String> {
+    let list = |args: &[&str]| {
+        let args: Vec<&str> = args.iter().copied().chain(paths.iter().map(String::as_str)).collect();
+        git(top, &args).unwrap_or_default()
+    };
+    let known = list(&["--literal-pathspecs", "ls-files", "--stage", "-z", "--"])
+        + &list(&["--literal-pathspecs", "ls-tree", "-z", "HEAD", "--"]);
+    // A folder is `040000`, and a repository `160000`.
+    let files: HashSet<&str> = known
+        .split('\0')
+        .filter(|e| e.starts_with("10") || e.starts_with("12"))
+        .filter_map(|e| Some(e.split_once('\t')?.1))
+        .collect();
+    paths.iter().filter(|p| files.contains(p.as_str())).cloned().collect()
 }
 
 /// `paths` as they are on disk now, over what's staged for everything else, as a tree.
@@ -242,12 +261,16 @@ pub(super) fn discard(d: &Discard, prefix: &str) -> Result<Discarded, String> {
         .cloned()
         .collect();
     // Its files are in its own Git, so there would be no copy of them here to bring back.
-    if Path::new(&top).join(&d.path).join(".git").exists() {
-        return Err(format!(
+    // A file this repository tracks is brought back from here, whatever else is around it.
+    let tracked = tracked(&top, &paths);
+    let own = || match paths.iter().find_map(|p| in_repository(Path::new(&top), p, &tracked)) {
+        Some(repository) => Err(format!(
             "{} is a repository of its own. Discard its changes there.",
-            quote(d.path.trim_end_matches('/'))
-        ));
-    }
+            quote(repository.trim_end_matches('/'))
+        )),
+        None => Ok(()),
+    };
+    own()?;
     let base = base_tree(&top, d.base.as_deref())?;
     let now = tree_with(&top, &paths)?;
     let gone = || format!("{} changed since it was shown.", quote(&d.path));
@@ -270,10 +293,11 @@ pub(super) fn discard(d: &Discard, prefix: &str) -> Result<Discarded, String> {
         return Err(gone());
     }
     let done = match &d.change {
-        None => apply(&top, &base, &to_base).map_err(|e| taken(&top, &d.path).unwrap_or(e)),
+        None => apply(&top, &base, &to_base, &tracked).map_err(|e| taken(&top, &d.path).unwrap_or(e)),
         Some(change) => {
             let both: Vec<String> = d.old_path.iter().chain(&paths).cloned().collect();
             let one = only(&patch(&top, &base, &now, &both, false, d.old_path.is_some())?, change).ok_or_else(gone)?;
+            own()?;
             git_with(Path::new(&top), &["apply", "-R", "--whitespace=nowarn", "-"], None, Some(&one))
                 .map(|_| ())
                 .map_err(|_| gone())
@@ -291,7 +315,7 @@ pub(super) fn discard(d: &Discard, prefix: &str) -> Result<Discarded, String> {
                 .filter(|(_, p)| !newer.iter().any(|(_, n)| n == p))
                 .collect();
             if !ours.is_empty() {
-                apply(&top, &now, &ours)?;
+                apply(&top, &now, &ours, &tracked)?;
             }
         }
         return Err(e);
@@ -306,7 +330,7 @@ pub(super) fn discard(d: &Discard, prefix: &str) -> Result<Discarded, String> {
     };
     let after = save(&top, prefix, &after)?;
     prune(&top, prefix);
-    Ok(Discarded { top, before, after, staged, paths })
+    Ok(Discarded { top, before, after, staged, paths, tracked })
 }
 
 /// What to say when something new, which Changes shows too, is where a deleted file was.
@@ -334,19 +358,25 @@ fn stage(top: &str, tree: &str, paths: &[String]) {
 fn bring_back(d: &Discarded) -> Result<(), String> {
     exists(&d.top, &d.before)?;
     exists(&d.top, &d.after)?;
+    let own = || match d.paths.iter().find(|p| in_repository(Path::new(&d.top), p, &d.tracked).is_some()) {
+        Some(path) => Err(format!("{} changed in the same place since.", quote(path))),
+        None => Ok(()),
+    };
+    own()?;
     let now = tree_with(&d.top, &d.paths)?;
     if differing(&d.top, &now, &d.after, &d.paths)?.is_empty() {
         let changes = differing(&d.top, &now, &d.before, &d.paths)?;
         if !still(&d.top, &now, &d.paths)? {
             return Err(format!("{} is being changed right now.", quote(&d.paths[0])));
         }
-        apply(&d.top, &d.before, &changes)?;
+        apply(&d.top, &d.before, &changes, &d.tracked)?;
         if let Some(staged) = &d.staged {
             stage(&d.top, staged, &d.paths);
         }
         return Ok(());
     }
     let patch = patch(&d.top, &d.after, &d.before, &d.paths, true, false)?;
+    own()?;
     git_with(Path::new(&d.top), &["apply", "--whitespace=nowarn", "-"], None, Some(&patch))
         .map(|_| ())
         .map_err(|_| format!("{} changed in the same place since.", quote(&d.paths[0])))
@@ -388,6 +418,7 @@ pub(crate) fn scene(s: &mut Molly) {
         after: String::new(),
         staged: None,
         paths,
+        tracked: Vec::new(),
     })));
     s.checkpoints.undo_here = true;
 }

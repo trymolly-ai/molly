@@ -1,5 +1,5 @@
 use super::*;
-use crate::checkpoints::tests::Repo;
+use crate::checkpoints::tests::{Repo, nest};
 
 const PREFIX: &str = "refs/molly/checkpoints/local/discarded";
 
@@ -424,6 +424,93 @@ fn a_repository_inside_the_folder_is_never_taken_away() {
     assert_eq!(r.read("with/later.txt").as_deref(), Some("not committed\n"));
     assert_eq!((r.read("with/a.txt").as_deref(), r.read("empty/a.txt").as_deref()), (Some("work\n"), Some("work\n")));
     assert!(r.read("with/.git/HEAD").is_some() && r.read("empty/.git/HEAD").is_some());
+}
+
+/// The outer repository has no say over a file it doesn't track there.
+#[test]
+fn a_file_in_a_repository_of_its_own_is_neither_discarded_nor_brought_back() {
+    let r = Repo::new("discard-in-nested");
+    r.write("site/a.txt", &numbered(&[]));
+    let start = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
+    let work = numbered(&[(5, "five\n")]);
+    r.write("site/a.txt", &work);
+    let at = |line| pick(&r, Some(&start), "site/a.txt", line);
+    let (whole, change) = (at(None), at(Some("five")));
+    let back = discard(&whole, PREFIX).unwrap();
+    nest(&r, "site", true);
+    // As the discard left it, and changed elsewhere since.
+    for now in [numbered(&[]), numbered(&[(25, "twenty-five\n")])] {
+        r.write("site/a.txt", &now);
+        assert!(bring_back(&back).is_err());
+        assert_eq!(r.read("site/a.txt").unwrap(), now);
+    }
+    r.write("site/a.txt", &work);
+    for d in [&whole, &change] {
+        assert_eq!(discard(d, PREFIX).unwrap_err(), "site is a repository of its own. Discard its changes there.");
+        assert_eq!(r.read("site/a.txt").unwrap(), work);
+    }
+}
+
+/// As in a vendored folder that kept its `.git`: the person picked a file that the outer
+/// repository has.
+#[test]
+fn a_tracked_file_in_a_repository_of_its_own_is_discarded_and_brought_back() {
+    let r = Repo::new("discard-tracked-nested");
+    for file in ["site/a.txt", "site/gone.txt"] {
+        r.write(file, &numbered(&[]));
+    }
+    r.run(&["add", "."]);
+    r.run(&["commit", "-qm", "files"]);
+    r.write("site/added.txt", "added\n");
+    r.run(&["add", "site/added.txt"]);
+    nest(&r, "site", true);
+    let work = numbered(&[(5, "five\n")]);
+    r.write("site/a.txt", &work);
+    std::fs::remove_file(r.0.join("site/gone.txt")).unwrap();
+    for (path, line, there, left) in [
+        ("site/a.txt", None, Some(work.clone()), Some(numbered(&[]))),
+        ("site/a.txt", Some("five"), Some(work.clone()), Some(numbered(&[]))),
+        ("site/gone.txt", None, None, Some(numbered(&[]))),
+        // Only staged: once it's discarded, nothing else says that it was tracked.
+        ("site/added.txt", None, Some("added\n".to_owned()), None),
+    ] {
+        let back = discard(&pick(&r, None, path, line), PREFIX).unwrap();
+        assert_eq!(r.read(path), left, "{path} {line:?}");
+        bring_back(&back).unwrap();
+        assert_eq!(r.read(path), there, "{path} {line:?}");
+    }
+    // Changed elsewhere since.
+    let back = discard(&pick(&r, None, "site/a.txt", None), PREFIX).unwrap();
+    r.write("site/a.txt", &numbered(&[(25, "twenty-five\n")]));
+    bring_back(&back).unwrap();
+    assert_eq!(r.read("site/a.txt").unwrap(), numbered(&[(5, "five\n"), (25, "twenty-five\n")]));
+    assert!(r.read("site/.git/HEAD").is_some());
+}
+
+/// Its `.git` comes after everything was read, right before the files are written.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_becomes_a_repository_in_the_last_moment_is_left_alone() {
+    let r = Repo::new("discard-late-nested");
+    r.write("site/a.txt", "a\n");
+    let start = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
+    r.write("site/a.txt", "work\n");
+    let at = |line| pick(&r, Some(&start), "site/a.txt", line);
+    let (whole, change) = (at(None), at(Some("work")));
+    let stays = |step: &str, said: &str, f: &dyn Fn() -> bool| {
+        assert!(written_before(&r, "site/.git", step, f), "it says nothing");
+        assert_eq!(r.read("site/a.txt").as_deref(), Some(said));
+        std::fs::remove_file(r.0.join("site/.git")).unwrap();
+    };
+    let failed = |done: Result<Option<Restored>, String>| done.map_or(true, |r| r.unwrap().error.is_some());
+    stays("read-tree", "work\n", &|| failed(restore(r.d(), PREFIX, &start)));
+    stays("read-tree", "work\n", &|| discard(&whole, PREFIX).is_err());
+    stays("update-ref", "work\n", &|| discard(&change, PREFIX).is_err());
+    let back = restore(r.d(), PREFIX, &start).unwrap().unwrap();
+    stays("read-tree", "a\n", &|| undo(r.d(), PREFIX, &back.before, &back.expect, &back.paths).is_err());
+    r.write("site/a.txt", "work\n");
+    let back = discard(&whole, PREFIX).unwrap();
+    stays("read-tree", "a\n", &|| bring_back(&back).is_err());
 }
 
 /// A `git` that writes `path` just before the copy of it is kept, as an editor or an agent might.
