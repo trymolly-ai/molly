@@ -185,7 +185,7 @@ fn create(dir: &str, work: &Work, title: &str, body: &str, draft: bool) -> Resul
     if git_actions::read_status(dir).is_some_and(|st| st.dirty > 0) {
         git_actions::commit(dir, title, None, &Cancel::default())?;
     }
-    git_actions::push(dir, &branch)?;
+    git_actions::push_own(dir, &branch)?;
     let mut args = vec!["pr", "create", "--title", title, "--body", body, "--base", &work.base, "--head", &branch];
     if draft {
         args.push("--draft");
@@ -579,6 +579,42 @@ esac
         rt.frame(0.6);
         crate::tests::click(&mut rt, "pr-create-ok");
         assert_eq!(r.created().len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pull_request_never_pushes_to_the_branch_it_asks_to_merge_into() {
+        let r = Rocket::new("own-name");
+        r.git(&["config", "push.default", "upstream"]);
+        r.git(&["checkout", "-q", "-b", "fix", "--track", "origin/main"]);
+        r.write("work/new.txt", "one\n");
+        let mut s = r.molly();
+        s.open_pr_create(false);
+        s.pr_create.title = TextEdit::new("Add a file");
+        s.create_pr();
+        assert_eq!(r.created(), ["pr create --title Add a file --body  --base main --head fix"]);
+        r.git(&["fetch", "-q"]);
+        assert_eq!(r.git(&["log", "-1", "--format=%s", "origin/main"]), "start");
+        assert_eq!(r.git(&["log", "-1", "--format=%s", "origin/fix"]), "Add a file");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_branch_is_where_github_is_told_to_look_for_it() {
+        let r = Rocket::new("head");
+        let fork = r.0.join("fork.git").to_string_lossy().into_owned();
+        r.git(&["init", "-q", "--bare", &fork]);
+        r.git(&["remote", "add", "fork", &fork]);
+        r.git(&["config", "remote.pushDefault", "fork"]);
+        r.write("work/new.txt", "one\n");
+        let mut s = r.molly();
+        s.open_pr_create(false);
+        s.pr_create.title = TextEdit::new("Add a file");
+        s.create_pr();
+        assert!(r.created()[0].ends_with("--head add-a-file"), "{:?}", r.created());
+        let origin = r.0.join("origin.git").to_string_lossy().into_owned();
+        assert!(r.git(&["ls-remote", "--heads", &origin, "add-a-file"]).contains("add-a-file"));
+        assert_eq!(r.git(&["ls-remote", "--heads", &fork]), "");
     }
 
     #[cfg(unix)]

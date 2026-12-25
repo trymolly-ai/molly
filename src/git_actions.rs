@@ -551,16 +551,51 @@ fn commit_only(dir: &str, message: &str, files: &[DirtyFile], cancel: &Cancel) -
     Ok(files.len())
 }
 
+/// Whether `branch` follows one with another name, as one made from `origin/main` does, so a plain
+/// push would go there or be refused. `main_only`: only where that is the main branch.
+fn follows_another(dir: &str, branch: &str, main_only: bool) -> bool {
+    let Some(at) = git(dir, &["config", &format!("branch.{branch}.merge")]) else { return false };
+    let at = at.trim_start_matches("refs/heads/");
+    let main = git(dir, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
+    let main = main.as_deref().map(|main| main.trim_start_matches("origin/"));
+    at != branch && (!main_only || main.map_or(matches!(at, "main" | "master"), |main| main == at))
+}
+
+/// Whether Git is told to push `branch` somewhere other than where it came from, such as a fork.
+fn pushes_elsewhere(dir: &str, branch: &str) -> bool {
+    git(dir, &["config", &format!("branch.{branch}.pushRemote")])
+        .or_else(|| git(dir, &["config", "remote.pushDefault"]))
+        .is_some_and(|remote| !remote.is_empty())
+}
+
 /// Pushes the branch (setting its upstream on origin the first time); returns where it went.
 pub(crate) fn push(dir: &str, expected: &str) -> Result<String, String> {
+    // Someone who set Git up to push where a branch follows, or to another remote, meant it.
+    let chosen = git(dir, &["config", "push.default"]).is_some_and(|how| how != "simple");
+    let anew = !chosen && !pushes_elsewhere(dir, expected) && follows_another(dir, expected, true);
+    push_to(dir, expected, anew)
+}
+
+/// Pushes the branch under its own name, for a pull request to come from. Whatever Git is set up to
+/// do, the commits never go to the branch it asks to merge into.
+pub(crate) fn push_own(dir: &str, expected: &str) -> Result<String, String> {
+    push_to(dir, expected, follows_another(dir, expected, false) || pushes_elsewhere(dir, expected))
+}
+
+/// `anew`: to a branch of its own, whichever it follows.
+fn push_to(dir: &str, expected: &str, anew: bool) -> Result<String, String> {
     let branch = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"])
         .ok_or("You’re not on a branch. Switch to one, then try again.")?;
     if branch != expected {
         return Err(format!("The branch changed. Switch back to {expected} before pushing."));
     }
-    match git(dir, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]) {
+    match git(dir, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).filter(|_| !anew) {
         Some(upstream) => run_for(dir, &["push"], PUSH_LIMIT).map(|_| upstream),
-        None => run_for(dir, &["push", "-u", "origin", &branch], PUSH_LIMIT).map(|_| format!("origin/{branch}")),
+        // Both names, or Git set up to push where a branch follows sends it there all the same.
+        None => {
+            let names = format!("refs/heads/{branch}:refs/heads/{branch}");
+            run_for(dir, &["push", "-u", "origin", &names], PUSH_LIMIT).map(|_| format!("origin/{branch}"))
+        }
     }
 }
 
@@ -1650,6 +1685,48 @@ mod tests {
         );
         assert_eq!(next_step(&GitStatus { pr: Pr::None, unique: false, ..pushed.clone() }), None);
         assert_eq!(next_step(&GitStatus { pr: Pr::None, branch: "main".into(), ..pushed }), None);
+    }
+
+    #[test]
+    fn a_branch_made_from_main_is_pushed_under_its_own_name() {
+        let r = Repo::new("follows");
+        let d = r.d();
+        let on_origin =
+            |branch: &str| r.git_in(&r.0.join("origin.git"), &["log", "-1", "--format=%s", branch]).trim().to_owned();
+        r.run(&["switch", "-q", "-c", "fix", "--track", "origin/main"]);
+        r.write("kept.txt", "two\n");
+        commit(&d, "Fix", None, &Cancel::default()).unwrap();
+        let st = read_status(&d).unwrap();
+        assert_eq!((st.upstream.as_deref(), next_step(&st)), (Some("origin/main"), Some(Step::Push)));
+        assert_eq!(push(&d, "fix").as_deref(), Ok("origin/fix"));
+        assert_eq!((on_origin("fix").as_str(), on_origin("main").as_str()), ("Fix", "start"));
+        assert_eq!(read_status(&d).unwrap().upstream.as_deref(), Some("origin/fix"));
+        // A pull request's commits stay off main, however Git is set up.
+        r.run(&["switch", "-q", "-c", "more", "--track", "origin/main"]);
+        r.write("kept.txt", "three\n");
+        commit(&d, "More", None, &Cancel::default()).unwrap();
+        r.run(&["config", "push.default", "upstream"]);
+        assert_eq!(push_own(&d, "more").as_deref(), Ok("origin/more"));
+        assert_eq!((on_origin("more").as_str(), on_origin("main").as_str()), ("More", "start"));
+        r.write("kept.txt", "four\n");
+        commit(&d, "Again", None, &Cancel::default()).unwrap();
+        assert_eq!(push_own(&d, "more").as_deref(), Ok("origin/more"));
+        assert_eq!(on_origin("more"), "Again");
+        // Set up to push to a fork, the Push button does, and a pull request still comes from origin.
+        let fork = r.0.join("fork.git");
+        r.git_in(&r.0, &["init", "-q", "--bare", fork.to_str().unwrap()]);
+        r.run(&["remote", "add", "fork", fork.to_str().unwrap()]);
+        r.run(&["config", "remote.pushDefault", "fork"]);
+        r.run(&["config", "--unset", "push.default"]);
+        r.run(&["switch", "-q", "-c", "one", "--track", "origin/main"]);
+        assert!(push(&d, "one").is_ok());
+        assert!(r.git_in(&fork, &["branch", "--list", "one"]).contains("one"));
+        assert_eq!(push_own(&d, "one").as_deref(), Ok("origin/one"));
+        // Again, with more to send.
+        r.write("kept.txt", "five\n");
+        commit(&d, "One more", None, &Cancel::default()).unwrap();
+        assert_eq!(push_own(&d, "one").as_deref(), Ok("origin/one"));
+        assert_eq!(on_origin("one"), "One more");
     }
 
     /// Mid-merge with a conflict, and on a detached HEAD: no button, and commit refuses.
