@@ -1,6 +1,6 @@
 //! Scrolling, viewport tracking, sticky file headers, hunk/file navigation, and key bindings.
 
-use rune::{KeyEvent, Tx};
+use rune::{Key, KeyEvent, Tx};
 
 use super::{DiffAction, DiffState, Expand, FILE_TAIL, GAP_H, HEADER_H, LINE_H, LineRef, NOTE_H, Row};
 use crate::diff::Side;
@@ -177,6 +177,49 @@ impl DiffState {
             scope.rows.push_str(scroll_path);
             scope.rows.push_str("/rows");
         }
+    }
+
+    /// Molly: remembers the row a Tab was pressed in, for [`DiffState::tab_on`]. The head held at the
+    /// top comes after the rows, so there it's still the last of them.
+    pub(crate) fn note_tab(&mut self, ev: &KeyEvent, tx: &Tx) -> bool {
+        if ev.key != Key::Tab || ev.mods != rune::Mods::default() { return false; }
+        self.tab_from = if self.in_sticky(tx) { self.last_shown_row() } else { self.focused_row(tx) };
+        self.tab_from.is_some()
+    }
+
+    pub(crate) fn finish_tab(&mut self) {
+        self.tab_from = None;
+    }
+
+    /// Molly: only the rows around what shows are built, so Tab from the last button in them left
+    /// the diff, however many files were still to come. Goes on to the next row with a button.
+    pub(crate) fn tab_on(&mut self, tx: &mut Tx) -> bool {
+        let Some(from) = self.tab_from.take().filter(|_| tx.focus_visible()) else { return false };
+        let next = (from as usize + 1..self.rows.len()).find(|&r| match self.rows[r] {
+            Row::File(_) => self.header_h() > 0.0,
+            Row::Gap { f, .. } => self.opens(f as usize),
+            row => self.has_annotation.get() && self.row_has_annotations(row),
+        });
+        let Some(key) = next.and_then(|r| self.keys.get(r)) else { return false };
+        self.scroll_key_into_view(key, tx);
+        tx.focus_when_shown(key.clone(), true);
+        true
+    }
+
+    /// The row that holds what has focus.
+    fn focused_row(&self, tx: &Tx) -> Option<u32> {
+        let scope = self.view_scope.borrow();
+        let (_, rest) = tx.focused_path()?.split_once(&format!("/{}/", scope.rows))?;
+        let key = rest.split('/').next()?;
+        self.keys.iter().position(|k| k == key).map(|r| r as u32)
+    }
+
+    fn in_sticky(&self, tx: &Tx) -> bool {
+        tx.focus_within(&format!("{}/sticky", self.view_scope.borrow().root))
+    }
+
+    fn last_shown_row(&self) -> Option<u32> {
+        self.visible_rows.end.min(self.rows.len()).checked_sub(1).map(|r| r as u32)
     }
 
     /// Molly: the key of `file`'s head in the list.

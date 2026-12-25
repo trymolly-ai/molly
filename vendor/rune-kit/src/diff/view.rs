@@ -233,7 +233,21 @@ impl<S: 'static> DiffBind for DiffHandlers<S> {
             self.on_comment.clone(),
             self.comment_filter.clone(),
         );
+        let left = self.get_mut.clone();
+        let el = el.on_focus_within_change(move |s: &mut S, within, tx| {
+            if within || !left(s).tab_on(tx) { tx.live_only(); }
+        });
         el.on_key(move |s: &mut S, ev, tx| {
+            if get(s).note_tab(ev, tx) {
+                let finish = get.clone();
+                // Rune has moved focus by the time a deferred layout read runs. If focus stayed
+                // inside the diff, forget the row before a later focus change can use it.
+                tx.read_layout(root_key.clone(), move |s: &mut S, _, tx| {
+                    finish(s).finish_tab();
+                    tx.live_only();
+                    tx.local_only();
+                });
+            }
             if let Some(cb) = &discard
                 && matches!(ev.key, rune::Key::Backspace | rune::Key::Delete)
                 && ev.mods == rune::Mods::default()

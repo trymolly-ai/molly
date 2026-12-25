@@ -177,6 +177,8 @@ pub struct DiffState {
     cursor_side: Side,
     /// Molly: the unchanged range a key asked to open, and where the cursor waits for its lines.
     follow: Option<(usize, usize, DiffLine)>,
+    /// Molly: the row Tab was pressed in, for the duration of key dispatch.
+    tab_from: Option<u32>,
     /// Cursor saved at pointer-down on line numbers, restored if the drag is cancelled.
     cursor_before_drag: Option<DiffLine>,
     /// Whether the last built view installed an annotation builder (affects `cursor_key`).
@@ -263,6 +265,7 @@ impl DiffState {
             cursor: None,
             cursor_side: Side::New,
             follow: None,
+            tab_from: None,
             cursor_before_drag: None,
             has_annotation: std::cell::Cell::new(false),
             copy: CopySide::default(),
@@ -338,6 +341,7 @@ impl DiffState {
         self.set_selection(None);
         self.cursor = None;
         self.follow = None;
+        self.tab_from = None;
         self.cursor_before_drag = None;
         self.cursor_side = Side::New;
         self.chunks.borrow_mut().clear();
