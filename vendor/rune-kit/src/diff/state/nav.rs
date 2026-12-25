@@ -223,7 +223,7 @@ impl DiffState {
     }
 
     /// Molly: the key of `file`'s head in the list.
-    pub(crate) fn file_key(&self, file: usize) -> Option<String> {
+    pub fn file_key(&self, file: usize) -> Option<String> {
         self.keys.get(*self.file_rows.get(file)? as usize).cloned()
     }
 

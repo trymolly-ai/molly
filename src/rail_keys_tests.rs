@@ -330,3 +330,85 @@ fn every_focus_ring_in_changes_is_whole() {
     }
     assert!(cut.is_empty(), "{cut:#?}");
 }
+
+/// Focus went to the same button of another file, and Return or Space then discarded that one.
+#[test]
+fn a_file_coming_or_going_leaves_the_keyboard_on_the_file_it_was_on() {
+    let on = |rt: &Runtime<Molly>| {
+        rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.label).unwrap_or_default().to_string()
+    };
+    for scene in [review_scene::scene, all_open] {
+        for button in ["toggle", "discard-file", "reviewed-1"] {
+            let mut rt = runtime(scene);
+            let one = rt.state.rail_diffs.files()[1].path().rsplit('/').next().unwrap().to_owned();
+            tab_to(&mut rt, "/reviewed-0");
+            tab_to(&mut rt, button);
+            let said = on(&rt);
+            assert!(button == "toggle" || said.contains(&one), "{said}");
+            let file = |rt: &Runtime<Molly>| {
+                let y = focused(rt).1[1];
+                let head =
+                    |e: &rune::ElementInfo| e.text.as_deref() == Some(one.as_str()) && (e.rect[1] - y).abs() < 14.0;
+                rt.elements().iter().any(head)
+            };
+            for step in 0..3 {
+                rt.update(move |s, _| {
+                    land(s, |files| match step {
+                        0 => files.insert(0, FileDiff::from_texts("A.md", "", "new\n")),
+                        1 => drop(files.drain(..2)),
+                        _ => drop(files.remove(0)),
+                    })
+                });
+                settle(&mut rt);
+                if step == 2 {
+                    // Its own file came first by now, and is the one that goes.
+                    assert!(!focused(&rt).0.contains("/df1/"), "{button} passed to {:?}", focused(&rt));
+                    assert!(button != "discard-file" || !focused(&rt).0.contains("discard-file"));
+                    continue;
+                }
+                assert_eq!(on(&rt), said, "{button} at step {step}");
+                assert!(file(&rt), "{button} at step {step} is on another file");
+            }
+        }
+    }
+}
+
+/// Git lists a file that was taken out of it but is still there twice: as deleted, and as added.
+#[test]
+fn a_path_listed_twice_keeps_its_two_places_apart() {
+    use rune_kit::diff::FileStatus;
+    let mut s = hermetic();
+    review_scene::scene(&mut s);
+    let one = |status| {
+        let mut f = FileDiff::from_texts("twice.rs", "a\n", "b\n");
+        f.status = status;
+        f
+    };
+    land(&mut s, |files| *files = vec![one(FileStatus::Deleted), one(FileStatus::Added)]);
+    let keys =
+        |s: &Molly| (0..s.rail_diffs.files().len()).map(|i| s.rail_diffs.file_key(i).unwrap()).collect::<Vec<_>>();
+    let was = keys(&s);
+    land(&mut s, |files| files.push(FileDiff::from_texts("z.rs", "", "new\n")));
+    assert_eq!(keys(&s)[..2], was);
+    land(&mut s, |files| drop(files.remove(0)));
+    assert_eq!(keys(&s)[0], was[1], "the one that is left stays itself");
+}
+
+#[test]
+fn the_head_held_at_the_top_doesnt_pass_discard_to_another_file() {
+    let mut rt = runtime(all_open);
+    rt.update(|s, tx| s.rail_diffs.scroll_to_line(3, LineRef::new(Side::New, 9), tx));
+    settle(&mut rt);
+    rt.update(|_, tx| tx.focus("sticky", true));
+    settle(&mut rt);
+    key(&mut rt, Key::Tab);
+    let on = |rt: &Runtime<Molly>| {
+        rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.label).unwrap_or_default().to_string()
+    };
+    let (path, said) = (focused(&rt).0, on(&rt));
+    assert!(path.ends_with("/discard-file") && path.contains("/sticky/"), "{path}");
+    rt.update(|s, _| land(s, |files| files.insert(0, FileDiff::from_texts("A.md", "", "new\n"))));
+    settle(&mut rt);
+    let now = on(&rt);
+    assert!(now == said || !now.starts_with("Discard"), "from {said} to {now}, {:?}", focused(&rt));
+}
