@@ -302,6 +302,21 @@ fn a_page_is_saved_as_a_picture_once_its_taken_and_has_somewhere_to_go() {
 }
 
 #[test]
+fn saving_or_opening_a_page_that_is_gone_says_so() {
+    let mut s = chats();
+    let id = design(&mut s, PAGE);
+    std::fs::remove_file(s.designs.store.file(&now(&s, id)).unwrap()).unwrap();
+    s.designs.store = store::Store::default();
+    let mut rt = runtime(s);
+    for act in [save, open_outside] {
+        rt.state.toast = None;
+        rt.update(|s, tx| act(s, Some(1), id, tx));
+        assert!(rt.state.toast.as_ref().is_some_and(|t| t.message == NOT_HERE));
+        assert!(rt.file_dialog().is_none() && rt.take_path_requests().is_empty());
+    }
+}
+
+#[test]
 fn a_page_is_joined_out_of_its_screenfuls() {
     let screen = |top: u32, ink: u8| {
         let mut png = std::io::Cursor::new(Vec::new());

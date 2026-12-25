@@ -214,6 +214,9 @@ pub(crate) fn add_page_file(
     add_page(s, key, &html, name, near, tx)
 }
 
+/// A design whose page is gone, as when its file was deleted.
+const NOT_HERE: &str = "This page isn’t on this computer.";
+
 /// The page in an HTML file, with its own styles, scripts and pictures in it as long as it still
 /// fits. `may`: whether one of those files, by its real path, may be read.
 pub(super) fn file_page(path: &Path, may: impl Fn(&Path) -> bool) -> std::io::Result<String> {
@@ -343,7 +346,7 @@ fn turn_to(s: &mut Molly, key: BoardKey, id: CardId, page: PageId, what: &'stati
 /// The page design `id` shows, as it's written.
 fn written(s: &mut Molly, key: BoardKey, id: CardId) -> Result<(PageId, std::sync::Arc<str>), String> {
     let page = shown(s, key, id).map(|(_, page)| page.clone()).ok_or("That design is gone.")?;
-    let html = s.designs.store.html(&page).ok_or("This page isn’t on this computer.")?;
+    let html = s.designs.store.html(&page).ok_or(NOT_HERE)?;
     Ok((page, html))
 }
 
@@ -636,11 +639,9 @@ pub(super) fn as_file(name: &str, kind: &str) -> String {
 }
 
 pub(crate) fn save(s: &mut Molly, key: BoardKey, id: CardId, tx: &mut Tx) {
-    let Some((name, html)) =
-        shown(s, key, id).and_then(|(c, page)| Some((file_name(s, c, "html"), s.designs.store.html(page)?)))
-    else {
-        return;
-    };
+    let Some((c, page)) = shown(s, key, id) else { return };
+    let (name, html) = (file_name(s, c, "html"), s.designs.store.html(page));
+    let Some(html) = html else { return s.notify(NOT_HERE) };
     Molly::ask_where_to_save("Save as HTML", name, tx, move |s, path| {
         let Some(path) = path else { return };
         if let Err(e) = crate::whole_file::write(&path, html.as_bytes()) {
@@ -696,7 +697,9 @@ fn joined(screens: &[live::Screen]) -> Result<Vec<u8>, String> {
 
 /// Opens the page in the person's own browser.
 pub(crate) fn open_outside(s: &mut Molly, key: BoardKey, id: CardId, tx: &mut Tx) {
-    let Some(path) = shown(s, key, id).and_then(|(_, page)| s.designs.store.file(page)) else { return };
+    let Some((_, page)) = shown(s, key, id) else { return };
+    let path = s.designs.store.html(page).and_then(|_| s.designs.store.file(page)).filter(|path| path.is_file());
+    let Some(path) = path else { return s.notify(NOT_HERE) };
     if tx.open_path(path).is_err() {
         s.notify("Couldn’t open your browser.");
     }
