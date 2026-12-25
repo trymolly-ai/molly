@@ -423,9 +423,9 @@ impl<'a> Edit<'a> {
         // Not what `name` means, which names the note for later edits.
         let title = if self.given.contains_key("title") { self.title()?.filter(|t| !t.is_empty()) } else { None };
         let text = self.note_text()?.map(bulleted);
-        let Some(title) = title else { return Ok(text) };
+        let Some(title) = title else { return text.map(fits).transpose() };
         let said = |first: &str| first.trim_matches(['#', '*', ' ']).eq_ignore_ascii_case(&title);
-        Ok(Some(text.map_or_else(|| title.clone(), |text| headed(&title, &text, said))))
+        text.map_or_else(|| Ok(title.clone()), |text| fits(headed(&title, &text, said))).map(Some)
     }
 
     /// A few words on one thing: a shape's or an arrow's.
@@ -467,6 +467,16 @@ impl<'a> Edit<'a> {
 /// A note's words with the bullets agents write as the ones a note has.
 fn bulleted(text: String) -> String {
     if text.contains("```") { text } else { cards::tidied(&text) }
+}
+
+/// `text`, if a note holds it: its title and its lists' marks count too.
+fn fits(text: String) -> Result<String, String> {
+    match text.chars().count() {
+        long if long > MAX_TEXT => {
+            Err(format!("with its title and list marks that's {long} characters; a note holds {MAX_TEXT}. Split it."))
+        }
+        _ => Ok(text),
+    }
 }
 
 /// `text` with `title` as its heading, in place of a first line that's one by `own`.
@@ -797,6 +807,9 @@ impl Work<'_> {
                 }
                 _ => return not("title"),
             }
+        }
+        if let Kind::Note { text, .. } = &mut card.kind {
+            *text = fits(std::mem::take(text))?;
         }
         if let Some(tone) = edit.tone()? {
             if !card.kind.takes_tone() {
@@ -2072,6 +2085,42 @@ pub(super) mod tests {
         );
         edit(&mut s, json!([{ "do": "set", "id": 1, "title": "Sunday" }, { "do": "set", "id": 3, "title": "Midweek", "text": "• Rest" }])).unwrap();
         assert_eq!((texts(&s)[0].lines().next(), texts(&s)[2].as_str()), (Some("# Sunday"), "# Midweek\n- Rest"));
+    }
+
+    /// A note holds only so much, and a title over it takes some of that.
+    #[test]
+    fn a_title_never_pushes_a_notes_last_words_out() {
+        let mut lost = Vec::new();
+        let long = format!("{} The end", "word ".repeat(1_598).trim_end());
+        assert!(long.chars().count() <= MAX_TEXT);
+        let ends = |s: &Molly| cards_of(s).iter().all(|c| c.kind.text().is_some_and(|text| text.ends_with("The end")));
+        // Given with its words, the agent hears that they don't fit.
+        let mut s = chats();
+        let new = edit(&mut s, json!([{ "do": "note", "title": "What to do next", "text": long }]));
+        if new.is_ok() && !ends(&s) {
+            lost.push(format!("a new note: {new:?}"));
+        }
+        // A box to tick is longer in a note than it was sent.
+        let boxes = format!("{}\nThe end", "☐ a\n".repeat(1_990).trim_end());
+        let mut s = chats();
+        let new = edit(&mut s, json!([{ "do": "note", "text": boxes }]));
+        if new.is_ok() && !ends(&s) {
+            lost.push(format!("a new note with boxes: {new:?}"));
+        }
+        // Given later, to a note the person wrote.
+        let mut s = chats();
+        s.permission = crate::state::Permission::FullAccess;
+        let id = mine(&mut s, Kind::note(long), [0.0, 0.0, 240.0, 40.0]);
+        let set = edit(&mut s, json!([{ "do": "set", "id": id, "title": "What to do next" }]));
+        if !ends(&s) {
+            lost.push(format!("the person's note: {set:?}"));
+        }
+        // With both, a title takes the place of the heading in the words.
+        let id = cards_of(&s)[0].id;
+        let boxes = format!("# {}\n{}\nThe end", "old ".repeat(40), "☐ a\n".repeat(980).trim_end());
+        edit(&mut s, json!([{ "do": "set", "id": id, "title": "New", "text": boxes }])).unwrap();
+        assert!(ends(&s) && cards_of(&s)[0].kind.text().is_some_and(|text| text.starts_with("# New\n- [ ] a")));
+        assert!(lost.is_empty(), "last words cut, and what the agent heard: {lost:#?}");
     }
 
     #[test]
