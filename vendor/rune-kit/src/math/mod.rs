@@ -344,6 +344,17 @@ pub(crate) fn is_rendered(source: &str) -> bool {
         .is_some_and(|guard| guard.rendered_srcs.contains_key(trimmed))
 }
 
+thread_local! {
+    static UNDRAWN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How often this thread drew math as its source because it wasn't rendered yet, for tests that
+/// compare pictures: they draw again until it stays the same.
+#[doc(hidden)]
+pub fn drawn_unrendered() -> u64 {
+    UNDRAWN.get()
+}
+
 /// Looks up `(source, body_pt, ink, scale)` without blocking the UI thread, enqueueing a
 /// background render on the first miss. A source still rendering is noted for the row being
 /// built ([`collect`]).
@@ -381,6 +392,9 @@ pub(crate) fn poll_or_enqueue(source: &str, body_pt: f32, ink: Color, scale: f32
             }
         }
     };
+    if !matches!(status, Some(MathStatus::Ready(_) | MathStatus::Failed)) {
+        UNDRAWN.set(UNDRAWN.get() + 1);
+    }
     let status = status.unwrap_or_else(|| {
         if send(key.clone(), body_pt, ink, scale) {
             return MathStatus::Pending;
