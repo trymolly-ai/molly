@@ -1523,7 +1523,7 @@ fn default_terminal(dark: bool) -> TermPalette {
     } else {
         [
             "#24292F", "#CF222E", "#116329", "#7D4E00", "#0969DA", "#8250DF", "#1B7C83", "#6E7781", //
-            "#57606A", "#A40E26", "#1A7F37", "#633C01", "#0550AE", "#6639BA", "#0E6670", "#8C959F",
+            "#57606A", "#A40E26", "#1A7F37", "#633C01", "#0550AE", "#6639BA", "#0E6670", "#6E7781",
         ]
     };
     let (bg, fg, selection) = if dark { ("#171717", "#EDEDED", "#3A3A3A") } else { ("#FFFFFF", "#141414", "#D6D6D6") };
@@ -1591,6 +1591,32 @@ fn appearance_terminal(dark: bool, contrast: Contrast, imported: Option<&Install
 
 fn color_bytes(c: Color) -> [u8; 3] {
     [c.r, c.g, c.b].map(|c| (enc(c).clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// `ink` as it's drawn on `ground`, moved only as far as reading takes: toward the side it's on
+/// already, or the other one where that can't be enough. Words drawn in their own ground stay hidden.
+pub fn term_ink(ink: [u8; 3], ground: [u8; 3]) -> [u8; 3] {
+    thread_local! {
+        static KNOWN: RefCell<std::collections::HashMap<([u8; 3], [u8; 3]), [u8; 3]>> = RefCell::default();
+    }
+    if ink == ground {
+        return ink;
+    }
+    KNOWN.with_borrow_mut(|known| {
+        if known.len() > 4096 {
+            known.clear();
+        }
+        *known.entry((ink, ground)).or_insert_with(|| {
+            let (fg, bg) = (term_color(ink), term_color(ground));
+            let reads = |c: Color| ratio(c, bg) >= 4.55;
+            if reads(fg) {
+                return ink;
+            }
+            let own = if fg.luminance() >= bg.luminance() { Color::WHITE } else { Color::BLACK };
+            let other = if own == Color::WHITE { Color::BLACK } else { Color::WHITE };
+            color_bytes(toward(fg, if reads(own) { own } else { other }, reads))
+        })
+    })
 }
 
 /// One of the 256 xterm colours past the 16 named ones: the 6×6×6 cube, then 24 greys.
