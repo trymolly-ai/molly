@@ -1610,7 +1610,7 @@ impl Molly {
         }
     }
 
-    fn restore_workspace(&mut self, mut store: Store, loaded: crate::store::Loaded) {
+    pub(crate) fn restore_workspace(&mut self, mut store: Store, loaded: crate::store::Loaded) {
         let backfilled = loaded.backfilled;
         let fresh = loaded.is_fresh();
         self.apply_workspace(loaded);
@@ -1998,7 +1998,7 @@ impl Molly {
     }
 
     /// Queues saves for whatever changed; called once per frame from `poll`.
-    /// Saves what changed, at most twice a second.
+    /// Saves everything at most twice a second, and what changed in between within a moment.
     pub fn persist(&mut self) {
         if let Some(mut store) = self.store.take() {
             store.sync_soon(self);
