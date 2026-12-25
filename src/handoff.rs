@@ -213,10 +213,14 @@ fn summary(t: &Thread) -> String {
 
 /// What followed the message whose turn broke off, when the chat's last turn did.
 pub(crate) fn broken_turn(t: &Thread) -> Option<&[Item]> {
-    let before = match t.items.split_last()? {
+    let mut before = match t.items.split_last()? {
         (Item::User { .. }, before) => before,
         _ => &t.items[..],
     };
+    // The divider of a message that goes to another model or agent.
+    while let Some((Item::Switch { .. }, rest)) = before.split_last() {
+        before = rest;
+    }
     let (Item::Notice { text, error, action }, turn) = before.split_last()? else { return None };
     // Sent again from the notice, only its words still tell that Molly quit in the middle.
     let quit = text.contains("Molly quit") || text.contains("Molly closed");
@@ -355,6 +359,11 @@ mod tests {
         t.items.pop();
         t.push(says("dragon."));
         assert_eq!(unfinished(&t), None, "it has gone on since");
+
+        let mut t = thread(vec![user("Tell a story"), says("Once upon a time"), died()]);
+        t.push(Item::Switch { from: "Opus 5.5".into(), to: "Sonnet 5.5".into(), handoff: false });
+        t.push(user("Go on"));
+        assert!(unfinished(&t).is_some_and(|half| half.contains("Once upon a time")), "another model picked since");
 
         for (last, goes) in [
             (notice("OpenCode was working when Molly quit.", false, Some(NoticeAction::SendAgain)), true),
