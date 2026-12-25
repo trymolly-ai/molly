@@ -431,7 +431,10 @@ fn actions(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Option<El> {
     let now = matches!(d.mergeable, Mergeable::Clean | Mergeable::Unstable);
     let merge = if now { PrAction::Merge(method) } else { PrAction::AutoMerge(method) };
     let into = format!("Merge into {}", if d.base.chars().count() > 24 { "its base" } else { &d.base });
+    // Whether the filled button names what is running now.
+    let mut names = false;
     let (beside, main) = if let Some(action) = busy.filter(|a| a.doing().is_some()) {
+        names = true;
         let was = action.confirms().then(|| not_now(k, mc));
         (was, act("pr-busy", action, action.doing().unwrap_or_default().into(), true).busy(true))
     } else if s.pr_detail.armed.is_some_and(PrAction::merges) {
@@ -447,6 +450,7 @@ fn actions(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Option<El> {
         (None, button("pr-fix-open".into(), "Open chat".into(), main, k, mc, move |s: &mut Molly| s.open_chat(id)))
     } else if let Some(fix) = fix {
         let anyway = (d.status == PrStatus::Open && now).then(|| act("pr-merge", merge, "Merge anyway".into(), false));
+        names = s.pr_fixing() == Some(fix);
         (anyway, fix_button("pr-fix", s, fix, true, k, mc))
     } else {
         match d.status {
@@ -456,10 +460,11 @@ fn actions(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Option<El> {
             // Filled only once it's ready: before that, nothing here should invite a merge.
             PrStatus::Open if now && d.mergeable == Mergeable::Clean => (None, act("pr-merge", merge, into, true)),
             // Theirs to approve, so that comes first.
-            PrStatus::Open if d.wants_my_review() && s.pr_reply_is_empty() => (
-                None,
-                act("pr-approve", PrAction::Approve, action_label(s, PrAction::Approve, "Approve", "Approving"), true),
-            ),
+            PrStatus::Open if d.wants_my_review() && s.pr_reply_is_empty() => {
+                names = busy == Some(PrAction::Approve);
+                let label = action_label(s, PrAction::Approve, "Approve", "Approving");
+                (None, act("pr-approve", PrAction::Approve, label, true))
+            }
             // GitHub has nothing to wait for when the checks aren't required, so it can't merge this by itself.
             PrStatus::Open if now => (None, act("pr-merge", merge, "Merge anyway".into(), false)),
             // GitHub has it from here.
@@ -477,7 +482,8 @@ fn actions(s: &Molly, d: &PrDetail, k: &Kit, mc: &MollyColors) -> Option<El> {
             .center_y()
             .shrink_by(0.0)
             .children(beside.map(dimmed))
-            .child(dimmed(main)),
+            // What is running is said here alone, so it stays easy to read.
+            .child(if names { main.disabled(true) } else { dimmed(main) }),
     )
 }
 
@@ -1332,6 +1338,54 @@ mod tests {
         });
         at(&mut rt, "");
         assert!(rt.find("pr-buttons").is_none(), "nothing left to do");
+    }
+
+    /// A key that says what is happening is the one place that does, so it isn't dimmed as the keys
+    /// that have to wait are.
+    #[test]
+    fn what_is_under_way_is_said_at_full_strength() {
+        let mut wrong = Vec::new();
+        for (word, whole, scene) in [
+            ("Merging", true, (|s| crate::pr_detail::journey_scene(s, "merging")) as fn(&mut Molly)),
+            // Posting a comment holds the merge up, and the merge isn't what's running.
+            ("Merge into main", false, |s| {
+                crate::pr_detail::scene(s);
+                s.pr_detail.busy = s.detail_key().map(|key| (key, PrAction::Comment));
+            }),
+            ("Approving", true, |s| {
+                crate::pr_detail::scene(s);
+                s.pr_detail.busy = s.detail_key().map(|key| (key, PrAction::Approve));
+                let d = s.pr_detail.cache.values_mut().next().unwrap().as_mut().unwrap();
+                (d.mine, d.review, d.mergeable) =
+                    (Some(false), Some(crate::pull_requests::Review::Required), Mergeable::Blocked);
+            }),
+            ("Reading the logs", true, |s| {
+                crate::pr_detail::trouble_scene(s, PrFix::Checks);
+                s.pr_detail.fixing = s.detail_key().map(|key| (key, PrFix::Checks));
+            }),
+            ("Creating", true, |s| {
+                crate::pr_create::scene(s, None);
+                s.pr_create.busy = true;
+            }),
+            ("Sending", true, |s| {
+                crate::put_on_github::scene(s);
+                s.put_on_github.busy = true;
+            }),
+        ] {
+            let mut s = crate::tests::hermetic();
+            scene(&mut s);
+            let mut rt = rune::Runtime::new(s, crate::shell::view, (1100.0, 760.0), rune::Env::new(false, 1.0));
+            rt.set_system_reduced_motion(true);
+            for _ in 0..30 {
+                rt.frame(1.0 / 60.0);
+            }
+            let said = rt.elements().into_iter().find(|e| e.text.as_deref() == Some(word));
+            let said = said.unwrap_or_else(|| panic!("{word} isn't on screen"));
+            if (said.opacity == 1.0) != whole {
+                wrong.push(format!("{word} at {}%", (said.opacity * 100.0).round()));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join(", "));
     }
 
     #[test]
