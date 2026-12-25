@@ -12,8 +12,8 @@ use rune_kit::zoom_pan::{DRAG_THRESHOLD, ZOOM_STEP, ZoomPanKeyAction, decode_zoo
 
 use super::cards::{chat, page};
 use super::model::{
-    Author, Board, Card, CardId, End, Form, GAP, GRID, GROUP_HEAD, Heads, Kind, Lay, Layout, MAX_H, MAX_W, MIN_H,
-    MIN_W, NOTE_W, TextSize, Tone, View, Wires, bounds, contains, overlaps, snap,
+    Author, Board, Card, CardId, End, Form, GAP, GRID, GROUP_HEAD, Heads, Kind, Lay, Layout, MAX_W, MIN_H, MIN_W,
+    NOTE_W, TextSize, Tone, View, Wires, bounds, contains, overlaps, snap,
 };
 use super::{BoardKey, BoardUi, arrive, cards, design, next, view, wire};
 use crate::design::live::{self, Inside};
@@ -323,17 +323,17 @@ pub(crate) fn pulled(c: &Card, side: [i8; 2], by: [f32; 2], even: bool) -> [f32;
         1 => (snap(from + len + by) - from).clamp(lo, hi),
         _ => (from + len - snap(from + by)).clamp(lo, hi),
     };
-    let [min_w, min_h] = c.kind.least();
-    let mut wide = pull(side[0], x, w, by[0], min_w, MAX_W);
+    let ([min_w, min_h], [max_w, max_h]) = (c.kind.least(), c.kind.most());
+    let mut wide = pull(side[0], x, w, by[0], min_w, max_w);
     let least = if c.kind.is_group() { GROUP_HEAD + GAP } else { cards::least_height(&c.kind, wide) };
-    let mut tall = pull(side[1], y, h, by[1], least, MAX_H).max(least);
+    let mut tall = pull(side[1], y, h, by[1], least, max_h).max(least);
     if keeps_shape(&c.kind) || even && matches!(c.kind, Kind::Shape { .. }) {
         // A picture grows by whichever of its sides was pulled further.
         let shape = h / w;
         if (tall / h - 1.0).abs() > (wide / w - 1.0).abs() {
             wide = tall / shape;
         }
-        wide = wide.clamp(min_w.max(min_h / shape), MAX_W.min(MAX_H / shape).max(min_w));
+        wide = wide.clamp(min_w.max(min_h / shape), max_w.min(max_h / shape).max(min_w));
         tall = wide * shape;
     } else if let Some(natural) = cards::natural_height(&c.kind, wide) {
         tall = natural;
@@ -345,13 +345,13 @@ pub(crate) fn pulled(c: &Card, side: [i8; 2], by: [f32; 2], even: bool) -> [f32;
 /// The card's place and size `w` wide, or as near to that as it can be. The side across from the
 /// one that's pulled stays where it is, and so does its top.
 fn widened(c: &Card, side: i8, w: f32) -> [f32; 4] {
-    let [min_w, min_h] = c.kind.least();
+    let ([min_w, min_h], [max_w, max_h]) = (c.kind.least(), c.kind.most());
     let shape = c.h / c.w;
     let (wide, tall) = if keeps_shape(&c.kind) {
-        let wide = w.clamp(min_w.max(min_h / shape), MAX_W.min(MAX_H / shape).max(min_w));
+        let wide = w.clamp(min_w.max(min_h / shape), max_w.min(max_h / shape).max(min_w));
         (wide, wide * shape)
     } else {
-        let wide = w.clamp(min_w, MAX_W);
+        let wide = w.clamp(min_w, max_w);
         (wide, cards::natural_height(&c.kind, wide).unwrap_or_else(|| c.h.max(cards::least_height(&c.kind, wide))))
     };
     [if side < 0 { c.x + c.w - wide } else { c.x }, c.y, wide, tall]
