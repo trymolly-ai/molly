@@ -3,6 +3,7 @@
 use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::{self, Seek};
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -51,6 +52,13 @@ pub(super) fn relaunch(exe: &Path) -> io::Result<()> {
         .map(drop)
 }
 
+/// Has the disk hold everything written so far on the one `folder` is on. Until then a new file is
+/// only in memory, and a power cut leaves it empty or cut short.
+fn keep_on_disk(folder: &File) -> io::Result<()> {
+    // SAFETY: the descriptor is open during the call.
+    if unsafe { libc::syncfs(folder.as_raw_fd()) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
 pub(super) fn install(
     asset: &Installer,
     archive: &Path,
@@ -85,7 +93,12 @@ pub(super) fn install(
         {
             return Err("The update archive doesn’t contain a runnable copy of Molly.");
         }
+        if File::open(&stage).and_then(|folder| keep_on_disk(&folder)).is_err() {
+            return Err("Couldn’t open the downloaded update archive.");
+        }
         exchange(current, &staged).map_err(|_| REPLACE)?;
+        // The swap too, before the old copy goes. Not every disk can be asked that.
+        let _ = File::open(parent).and_then(|folder| folder.sync_all());
         // The new process waits for normal Rune shutdown. Start it by the installed path:
         // /proc/self/exe still identifies the old executable, now in the staging directory.
         if launch(&current.join("molly")).is_err() {
