@@ -21,6 +21,9 @@ const THROTTLE: Duration = Duration::from_millis(150);
 /// How long an exited command's output may keep draining (background children can hold the
 /// pipes open indefinitely).
 const DRAIN: Duration = Duration::from_secs(1);
+/// How often a command that ended is looked at again while something it started runs on.
+#[cfg(unix)]
+const LEFT_RUNNING: Duration = Duration::from_secs(2);
 /// The tail of a terminal's output shown on its tool row.
 const SHOWN: usize = 16 * 1024;
 
@@ -36,6 +39,25 @@ fn register(pid: u32, owner: Option<u64>) {
         Some(o) => map.insert(pid, o),
         None => map.remove(&pid),
     };
+}
+
+/// Whether `pid`'s group is still one of ours. `end` ends it if so, with nobody able to forget it
+/// in between: once it's gone the system may give its number to another program.
+fn registered(pid: u32, end: bool) -> bool {
+    let g = GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+    let ours = g.as_ref().is_some_and(|map| map.contains_key(&pid));
+    if ours && end {
+        kill_group(pid, "-KILL");
+    }
+    ours
+}
+
+/// Whether nothing is left in a command's group.
+#[cfg(unix)]
+fn emptied(pid: u32) -> bool {
+    // SAFETY: signal zero only checks whether the group is there.
+    let there = unsafe { libc::killpg(pid as libc::pid_t, 0) } == 0;
+    !there && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
 }
 
 /// Stops every terminal the agents of hub `owner` started (the app is quitting). Another
@@ -233,6 +255,15 @@ impl Terminals {
             drop(b);
             waiter_term.exited.notify_all();
             let _ = inbox.send(Input::Note(Note::Terminal(tid)));
+            // What it left running can still be stopped, until that has ended too.
+            #[cfg(unix)]
+            while registered(waiter_term.pid, false) {
+                if emptied(waiter_term.pid) {
+                    register(waiter_term.pid, None);
+                    break;
+                }
+                std::thread::sleep(LEFT_RUNNING);
+            }
         });
 
         self.map.insert(id.clone(), term);
@@ -279,7 +310,7 @@ impl Terminals {
     pub fn kill(&self, id: &str) -> bool {
         match self.map.get(id) {
             Some(t) => {
-                kill_group(t.pid, "-KILL");
+                registered(t.pid, true);
                 true
             }
             None => false,
@@ -313,4 +344,53 @@ fn signal_name(n: i32) -> String {
         _ => return format!("SIG{n}"),
     }
     .to_owned()
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn there(pid: u32) -> bool {
+        !emptied(pid)
+    }
+
+    fn within(secs: u64, done: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        while !done() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        true
+    }
+
+    /// The system gives the number to another program sooner or later, and releasing the terminal,
+    /// or quitting, would end that one instead.
+    #[test]
+    fn a_command_that_ended_is_no_longer_one_to_end() {
+        let (inbox, _heard) = mpsc::channel();
+        let mut terminals = Terminals::new(u64::MAX - 7);
+        let id = terminals.create(&json!({ "command": "true" }), "/", None, inbox).unwrap();
+        let pid = terminals.map[&id].pid;
+        assert!(within(10, || terminals.text(&id).is_some_and(|(_, exited)| exited)), "it ends at once");
+        assert!(!there(pid), "nothing of it runs");
+        assert!(within(5, || !registered(pid, false)), "group {pid} would still be killed later");
+        assert!(terminals.kill(&id) && terminals.output(&id).is_some(), "the agent can still read it");
+        assert!(terminals.release(&id));
+    }
+
+    #[test]
+    fn what_a_command_left_running_still_ends_with_its_terminal() {
+        let (inbox, _heard) = mpsc::channel();
+        let mut terminals = Terminals::new(u64::MAX - 8);
+        let left = json!({ "command": "sh", "args": ["-c", "sleep 60 >/dev/null 2>&1 &"] });
+        let id = terminals.create(&left, "/", None, inbox).unwrap();
+        let pid = terminals.map[&id].pid;
+        assert!(within(10, || terminals.text(&id).is_some_and(|(_, exited)| exited)), "the command itself ends");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(there(pid) && registered(pid, false), "what it started runs on");
+        assert!(terminals.release(&id));
+        assert!(within(5, || !there(pid)), "releasing the terminal ends it");
+    }
 }
