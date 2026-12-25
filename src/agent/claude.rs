@@ -839,9 +839,9 @@ impl Driver for Claude {
                         .or_else(|| v["subtype"].as_str().map(|s| s.replace('_', " ")))
                         .unwrap_or_else(|| "Claude stopped with an error and didn’t say why.".to_owned())
                 });
+                let said = std::mem::take(&mut self.limit_said);
                 let limited = !self.stopping
-                    && (std::mem::take(&mut self.limit_said)
-                        || error.as_deref().is_some_and(|e| self.limit_rejected || crate::limits::says_limit(e)));
+                    && (said || error.as_deref().is_some_and(|e| self.limit_rejected || crate::limits::says_limit(e)));
                 self.limit_rejected = false;
                 // Some turns deliver the only answer in the final result envelope.
                 let seen = std::mem::take(&mut self.reply_seen);
@@ -1284,5 +1284,31 @@ mod tests {
         assert_eq!(reply["updatedInput"]["answers"], json!({ "Where?": "Here, There", "Name?": "Ada" }));
         assert_eq!(reply["updatedInput"]["questions"], input["questions"]);
         assert_eq!(answered(input, &json!({ "action": "decline" }))["behavior"], "deny");
+    }
+
+    /// Stop pressed as the limit's words arrive must not count against the next turn.
+    #[test]
+    fn a_limit_met_while_stopping_says_nothing_about_the_next_turn() {
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
+        let mut driver = Claude::new(&cfg);
+        let (mut io, events) = Io::for_test();
+        driver.command(Cmd::Prompt { seq: 1, prompt: Prompt::new("one", Vec::new()), cfg: cfg.turn.clone() }, &mut io);
+        driver.line(r#"{"type":"assistant","error":"rate_limit","message":{"content":[{"type":"text","text":"You've hit your limit"}]},"parent_tool_use_id":null}"#, &mut io);
+        driver.command(Cmd::Cancel, &mut io);
+        driver.line(r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#, &mut io);
+        events.try_iter().for_each(drop);
+        driver.command(Cmd::Prompt { seq: 2, prompt: Prompt::new("two", Vec::new()), cfg: cfg.turn }, &mut io);
+        driver.line(r#"{"type":"result","subtype":"success","is_error":false,"result":"The answer."}"#, &mut io);
+        let events: Vec<_> = events.try_iter().map(|m| m.event).collect();
+        assert!(events.contains(&AgentEvent::Text("The answer.".into())), "{events:?}");
+        assert!(!events.iter().any(|e| matches!(e, AgentEvent::Limit { .. })), "{events:?}");
     }
 }
