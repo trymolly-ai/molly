@@ -19,7 +19,7 @@ use crate::streamer::{self, one_line, text};
 use rune::{El, ScrollSpec, col, el, icon, row};
 use rune_kit::Kit;
 
-use crate::state::{Molly, SettingsSection};
+use crate::state::{Molly, Overlay, SettingsSection};
 use crate::{icons, theme};
 
 /// The settings with a row of their own, for ⌘K: the page each is on, its control, its name there,
@@ -158,6 +158,19 @@ fn press_row(
     k: &Kit,
     mc: &theme::MollyColors,
 ) -> El {
+    press_row_with(key, title, about, |words| words, end, k, mc)
+}
+
+/// [`press_row`], with `room` to say how its words take theirs.
+fn press_row_with(
+    key: impl Into<String>,
+    title: impl Into<String>,
+    about: impl Into<String>,
+    room: impl FnOnce(El) -> El,
+    end: El,
+    k: &Kit,
+    mc: &theme::MollyColors,
+) -> El {
     let (title, about): (String, String) = (title.into(), about.into());
     let line = row()
         .key(key.into())
@@ -174,7 +187,28 @@ fn press_row(
         .radius(theme::RADIUS_ROW)
         .hover(mc.hover)
         .press(mc.press);
-    described(line, &about).child(row_text(title, about, k)).child(end)
+    described(line, &about).child(room(row_text(title, about, k))).child(end)
+}
+
+/// A [`press_row`] that opens a menu, with `value` as the one in use. With large text in a small
+/// window the value goes under the words, as in a [`setting_row`], so they aren't squeezed.
+fn picks_row(
+    key: &'static str,
+    title: &'static str,
+    about: impl Into<String>,
+    value: &'static str,
+    menu: Overlay,
+    s: &Molly,
+    k: &Kit,
+    mc: &theme::MollyColors,
+) -> El {
+    let words = |words: El| words.min_w(WORDS_W);
+    press_row_with(key, title, about, words, picks(key, value, k, mc), k, mc)
+        .flex_wrap()
+        .gaps(theme::GUTTER, theme::SETTINGS_PAD)
+        .label(format!("{title}: {value}"))
+        .expanded(s.overlay == Some(menu))
+        .on_press(move |s: &mut Molly| s.toggle_overlay(menu))
 }
 
 /// A setting that's on or off: the whole row is its switch.
@@ -328,16 +362,28 @@ pub fn row_action(
 /// press of a double press lands on that and not on `next`.
 pub fn just_done(title: &str, done: &'static str, next: Option<El>, k: &Kit, mc: &theme::MollyColors) -> El {
     list_row()
+        .flex_wrap()
+        .justify_end()
         .gap(theme::GUTTER)
         // As in the row it was, where an address someone uncovered stays so.
-        .child(streamer::words("settings", title, k.ty.ui, mc.text_muted).grow(1.0).min_w(0.0))
-        .children(next)
-        .child(done_word(done, k, mc))
+        .child(streamer::words("settings", title, k.ty.ui, mc.text_muted).grow(1.0).min_w(WORDS_W))
+        // At the end also when they're under a long name, where the button pressed was. Without a key of
+        // their own they'd slide there from that button, under a second press.
+        .child(
+            row()
+                .key("just-done")
+                .gap(theme::GUTTER)
+                .center_y()
+                .shrink()
+                .min_w(0.0)
+                .children(next)
+                .child(done_word(done, k, mc)),
+        )
 }
 
 /// The word for what a press did, in the place of the button pressed.
 fn done_word(done: &'static str, k: &Kit, mc: &theme::MollyColors) -> El {
-    row().min_w(DONE_W).shrink_by(0.0).justify_end().child(text(done).font(k.ty.ui).color(mc.text_muted))
+    row().w(DONE_W).shrink().min_w(0.0).justify_end().child(text(done).font(k.ty.ui).color(mc.text_muted))
 }
 
 /// The room of the widest button that [`done_word`] answers, "Restore chat".

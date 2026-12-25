@@ -4,7 +4,7 @@ use rune::El;
 use rune_kit::Kit;
 
 use super::choice::{Choice, choice_row};
-use super::{count, link_row, now, picks, press_row, setting_group, switch_row};
+use super::{count, link_row, now, picks_row, press_row, setting_group, switch_row};
 use crate::icons;
 use crate::keys;
 use crate::state::{Molly, Overlay, SendShortcut, SettingsSection};
@@ -13,17 +13,16 @@ use crate::theme;
 pub fn build(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
     let st = &s.settings;
     let mc = theme::colors(dark);
-    let asks = press_row(
+    let asks = picks_row(
         "when-agents-ask",
         "When agents ask",
         "What new chats start with. You can change it in any chat.",
-        picks("when-agents-ask", s.permission.label(), k, &mc),
+        s.permission.label(),
+        Overlay::WhenAgentsAskMenu,
+        s,
         k,
         &mc,
-    )
-    .label(format!("When agents ask: {}", s.permission.label()))
-    .expanded(s.overlay == Some(Overlay::WhenAgentsAskMenu))
-    .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::WhenAgentsAskMenu));
+    );
     let start = choice_row(
         s,
         Choice::NewChats,

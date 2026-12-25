@@ -326,7 +326,7 @@ pub fn build(s: &Molly, section: SettingsSection, k: &Kit, dark: bool) -> Vec<El
                     } else {
                         "What a new chat starts with. You can change it in any chat."
                     },
-                    both.shrink_by(0.0),
+                    both.shrink().min_w(0.0),
                     k,
                 )];
                 if titles {
@@ -486,7 +486,7 @@ pub fn build(s: &Molly, section: SettingsSection, k: &Kit, dark: bool) -> Vec<El
                         .label(streamer::plain(&format!("Read {title}")))
                         .focusable(true)
                         .grow(1.0)
-                        .min_w(0.0)
+                        .min_w(super::WORDS_W)
                         .center_y()
                         .radius(theme::RADIUS_ROW)
                         .on_press(move |s: &mut Molly| s.read_archived(id))
@@ -504,6 +504,10 @@ pub fn build(s: &Molly, section: SettingsSection, k: &Kit, dark: bool) -> Vec<El
                         .center_y()
                         .key(format!("archived-row-{id}"))
                         .role("listitem")
+                        // With large text the buttons go under the name, still at the end.
+                        .flex_wrap()
+                        .gaps(theme::GUTTER, theme::SETTINGS_PAD)
+                        .justify_end()
                         // The fill reaches past the words, which stay on the page's line.
                         .min_h(theme::SETTINGS_ROW)
                         .mx(-super::ROW_INSET)

@@ -4,6 +4,7 @@ use rune::render::cpu_boot::{NeedsGpu, Scene};
 use rune::{Env, Key, KeyEvent, Mods, RendererKind, Runtime};
 
 use crate::state::{Molly, SettingsSection};
+use crate::theme;
 use crate::thread::Thread;
 
 type Window = Runtime<Molly>;
@@ -126,6 +127,46 @@ fn no_page_needs_a_graphics_card() {
                     .srgb_blend(rt.srgb_blend());
                 assert_eq!(scene.needs_gpu(), None::<NeedsGpu>, "{}, opened: {opened}", page.label());
             }
+        }
+    }
+}
+
+/// With the largest text in the smallest window, what a row is called has the width of the card, and
+/// its buttons go under it.
+#[test]
+fn large_text_leaves_every_rows_name_room() {
+    for (page, words, control) in [
+        (SettingsSection::Chats, "When agents ask", "when-agents-ask-now"),
+        (SettingsSection::Appearance, "Interface size", "interface-scale-now"),
+        (SettingsSection::Chats, "New chats work in", "new-chats-in"),
+        (SettingsSection::Archived, "Find out why the login redirect fails", "restore-thread-1"),
+        (SettingsSection::Archived, "Tidy the settings page and its rows", "open-restored-2"),
+    ] {
+        for (size, percent, under) in [((560.0, 480.0), 200, true), ((1240.0, 780.0), 100, false)] {
+            let mut rt = open(page, |s| {
+                for (id, name) in
+                    [(1, "Find out why the login redirect fails"), (2, "Tidy the settings page and its rows")]
+                {
+                    let mut chat = Thread::new(id, name.into(), None);
+                    chat.archived = id == 1;
+                    s.threads.push(chat);
+                }
+                s.settings.interface_scale = Some(percent);
+            });
+            rt.update(|s, _| s.just_now.push(crate::state::JustNow::ChatRestored(2)));
+            rt.set_viewport(size, 1.0);
+            pass(&mut rt);
+            let name = rt.elements().into_iter().find(|e| e.text.as_deref() == Some(words)).unwrap().rect;
+            let [x, y, w, h] = crate::tests::rect_of(&rt, control);
+            assert_eq!(y >= name[1] + name[3], under, "{words} at {percent}%: {name:?}, {control} at {y}");
+            assert!(name[2] >= 170.0, "{words} at {percent}% has {}", name[2]);
+            // From where the card's words start to where its lines end.
+            let [sx, _, sw, _] = crate::tests::rect_of(&rt, "settings-body");
+            let edge = theme::SETTINGS_GAP + theme::SETTINGS_PAD - 0.5;
+            assert!(
+                x >= sx + edge && x + w <= sx + sw - edge && h > 0.0,
+                "{control} at {percent}%: {x} {w} in {sx} {sw}"
+            );
         }
     }
 }
