@@ -397,6 +397,10 @@ impl Molly {
             self.update_confirm = true;
             return;
         }
+        // Restarting quits, so it asks as any quit does when the latest changes can't be saved.
+        if !self.may_quit() {
+            return;
+        }
         #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
             self.update_download =
@@ -667,5 +671,23 @@ pub(crate) mod tests {
             crate::tests::snap_window(&mut rt, &format!("update-sidebar-ready-{theme}"));
         }
         let _ = std::fs::remove_file(image);
+    }
+
+    #[test]
+    fn installing_asks_before_it_quits_with_unsaved_chats() {
+        let root = std::env::temp_dir().join(format!("molly-update-unsaved-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(root.join("workspace.json.tmp")).unwrap();
+        let mut s = crate::tests::hermetic();
+        // As with a full disk: what's new can't be written.
+        s.store = Some(crate::store::Store::open_at(root.clone()).0);
+        let image = root.join("Molly-0.3.0.dmg");
+        std::fs::write(&image, b"dmg").unwrap();
+        s.update_download = Download::Ready(image);
+        s.install_update(false);
+        let (asked, waits) = (s.overlay.take(), matches!(s.update_download, Download::Ready(_)));
+        drop(s);
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(asked, Some(Overlay::ConfirmQuit), "as Quit asks, before the latest words are lost");
+        assert!(waits, "and nothing is installed until they're saved or given up");
     }
 }
