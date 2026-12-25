@@ -1,9 +1,12 @@
 //! Finding words in the chat on screen (⌘F): a small field over its corner, every match marked
 //! where it's said, and the one being looked at brought into view, opening the steps it's in.
 
+use std::collections::HashMap;
+
 use rune::{El, Key, KeyEvent, Mods, TextEdit, TextHighlight, Tx, col, row};
+use rune_kit::markdown::Rendered;
 use rune_kit::search::Fold;
-use rune_kit::{Case, Kit, Markdown, markdown};
+use rune_kit::{Case, Kit, Markdown};
 
 use super::chat::{COLUMN_W, timeline_key};
 use super::{timeline, trail};
@@ -30,6 +33,8 @@ pub struct Find {
     /// How long each item was and how often it said the words, so a chat that goes on, or words
     /// that grow by a letter, aren't looked for everywhere again.
     told: Vec<(usize, usize)>,
+    /// What the answers show, read once: one more letter only looks through the words.
+    read: HashMap<usize, Read>,
     total: usize,
     /// The match being looked at, among all of them.
     at: usize,
@@ -38,6 +43,13 @@ pub struct Find {
     /// What `hits` were found in.
     rev: u64,
     query: String,
+}
+
+/// An answer as it was written and as it's drawn: another can take its place at the same length.
+struct Read {
+    text: String,
+    drawn: String,
+    shows: Rendered,
 }
 
 /// What to mark in one item: the words, and which match in it is being looked at.
@@ -79,8 +91,8 @@ fn said(item: &Item) -> &str {
     }
 }
 
-/// How often what `item` shows says `query`.
-fn count(item: &Item, query: &str) -> usize {
+/// How often what `item`, the chat's `i`th, shows says `query`.
+fn count(i: usize, item: &Item, query: &str, read: &mut HashMap<usize, Read>) -> usize {
     match item {
         Item::User { text, .. } => parts(text)
             .into_iter()
@@ -96,7 +108,14 @@ fn count(item: &Item, query: &str) -> usize {
             })
             .sum(),
         Item::Assistant { text } => {
-            markdown::find(&crate::md_prep::prepare(text), query, Case::Folded(Fold::default())).len()
+            // A formula's words are looked through only until it's drawn, so these are read each time.
+            if read.get(&i).is_none_or(|r| r.text != *text) || rune_kit::math::may_have_math(text) {
+                let drawn = crate::md_prep::prepare(text);
+                let shows = Rendered::new(&drawn);
+                read.insert(i, Read { text: text.clone(), drawn, shows });
+            }
+            let Read { drawn, shows, .. } = &read[&i];
+            shows.find(drawn, query, Case::Folded(Fold::default())).len()
         }
         _ => 0,
     }
@@ -125,7 +144,7 @@ impl Find {
                 .map(|(i, item)| {
                     let long = said(item).len();
                     let known = told.get(i).filter(|(was, n)| *was == long && (!new || (more && *n == 0)));
-                    (long, known.map_or_else(|| count(item, &self.query), |(_, n)| *n))
+                    (long, known.map_or_else(|| count(i, item, &self.query, &mut self.read), |(_, n)| *n))
                 })
                 .collect()
         };
@@ -211,6 +230,7 @@ impl Molly {
                     field: TextEdit::new(picked.unwrap_or_default()),
                     hits: Vec::new(),
                     told: Vec::new(),
+                    read: HashMap::new(),
                     total: 0,
                     at: 0,
                     from,
@@ -524,5 +544,39 @@ mod tests {
             press(&mut rt, Key::Escape, Mods::default());
             assert_eq!(place(&rt), was, "of {turns}, put away");
         }
+    }
+
+    #[test]
+    fn another_answer_as_long_as_the_last_is_read_again() {
+        let answer = |t: &mut Thread, text: &str| {
+            t.items = vec![Item::Assistant { text: text.into() }];
+            t.touch();
+        };
+        let mut t = Thread::new(1, "Clock".into(), None);
+        let mut find = Find {
+            chat: 1,
+            field: TextEdit::new("done"),
+            hits: Vec::new(),
+            told: Vec::new(),
+            read: HashMap::new(),
+            total: 0,
+            at: 0,
+            from: 0,
+            rev: 0,
+            query: String::new(),
+        };
+        answer(&mut t, "It is done.");
+        find.look(&t);
+        assert_eq!(find.total, 1);
+        // The person goes back and asks again, with the field still open.
+        t.items.clear();
+        t.touch();
+        find.look(&t);
+        answer(&mut t, "It has bugs");
+        find.look(&t);
+        assert_eq!(find.total, 0, "the words of the answer that's gone");
+        find.field = TextEdit::new("bugs");
+        find.look(&t);
+        assert_eq!(find.total, 1, "the words of the one that's there");
     }
 }
