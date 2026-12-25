@@ -59,6 +59,14 @@ fn unreachable(said: &str) -> bool {
             "could not resolve host",
             "dns error",
             "network is unreachable",
+            // Claude Code's own words. A request that timed out or a stream that ended can be the
+            // service's doing, and each new try of those would cost its person something.
+            "connection lost while your computer was asleep",
+            "connection lost mid-response",
+            "connection closed before the response finished",
+            "reach the api server",
+            "a firewall or proxy may be blocking it",
+            "socket connection was closed unexpectedly",
         ],
     ) && !says(said, &["localhost", "127.0.0.1", "[::1]", "0.0.0.0"])
 }
@@ -276,6 +284,32 @@ mod tests {
             ("Compacting conversation", "Compacting conversation"),
         ] {
             assert_eq!(trying("Codex", line.into()), plain);
+        }
+    }
+
+    /// Claude Code 2.1.357's own words. Not known, the turn just ends with an error
+    /// and nothing goes on once the connection is back.
+    #[test]
+    fn a_connection_lost_in_an_agents_own_words_is_known() {
+        for said in [
+            "API Error: Connection lost while your computer was asleep",
+            "API Error: Connection lost mid-response. The response above may be incomplete.",
+            "API Error: Connection closed before the response finished",
+            "API Error: Can't reach the API server \u{2014} check your internet or DNS (FailedToOpenSocket)",
+            "API Error: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+            "API Error: Connection refused \u{2014} a firewall or proxy may be blocking it (ConnectionRefused)",
+        ] {
+            assert!(is_offline(said), "{said}");
+        }
+        for other in [
+            "stream disconnected before completion: Incomplete response returned, reason: content_filter",
+            "stream disconnected before completion: stream closed before response.completed",
+            "API Error: Request timed out",
+            "MCP error -32000: Connection closed",
+            "The database connection was lost",
+            "The socket connection was closed unexpectedly (http://localhost:4000)",
+        ] {
+            assert!(!is_offline(other), "{other}");
         }
     }
 }

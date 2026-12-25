@@ -16,6 +16,11 @@ const MAX_TRIES: u8 = 120;
 /// Code has itself asked about 12 times in each. Neither sleep nor waking starts their count again.
 const MAX_CUTS: u8 = 3;
 
+/// A failure in these words came after the request was on its way, also when Molly saw nothing of a
+/// reply. Waking starts the count of tries again, so one that slept has to count as cut off.
+const BROKE_OFF: [&str; 4] =
+    ["mid-response", "before the response finished", "socket connection was closed", "computer was asleep"];
+
 /// How a chat waits for its connection. Never saved: after a quit, the notice has a button.
 #[derive(Clone, Debug, Default)]
 pub struct Wait {
@@ -54,7 +59,8 @@ impl Thread {
             return false;
         }
         let mut wait = before.clone().unwrap_or(Wait { access: self.turn_access, step, ..Wait::default() });
-        if wait.heard {
+        let said = said.to_lowercase();
+        if wait.heard || before.is_some() && BROKE_OFF.iter().any(|words| said.contains(words)) {
             (wait.tries, wait.cuts, wait.heard) = (0, wait.cuts + 1, false);
         }
         // However many tries got nowhere, and however often each says so, it stands there once.
