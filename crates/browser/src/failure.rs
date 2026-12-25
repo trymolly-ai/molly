@@ -223,14 +223,30 @@ mod tests {
         }
     }
 
-    /// A file with nothing sensible in it, started for real.
+    /// Started for real, as the engine is. None of them may reach the shell, which would run the last.
     #[cfg(unix)]
     #[test]
     fn a_file_thats_no_program_is_damaged() {
-        let file = std::env::temp_dir().join(format!("molly-no-program-{}", std::process::id()));
-        std::fs::write(&file, [0x7f, 1, 2, 3, 0, 0]).unwrap();
-        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
-        assert_eq!(of_start(&std::process::Command::new(&file).spawn().unwrap_err()), Why::Damaged);
-        std::fs::remove_file(file).unwrap();
+        use crate::system::{start, starts_as_a_mac_program};
+        let folder = std::env::temp_dir().join(format!("molly-no-program-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (file, ran) = (folder.join("engine"), folder.join("ran"));
+        let script = format!("echo > '{}'", ran.display());
+        for bytes in [&b""[..], &[0x7f, 1, 2, 3, 0, 0], script.as_bytes()] {
+            std::fs::write(&file, bytes).unwrap();
+            std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+            let error = start(std::process::Command::new(&file), &folder).err().expect("no start");
+            assert_eq!(of_start(&error), Why::Damaged, "{error}");
+            assert_eq!(of_start(&starts_as_a_mac_program(&file).unwrap_err()), Why::Damaged);
+        }
+        assert!(!ran.exists());
+        for start in [[0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe]] {
+            std::fs::write(&file, start).unwrap();
+            assert!(starts_as_a_mac_program(&file).is_ok());
+        }
+        if cfg!(target_os = "macos") {
+            assert!(starts_as_a_mac_program(std::path::Path::new("/bin/sh")).is_ok());
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

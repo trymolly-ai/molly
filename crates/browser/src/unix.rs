@@ -1,6 +1,7 @@
 //! Starting the engine on macOS and Linux: it gets one end of a socket as its standard input,
 //! which nobody else can reach.
 
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::OwnedFd;
@@ -21,6 +22,9 @@ pub(crate) struct Started {
 }
 
 pub(crate) fn start(mut command: Command, _folder: &Path) -> io::Result<Started> {
+    if cfg!(target_os = "macos") {
+        starts_as_a_mac_program(Path::new(command.get_program()))?;
+    }
     // Neither end is passed on to other programs that Molly starts.
     let (ours, theirs) = UnixStream::pair()?;
     let mut process =
@@ -35,6 +39,19 @@ pub(crate) fn start(mut command: Command, _folder: &Path) -> io::Result<Started>
         process: Process(process),
         cut: Cut(ours),
     })
+}
+
+/// Whether the file begins as macOS' own programs do, or the error that Linux has for it. macOS would hand
+/// any other to the shell (`posix_spawnp`, in Apple's Libc), which takes an empty file for a script that went
+/// well, and runs what's in a damaged one. Damage further on is an error when it's started.
+pub(crate) fn starts_as_a_mac_program(program: &Path) -> io::Result<()> {
+    /// For one kind of processor (`MH_MAGIC_64`, in Apple's `mach-o/loader.h`).
+    const ONE: [u8; 4] = 0xfeed_facf_u32.to_le_bytes();
+    /// For several (`FAT_MAGIC`, in its `mach-o/fat.h`).
+    const SEVERAL: [u8; 4] = 0xcafe_babe_u32.to_be_bytes();
+    let mut start = Vec::new();
+    File::open(program)?.take(4).read_to_end(&mut start)?;
+    if start == ONE || start == SEVERAL { Ok(()) } else { Err(io::Error::from_raw_os_error(libc::ENOEXEC)) }
 }
 
 /// Molly's half of the talk. When it's dropped the engine hears that nothing more comes.
