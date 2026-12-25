@@ -642,3 +642,19 @@ fn an_unfinished_tool_isnt_running() {
     );
     assert!(matches!(read(&f.only()).unwrap().items[1], Item::Tool { state: ToolState::Stopped, .. }));
 }
+
+#[test]
+fn a_message_queued_just_before_quitting_comes_in() {
+    let f = Folder::new("queued-last");
+    let cwd = f.project();
+    f.write(
+        "claude/projects/-p/s.jsonl",
+        &[
+            rec(&cwd, "a", None, "user", json!("Fix the clock")),
+            rec(&cwd, "b", Some("a"), "assistant", json!("Looking.")),
+            json!({ "type": "attachment", "uuid": "c", "parentUuid": "b", "isSidechain": false,
+                "attachment": { "type": "queued_command", "prompt": "and the date", "commandMode": "prompt" } }),
+        ],
+    );
+    assert_eq!(told(&read(&f.only()).unwrap().items), ["user: Fix the clock", "agent: Looking.", "user: and the date"]);
+}
