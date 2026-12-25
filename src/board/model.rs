@@ -558,6 +558,21 @@ impl Holders {
     }
 }
 
+/// The groups of a board, the smallest first: looked up once for all of its cards.
+struct Groups<'a>(Vec<&'a Card>);
+
+impl Groups<'_> {
+    /// The smallest group that would hold `card` with its middle at `at`. A group is only held by a
+    /// larger one.
+    fn around(&self, card: &Card, at: [f32; 2]) -> Option<CardId> {
+        self.0
+            .iter()
+            .filter(|g| g.id != card.id && contains(g.rect(), at))
+            .find(|g| !card.kind.is_group() || g.size_order(card).is_gt())
+            .map(|g| g.id)
+    }
+}
+
 /// What new things come in line with: what's in the part of the board that's `seen`, and `ids`
 /// wherever they are. `page` is how much of a board shows at its full size.
 pub struct By {
@@ -781,17 +796,13 @@ impl Board {
         if let Kind::Arrow { from, to, .. } = card.kind {
             return self.around_both(from, to);
         }
-        self.around(card, card.middle(), |_| false)
+        self.groups().around(card, card.middle())
     }
 
-    /// The smallest group that would hold `card` with its middle at `at`, but for those to `skip`.
-    fn around(&self, card: &Card, at: [f32; 2], skip: impl Fn(CardId) -> bool) -> Option<CardId> {
-        self.cards
-            .iter()
-            .filter(|g| g.kind.is_group() && g.id != card.id && contains(g.rect(), at) && !skip(g.id))
-            .filter(|g| !card.kind.is_group() || g.size_order(card).is_gt())
-            .min_by(|a, b| a.size_order(b))
-            .map(|g| g.id)
+    fn groups(&self) -> Groups<'_> {
+        let mut groups: Vec<&Card> = self.cards.iter().filter(|c| c.kind.is_group()).collect();
+        groups.sort_by(|a, b| a.size_order(b));
+        Groups(groups)
     }
 
     /// The smallest group that both ends of an arrow are in.
@@ -837,12 +848,41 @@ impl Board {
     }
 
     fn holders(&self) -> Holders {
-        Holders(self.cards.iter().filter_map(|c| Some((c.id, self.holder(c)?))).collect())
+        let groups = self.groups();
+        let (arrows, things): (Vec<&Card>, Vec<&Card>) =
+            self.cards.iter().partition(|c| matches!(c.kind, Kind::Arrow { .. }));
+        let held = things.iter().filter_map(|c| Some((c.id, groups.around(c, c.middle())?)));
+        let mut holders = Holders(held.collect());
+        // An arrow is in the smallest group that both its ends are in, which are known by now.
+        let solid: BTreeSet<CardId> = things.iter().filter(|c| c.kind.takes_room()).map(|c| c.id).collect();
+        let around = |end: End| -> Vec<CardId> {
+            match end {
+                End::At(p) => groups.0.iter().filter(|g| contains(g.rect(), p)).map(|g| g.id).collect(),
+                End::Card(id) if solid.contains(&id) => holders.above(id).collect(),
+                End::Card(_) => Vec::new(),
+            }
+        };
+        let arrows: Vec<(CardId, CardId)> = arrows
+            .into_iter()
+            .filter_map(|c| {
+                let Kind::Arrow { from, to, .. } = c.kind else { return None };
+                let within = around(to);
+                Some((c.id, around(from).into_iter().find(|group| within.contains(group))?))
+            })
+            .collect();
+        holders.0.extend(arrows);
+        holders
     }
 
     /// The cards whose middle lies in group `id`, and not in a smaller group inside it.
     pub fn held_by(&self, id: CardId) -> Vec<CardId> {
-        self.cards.iter().filter(|c| self.holder(c) == Some(id)).map(|c| c.id).collect()
+        let holders = self.holders();
+        self.cards.iter().filter(|c| holders.0.get(&c.id) == Some(&id)).map(|c| c.id).collect()
+    }
+
+    /// The group each card is in, for those that are in one.
+    pub fn held(&self) -> BTreeMap<CardId, CardId> {
+        self.holders().0
     }
 
     /// The group a card is in.
@@ -880,12 +920,16 @@ impl Board {
     /// goes with it.
     pub fn landing(&self, ids: &BTreeSet<CardId>, [dx, dy]: [f32; 2]) -> BTreeSet<CardId> {
         let moving = |id: CardId| ids.contains(&id);
+        let groups = self.groups();
+        // Something is put down in what stays.
+        let stay = Groups(groups.0.iter().copied().filter(|g| !moving(g.id)).collect());
         self.cards
             .iter()
-            .filter(|c| moving(c.id) && !matches!(c.kind, Kind::Arrow { .. }) && !self.holder(c).is_some_and(moving))
+            .filter(|c| moving(c.id) && !matches!(c.kind, Kind::Arrow { .. }))
+            .filter(|c| !groups.around(c, c.middle()).is_some_and(moving))
             .filter_map(|c| {
                 let [x, y] = c.middle();
-                self.around(c, [x + dx, y + dy], moving)
+                stay.around(c, [x + dx, y + dy])
             })
             .collect()
     }
@@ -1988,6 +2032,25 @@ mod tests {
             }
             let held: usize = b.cards.iter().map(|c| b.held_by(c.id).len()).sum();
             prop_assert_eq!(held, holders.0.len(), "every card is held once at most");
+        }
+
+        #[test]
+        fn every_arrow_is_in_the_smallest_group_around_both_its_ends(
+            b in board(),
+            ends in vec((0usize..20, 0usize..20, -900.0f32..900.0, -900.0f32..900.0), 0..8),
+        ) {
+            let mut b = b;
+            put(&mut b, Kind::Ink { path: "M0 0L40 40".into() }, [0.0, 0.0, 40.0, 40.0]);
+            let ids: Vec<CardId> = b.cards.iter().map(|c| c.id).collect();
+            for (from, to, x, y) in ends {
+                let end = |n: usize| ids.get(n).map_or(End::At([x, y]), |&id| End::Card(id));
+                let kind = Kind::Arrow { from: end(from), to: end(to), text: String::new(), heads: Heads::End };
+                put(&mut b, kind, [0.0; 4]);
+            }
+            let held = b.held();
+            for c in &b.cards {
+                prop_assert_eq!(b.group_of(c.id), held.get(&c.id).copied(), "{:?}", c);
+            }
         }
 
         #[test]

@@ -20,6 +20,8 @@ pub(crate) mod next;
 pub(crate) mod paper;
 pub(crate) mod scenes;
 #[cfg(test)]
+mod speed_tests;
+#[cfg(test)]
 mod sturdy_tests;
 #[cfg(test)]
 mod tests;

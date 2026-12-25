@@ -77,9 +77,9 @@ fn about(item: &Item) -> Option<BTreeSet<CardId>> {
 /// Those of `ids` that say what was done: without what's in a group with them and the arrows
 /// that join them.
 fn foremost<'a>(board: &'a Board, ids: &BTreeSet<CardId>) -> Vec<&'a Card> {
-    let groups = board.cards.iter().filter(|c| ids.contains(&c.id) && c.kind.is_group());
-    let held: BTreeSet<CardId> = groups.flat_map(|c| board.held_by(c.id)).collect();
-    let all: Vec<&Card> = board.cards.iter().filter(|c| ids.contains(&c.id) && !held.contains(&c.id)).collect();
+    let held = board.held();
+    let told = |c: &Card| held.get(&c.id).is_some_and(|group| ids.contains(group));
+    let all: Vec<&Card> = board.cards.iter().filter(|c| ids.contains(&c.id) && !told(c)).collect();
     let but: Vec<&Card> = all.iter().filter(|c| !matches!(c.kind, Kind::Arrow { .. })).copied().collect();
     if but.is_empty() { all } else { but }
 }

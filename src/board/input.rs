@@ -463,7 +463,8 @@ pub(crate) fn picking(ui: &BoardUi) -> Option<[f32; 4]> {
 /// holds right after it.
 pub(crate) fn reading_order(board: &Board, ids: &BTreeSet<CardId>) -> Vec<CardId> {
     let cards: Vec<&Card> = board.cards.iter().filter(|c| ids.contains(&c.id)).collect();
-    let holder = |c: &Card| board.group_of(c.id).filter(|g| ids.contains(g));
+    let held = board.held();
+    let holder = |c: &Card| held.get(&c.id).copied().filter(|g| ids.contains(g));
     let placed: Vec<(Option<CardId>, &Card)> = cards.iter().map(|c| (holder(c), *c)).collect();
     fn lay(within: Option<CardId>, placed: &[(Option<CardId>, &Card)], out: &mut Vec<CardId>) {
         let mut left: Vec<&Card> = placed.iter().filter(|(g, _)| *g == within).map(|(_, c)| *c).collect();
@@ -506,19 +507,21 @@ pub(crate) fn can_say(board: &Board, ui: &BoardUi) -> bool {
 /// shows. Groups are always behind.
 pub(crate) fn can_stack(board: &Board, ui: &BoardUi) -> bool {
     let ids = board.with_held(&ui.selected);
-    let room = |c: &Card| board.wire(c, Card::rect).map_or(c.rect(), |wire| wire.bounds());
+    let wires = board.wires();
+    let room = |c: &Card| wires.of(c, Card::rect).map_or(c.rect(), |wire| wire.bounds());
     let (chosen, rest): (Vec<&Card>, Vec<&Card>) =
         board.cards.iter().filter(|c| !c.kind.is_group()).partition(|c| ids.contains(&c.id));
-    chosen.iter().any(|c| rest.iter().any(|other| overlaps(room(c), room(other))))
+    let rest: Vec<[f32; 4]> = rest.into_iter().map(room).collect();
+    chosen.into_iter().map(room).any(|own| rest.iter().any(|&other| overlaps(own, other)))
 }
 
 /// The selected things that are in a group, and can leave it.
 pub(crate) fn in_groups(board: &Board, ui: &BoardUi) -> Vec<CardId> {
-    let tops = board.tops(&ui.selected);
+    let (tops, held) = (board.tops(&ui.selected), board.held());
     board
         .cards
         .iter()
-        .filter(|c| tops.contains(&c.id) && !matches!(c.kind, Kind::Arrow { .. }) && board.group_of(c.id).is_some())
+        .filter(|c| tops.contains(&c.id) && !matches!(c.kind, Kind::Arrow { .. }) && held.contains_key(&c.id))
         .map(|c| c.id)
         .collect()
 }

@@ -128,8 +128,8 @@ pub(super) fn tick(s: &mut Molly, key: BoardKey, tx: &mut Tx) -> bool {
     let said = chat.map_or(0, |t| t.items.iter().filter(|i| matches!(i, Item::User { .. })).count());
     let running = key.is_some_and(|id| s.turn_running(id));
     let (busy, still, now) = (s.overlay.is_some(), s.reduced_motion_seen.get(), tx.clock());
-    let Some(cards) = s.board(key).map(|b| b.cards.clone()) else { return false };
-    let Some(ui) = s.boards.get_mut(&key).filter(|ui| ui.placed.get()) else { return false };
+    let Some((board, ui)) = s.board_and_ui(key).filter(|(_, ui)| ui.placed.get()) else { return false };
+    let cards = &board.cards;
     if travel(ui, still, tx) {
         return true;
     }
