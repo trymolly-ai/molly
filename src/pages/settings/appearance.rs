@@ -208,6 +208,9 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32) -> Vec<El> {
 
 /// The space around a background tile's picture.
 const TILE_PAD: f32 = 6.0;
+const TILE_W: f32 = 112.0;
+/// Its picture's height.
+const TILE_H: f32 = 64.0;
 
 /// A chat background's tile: what it shows, under its name. Tiles draw the prepared picture for
 /// the theme on screen, or a quiet placeholder while it's prepared.
@@ -228,21 +231,21 @@ fn backdrop_tile(
         );
     let mut preview = el()
         .w_full()
-        .h(64.0)
+        .h(TILE_H)
         .radius(theme::RADIUS_ROW)
         .fill(mc.card_panel)
         .border(1.0, mc.card_edge)
         .clip_rounded(theme::RADIUS_ROW);
     if let Some(path) = picture {
-        let image = s.picture(path, 240.0);
-        if image.is_ready() {
-            preview = preview.child(crate::backdrop::preview(
-                el().pixels_fit(image.pixels(), rune::SurfaceFit::Fill),
-                s.settings.backdrop.effect == crate::backdrop::Effect::Dots,
-                s.is_dark(false),
-                mc.page_card,
-            ));
-        }
+        preview = preview.children(crate::backdrop::preview(
+            s,
+            path,
+            240.0,
+            [TILE_W - 2.0 * TILE_PAD, TILE_H],
+            s.settings.backdrop.effect == crate::backdrop::Effect::Dots,
+            s.is_dark(false),
+            mc.page_card,
+        ));
     }
     // The chosen tile's picture is being prepared: light sweeps over it, no words.
     if chosen && s.backdrop_job.running.iter().any(Option::is_some) && !s.reduced_motion_seen.get() {
@@ -263,7 +266,7 @@ fn backdrop_tile(
         .label(name.to_owned())
         .checked(chosen)
         .focusable(true)
-        .w(112.0)
+        .w(TILE_W)
         .padding(TILE_PAD)
         .gap(TILE_PAD)
         .radius(theme::RADIUS_ROW + TILE_PAD)
@@ -440,12 +443,19 @@ fn theme_library(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Vec<El> {
 fn add_theme(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Vec<El> {
     let themes = &s.vsx_themes;
     let open = s.settings_rest;
+    // A plus that turns into a cross. Only a graphics card draws one at a slant, and a computer
+    // without one would draw all of Molly more slowly from then on: there the cross takes its place.
+    let plus = if crate::backdrop::BY_PROCESSOR.get() {
+        icon(if open { &icons::CLOSE } else { &icons::PLUS }, theme::ICON_DETAIL).color(mc.text_muted).a11y_hidden()
+    } else {
+        crate::shell::turned(&icons::PLUS, if open { std::f32::consts::FRAC_PI_4 } else { 0.0 }, k, mc.text_muted)
+    };
     let mut rows = vec![
         press_row(
             super::ADD_THEME,
             "Add a theme",
             "VS Code themes, from Open VSX. Only their colors: Molly never runs extensions.",
-            crate::shell::turned(&icons::PLUS, if open { std::f32::consts::FRAC_PI_4 } else { 0.0 }, k, mc.text_muted),
+            plus,
             k,
             mc,
         )

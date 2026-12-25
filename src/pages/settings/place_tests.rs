@@ -1,6 +1,7 @@
 //! Someone working through Settings with only the keyboard stays where they were when what they
 //! pressed goes away.
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::render::cpu_boot::{NeedsGpu, Scene};
+use rune::{Env, Key, KeyEvent, Mods, RendererKind, Runtime};
 
 use crate::state::{Molly, SettingsSection};
 use crate::thread::Thread;
@@ -96,4 +97,35 @@ fn leaving_the_server_form_goes_back_to_what_opened_it_or_on_to_the_new_server()
     enter(&mut rt, "mcp-save");
     assert_eq!(rt.state.mcp_servers.len(), 1);
     holds(&mut rt, "mcp-on-docs");
+}
+
+/// Every page is drawn by the processor alone on a computer without a graphics card. One that asked
+/// for a card would slow all of Molly down until it's closed.
+#[test]
+fn no_page_needs_a_graphics_card() {
+    for &page in SettingsSection::ALL {
+        let mut rt = open(page, |s| s.settings.backdrop = crate::backdrop::Settings::default());
+        rt.set_renderer_kind(RendererKind::Cpu);
+        rt.set_system_reduced_motion(false);
+        for _ in 0..200 {
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(if page == SettingsSection::Appearance {
+                10
+            } else {
+                0
+            }));
+        }
+        for opened in [false, true] {
+            if opened && page == SettingsSection::Appearance {
+                enter(&mut rt, "add-theme");
+                assert!(rt.find("vsx-query").is_some());
+            }
+            for _ in 0..20 {
+                rt.frame(1.0 / 60.0);
+                let scene = Scene::new(&rt.instances, &rt.text.atlas, &rt.images, (1240, 780), rt.clear_color())
+                    .srgb_blend(rt.srgb_blend());
+                assert_eq!(scene.needs_gpu(), None::<NeedsGpu>, "{}, opened: {opened}", page.label());
+            }
+        }
+    }
 }

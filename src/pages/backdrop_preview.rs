@@ -183,13 +183,9 @@ impl Tile {
         let mut face = el().w(w).h(h).radius(theme::RADIUS_ROW).fill(mc.hover).clip_rounded(theme::RADIUS_ROW);
         if let Some(path) = &self.picture {
             // An empty path is one still being drawn: the face waits as it is.
-            if let Some(image) = (!path.is_empty()).then(|| s.picture(path, w * 2.0)).filter(rune::Image::is_ready) {
-                face = face.child(crate::backdrop::preview(
-                    el().pixels_fit(image.pixels(), rune::SurfaceFit::Fill),
-                    self.dots,
-                    dark,
-                    mc.page_card,
-                ));
+            if !path.is_empty() {
+                let picture = crate::backdrop::preview(s, path, w * 2.0, [w, h], self.dots, dark, mc.page_card);
+                face = face.children(picture);
             }
         } else {
             face = face.center().child(icon(&icons::PLUS, theme::ICON_ROW).color(mc.text_quiet).a11y_hidden());
