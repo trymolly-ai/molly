@@ -104,15 +104,21 @@ fn sign_in(gh: &Path, host: &str, ready: impl Fn(String, String)) -> Result<(), 
     }
     if !git_can_sign_in(host) {
         // As `gh` itself offers when it's run in a terminal, so Git can push with this account.
-        let _ = run_gh(gh, &["auth", "setup-git", "--hostname", host], ".");
+        let _ = run_gh(gh, &["auth", "setup-git", "--hostname", host], &neutral().to_string_lossy());
     }
     Ok(())
+}
+
+/// A folder of nobody's project, wherever Molly was opened from.
+fn neutral() -> std::path::PathBuf {
+    rune::dirs::home().unwrap_or_else(std::env::temp_dir)
 }
 
 /// Whether Git has its own way to sign in to `host`, which is then left alone.
 fn git_can_sign_in(host: &str) -> bool {
     let child = crate::agent::tool_env(&mut crate::desktop::command("git"))
         .args(["-c", "core.askPass=", "credential", "fill"])
+        .current_dir(neutral())
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never")
         .env_remove("GIT_ASKPASS")

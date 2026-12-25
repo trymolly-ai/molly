@@ -19,6 +19,18 @@ use crate::thread::{Item, Prompt, Thread};
 /// A press or key meant for what was there before the question never answers it.
 const TOO_SOON: Duration = Duration::from_millis(600);
 
+/// Whether Git may make or bring back a copy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GitStep {
+    Go,
+    /// The question has it now.
+    Waits,
+    /// There's nothing to ask about, and that is no yes.
+    Unreadable,
+}
+
+pub(crate) const UNREADABLE: &str = "Molly can’t open the project’s folder.";
+
 /// Tells a file or folder apart from another one with its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Mark {
@@ -181,6 +193,126 @@ impl Default for Trust {
     }
 }
 
+fn covered(folders: &[Folder], ran: &BTreeSet<PathBuf>, folder: &Path) -> bool {
+    let Some(now) = Folder::read(folder) else { return false };
+    // An agent reads its own settings from there wherever it works.
+    let home = || rune::dirs::home().and_then(|home| home.canonicalize().ok());
+    folders.iter().any(|f| f.covers(&now))
+        || ran.contains(folder)
+        || ran.contains(&now.path)
+        || home().is_some_and(|home| home == now.path)
+}
+
+/// The folders that are trusted, for whoever starts Git.
+#[derive(Clone, Default)]
+struct Known {
+    folders: Vec<Folder>,
+    ran: BTreeSet<PathBuf>,
+}
+
+#[cfg(not(test))]
+static KNOWN: std::sync::RwLock<Known> = std::sync::RwLock::new(Known { folders: Vec::new(), ran: BTreeSet::new() });
+
+#[cfg(test)]
+thread_local! {
+    /// Each test runs its jobs on its own thread. Where nothing is said, everything is trusted.
+    static KNOWN: std::cell::RefCell<Option<Known>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Folders that had no repository until Molly made one, while it runs. Git goes on in them. For an
+/// agent they need a yes like any other.
+static MADE: std::sync::Mutex<Vec<Folder>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn repository_made(dir: &Path) {
+    MADE.lock().unwrap_or_else(|e| e.into_inner()).extend(Folder::read(dir));
+}
+
+/// Why Git didn't start.
+pub(crate) const NO_GIT_YET: &str = "Git starts here once you trust this folder. Molly asks with your first message.";
+
+/// Whether `cmd`, a Git or something that starts one, may run. A repository that isn't trusted yet
+/// is only a folder to Molly.
+pub(crate) fn lets_git_run(cmd: &std::process::Command) -> bool {
+    #[cfg(test)]
+    let Some(known) = KNOWN.with_borrow(Clone::clone) else { return true };
+    #[cfg(not(test))]
+    let known = KNOWN.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let args: Vec<&std::ffi::OsStr> = cmd.get_args().collect();
+    // Where it ends up: each `-C` goes on from the one before.
+    let mut at = cmd.get_current_dir().unwrap_or(Path::new(".")).to_path_buf();
+    at.extend(args.windows(2).filter(|two| two[0] == "-C").map(|two| two[1]));
+    let named = args.windows(2).filter(|two| two[0] == "--git-dir").map(|two| at.join(two[1]));
+    let inline = args.iter().filter_map(|arg| arg.to_str()?.strip_prefix("--git-dir=")).map(|dir| at.join(dir));
+    std::iter::once(at.clone()).chain(named).chain(inline).all(|dir| known.lets_git_into(&dir))
+}
+
+impl Known {
+    fn lets_git_into(&self, dir: &Path) -> bool {
+        // Git can't start where there's nothing.
+        let Some(dir) = real(dir) else { return true };
+        // As Git tells.
+        let there = |d: &Path, name| std::fs::symlink_metadata(d.join(name)).is_ok();
+        let bare = |d: &Path| there(d, "HEAD") && (there(d, "objects") || there(d, "commondir"));
+        let Some(root) = dir.ancestors().find(|d| std::fs::symlink_metadata(d.join(".git")).is_ok() || bare(d)) else {
+            return true;
+        };
+        let home = rune::dirs::home().and_then(|home| home.canonicalize().ok());
+        let own = || crate::agent::conn::ProbeDir::place().and_then(|place| place.canonicalize().ok());
+        let made = || {
+            let made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+            !made.is_empty() && Folder::read(&dir).is_some_and(|now| made.iter().any(|f| f.covers(&now)))
+        };
+        if home.is_some_and(|home| home.starts_with(root))
+            || covered(&self.folders, &self.ran, &dir)
+            || own().is_some_and(|own| dir.starts_with(own))
+            || made()
+        {
+            return true;
+        }
+        let git = root.join(".git");
+        let record = record_in(&git).and_then(|path| path.canonicalize().ok());
+        let common = record.as_ref().and_then(|_| copied_repository(root));
+        self.folders
+            .iter()
+            .map(|f| &f.path)
+            .chain(&self.ran)
+            .filter(|f| covered(&self.folders, &self.ran, f))
+            .filter_map(|f| repository(f))
+            .any(|repo| {
+                common.as_ref() == Some(&repo)
+                    || (record.is_none() && bare(root) && root == repo)
+                    || record.as_ref().is_some_and(|record| registered_submodule(root, record, &repo))
+            })
+    }
+}
+
+fn registered_submodule(worktree: &Path, record: &Path, repo: &Path) -> bool {
+    if !record.starts_with(repo.join("modules")) || record.join("commondir").exists() {
+        return false;
+    }
+    let config = record.join("config");
+    if !std::fs::symlink_metadata(&config).is_ok_and(|meta| meta.is_file()) {
+        return false;
+    }
+    // Where the submodule's files are. Git for Windows doesn't open the long form of a path.
+    let Ok(config) = config.strip_prefix(repo) else { return false };
+    let Ok(out) = crate::agent::git_command()
+        .current_dir(repo)
+        .args(["config", "--no-includes", "--null", "--file"])
+        .arg(config)
+        .args(["--get", "core.worktree"])
+        .output()
+    else {
+        return false;
+    };
+    out.status.success()
+        && std::str::from_utf8(&out.stdout)
+            .ok()
+            .and_then(|value| value.strip_suffix('\0'))
+            .and_then(|value| record.join(value).canonicalize().ok())
+            .is_some_and(|path| path == worktree)
+}
+
 impl Trust {
     pub(crate) fn to_save(&self) -> Option<Kept> {
         let known = self.folders.iter().filter(|folder| folder.mark.is_some() && folder.path.to_str().is_some());
@@ -193,18 +325,28 @@ impl Trust {
         if self.everything {
             return true;
         }
-        let Some(now) = Folder::read(folder) else { return false };
-        // An agent reads its own settings from there wherever it works.
-        let home = || rune::dirs::home().and_then(|home| home.canonicalize().ok());
-        self.folders.iter().any(|f| f.covers(&now))
-            || self.ran.contains(folder)
-            || self.ran.contains(&now.path)
-            || home().is_some_and(|home| home == now.path)
+        covered(&self.folders, &self.ran, folder)
     }
 
     fn add(&mut self, folder: Folder) {
         self.folders.retain(|f| f.path != folder.path);
         self.folders.push(folder);
+        self.tell_git();
+    }
+
+    /// What Git, which runs on other threads, goes by from now on.
+    fn tell_git(&self) {
+        #[cfg(test)]
+        if self.everything {
+            return;
+        }
+        let known = Known { folders: self.folders.clone(), ran: self.ran.clone() };
+        #[cfg(test)]
+        KNOWN.set(Some(known));
+        #[cfg(not(test))]
+        {
+            *KNOWN.write().unwrap_or_else(|e| e.into_inner()) = known;
+        }
     }
 }
 
@@ -336,23 +478,23 @@ impl Molly {
     }
 
     /// Making a copy goes by the repository's own settings. Whether that may start now.
-    pub(crate) fn copy_is_trusted(&mut self, thread: usize, repo: &Option<String>) -> bool {
-        let Some(from) = repo.as_deref().map(|repo| self.copied_from(repo)) else { return true };
+    pub(crate) fn copy_is_trusted(&mut self, thread: usize, repo: &Option<String>) -> GitStep {
+        let Some(from) = repo.as_deref().map(|repo| self.copied_from(repo)) else { return GitStep::Go };
         self.git_step_is_trusted(&from, Then::Copy { thread, repo: repo.clone() })
     }
 
     /// The same for a copy that comes back.
-    pub(crate) fn restore_is_trusted(&mut self, thread: usize, repo: &Option<String>) -> bool {
-        let Some(from) = repo.as_ref().map(PathBuf::from) else { return true };
+    pub(crate) fn restore_is_trusted(&mut self, thread: usize, repo: &Option<String>) -> GitStep {
+        let Some(from) = repo.as_ref().map(PathBuf::from) else { return GitStep::Go };
         self.git_step_is_trusted(&from, Then::Restore { thread })
     }
 
     /// With no message to wait, the question itself is all there is to see.
-    fn git_step_is_trusted(&mut self, from: &Path, then: Then) -> bool {
+    fn git_step_is_trusted(&mut self, from: &Path, then: Then) -> GitStep {
         if self.trust.covers(from) {
-            return true;
+            return GitStep::Go;
         }
-        let Some(folder) = Folder::read(from) else { return true };
+        let Some(folder) = Folder::read(from) else { return GitStep::Unreadable };
         let id = then.thread();
         self.trust.then.retain(|then| matches!(then, Then::SignIn { .. }) || then.thread() != id);
         self.trust.then.push(then);
@@ -361,7 +503,7 @@ impl Molly {
         } else {
             self.open_question(folder, id);
         }
-        false
+        GitStep::Waits
     }
 
     /// The chat on screen that waits, or one it started.
@@ -429,6 +571,7 @@ impl Molly {
         }
         self.trust.add(folder);
         self.persist_now();
+        self.refresh_outside_changes();
         self.go_on_trusted();
     }
 
@@ -482,7 +625,7 @@ impl Molly {
     pub(crate) fn load_trust(&mut self, kept: Option<Kept>) {
         if let Some(kept) = kept {
             (self.trust.folders, self.trust.asks) = (kept.folders, true);
-            return;
+            return self.trust.tell_git();
         }
         self.trust.asks = false;
         self.trust.ran = self
@@ -491,6 +634,7 @@ impl Molly {
             .filter(|t| agent_ran(t))
             .filter_map(|t| self.answers_for(t, t.cwd.as_deref()))
             .collect();
+        self.trust.tell_git();
         let ran = self.trust.ran.clone();
         self.spawn_job(move || {
             let folders: Vec<Folder> =
@@ -499,6 +643,7 @@ impl Molly {
                 folders.into_iter().for_each(|folder| s.trust.add(folder));
                 s.trust.ran.clear();
                 s.trust.asks = true;
+                s.trust.tell_git();
             })
         });
     }

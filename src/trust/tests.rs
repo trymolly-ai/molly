@@ -345,7 +345,7 @@ fn a_folder_that_can_t_be_told_apart_is_asked_about_and_a_yes_lasts_until_molly_
     s.active_thread = Some(1);
     message(&mut s, 1);
     assert!(waits(&s, 1) && s.overlay == Some(Overlay::TrustFolder));
-    assert!(!s.copy_is_trusted(1, &Some(project.clone())), "and no copy is made");
+    assert_eq!(s.copy_is_trusted(1, &Some(project.clone())), GitStep::Waits, "and no copy is made");
     s.trust.then.clear();
     yes(&mut s);
     until(&mut s, "it goes on", |_| !at.started().is_empty());
@@ -396,9 +396,130 @@ fn a_copy_goes_by_its_projects_yes() {
         std::fs::copy(Path::new(&copy).join(".git"), Path::new(&other).join(".git")).unwrap();
         s.threads[0].cwd = Some(other.clone());
         assert!(s.cleared(1, &other).is_none(), "{project}");
+        assert!(crate::git_actions::read_status(&copy).is_some(), "{project}");
+        assert_eq!(crate::worktrees::park(&copy), crate::worktrees::Parked::Removed, "{project}");
         // Another folder is asked about by itself.
         let git = repository(Path::new(&project)).unwrap();
         std::fs::write(Path::new(&other).join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
         assert!(s.cleared(1, &other).is_none(), "{project}");
     }
+}
+
+#[test]
+fn git_starts_with_a_yes_and_works_in_what_belongs_to_the_repository() {
+    let at = Place::new("git");
+    let project = at.folder("website");
+    std::fs::write(at.0.join("website/a.txt"), "a\n").unwrap();
+    repo(&project);
+    let inner = at.folder("inner");
+    repo(&inner);
+    git(&project, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &inner, "sub"]);
+    let copy = at.0.join("copy").to_string_lossy().into_owned();
+    git(&project, &["worktree", "add", "-q", "-b", "molly/copy", &copy]);
+    let apart = at.folder("apart");
+    git(&apart, &["init", "-q", "-b", "main", "--separate-git-dir", &at.0.join("apart.git").to_string_lossy()]);
+    git(&apart, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    let apart_copy = at.0.join("apart-copy").to_string_lossy().into_owned();
+    git(&apart, &["worktree", "add", "-q", "-b", "molly/apart", &apart_copy]);
+    let plain = at.folder("plain");
+    let mut s = at.molly("claude", &project);
+    s.trust.tell_git();
+    let status = |dir: &str| crate::git_actions::read_status(dir);
+    let sub = format!("{project}/sub");
+    let runs = |dir: &str| {
+        let mut cmd = crate::agent::git_command();
+        lets_git_run(cmd.current_dir(dir))
+    };
+    s.refresh_git();
+    assert!(s.git_status().is_none() && status(&project).is_none(), "a plain folder to Molly");
+    assert!(!runs(&project) && !runs(&sub) && !runs(&copy) && !runs(&format!("{project}/.git")));
+    assert!(runs(&plain) && runs(&at.0.to_string_lossy()), "where there is no repository, one can be made or cloned");
+    let why = crate::rail_jobs::read_changes(&project, None, Instant::now() + Duration::from_secs(5)).unwrap_err();
+    assert_eq!(why, NO_GIT_YET);
+
+    chat(&mut s, 1, "claude", &project);
+    s.active_thread = Some(1);
+    message(&mut s, 1);
+    yes(&mut s);
+    assert_eq!(s.git_status().map(|st| st.branch.as_str()), Some("main"), "it's read right after the yes");
+    for dir in [&project, &sub, &copy] {
+        assert!(status(dir).is_some(), "{dir}");
+    }
+    assert!(runs(&format!("{project}/.git")));
+    assert!(!runs(&inner), "another repository is asked about by itself");
+    assert!(!runs(&apart) && !runs(&apart_copy));
+    s.trust.add(Folder::read(Path::new(&apart)).unwrap());
+    assert!(status(&apart).is_some() && status(&apart_copy).is_some());
+
+    for (index, dir) in [&copy, &sub, &apart, &apart_copy].into_iter().enumerate() {
+        let other = at.folder(&format!("mismatched-{index}"));
+        let record = record_in(&Path::new(dir).join(".git")).unwrap().canonicalize().unwrap();
+        std::fs::write(Path::new(&other).join(".git"), format!("gitdir: {}\n", record.display())).unwrap();
+        assert!(!runs(&other) && status(&other).is_none(), "{dir}");
+        let err = crate::pull_requests::run_gh(&at.agent(), &["pr", "list"], &other).unwrap_err();
+        assert_eq!(err.to_string(), NO_GIT_YET, "{dir}");
+    }
+    crate::worktrees::remove(&copy, true).unwrap();
+    assert!(!Path::new(&copy).exists());
+}
+
+#[test]
+fn a_folder_that_can_t_be_read_is_no_yes_and_the_message_stays() {
+    let at = Place::new("unreadable");
+    let gone = at.0.join("gone").to_string_lossy().into_owned();
+    let mut s = at.molly("claude", &gone);
+    chat(&mut s, 1, "claude", &gone);
+    s.active_thread = Some(1);
+    assert_eq!(s.copy_is_trusted(1, &Some(gone.clone())), GitStep::Unreadable);
+    assert_eq!(s.restore_is_trusted(1, &Some(gone.clone())), GitStep::Unreadable);
+
+    let failed = |s: &Molly| {
+        let action = Some(crate::thread::NoticeAction::WorktreeFailed);
+        s.threads[0].items.iter().any(|i| matches!(i, Item::Notice { action: a, .. } if *a == action))
+    };
+    s.threads[0].worktree_pending = true;
+    message(&mut s, 1);
+    assert!(failed(&s) && s.threads[0].held.len() == 1, "it says so, and Try again has the message");
+
+    s.threads[0].items.clear();
+    let t = &mut s.threads[0];
+    (t.worktree_pending, t.worktree_parked, t.worktree_branch) = (false, true, Some("molly/gone".into()));
+    s.restore_worktree(1);
+    assert!(failed(&s) && s.threads[0].held.len() == 1 && s.agents.pids().is_empty());
+}
+
+#[test]
+fn a_folder_can_go_on_github_before_an_agent_works_there() {
+    let at = Place::new("made");
+    let project = at.folder("website");
+    let s = at.molly("claude", &project);
+    s.trust.tell_git();
+    crate::pull_requests::TEST_GH.set(Some(at.agent()));
+    std::fs::write(Path::new(&project).join("a.txt"), "a\n").unwrap();
+    let plan = crate::put_on_github::look(&project);
+    assert!(plan.is_ok(), "{plan:?}");
+    crate::git_actions::run(&project, &["init", "-q"]).unwrap();
+    assert!(crate::git_actions::run(&project, &["status"]).is_err(), "one that was there already");
+    repository_made(Path::new(&project));
+    assert!(crate::git_actions::run(&project, &["status"]).is_ok());
+    assert!(!s.trust.covers(Path::new(&project)), "an agent still needs a yes");
+}
+
+#[test]
+fn pull_requests_say_what_changes_says_until_the_folder_is_trusted() {
+    let at = Place::new("pull-requests");
+    let project = at.folder("website");
+    repo(&project);
+    let mut s = at.molly("claude", &project);
+    s.trust.tell_git();
+    crate::pull_requests::TEST_GH.set(Some(at.agent()));
+    s.route = Route::PullRequests;
+    s.refresh_pull_requests();
+    assert!(at.started().is_empty(), "it waits as Changes does");
+    let mut rt = Runtime::new(s, crate::shell::view, (1240.0, 780.0), Env::new(false, 1.0));
+    rt.set_system_reduced_motion(true);
+    rt.settle_all();
+    rt.frame(0.0);
+    let says = |words: &str| rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains(words)));
+    assert!(says(NO_GIT_YET) && !says("Couldn't load"));
 }

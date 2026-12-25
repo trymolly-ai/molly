@@ -25,6 +25,7 @@ use crate::pages::settings::{just_done, list_row, row_action, setting_group};
 use crate::state::{EnvMode, JustNow, Molly, Overlay, Route, SettingsSection, Toast};
 use crate::theme;
 use crate::thread::{Item, NoticeAction};
+use crate::trust::GitStep;
 
 mod underway;
 use underway::Underway;
@@ -812,11 +813,18 @@ impl Molly {
     }
 
     pub(crate) fn start_worktree_job(&mut self, id: usize, repo: Option<String>) {
-        if !self.copy_is_trusted(id, &repo) {
-            if let Some(t) = self.threads.iter_mut().find(|t| t.id == id) {
-                t.preparing = None;
+        match self.copy_is_trusted(id, &repo) {
+            GitStep::Go => {}
+            GitStep::Unreadable => {
+                let generation = self.threads.iter().find(|t| t.id == id).map_or(0, |t| t.prep_gen);
+                return self.worktree_ready(id, generation, Err(crate::trust::UNREADABLE.into()));
             }
-            return self.refresh_thread_status(id);
+            GitStep::Waits => {
+                if let Some(t) = self.threads.iter_mut().find(|t| t.id == id) {
+                    t.preparing = None;
+                }
+                return self.refresh_thread_status(id);
+            }
         }
         let Some(t) = self.threads.iter_mut().find(|t| t.id == id) else { return };
         t.preparing = Some("Making its own copy".into());
@@ -987,8 +995,14 @@ impl Molly {
             return self.notify(away.ask());
         }
         let repo = self.worktree_repo(id);
-        if !self.restore_is_trusted(id, &repo) {
-            return;
+        match self.restore_is_trusted(id, &repo) {
+            GitStep::Go => {}
+            GitStep::Waits => return,
+            GitStep::Unreadable => {
+                let Some(t) = self.threads.iter().find(|t| t.id == id) else { return };
+                let (generation, path) = (t.prep_gen, t.cwd.clone().unwrap_or_default());
+                return self.worktree_restored(id, generation, path, Err(crate::trust::UNREADABLE.into()));
+            }
         }
         let Some(t) = self.threads.iter_mut().find(|t| t.id == id) else {
             return;

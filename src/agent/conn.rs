@@ -504,7 +504,7 @@ impl ProbeDir {
     }
 
     /// In Molly's own data (the temporary folder in tests, which keep out of that).
-    fn place() -> Option<PathBuf> {
+    pub(crate) fn place() -> Option<PathBuf> {
         if cfg!(test) {
             return Some(std::env::temp_dir().join(format!("molly-test-empty-{}", std::process::id())));
         }

@@ -128,6 +128,9 @@ fn run_collecting<T: Send + 'static>(
     unread: Option<T>,
 ) -> Result<(ExitStatus, T, Vec<u8>), String> {
     check_deadline(cancel, deadline)?;
+    if !crate::trust::lets_git_run(cmd) {
+        return Err(crate::trust::NO_GIT_YET.into());
+    }
     cmd.stdin(if input.is_some() { Stdio::piped() } else { stdin })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

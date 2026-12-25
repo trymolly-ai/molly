@@ -378,8 +378,9 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32) -> El {
         None => loading_state("Reading pull requests from GitHub", k),
         _ if loading && rows.is_empty() => loading_state("Reading pull requests from GitHub", k),
         Some(Err(PrError::Failed(why))) => empty(
-            "Couldn't load pull requests",
-            Some(why.clone()),
+            // Nothing went wrong while a folder waits to be trusted: Changes says the same.
+            if why == crate::trust::NO_GIT_YET { why } else { "Couldn't load pull requests" },
+            (why != crate::trust::NO_GIT_YET).then(|| why.clone()),
             Some(button("pr-empty-refresh".into(), "Try again".into(), false, k, &mc, |s: &mut Molly| {
                 s.refresh_pull_requests()
             })),

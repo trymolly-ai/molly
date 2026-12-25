@@ -461,8 +461,11 @@ impl Molly {
 }
 
 fn git(dir: &str, args: &[&str]) -> Option<String> {
-    let out =
-        crate::agent::git_command().args(args).current_dir(dir).stdin(std::process::Stdio::null()).output().ok()?;
+    let mut cmd = crate::agent::git_command();
+    if !crate::trust::lets_git_run(cmd.args(args).current_dir(dir)) {
+        return None;
+    }
+    let out = cmd.stdin(std::process::Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 

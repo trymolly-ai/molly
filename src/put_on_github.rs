@@ -90,7 +90,7 @@ fn split(out: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Reads what would be sent, and changes nothing. Runs on a worker thread.
-fn look(dir: &str) -> Result<Plan, String> {
+pub(crate) fn look(dir: &str) -> Result<Plan, String> {
     if gh_binary().is_none() {
         return Err("GitHub CLI isn’t installed.".into());
     }
@@ -114,13 +114,10 @@ fn look(dir: &str) -> Result<Plan, String> {
         git(dir, &list)
     } else {
         // Git only lists by a project's own rules inside a repository, so it borrows an empty one.
-        let at =
-            std::env::temp_dir().join(format!("molly-look-{}-{:?}", std::process::id(), std::thread::current().id()));
-        let at = at.to_string_lossy().into_owned();
+        let place = crate::agent::conn::ProbeDir::new("look").map_err(|e| e.to_string())?;
+        let at = place.path().join("git").to_string_lossy().into_owned();
         let made = git(dir, &["init", "-q", "--bare", &at]);
-        let listed = made.and_then(|_| git(dir, &[&["--git-dir", &at, "--work-tree", "."][..], &list].concat()));
-        let _ = std::fs::remove_dir_all(&at);
-        listed
+        made.and_then(|_| git(dir, &[&["--git-dir", &at, "--work-tree", "."][..], &list].concat()))
     };
     let files = files.ok_or("Git couldn’t read this folder.")?;
     let (kept, sent): (Vec<&str>, Vec<&str>) = split(&files).partition(|path| holds_secrets(path));
@@ -179,6 +176,7 @@ fn put(dir: &str, name: &str, public: bool, free: &mut Option<String>) -> Result
         let who = ask(&["api", "user", "--jq", r#""\(.login) \(.id)""#])?;
         if git(dir, &["rev-parse", "--git-dir"]).is_none() {
             git_actions::run(dir, &["-c", "init.defaultBranch=main", "init", "-q"])?;
+            crate::trust::repository_made(std::path::Path::new(dir));
         }
         if plan.commits == 0 {
             // Git won't commit without a name. GitHub has one that keeps the person's address to themselves.

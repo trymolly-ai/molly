@@ -293,14 +293,12 @@ fn list_files(root: &Path, prefix: &str, depth: usize, files: &mut Vec<String>) 
 /// Git's list for `root`. `None` when it isn't in a repository, or git lists nothing: that's
 /// also its answer for a folder that the repository around it ignores.
 fn git_files(root: &Path) -> Option<Vec<String>> {
-    let out = crate::agent::git_command()
-        .args(["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
-        .current_dir(root)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|o| o.status.success())?;
+    let mut git = crate::agent::git_command();
+    git.args(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]).current_dir(root);
+    if !crate::trust::lets_git_run(&git) {
+        return None;
+    }
+    let out = git.stdin(Stdio::null()).stderr(Stdio::null()).output().ok().filter(|o| o.status.success())?;
     let mut files: Vec<String> = out
         .stdout
         .split(|&b| b == 0)

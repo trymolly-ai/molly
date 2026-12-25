@@ -610,9 +610,13 @@ fn run_gh_within(
     dir: &str,
     limit: Duration,
 ) -> std::io::Result<(Option<i32>, String, String)> {
-    let mut child = crate::agent::tool_env(&mut crate::desktop::command(gh))
+    let mut cmd = crate::desktop::command(gh);
+    // It runs Git there.
+    if !crate::trust::lets_git_run(cmd.current_dir(dir)) {
+        return Err(std::io::Error::other(crate::trust::NO_GIT_YET));
+    }
+    let mut child = crate::agent::tool_env(&mut cmd)
         .args(args)
-        .current_dir(dir)
         .env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
         .env("NO_COLOR", "1")
