@@ -522,6 +522,17 @@ pub(crate) fn load(path: &Path) -> Result<Vec<InstalledTheme>, String> {
     Ok(items)
 }
 
+/// The library as a change goes on from it: a damaged one is kept beside itself, and every theme that
+/// can still be read stays. One the disk won't give is no damage, and stops the change.
+fn load_to_change(path: &Path) -> Result<Vec<InstalledTheme>, String> {
+    load(path).or_else(|why| {
+        let Ok(bytes) = std::fs::read(path) else { return Err(why) };
+        crate::store::preserve(path, &bytes).map_err(|_| why)?;
+        let items = serde_json::from_slice::<Vec<serde_json::Value>>(&bytes).unwrap_or_default();
+        Ok(items.into_iter().filter_map(|item| serde_json::from_value(item).ok()).take(MAX_LIBRARY).collect())
+    })
+}
+
 fn save(path: &Path, items: &[InstalledTheme]) -> Result<(), String> {
     if items.len() > MAX_LIBRARY {
         return Err("Remove an installed theme before adding more (64 themes maximum).".into());
@@ -634,13 +645,16 @@ impl Molly {
         self.vsx_themes.library_error = None;
         self.vsx_themes.changing = true;
         if !self.try_spawn_job(move || {
-            let result =
-                path().ok_or("Couldn't locate the theme library.".into()).and_then(|path| change(&path, load(&path)?));
+            let result = path()
+                .ok_or("Couldn't locate the theme library.".into())
+                .and_then(|path| change(&path, load_to_change(&path)?));
             Box::new(move |s| {
                 s.vsx_themes.changing = false;
                 match result {
                     Ok(installed) => {
                         s.vsx_themes.installed = installed;
+                        // A theme from when there was one for both modes waits for a library that can be read.
+                        s.adopt_single_theme();
                         for slot in &mut s.settings.themes {
                             if s.vsx_themes.active(slot.as_deref()).is_none() {
                                 *slot = None;
@@ -805,5 +819,72 @@ mod tests {
         assert!(load(&path).unwrap().is_empty());
         assert!(install(&path.join("not-a-directory"), Vec::new(), themes).unwrap_err().contains("save"));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A damaged library is kept beside itself, and what Install themes adds goes in a new one with
+    /// every theme that can still be read. It used to fail each time, for good.
+    #[test]
+    fn a_damaged_library_is_kept_aside_and_takes_the_next_theme() {
+        const ROOT: &str = "RUNE_DIRS_ROOT";
+        const NAME: &str = "vsx_themes::tests::a_damaged_library_is_kept_aside_and_takes_the_next_theme";
+        // The data folder is the whole process's, so this runs again in one with its own.
+        if std::env::var_os("MOLLY_TEST_LIBRARY").is_none() {
+            let root = std::env::temp_dir().join(format!("molly-vsx-{}", uuid::Uuid::now_v7()));
+            let run = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([NAME, "--exact", "--nocapture"])
+                .env(ROOT, &root)
+                .env("MOLLY_TEST_LIBRARY", "1")
+                .output()
+                .unwrap();
+            let _ = std::fs::remove_dir_all(&root);
+            assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+            return;
+        }
+        let path = path().unwrap();
+        assert!(path.starts_with(std::env::var_os(ROOT).unwrap()), "never the real library");
+        let folder = path.parent().unwrap();
+        let had = scene_themes();
+        let whole = serde_json::to_vec(&had).unwrap();
+        let mut mixed: Vec<serde_json::Value> = serde_json::from_slice(&whole).unwrap();
+        mixed.push(serde_json::json!({"id": "a/b", "label": "B"}));
+        let mut wrong = Vec::new();
+        for (what, bytes, readable) in [
+            ("cut short", whole[..whole.len() / 2].to_vec(), 0),
+            ("empty", Vec::new(), 0),
+            ("one theme off", serde_json::to_vec(&mixed).unwrap(), had.len()),
+        ] {
+            let _ = std::fs::remove_dir_all(folder);
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(&path, &bytes).unwrap();
+            let mut s = Molly::default();
+            s.settings.active_theme = Some(had[0].id.clone());
+            s.change_vsx_themes(|path, items| install(path, items, sample()));
+            let until = std::time::Instant::now() + Duration::from_secs(10);
+            while s.vsx_themes.changing && std::time::Instant::now() < until {
+                s.drain_jobs();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if let Some(why) = &s.vsx_themes.library_error {
+                wrong.push(format!("{what}: {why}"));
+                continue;
+            }
+            let saved = load(&path).map_or(0, |themes| themes.len());
+            if (s.vsx_themes.installed.len(), saved) != (readable + 1, readable + 1) {
+                wrong.push(format!("{what}: {} themes, {saved} saved", s.vsx_themes.installed.len()));
+            }
+            // The theme an older Molly was using is on again, if it came back.
+            let using = (readable > 0).then(|| had[0].id.clone());
+            if s.settings.active_theme.is_some() || s.settings.themes != [None, using] {
+                wrong.push(format!("{what}: draws in {:?}", s.settings.themes));
+            }
+            let kept = std::fs::read_dir(folder)
+                .unwrap()
+                .flatten()
+                .any(|e| e.path() != path && std::fs::read(e.path()).is_ok_and(|b| b == bytes));
+            if !kept {
+                wrong.push(format!("{what}: the damaged file is gone"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

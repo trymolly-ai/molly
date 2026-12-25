@@ -859,7 +859,7 @@ fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
 }
 
 /// Keeps a copy of a damaged file as it was, beside it.
-fn preserve(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn preserve(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     for n in 0.. {
         let extension = if n == 0 { "json.bad".to_owned() } else { format!("json.bad.{n}") };
