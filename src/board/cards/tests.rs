@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use rune::{Cx, Env, Ime, Key, KeyEvent, Mods, Runtime};
 
 use super::*;
-use crate::board::model::{Board, MAX_TEXT};
+use crate::board::model::{Board, MAX_TEXT, MAX_TITLE};
 use crate::board::widget::Widget;
 use crate::clock;
 use crate::thread::{ApprovalOption, ApprovalState, Attachment, ContextKind, ContextRef, Item, OptionKind};
@@ -762,6 +762,50 @@ fn a_note_holds_only_so_much() {
     }
     press(&mut rt, Key::Escape, Mods::default());
     assert_eq!(said(&rt, id).chars().count(), MAX_TEXT);
+}
+
+/// The words of a card once `pasted` came in where `picked` is, and what Molly said about it.
+fn after_paste(kind: Kind, picked: std::ops::Range<usize>, pasted: &str) -> (String, Option<String>) {
+    let mut rt = showing(vec![kind]);
+    let id = only(&rt);
+    write_in(&mut rt, id);
+    tell(&mut rt, |s, _| {
+        s.boards.get_mut(&None).unwrap().editing.as_mut().unwrap().1.set_selection(picked.start, picked.end)
+    });
+    rt.paste(pasted);
+    rt.frame(0.0);
+    press(&mut rt, Key::Escape, Mods::default());
+    let words = rt.state.new_board.get(id).and_then(|c| c.kind.text()).cloned().unwrap_or_default();
+    (words, rt.state.toast.take().map(|t| t.message))
+}
+
+#[test]
+fn what_is_too_long_to_paste_stays_out_and_molly_says_why() {
+    let text = |said: &str| Kind::Text { text: said.into(), size: Default::default() };
+    let shape = |said: &str| Kind::Shape { form: Form::Box, text: said.into() };
+    let kinds: [(&dyn Fn(&str) -> Kind, usize, &str); 3] = [
+        (
+            &|said| Kind::note(said),
+            MAX_TEXT,
+            "Nothing was pasted: a note holds up to 8,000 characters. Paste it in parts.",
+        ),
+        (&text, MAX_TEXT, "Nothing was pasted: text on the board holds up to 8,000 characters. Paste it in parts."),
+        (&shape, MAX_TITLE, "Nothing was pasted: a shape holds up to 200 characters. Paste it in a note instead."),
+    ];
+    for &(kind, most, why) in &kinds {
+        let end = |pasted: &str| after_paste(kind("ab"), 2..2, pasted);
+        let (words, said) = end(&"x".repeat(most - 1));
+        assert_eq!((words.chars().count(), said.as_deref()), (2, Some(why)));
+        assert_eq!(end(&"x".repeat(most - 2)), (format!("ab{}", "x".repeat(most - 2)), None), "just what fits");
+        // What's picked makes way for it.
+        assert_eq!(after_paste(kind("ab"), 0..2, &"é".repeat(most)), ("é".repeat(most), None));
+    }
+
+    let mut rt = showing(vec![]);
+    let words = "word ".repeat(2_000);
+    tell(&mut rt, |s, tx| crate::board::input::paste(s, None, &rune::ClipboardContent::new(&words), None, tx));
+    assert!(rt.state.new_board.cards.is_empty() && steps(&rt).is_empty());
+    assert_eq!(rt.state.toast.take().unwrap().message, kinds[0].2);
 }
 
 #[test]
