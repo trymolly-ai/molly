@@ -8,6 +8,8 @@ use std::process::Command;
 
 #[cfg(windows)]
 use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+#[cfg(windows)]
+use windows_sys::Win32::UI::Shell::SHELLEXECUTEINFOW as Shell;
 
 /// What this desktop calls its file manager: Finder, Explorer, or the file manager.
 pub const FILE_MANAGER: &str = if cfg!(target_os = "macos") {
@@ -82,34 +84,140 @@ pub fn attach_console() {
 }
 
 /// The command that opens `target` (a file, a folder or an address) with its default app.
+#[cfg(not(windows))]
 fn opener(target: &str) -> Command {
-    if cfg!(target_os = "macos") {
-        let mut cmd = command("open");
-        cmd.arg(target);
-        cmd
-    } else if cfg!(windows) {
-        let mut cmd = command("explorer");
-        cmd.arg(target);
-        cmd
-    } else {
-        let mut cmd = command("xdg-open");
-        cmd.arg(target);
-        cmd
+    let mut cmd = command(if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
+    cmd.arg(target);
+    cmd
+}
+
+/// Opens the link `url` with the app it's for: the default browser for a web page.
+pub fn open(url: &str) {
+    #[cfg(windows)]
+    if let Some(link) = link(url) {
+        std::thread::spawn(move || match link {
+            Link::Address(url) => open_address(&url),
+            Link::File(path) => open_item(&path),
+        });
+    }
+    #[cfg(not(windows))]
+    if !url.is_empty() {
+        let _ = opener(url).spawn();
     }
 }
 
-/// Opens `target` with its default app.
-pub fn open(target: &str) {
-    if !target.is_empty() {
-        let _ = opener(target).spawn();
+/// Opens a file or folder with its default app.
+pub fn open_file(path: &Path) {
+    #[cfg(windows)]
+    {
+        let path = path.to_owned();
+        std::thread::spawn(move || open_item(&path));
+    }
+    #[cfg(not(windows))]
+    open(&path.to_string_lossy());
+}
+
+/// Opens a file or folder and waits for the launcher: false when it couldn't start or failed. Run
+/// off the UI thread.
+pub fn open_and_wait(path: &str) -> bool {
+    #[cfg(windows)]
+    return open_item(path.as_ref());
+    #[cfg(not(windows))]
+    opener(path).status().is_ok_and(|s| s.success())
+}
+
+/// What a link opens on Windows.
+#[cfg(any(windows, test))]
+#[derive(Debug, PartialEq)]
+enum Link {
+    Address(String),
+    /// A page on this computer, or a picture or text that one leads to.
+    File(PathBuf),
+}
+
+/// The endings of files a link can open: pages, pictures, films, sounds and text.
+#[cfg(any(windows, test))]
+const SHOWN: &[&str] = &[
+    "html", "htm", "pdf", "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp", "mp4", "m4v", "webm",
+    "ogg", "ogv", "mp3", "wav", "txt", "log", "md", "markdown", "css", "csv", "json", "xml", "yaml", "yml",
+];
+
+/// What `url` opens: a web page, something in another app (mail, a call), or a file on this
+/// computer that Molly's browser shows. `None` for anything else.
+#[cfg(any(windows, test))]
+fn link(url: &str) -> Option<Link> {
+    use browser_pane::policy::{
+        AppSchemeSource, destination_origin, is_confirmed_app_scheme_url, is_http_with_credentials,
+    };
+    let url = url.trim();
+    if url.contains(char::is_control) {
+        return None;
+    }
+    if let Some(path) = url.strip_prefix("file:///") {
+        // A place in the page isn't part of its name.
+        let path = path.split(['?', '#']).next().unwrap_or(path);
+        let path = crate::percent::decode(path).replace('/', "\\");
+        let drive = matches!(path.as_bytes(), [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\', rest @ ..]
+            if !rest.iter().any(|b| *b == b':' || b.is_ascii_control()));
+        let name = path.rsplit('\\').next().unwrap_or_default();
+        let shown =
+            name.rsplit_once('.').is_some_and(|(_, ending)| SHOWN.iter().any(|s| s.eq_ignore_ascii_case(ending)));
+        return (drive && shown).then(|| Link::File(path.into()));
+    }
+    if destination_origin(url).is_some() || is_http_with_credentials(url) {
+        // As a browser writes them itself.
+        let plain = |c: char| !c.is_whitespace() && !r#""\<>^`{|}"#.contains(c);
+        let whole =
+            url.chars().map(|c| if plain(c) { c.to_string() } else { crate::percent::encode(&c.to_string(), "") });
+        return Some(Link::Address(whole.collect()));
+    }
+    is_confirmed_app_scheme_url(url, AppSchemeSource::Page).then(|| Link::Address(url.to_owned()))
+}
+
+/// Opens an address, which Windows takes whole. Run off the UI thread.
+#[cfg(windows)]
+fn open_address(url: &str) -> bool {
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (verb, url) = (wide("open"), wide(url));
+    // SAFETY: both strings end in a zero and outlive the call. COM is left as it was.
+    unsafe {
+        let com = CoInitializeEx(std::ptr::null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32) >= 0;
+        let opened = shell_open(Shell { lpVerb: verb.as_ptr(), lpFile: url.as_ptr(), ..Default::default() });
+        if com {
+            CoUninitialize();
+        }
+        opened
     }
 }
 
-/// Opens `target` and waits for the launcher: false when it couldn't start or failed. Run off
-/// the UI thread. Explorer exits with 1 even when it opens the target, so on Windows starting is
-/// enough.
-pub fn open_and_wait(target: &str) -> bool {
-    opener(target).status().is_ok_and(|s| s.success() || cfg!(windows))
+/// Opens a file or folder as a double-click would: that very one, whatever its name. Run off the UI
+/// thread.
+#[cfg(windows)]
+fn open_item(path: &Path) -> bool {
+    use windows_sys::Win32::UI::Shell::SEE_MASK_IDLIST;
+    // SAFETY: the item lives until the call is done.
+    let open = |item: *const _| unsafe {
+        shell_open(Shell { fMask: SEE_MASK_IDLIST, lpIDList: item as _, ..Default::default() })
+    };
+    with_shell_item(path, open) == Some(true)
+}
+
+/// Has Windows open what `ask` names. False when it couldn't.
+///
+/// # Safety
+/// What `ask` points to outlives the call.
+#[cfg(windows)]
+unsafe fn shell_open(mut ask: Shell) -> bool {
+    use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, ShellExecuteExW};
+    ask.cbSize = size_of::<Shell>() as u32;
+    // The thread has no message loop, and may end right after.
+    ask.fMask |= SEE_MASK_NOASYNC;
+    ask.nShow = windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    // SAFETY: the caller keeps what it points to.
+    unsafe { ShellExecuteExW(&mut ask) != 0 }
 }
 
 /// Whether some app here opens files of this type. Only Linux can have none for a web page, and says
@@ -132,7 +240,7 @@ pub fn open_text(path: &Path) {
     if cfg!(target_os = "macos") {
         let _ = command("open").arg("-t").arg(path).spawn();
     } else {
-        open(&path.to_string_lossy());
+        open_file(path);
     }
 }
 
@@ -215,7 +323,7 @@ fn reveal_freedesktop(path: &Path) {
         .is_ok_and(|s| s.success());
     if !shown {
         let folder = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
-        open(&folder.to_string_lossy());
+        open_file(folder);
     }
 }
 
@@ -368,6 +476,77 @@ mod tests {
             assert_eq!(file_url(r"C:\Users\me\a b.mp4"), "file:///C:/Users/me/a%20b.mp4");
         } else {
             assert_eq!(file_url("/Users/me/a b.mp4"), "file:///Users/me/a%20b.mp4");
+        }
+    }
+
+    #[test]
+    fn a_link_opens_as_its_written() {
+        let whole = |url: &str| assert_eq!(link(url), Some(Link::Address(url.into())), "{url}");
+        whole("https://example.com/");
+        whole("http://localhost:5173/shop?item=1,2&size=M#reviews");
+        whole("https://example.com/maps/@52.37,4.89,14z?q=100%25");
+        whole("http://ann:secret@192.168.1.1/");
+        whole("mailto:ann@example.com?subject=Hello&body=One,%20two");
+        whole("vscode://file/home/ann/cart.rs:4");
+        let query = link(r#"https://example.com/?q="a|b" c"#);
+        assert_eq!(query, Some(Link::Address("https://example.com/?q=%22a%7Cb%22%20c".into())));
+    }
+
+    #[test]
+    fn a_file_molly_shows_opens_by_its_path() {
+        let page = |url: &str| match link(url) {
+            Some(Link::File(path)) => path.to_string_lossy().into_owned(),
+            other => panic!("{url}: {other:?}"),
+        };
+        assert_eq!(page("file:///C:/Users/ann/shop,%20new%3D1.html"), r"C:\Users\ann\shop, new=1.html");
+        assert_eq!(page("file:///C:/shop/index.html?item=1#reviews"), r"C:\shop\index.html");
+        assert_eq!(page("file:///C:/shop/menu.pdf"), r"C:\shop\menu.pdf");
+        #[cfg(windows)]
+        for path in [r"C:\Users\ann\a, b=c.html", r"D:\100%25 é.webm"] {
+            assert_eq!(page(&file_url(path)), path);
+        }
+    }
+
+    #[test]
+    fn a_link_opens_only_files_with_a_known_ending() {
+        for name in ["index.html", "Menu.PDF", "photo.jpg", "film.webm", "notes.txt", "v1.2/read.me.md"] {
+            let path = format!(r"C:\shop\{}", name.replace('/', "\\"));
+            assert_eq!(link(&format!("file:///C:/shop/{name}")), Some(Link::File(path.into())), "{name}");
+        }
+        for name in [
+            "app.js",
+            "app.JS",
+            "app.mjs",
+            "app.cjs",
+            "app.wasm",
+            "app.js?a.html",
+            "app.js#a.html",
+            "app%2Ejs",
+            "a.html.js",
+            "a.html.",
+            "a.html%20",
+            "a.unknown",
+            "html",
+            ".html/app",
+            "",
+        ] {
+            assert_eq!(link(&format!("file:///C:/shop/{name}")), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn what_isnt_a_link_opens_nothing() {
+        for other in [
+            "",
+            "about:blank",
+            "example.com",
+            "/home/ann",
+            r"C:\Users\ann",
+            "https://",
+            "file:///home/ann/a.html",
+            "file:///C:/a%0A.html",
+        ] {
+            assert_eq!(link(other), None, "{other}");
         }
     }
 

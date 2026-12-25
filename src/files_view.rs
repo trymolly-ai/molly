@@ -330,7 +330,9 @@ fn open_actions(p: &crate::files::Preview, k: &Kit, mc: &theme::MollyColors) -> 
             .on_press_tx(move |s: &mut Molly, tx| s.open_file(&open, tx))
             .child(text("Play").font(k.ty.ui).color(k.c.text_base))
     } else {
-        quiet_labeled("files-open-app", "Open with default app", k, mc, move |_| crate::desktop::open(&open))
+        quiet_labeled("files-open-app", "Open with default app", k, mc, move |_| {
+            crate::desktop::open_file(open.as_ref())
+        })
     };
     row().key("files-open-actions").gap(theme::GUTTER).center_y().child(primary).child(quiet_labeled(
         "files-reveal",
