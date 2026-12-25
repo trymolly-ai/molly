@@ -109,10 +109,28 @@ pub const NO_TERMINAL: &str = "Molly couldn’t open a terminal for it. Its guid
 /// The program that installs `id`, or why it can't run here. `None` where only its guide helps.
 pub fn program(id: &str) -> Option<Result<(String, Vec<String>), &'static str>> {
     let line = command(id, cfg!(windows))?;
-    if cfg!(unix) && !cfg!(test) && crate::agent::tool_finder()("curl").is_none() {
-        return Some(Err("It needs a program called curl. Install that first, then try again."));
+    if cfg!(unix) && !cfg!(test) {
+        let find = crate::agent::tool_finder();
+        if find("curl").is_none() {
+            return Some(Err(get_curl(|tool| find(tool).is_some())));
+        }
     }
     Some(Ok(run(line, crate::agent::agent_path(), cfg!(windows))))
+}
+
+/// How to get curl, which some systems come without, with the installer this one has.
+fn get_curl(has: impl Fn(&str) -> bool) -> &'static str {
+    match () {
+        _ if has("apt") => "It needs a program called curl. Run “sudo apt install curl” in a terminal, then try again.",
+        _ if has("dnf") => "It needs a program called curl. Run “sudo dnf install curl” in a terminal, then try again.",
+        _ if has("pacman") => {
+            "It needs a program called curl. Run “sudo pacman -S curl” in a terminal, then try again."
+        }
+        _ if has("zypper") => {
+            "It needs a program called curl. Run “sudo zypper install curl” in a terminal, then try again."
+        }
+        _ => "It needs a program called curl. Install that first, then try again.",
+    }
 }
 
 /// Runs `line` as its maker's page has it typed, after showing it as a shell would.
@@ -209,6 +227,20 @@ mod tests {
         ] {
             assert!(why(said).starts_with(start), "{said}: {}", why(said));
         }
+    }
+
+    #[test]
+    fn someone_without_curl_is_told_how_to_get_it_on_their_system() {
+        for (tool, line) in [
+            ("apt", "“sudo apt install curl”"),
+            ("dnf", "“sudo dnf install curl”"),
+            ("pacman", "“sudo pacman -S curl”"),
+            ("zypper", "“sudo zypper install curl”"),
+        ] {
+            let said = get_curl(|has| has == tool);
+            assert!(said.contains(line) && said.ends_with("then try again."), "{said}");
+        }
+        assert!(get_curl(|_| false).contains("Install that first"));
     }
 
     #[test]
