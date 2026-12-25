@@ -6,6 +6,7 @@ use super::{composer_scenes as scenes, send_button};
 use crate::state::{InteractionMode, Molly};
 use crate::tests::press;
 use crate::theme;
+use crate::thread::RunPanel;
 
 fn open(scene: fn(&mut Molly), size: (f32, f32)) -> Runtime<Molly> {
     let mut s = crate::tests::hermetic();
@@ -1370,4 +1371,84 @@ fn return_presses_what_the_keyboard_is_on_in_a_chats_own_window() {
     rt.settle_all();
     return_on(&mut rt, "waiting-1-0-remove");
     assert!(rt.state.threads[0].followups.is_empty());
+}
+
+/// Whether all of `key` lies in the pane of chat `id`.
+fn in_pane(rt: &Runtime<Molly>, key: &str, id: usize) -> bool {
+    let ([_, y, _, h], [_, top, _, room]) = (rect(rt, key), rect(rt, &format!("pane-body-{id}")));
+    y >= top - 0.5 && y + h <= top + room + 0.5
+}
+
+#[test]
+fn a_box_with_more_on_it_than_its_low_pane_holds_can_still_be_sent() {
+    let mut rt = open(scenes::full_pane, (1240.0, 780.0));
+    rt.set_system_text_scale(2.0);
+    for _ in 0..4 {
+        rt.frame(0.1);
+    }
+    rt.settle_all();
+    assert_eq!(rt.state.split_chats().map(|ids| ids.len()), Some(4));
+    // The open chat's, and one beside it.
+    assert!(in_pane(&rt, "composer-send", 1));
+    assert!(in_pane(&rt, "pane-2-composer-send", 2));
+}
+
+#[test]
+fn tab_brings_all_it_reaches_into_sight_where_the_box_scrolls_with_its_chat() {
+    for scene in [crate::panes::scenes::grid as fn(&mut Molly), super::ask_scenes::pictures] {
+        let mut rt = open(scene, (1240.0, 780.0));
+        rt.set_system_text_scale(2.0);
+        for _ in 0..4 {
+            rt.frame(0.1);
+        }
+        rt.settle_all();
+        rt.update(|_, tx| tx.focus("thread-menu-trigger", true));
+        rt.frame(0.1);
+        let mut fields = 0;
+        for _ in 0..40 {
+            press_and_rest(&mut rt, Key::Tab);
+            let on = rt.elements().into_iter().find(|e| e.focused).expect("something has the keyboard");
+            // All of it, or as much of something taller as a pane holds.
+            assert!(on.visible[3] >= on.rect[3].min(20.0), "{} is out of sight", on.path);
+            fields += usize::from(on.path.contains("composer-input"));
+        }
+        assert!(fields > 0, "Tab came by a message field");
+    }
+}
+
+#[test]
+fn a_low_pane_keeps_the_keyboard_as_its_box_grows() {
+    let mut rt = open(scenes::panes, (1240.0, 440.0));
+    // Whether the box is at the end of what scrolls, or under it.
+    let scrolls = |rt: &Runtime<Molly>| {
+        let send = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some("composer-send"));
+        send.unwrap().path.contains("timeline-wrap-1")
+    };
+    assert!(!scrolls(&rt));
+    rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, true));
+    for line in 1..=4 {
+        press(&mut rt, Key::Text(format!("line {line}")), Mods::default());
+        press(&mut rt, Key::Enter, Mods { shift: true, ..Mods::default() });
+        rt.settle_all();
+        assert!(writing_in(&mut rt, crate::browser::COMPOSER_KEY), "after line {line}");
+        assert!(in_pane(&rt, "composer-send", 1), "after line {line}");
+    }
+    assert!(scrolls(&rt), "it grew past the room beside its chat");
+    assert_eq!(rt.state.composer.text, "line 1\nline 2\nline 3\nline 4\n");
+}
+
+#[test]
+fn opening_the_list_of_the_work_leaves_the_box_where_it_was_in_a_low_pane() {
+    let mut rt = open(super::trail_scenes::team_split, (1240.0, 780.0));
+    rt.set_system_text_scale(2.0);
+    for _ in 0..4 {
+        rt.frame(0.1);
+    }
+    rt.settle_all();
+    let send = "pane-4-composer-find-agent";
+    let was = rect(&rt, send);
+    return_on(&mut rt, "progress-line-4");
+    rt.settle_all();
+    assert!(rt.state.threads.iter().any(|t| t.id == 4 && t.panel == Some(RunPanel::Progress)), "the list is open");
+    assert_eq!(rect(&rt, send), was);
 }
