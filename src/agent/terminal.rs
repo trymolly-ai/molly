@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::conn::{Input, Note, kill_group};
+use super::conn::{Input, Note, group_runs, kill_group};
 
 const DEFAULT_LIMIT: usize = 1_000_000;
 const THROTTLE: Duration = Duration::from_millis(150);
@@ -24,6 +24,8 @@ const DRAIN: Duration = Duration::from_secs(1);
 /// How often a command that ended is looked at again while something it started runs on.
 #[cfg(unix)]
 const LEFT_RUNNING: Duration = Duration::from_secs(2);
+/// How long to wait for commands that were made to end to be gone.
+const GONE_LIMIT: Duration = Duration::from_secs(5);
 /// The tail of a terminal's output shown on its tool row.
 const SHOWN: usize = 16 * 1024;
 
@@ -140,11 +142,13 @@ pub struct Terminals {
     owner: u64,
     next: u64,
     map: HashMap<String, Arc<Term>>,
+    /// The groups of released terminals that may take a moment to be gone.
+    ending: Vec<u32>,
 }
 
 impl Terminals {
     pub fn new(owner: u64) -> Terminals {
-        Terminals { owner, next: 0, map: HashMap::new() }
+        Terminals { owner, next: 0, map: HashMap::new(), ending: Vec::new() }
     }
 
     /// `terminal/create`: starts the command and returns its id.
@@ -319,17 +323,29 @@ impl Terminals {
 
     /// `terminal/release`: stops the command if needed and forgets it.
     pub fn release(&mut self, id: &str) -> bool {
-        let found = self.kill(id);
-        if let Some(t) = self.map.remove(id) {
-            register(t.pid, None);
+        let Some(t) = self.map.remove(id) else {
+            return false;
+        };
+        self.ending.retain(|&pid| group_runs(pid));
+        if registered(t.pid, true) {
+            self.ending.push(t.pid);
         }
-        found
+        register(t.pid, None);
+        true
     }
 
     pub fn release_all(&mut self) {
         let ids: Vec<String> = self.map.keys().cloned().collect();
         for id in ids {
             self.release(&id);
+        }
+    }
+
+    /// Waits until the commands of released terminals are gone, so none writes in the folder any more.
+    pub fn wait_gone(&mut self) {
+        let deadline = Instant::now() + GONE_LIMIT;
+        while self.ending.iter().any(|&pid| group_runs(pid)) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 }

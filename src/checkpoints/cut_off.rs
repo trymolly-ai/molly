@@ -42,21 +42,29 @@ fn go_on(work: &Underway, prefix: &str) -> Result<Option<Restored>, String> {
         return Ok(None);
     };
     exists(dir, &work.to)?;
-    let (mut wanted, nested) = compare(dir, &before, &work.to)?;
+    let (mut wanted, mut nested) = compare(dir, &before, &work.to)?;
+    let top = toplevel(dir)?;
     let about: HashSet<&String> = work.paths.iter().collect();
     wanted.retain(|(_, p)| about.is_empty() || about.contains(p));
+    let all = wanted.len();
+    let unseen = set_aside(&top, &mut wanted, &mut nested);
+    // An Undo says when it couldn't put everything back, as one that isn't cut off does.
+    let left = unseen || matches!(work.step, Step::Undo(_)) && wanted.len() < all;
     let every: Vec<String> = wanted.iter().map(|(_, p)| p.clone()).collect();
     let now = write_tree(dir, &every, &Allow::default())?;
     let paths_of =
         |to: &str| changed(dir, &now, to).map(|c| c.into_iter().map(|(_, p)| p).collect::<HashSet<String>>());
     let (moved, short) = (paths_of(&before)?, paths_of(&work.to)?);
-    let top = toplevel(dir)?;
     // Undo is for what is or was put back, not for what someone wrote since.
     wanted.retain(|(_, p)| !moved.contains(p) || !short.contains(p) || half_written(&top, &work.to, p));
     let paths = wanted.iter().map(|(_, p)| p.clone()).collect();
     wanted.retain(|(_, p)| short.contains(p));
     let nested = left_alone(&top, &nested);
-    finish(dir, &before, &work.to, &wanted, paths, nested).map(Some)
+    let mut done = finish(dir, &before, &work.to, &wanted, paths, nested)?;
+    if left {
+        done.error.get_or_insert_with(|| SOME_LEFT.to_owned());
+    }
+    Ok(Some(done))
 }
 
 /// Whether the file holds only the beginning of what `commit` has for it. Git takes the old one
@@ -173,6 +181,29 @@ mod tests {
             (Some("half after\n"), Some("added after\n"), Some("written since\n"))
         );
         assert!(r.run(&["for-each-ref", &mark(PREFIX)]).is_empty(), "nothing is under way after an Undo");
+    }
+
+    #[test]
+    fn a_folder_that_became_a_repository_is_left_alone_when_a_restore_goes_on() {
+        let r = Repo::new("cut-off-nested");
+        r.write("site/index.html", "old\n");
+        let target = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
+        r.write("site/index.html", "newer\n");
+        r.write("kept.txt", "changed\n");
+        let before = save(r.d(), PREFIX, &write_tree(r.d(), &[], &Allow::default()).unwrap()).unwrap();
+        r.run(&["update-ref", &mark(PREFIX), &before]);
+        super::super::tests::nest(&r, "site", true);
+        let work =
+            Underway { thread: 7, dir: r.d().into(), to: target, paths: Vec::new(), step: Step::Restore("x".into()) };
+        let done = go_on(&work, PREFIX).unwrap().unwrap();
+        assert_eq!((done.error, done.paths), (None, vec!["kept.txt".to_owned()]));
+        assert!(done.nested.is_some());
+        assert_eq!(r.read("site/index.html").as_deref(), Some("newer\n"));
+        assert_eq!(r.read("kept.txt").as_deref(), Some("one\ntwo\n"));
+        // An Undo doesn't say that everything is back.
+        let work = Underway { step: Step::Undo(None), ..work };
+        assert!(go_on(&work, PREFIX).unwrap().unwrap().error.is_some());
+        assert_eq!(r.read("site/index.html").as_deref(), Some("newer\n"));
     }
 
     #[test]
