@@ -3,7 +3,7 @@
 use std::io::{self, Read, Write};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
     mpsc,
 };
@@ -16,6 +16,9 @@ pub(crate) const COPY_LIMIT: Duration = Duration::from_secs(5 * 60);
 pub(crate) const TOO_LONG: &str = "Git took too long, so Molly stopped it.";
 const POLL: Duration = Duration::from_millis(10);
 const OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
+/// How long to wait for the end of what Git said once it has ended itself. All of it is there by
+/// then, but something a hook left running can hold on to where it was said for hours.
+pub(crate) const LAST_WORDS: Duration = Duration::from_secs(2);
 
 /// How often to ask Git again when it [`crashed`].
 pub(crate) const TRIES: usize = 3;
@@ -77,7 +80,21 @@ pub(crate) fn run_until(
     cancel: Option<&Cancel>,
     deadline: Instant,
 ) -> Result<Output, String> {
-    let (status, stdout, stderr) = run_collecting(cmd, Stdio::null(), input, cancel, deadline, capture)?;
+    capturing(cmd, Stdio::null(), input, cancel, deadline)
+}
+
+fn capturing(
+    cmd: &mut Command,
+    stdin: Stdio,
+    input: Option<&[u8]>,
+    cancel: Option<&Cancel>,
+    deadline: Instant,
+) -> Result<Output, String> {
+    let said = Said::default();
+    let hear = said.clone();
+    let read = move |pipe| hear.listen(pipe, OUTPUT_LIMIT);
+    let (status, (), stderr) = run_collecting(cmd, stdin, input, cancel, deadline, read, Some(()))?;
+    let stdout = said.take();
     Ok(Output { status, stdout, stderr })
 }
 
@@ -88,8 +105,7 @@ pub(crate) fn run_holding(
     cancel: Option<&Cancel>,
     deadline: Instant,
 ) -> Result<Output, String> {
-    let (status, stdout, stderr) = run_collecting(cmd, held.into(), None, cancel, deadline, capture)?;
-    Ok(Output { status, stdout, stderr })
+    capturing(cmd, held.into(), None, cancel, deadline)
 }
 
 pub(crate) fn run_streaming<T: Send + 'static>(
@@ -97,9 +113,11 @@ pub(crate) fn run_streaming<T: Send + 'static>(
     deadline: Instant,
     read: impl FnOnce(ChildStdout) -> io::Result<T> + Send + 'static,
 ) -> Result<(ExitStatus, T), String> {
-    run_collecting(cmd, Stdio::null(), None, None, deadline, read).map(|(status, output, _)| (status, output))
+    run_collecting(cmd, Stdio::null(), None, None, deadline, read, None).map(|(status, output, _)| (status, output))
 }
 
+/// `unread` stands for what `read` returns when Git has ended and something else still holds its
+/// output. Without it, that is waited for.
 fn run_collecting<T: Send + 'static>(
     cmd: &mut Command,
     stdin: Stdio,
@@ -107,6 +125,7 @@ fn run_collecting<T: Send + 'static>(
     cancel: Option<&Cancel>,
     deadline: Instant,
     read: impl FnOnce(ChildStdout) -> io::Result<T> + Send + 'static,
+    unread: Option<T>,
 ) -> Result<(ExitStatus, T, Vec<u8>), String> {
     check_deadline(cancel, deadline)?;
     cmd.stdin(if input.is_some() { Stdio::piped() } else { stdin })
@@ -121,7 +140,7 @@ fn run_collecting<T: Send + 'static>(
         cmd.process_group(0);
     }
     let mut child = cmd.spawn().map_err(|e| format!("Couldn't run Git: {e}"))?;
-    let result = collect(&mut child, input, cancel, deadline, read);
+    let result = collect(&mut child, input, cancel, deadline, read, unread);
     if result.is_err() {
         terminate(child);
     }
@@ -140,7 +159,7 @@ pub(crate) fn check_deadline(cancel: Option<&Cancel>, deadline: Instant) -> Resu
 
 enum Pipe<T> {
     Stdout(io::Result<T>),
-    Stderr(io::Result<Vec<u8>>),
+    Stderr(io::Result<()>),
     Input(io::Result<()>),
 }
 
@@ -150,6 +169,7 @@ fn collect<T: Send + 'static>(
     cancel: Option<&Cancel>,
     deadline: Instant,
     read: impl FnOnce(ChildStdout) -> io::Result<T> + Send + 'static,
+    mut unread: Option<T>,
 ) -> Result<(ExitStatus, T, Vec<u8>), String> {
     let (tx, rx) = mpsc::channel();
     let stdout = child.stdout.take().expect("piped stdout");
@@ -161,9 +181,11 @@ fn collect<T: Send + 'static>(
         .map_err(|e| e.to_string())?;
     let stderr = child.stderr.take().expect("piped stderr");
     let send = tx.clone();
+    let complaint = Said::default();
+    let hear = complaint.clone();
     thread::Builder::new()
         .spawn(move || {
-            let _ = send.send(Pipe::Stderr(capture(stderr)));
+            let _ = send.send(Pipe::Stderr(hear.listen(stderr, OUTPUT_LIMIT)));
         })
         .map_err(|e| e.to_string())?;
     if let Some(bytes) = input {
@@ -175,7 +197,7 @@ fn collect<T: Send + 'static>(
             })
             .map_err(|e| e.to_string())?;
     }
-    let (mut stdout, mut stderr, mut status) = (None, None, None);
+    let (mut stdout, mut stderr, mut status, mut ended) = (None, None, None, None);
     let mut input_done = input.is_none();
     loop {
         check_deadline(cancel, deadline)?;
@@ -195,21 +217,44 @@ fn collect<T: Send + 'static>(
         }
         if status.is_none() {
             status = child.try_wait().map_err(|e| e.to_string())?;
+            ended = status.map(|_| Instant::now());
         }
-        if input_done && let (Some(status), Some(_), Some(_)) = (status, &stdout, &stderr) {
-            return Ok((status, stdout.unwrap(), stderr.unwrap()));
+        if ended.is_some_and(|at| at.elapsed() >= LAST_WORDS) && (stdout.is_some() || unread.is_some()) {
+            stdout = stdout.or_else(|| unread.take());
+            (stderr, input_done) = (Some(()), true);
+        }
+        if input_done && status.is_some() && stdout.is_some() && stderr.is_some() {
+            return Ok((status.unwrap(), stdout.unwrap(), complaint.take()));
         }
         thread::sleep(POLL.min(deadline.saturating_duration_since(Instant::now())));
     }
 }
 
-fn capture(pipe: impl Read) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    pipe.take((OUTPUT_LIMIT + 1) as u64).read_to_end(&mut bytes)?;
-    if bytes.len() > OUTPUT_LIMIT {
-        return Err(io::Error::other("Git sent back more than Molly can read."));
+/// What a program has said so far on one of its pipes.
+#[derive(Clone, Default)]
+pub(crate) struct Said(Arc<Mutex<Vec<u8>>>);
+
+impl Said {
+    pub(crate) fn listen(&self, mut pipe: impl Read, most: usize) -> io::Result<()> {
+        let mut piece = vec![0; 64 * 1024];
+        loop {
+            let n = match pipe.read(&mut piece) {
+                Ok(0) => return Ok(()),
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            let mut said = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if said.len() + n > most {
+                return Err(io::Error::other("Git sent back more than Molly can read."));
+            }
+            said.extend_from_slice(&piece[..n]);
+        }
     }
-    Ok(bytes)
+
+    pub(crate) fn take(&self) -> Vec<u8> {
+        std::mem::take(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    }
 }
 
 #[cfg(unix)]
@@ -360,6 +405,21 @@ wait
             assert!(start.elapsed() < Duration::from_secs(2));
         });
         repo.assert_stopped();
+    }
+
+    /// As a hook that starts a server or watches files does, without sending its output elsewhere.
+    #[test]
+    fn what_a_hook_leaves_running_does_not_hold_up_git() {
+        let start = Instant::now();
+        let mut script = crate::desktop::command("/bin/sh");
+        script.args(["-c", "echo out; echo err >&2; /bin/sleep 30 & echo $! >&2; exit 3"]);
+        let out = run_until(&mut script, None, None, start + Duration::from_secs(20)).expect("it ended by itself");
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+        assert_eq!((out.status.code(), out.stdout.as_slice()), (Some(3), &b"out\n"[..]));
+        let said = String::from_utf8(out.stderr).unwrap();
+        let left = said.strip_prefix("err\n").unwrap().trim();
+        // It isn't Git, so it goes on.
+        assert!(crate::desktop::command("/bin/kill").arg(left).status().unwrap().success(), "{left} was ended");
     }
 
     #[test]
