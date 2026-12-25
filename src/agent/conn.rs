@@ -1268,6 +1268,24 @@ pub mod jobs {
             }
         }
 
+        /// Whether the process is in it, where Windows tells (tests).
+        #[cfg(test)]
+        pub(in crate::agent) fn holds(&self, pid: u32) -> Option<bool> {
+            use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+            use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION};
+            // SAFETY: the process handle is checked and closed, and `held` outlives the call.
+            unsafe {
+                let process = OpenProcess(PROCESS_QUERY_INFORMATION, 0, pid);
+                if process.is_null() {
+                    return None;
+                }
+                let mut held = 0;
+                let told = IsProcessInJob(process, self.0, &mut held) != 0;
+                CloseHandle(process);
+                told.then_some(held != 0)
+            }
+        }
+
         /// Whether anything in it still runs.
         fn running(&self) -> bool {
             // SAFETY: the handle is live as long as `self`, and `info` is a plain struct of the size passed.
@@ -1294,6 +1312,20 @@ pub mod jobs {
         if let Ok(job) = around(child, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK) {
             JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(child.id(), job);
         }
+    }
+
+    /// The job of an agent, for a test that ends it itself.
+    #[cfg(test)]
+    pub(in crate::agent) fn one(child: &Child) -> Job {
+        around(child, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK).unwrap()
+    }
+
+    /// The same with a second one inside it, so what leaves that one is still in the first.
+    #[cfg(test)]
+    pub(in crate::agent) fn two(child: &Child) -> Job {
+        let outer = around(child, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE).unwrap();
+        allowing_breakaway(child).unwrap();
+        outer
     }
 
     /// Starts Git in a job before it can run, so that ending the job ends everything it starts.

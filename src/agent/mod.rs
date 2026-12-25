@@ -19,6 +19,8 @@ mod login;
 pub mod models;
 mod muse;
 mod opencode_log;
+#[cfg(all(test, windows))]
+mod opened_browser_tests;
 mod own_login;
 pub mod pi;
 pub mod remote;
