@@ -6,6 +6,10 @@ use rune::{Block, Mark, TextEdit};
 
 use super::keys::STEP;
 use super::{MAX_TEXT, Note};
+use crate::design::source;
+
+/// What stands for a box before an item's words, open or ticked. No text has these characters.
+const BOXES: [char; 2] = ['\u{fdd1}', '\u{fdd2}'];
 
 /// Around the number of a list's item, before its first words. No text has this character.
 const ITEM: char = '\u{fdd0}';
@@ -24,8 +28,8 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
     if low.contains("<table") || editor() {
         return None;
     }
-    let page = TextEdit::from_html(&counted(&shown(html)));
-    if !says(&page.text.split(ITEM).step_by(2).collect::<String>(), text) {
+    let page = TextEdit::from_html(&counted(&boxed(&shown(html))));
+    if !says(&page.text.split(ITEM).step_by(2).collect::<String>().replace(BOXES, ""), text) {
         return None;
     }
     let mut gaps = Gaps::of(text);
@@ -39,6 +43,10 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
         // What's in a list without a number is more of the item before it.
         let item = line.strip_prefix(ITEM).and_then(|line| line.split_once(ITEM));
         let line = item.map_or(line, |(_, line)| line);
+        // The number comes before a space the page has before its box.
+        let boxed = line.trim_start();
+        let ticked = BOXES.iter().position(|&b| boxed.starts_with(b)).map(|n| n == 1);
+        let line = if ticked.is_some() { boxed.trim_start_matches(BOXES) } else { line };
         let at = end - line.len()..end;
         let block = page.blocks().get(n).copied().unwrap_or_default();
         if last == Some(Block::Code) && block != Block::Code {
@@ -79,10 +87,11 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
             }
             // The words of a title are strong as they are.
             Block::Heading(level) => format!("{} {}", "#".repeat(usize::from(level.min(3))), plain(line)),
-            Block::Bullet(_) | Block::Numbered(_) => match item {
-                Some((no, _)) if matches!(block, Block::Numbered(_)) => format!("{deep}{no}. {}", words()),
-                Some(_) => format!("{deep}- {}", words()),
-                None => format!("{}{}", " ".repeat(UNDER * (level + 1)), words()),
+            Block::Bullet(_) | Block::Numbered(_) => match (item, ticked) {
+                (Some((no, _)), _) if matches!(block, Block::Numbered(_)) => format!("{deep}{no}. {}", words()),
+                (_, Some(done)) => format!("{deep}- [{}] {}", if done { "x" } else { " " }, words()),
+                (Some(_), None) => format!("{deep}- {}", words()),
+                (None, None) => format!("{}{}", " ".repeat(UNDER * (level + 1)), words()),
             },
             Block::Quote => format!("> {}", words()),
             Block::Code => line.to_owned(),
@@ -93,7 +102,7 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
     if last == Some(Block::Code) {
         out.push("```".into());
     }
-    more.then(|| out.join("\n")).filter(|note| !note.contains(ITEM))
+    more.then(|| out.join("\n").replace(BOXES, "")).filter(|note| !note.contains(ITEM))
 }
 
 /// `html` with the number of each item of its lists before the item's first words: the page's own
@@ -134,6 +143,46 @@ fn counted(html: &str) -> String {
                 due = None;
             }
             _ => {}
+        }
+    }
+    out
+}
+
+/// `html` with a sign for the box an item of a list starts with, right before its words. A page has
+/// it as a control, which isn't read, or as what the item itself is.
+fn boxed(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    // Whether an item has no words yet, and the box it has.
+    let (mut fresh, mut due) = (false, None);
+    for (name, piece) in source::cut(html) {
+        let piece = piece.replace(BOXES, "");
+        let Some(name) = name else {
+            let blank = piece.replace("&nbsp;", " ").trim().is_empty();
+            // The space between a box and its words isn't the words'.
+            if blank && due.is_some() {
+                continue;
+            }
+            if !piece.starts_with("<!") && !blank {
+                fresh = false;
+                out.extend(due.take().map(|done| BOXES[usize::from(done)]));
+            }
+            // Rune leaves out the space a line starts with, but not after the sign.
+            out.push_str(if out.ends_with(BOXES) {
+                piece.trim_start_matches("&nbsp;").trim_start()
+            } else {
+                piece.as_str()
+            });
+            continue;
+        };
+        // Rune would end one at a `>` in what it's called, and show the rest.
+        out.push_str(if name.eq_ignore_ascii_case("input") { "<input>" } else { &piece });
+        let says =
+            |name: &str, value: &str| source::said(&piece, name).is_some_and(|v| v.trim().eq_ignore_ascii_case(value));
+        if name.eq_ignore_ascii_case("li") {
+            fresh = !piece.starts_with("</");
+            due = (fresh && says("role", "checkbox")).then(|| says("aria-checked", "true"));
+        } else if fresh && name.eq_ignore_ascii_case("input") && says("type", "checkbox") {
+            due = Some(source::said(&piece, "checked").is_some());
         }
     }
     out

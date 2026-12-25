@@ -368,6 +368,19 @@ fn starts(html: &str) -> impl Iterator<Item = Piece> {
     Pieces::new(html).filter(|p| p.kind == Kind::Open)
 }
 
+/// `html` cut where a browser would, each piece with its name when it's a tag.
+pub(crate) fn cut(html: &str) -> impl Iterator<Item = (Option<&str>, &str)> {
+    Pieces::new(html).map(move |p| {
+        let tag = matches!(p.kind, Kind::Open | Kind::Close);
+        (tag.then(|| p.name(html)), p.text(html))
+    })
+}
+
+/// What a start tag says for the attribute `name`; empty when it only has it.
+pub(crate) fn said(tag: &str, name: &str) -> Option<String> {
+    attr_value(tag, &starts(tag).next()?, name)
+}
+
 // What matters about an element when finding where it ends.
 /// Every element.
 const ANY: u32 = 1;
