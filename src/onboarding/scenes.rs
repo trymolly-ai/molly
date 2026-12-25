@@ -142,7 +142,7 @@ pub fn signing_in(s: &mut Molly) {
     if let Some(p) = s.providers.iter_mut().find(|p| p.id == "cursor") {
         (p.path, p.installed) = (None, false);
     }
-    s.onboarding.login = Some(Login { agent: "claude", terminal: 0 });
+    s.onboarding.login = Some(Login { agent: "claude", terminal: 0, since: None, late: false });
     s.onboarding.unfinished = Some("codex");
 }
 
