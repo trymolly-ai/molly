@@ -13,6 +13,7 @@
 //! its source and settings, so a moved or deleted original never breaks it and the work is
 //! never repeated.
 
+mod still;
 mod textures;
 
 use std::hash::{Hash, Hasher};
@@ -431,6 +432,11 @@ impl Settings {
     /// Whether anything here moves on its own, so the clock has to run.
     pub fn animates(&self) -> bool {
         self.source != Source::Off && (self.motion != Motion::Still || self.grain > 0.0)
+    }
+
+    /// Whether nothing in the finished picture ever moves, so it can be drawn once (`still.rs`).
+    fn holds_still(&self) -> bool {
+        self.motion == Motion::Still && self.pointer == Pointer::Off && self.grain == 0.0 && !self.ripple
     }
 
     /// Whether the live shader is needed at all; a plain still picture draws without it.
@@ -969,7 +975,13 @@ pub fn frosted(s: &crate::state::Molly, panel: rune::El, dark: bool, surface: Co
     // Dots leave the card bare behind the box, so its tray is nearly solid: glass over nothing
     // only looks faint.
     if s.settings.backdrop.effect == Effect::Dots {
-        return panel.fill(surface.alpha(0.92)).backdrop_blur(24.0);
+        // Without a graphics card the blur would be worked out again for each letter typed, and dots
+        // showing through without it only look like dirt: the panel is solid.
+        return if BY_PROCESSOR.get() {
+            panel.fill(surface)
+        } else {
+            panel.fill(surface.alpha(0.92)).backdrop_blur(24.0)
+        };
     }
     let floor = veil_floor(picture.tone, surface, ink, text_target(s.contrast())) + 0.04;
     panel.fill(surface.alpha(drawn_alpha(floor.max(FROST)))).backdrop_blur(24.0)
@@ -1008,6 +1020,14 @@ pub struct Job {
     /// A detail of the chosen picture in every texture, by theme, for Customize background.
     pub textures: [Option<(Source, Vec<(Effect, String)>)>; 2],
     textures_running: [Option<Source>; 2],
+    /// The finished picture for each theme, drawn once where there's no graphics card, and the
+    /// card's size.
+    still: [std::cell::RefCell<still::Still>; 2],
+    card: Option<[f32; 2]>,
+    /// Whether the shader draws it instead, with a theme's whole picture.
+    shader_has: [std::cell::Cell<bool>; 2],
+    /// The picture the shader took over from the one drawn once, which it doesn't fade in again.
+    took_over: [std::cell::Cell<Option<u64>>; 2],
 }
 
 /// A texture swatch's picture, in pixels: twice its size on screen.
@@ -1115,6 +1135,9 @@ impl crate::state::Molly {
     pub fn sync_backdrop(&mut self, dark: bool) {
         let settings = self.settings.backdrop.clone();
         let i = usize::from(dark);
+        if self.backdrop_job.shader_has[i].get() && !BY_PROCESSOR.get() {
+            self.backdrop_job.still[i].take();
+        }
         if settings.source == Source::Off {
             self.settings.backdrop_prepared[i] = None;
             return;
@@ -1233,34 +1256,69 @@ pub fn layers(
     // What's drawn: the picture just prepared once it has decoded; until then the one before it
     // stays, so a change never blinks to the bare card or a "Loading" line.
     let fresh = s.settings.backdrop_prepared[i].as_ref();
-    let fresh_image = fresh.map(|p| s.picture(&p.path, size));
+    let b = &s.settings.backdrop;
+    let roomy = landing && height >= HEADING_MIN_H;
+    let veiled = |prepared: &Prepared| {
+        let light = prepared.heading.filter(|_| roomy).unwrap_or(prepared.tone);
+        let mut v = veils(light, b.visibility, card, ink, target);
+        // Dots leave a new chat's heading on the bare card: with nothing else needing a veil, the
+        // picture is as painted, and Visibility alone quiets it.
+        if roomy && b.effect == Effect::Dots && veil_floor(light, card, ink, target) == 0.0 {
+            v.edge = 0.96 * (1.0 - b.visibility.clamp(0.0, 1.0));
+        }
+        v
+    };
+    // Without a graphics card a still picture is drawn once, not by the shader for every frame. A
+    // computer with one starts this way too, until its card is ready, and both look the same.
+    let still = b.shaded() && b.holds_still() && arriving.is_none();
+    let once = still && BY_PROCESSOR.get();
+    let has_still = |stamp| still && s.backdrop_job.still[i].borrow().of_picture(stamp);
+    let finished = |prepared: &Prepared| {
+        let size = s.backdrop_job.card?;
+        let zoom = size[1] / height.max(1.0);
+        Some(look(b, prepared.stamp, dark, card, veiled(prepared).edge, landing, size, zoom, s.ui_scale))
+    };
+    // The whole picture is only asked for to draw from: kept loaded without being on screen, it
+    // would be decoded again at every letter typed.
+    let drawn = fresh.filter(|_| once).filter(|p| {
+        let look = finished(p);
+        look.is_some() && s.backdrop_job.still[i].borrow().has(look.as_ref())
+    });
+    let fresh_image = fresh.filter(|_| drawn.is_none()).map(|p| s.picture(&p.path, size));
     let (prepared, image) = match (fresh, fresh_image) {
-        (Some(p), Some(img)) if img.is_ready() => (p, img),
+        (Some(p), None) => (p, None),
+        (Some(p), Some(img)) if img.is_ready() => (p, Some(img)),
+        // The card has another size, which stretches what it had until that's drawn. Or the graphics
+        // card has just taken over, and its shader waits for the whole picture to load again.
+        (Some(p), _) if has_still(p.stamp) => (p, None),
         _ => {
             let shown = s.backdrop_shown_last[i].as_ref()?;
-            let img = s.picture(&shown.path, size);
-            if !img.is_ready() {
-                return None;
+            if has_still(shown.stamp) {
+                (shown, None)
+            } else {
+                let img = s.picture(&shown.path, size);
+                if !img.is_ready() {
+                    return None;
+                }
+                (shown, Some(img))
             }
-            (shown, img)
         }
     };
-    let b = &s.settings.backdrop;
     *s.backdrop_drawn.borrow_mut() = Some(b.clone());
-    let roomy = landing && height >= HEADING_MIN_H;
-    let light = prepared.heading.filter(|_| roomy).unwrap_or(prepared.tone);
-    let mut v = veils(light, b.visibility, card, ink, target);
-    // Dots leave a new chat's heading on the bare card: with nothing else needing a veil, the
-    // picture is as painted, and Visibility alone quiets it.
-    if roomy && b.effect == Effect::Dots && veil_floor(light, card, ink, target) == 0.0 {
-        v.edge = 0.96 * (1.0 - b.visibility.clamp(0.0, 1.0));
+    let v = veiled(prepared);
+    let once = once || image.is_none();
+    // The shader's first frame takes the still picture's place, and looks the same.
+    if !once && has_still(prepared.stamp) {
+        s.backdrop_job.took_over[i].set(Some(prepared.stamp));
     }
+    let took_over = s.backdrop_job.took_over[i].get() == Some(prepared.stamp);
+    s.backdrop_job.shader_has[i].set(!once);
     let veil = |a: f32| card.alpha(a.clamp(0.0, 1.0));
     // Fades in once ready; nothing moves under Reduce motion.
     let fade = if reduced_motion { rune::Transition::none() } else { rune::Transition::opacity() };
     // Keyed by its file, so a new effect, blur or picture crossfades over the last (the old
     // one leaves with the same fade as the new one arrives): Stipple melts into Mosaic.
-    let crossfade = if reduced_motion {
+    let mut crossfade = if reduced_motion {
         rune::Transition::none()
     } else {
         rune::Transition {
@@ -1268,21 +1326,27 @@ pub fn layers(
             ..rune::Transition::opacity()
         }
     };
-    let picture = el()
-        .key(format!("backdrop-picture-{:016x}", prepared.stamp))
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .pixels_fit(image.pixels(), rune::SurfaceFit::Fill)
-        .transition(crossfade);
-    // A sidebar pulled past its limit widens the card a little, and the picture goes with it.
-    let picture = s.grips.chat_part(picture);
+    if took_over {
+        crossfade.insertion = rune::Transition::none().insertion;
+    }
+    let picture = image.as_ref().filter(|_| !once).map(|image| {
+        let picture = el()
+            .key(format!("backdrop-picture-{:016x}", prepared.stamp))
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .pixels_fit(image.pixels(), rune::SurfaceFit::Fill)
+            .transition(crossfade);
+        // A sidebar pulled past its limit widens the card a little, and the picture goes with it.
+        s.grips.chat_part(picture)
+    });
     // While the next one is being prepared, a soft light passes over the picture now shown, so
     // the change is felt as it's made.
     let preparing = s.backdrop_job.running[i].is_some();
     let picture = col()
         .key("backdrop-pictures")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .child(picture)
+        .children(picture)
         .children((preparing && !reduced_motion).then(|| shimmer(card, dark)));
+    let picture = if took_over { picture.transition(rune::Transition::none()) } else { picture };
     // The picture and its edge veil are drawn together, so the live shader (when anything is
     // live) can move, tint and light the picture and open the edge veil under the pointer. The
     // column's wash stays outside it: nothing the shader does can lower the text's floor.
@@ -1290,8 +1354,24 @@ pub fn layers(
     let edge = s.grips.chat_part(edge);
     let lit = col().key("backdrop-lit").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(picture);
     let lit = s.grips.chat_part(lit);
-    let lit =
-        if b.shaded() { lit.shader(shader(s, b, dark, card, v.edge, landing, arriving)) } else { lit.child(edge) };
+    let lit = if once {
+        let mut still = s.backdrop_job.still[i].borrow_mut();
+        if let (Some(look), Some(image)) = (finished(prepared), &image) {
+            still.ask(look, image.pixels());
+        }
+        let drawn = el()
+            .key("backdrop-still")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .pixels_fit(still.shown(), rune::SurfaceFit::Fill);
+        s.grips
+            .chat_part(col().key("backdrop-lit").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+            .on_layout(|s: &mut crate::state::Molly, [_, _, w, h]| s.backdrop_job.card = Some([w, h]))
+            .child(drawn)
+    } else if b.shaded() {
+        lit.shader(shader(s, b, dark, card, v.edge, landing, arriving))
+    } else {
+        lit.child(edge)
+    };
     // Under the page even as it leaves, or it would fade away over what comes.
     let mut root = col()
         .key("backdrop")
@@ -1410,6 +1490,42 @@ fn shader(
     } // 29..38
 }
 
+/// The same values as [`shader`]'s, for drawing the picture once. `size` is the card's in the
+/// window, which Interface size makes `zoom` times what the card itself counts.
+fn look(
+    b: &Settings,
+    stamp: u64,
+    dark: bool,
+    card: Color,
+    edge: f32,
+    landing: bool,
+    size: [f32; 2],
+    zoom: f32,
+    scale: f32,
+) -> still::Look {
+    let srgb = |c: Color| [c.r, c.g, c.b].map(rune::color::extended_srgb_encode);
+    let (tint, shadow, light) = b.tint.colours(dark);
+    let hex = |h: &str| srgb(rune::color::hex(h).unwrap_or(Color::BLACK));
+    still::Look {
+        stamp,
+        size: size.map(|side| side / zoom),
+        scale: scale * zoom,
+        dark,
+        card: srgb(card),
+        edge,
+        column: column_reach(),
+        dots: match (b.effect, landing) {
+            (Effect::Dots, true) => 2,
+            (Effect::Dots, false) => 1,
+            _ => 0,
+        },
+        tint,
+        shadow: hex(shadow),
+        light: hex(light),
+        vignette: b.vignette.clamp(0.0, 1.0) * 0.8,
+    }
+}
+
 /// The dots' pitch, in points.
 pub(crate) const DOT_PITCH: f32 = 4.0;
 
@@ -1448,6 +1564,8 @@ fn column_reach() -> f32 {
 const POINTER_RADIUS: f32 = 260.0;
 
 thread_local! {
+    /// Whether the processor draws the window being built (set as each window starts its view).
+    pub static BY_PROCESSOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The reading column's share of the card's width this frame (set by the shell).
     pub static COLUMN_SHARE: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
 }

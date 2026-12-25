@@ -24,6 +24,8 @@ const MAX_W: f32 = 280.0;
 /// Draws and times this window's tooltips. Every window's view calls it. Without it a Mac shows
 /// the system's tooltips, which leave out the shortcuts.
 pub(crate) fn dress(cx: &mut Cx<Molly>, dark: bool) {
+    // Every window's view starts here, so what's drawn after knows how it will be drawn.
+    crate::backdrop::BY_PROCESSOR.set(cx.renderer_kind().is_cpu());
     let mc = theme::colors(dark);
     let ty = theme::kit(dark, true).ty;
     let [fade_in, fade_out] = crate::motion::TIP;
