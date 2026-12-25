@@ -999,6 +999,17 @@ fn clone_from_github_dialog_opens_from_destination_menu_and_filters_repos() {
     rt.frame(0.016);
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("clone-repo-ChloeVPin/Wat")));
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("clone-repo-ChloeVPin/Secret")));
+    // An address with a space is refused, and said again without its password.
+    let sought = |rt: &mut Runtime<Molly>, query: &str| {
+        rt.update(|s, _| s.clone_repo.query = rune::TextEdit::new(query));
+        rt.frame(0.016);
+        rt.elements().into_iter().filter_map(|e| e.text).find(|t| t.starts_with("No repositories matching")).unwrap()
+    };
+    let refused = sought(&mut rt, "https://me:my TOK/EN 123@example.com/team/kiln");
+    assert!(refused.contains("“https://example.com/team/kiln”"), "{refused}");
+    assert!(sought(&mut rt, "nothing like it").contains("“nothing like it”"));
+    rt.update(|s, _| s.clone_repo.query = rune::TextEdit::new(""));
+    rt.frame(0.016);
     let dest = rt
         .elements()
         .into_iter()

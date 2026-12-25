@@ -2705,7 +2705,7 @@ impl Molly {
                 }
             }
             Err(e) if t.delegated_from.is_some() => {
-                let why = format!("Couldn’t make its own copy. {e}");
+                let why = format!("Couldn’t make its own copy. {}", crate::git_actions::no_sign_in(&e));
                 t.held.clear();
                 t.notice(why.clone(), true);
                 self.cancel_delegate(thread_id, &why);

@@ -245,10 +245,19 @@ pub fn parse_target(raw: &str) -> Option<CloneTarget> {
         || s.starts_with("file://")
         || (s.starts_with("git@") && s.contains(':'))
     {
-        let clean = s.split(['?', '#']).next().unwrap_or(s).trim_end_matches('/');
+        let cut = |at: &str| at.split(['?', '#']).next().unwrap_or(at).trim_end_matches('/').to_owned();
+        let shown = if s.contains('@') { crate::git_actions::no_sign_in(s) } else { s.to_owned() };
+        // The folder's name comes from the address itself, since hiding a password can take an `@` in
+        // the name along. A `?` or `#` before the server is the password's own.
+        let clean = cut(s);
+        let served = clean.split_once('@').is_some_and(|(_, to)| to.contains('/')) || shown.starts_with(&clean);
+        let clean = match s[clean.len()..].split_once('@') {
+            Some((_, to)) if !served => cut(to),
+            _ => clean,
+        };
         let tail = clean.rsplit(['/', ':']).next()?;
         let folder_name = safe_folder_name(tail)?;
-        return Some(CloneTarget { label: clean.to_owned(), git_url: s.to_owned(), github_slug: None, folder_name });
+        return Some(CloneTarget { label: cut(&shown), git_url: s.to_owned(), github_slug: None, folder_name });
     }
 
     let mut parts = s.trim_matches('/').split('/');
@@ -926,6 +935,40 @@ mod tests {
         assert_eq!(s5.phase, "Checking out files");
         assert_eq!(s5.detail, "95/95");
         assert!((s5.fraction - 1.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_pasted_password_is_used_but_never_shown() {
+        for pasted in [
+            "https://me:TOKEN123@example.com/team/kiln.git",
+            "https://me:TOK/EN123@example.com/team/kiln.git",
+            "https://me:TOK?EN#123@example.com/team/kiln.git",
+            "https://TOKEN123@example.com/team/kiln.git?private_token=TOKEN123",
+        ] {
+            let target = parse_target(pasted).unwrap();
+            assert_eq!(target.git_url, pasted, "Git gets the whole address");
+            assert_eq!(
+                (target.label.as_str(), target.folder_name.as_str()),
+                ("https://example.com/team/kiln.git", "kiln")
+            );
+        }
+        // Hiding too much is fine for what's shown, but not for the folder.
+        for (pasted, folder) in [
+            ("https://me:TOKEN123@example.com/team/kiln@2.git", "kiln@2"),
+            ("https://me:TOK/EN123@example.com/team/forge@2.git", "forge@2"),
+            ("https://me:TOK?EN123@example.com/team/kiln@2.git?token=TOKEN123", "kiln@2"),
+            ("https://me:T@K#EN123@example.com/team/kiln", "kiln"),
+            ("https://me@example.com/team/kiln@2", "kiln@2"),
+            ("https://example.com/team/kiln?who=me@example.com/other", "kiln"),
+            ("https://me:TOKEN123@example.com/team/kiln?who=me@example.com/other", "kiln"),
+        ] {
+            let target = parse_target(pasted).unwrap();
+            assert_eq!((target.folder_name.as_str(), target.git_url.as_str()), (folder, pasted));
+            assert!(!target.label.contains("TOK") && !target.label.contains("EN123"), "{}", target.label);
+        }
+        for plain in ["https://example.com:8443/team/kiln", "git@example.com:team/kiln.git", "file:///srv/kiln@2"] {
+            assert_eq!(parse_target(plain).unwrap().label, plain);
+        }
     }
 
     #[test]
