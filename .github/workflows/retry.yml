@@ -1,0 +1,35 @@
+# GitHub is sometimes out of Macs, and fails a run whose job it found none for. This starts such a job
+# again, and leaves every real failure as it is.
+name: Retry
+on:
+  workflow_run:
+    workflows: [Checks, Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The id of the run to look at
+        required: true
+permissions:
+  contents: read
+jobs:
+  retry:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    name: Start jobs again that got no machine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      # Always main's copy of the script, whatever branch the run was for.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - run: scripts/retry-unstarted-jobs.sh "$RUN"
+        env:
+          RUN: ${{ inputs.run || github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
