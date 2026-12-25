@@ -3,6 +3,8 @@ use crate::state::{Molly, Route};
 use crate::thread::{Item, Thread};
 use std::ops::Range;
 
+use crate::fuzzy::Typed;
+
 const PREVIEW_LIMIT: usize = 40;
 
 #[derive(Default)]
@@ -41,15 +43,15 @@ fn message(item: &Item) -> Option<(&'static str, &str)> {
     }
 }
 
-fn match_offset(body: &str, at: usize) -> usize {
-    // Lowercasing can expand a character. Map the match back to the original text.
+fn match_offset(body: &str, at: usize, typed: &Typed) -> usize {
+    // Folding can make a character longer or shorter. Map the match back to the original text.
     if body.is_ascii() {
         at
     } else {
         let mut bytes = 0;
         body.chars()
             .take_while(|c| {
-                bytes += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+                bytes += if c.is_ascii() { 1 } else { typed.fold(c.encode_utf8(&mut [0; 4])).len() };
                 bytes <= at
             })
             .count()
@@ -57,8 +59,8 @@ fn match_offset(body: &str, at: usize) -> usize {
 }
 
 /// The words around a match, from the start of one.
-fn excerpt(body: &str, at: usize) -> String {
-    let at = match_offset(body, at);
+fn excerpt(body: &str, at: usize, typed: &Typed) -> String {
+    let at = match_offset(body, at, typed);
     let back = at.saturating_sub(28);
     let offset = back
         + if back == 0 { 0 } else { body.chars().take(at).skip(back - 1).position(char::is_whitespace).unwrap_or(0) };
@@ -74,16 +76,72 @@ fn excerpt(body: &str, at: usize) -> String {
     out
 }
 
-fn find_message(body: &str, needle: &str, preview: bool) -> Option<String> {
+fn letter(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || !b.is_ascii()
+}
+
+/// Whether a tag, an address or an entity may stand inside a word of `body`, which reads on without
+/// it once the Markdown is drawn.
+fn cuts_a_word(body: &str) -> bool {
+    let b = body.as_bytes();
+    let mark = |c: &u8| b"*_~`".contains(c);
+    let goes_on = |at: usize| b[at..].iter().find(|c| !mark(c)).is_some_and(|&c| letter(c) || b"<[&".contains(&c));
+    let entity = |at: usize| {
+        let end = b[at + 1..].iter().position(|c| !c.is_ascii_alphanumeric() && *c != b'#');
+        end.is_some_and(|len| b[at + 1 + len] == b';')
+    };
+    let tag = |at: usize| {
+        let inside = b[..at].iter().rev().find(|c| !mark(c) && !b"[]!".contains(c)).is_some_and(|&c| letter(c));
+        let end = memchr::memchr(b'>', &b[at..]).filter(|_| inside);
+        end.is_some_and(|len| {
+            b[at + 1] == b'!' || b[at..at + len].iter().any(|c| b"\"'".contains(c)) || goes_on(at + len + 1)
+        })
+    };
+    let address = |at: usize| {
+        let (from, end) = (at + 2, if b[at + 1] == b'(' { b')' } else { b']' });
+        memchr::memchr(end, &b[from..])
+            .is_some_and(|len| b[from..from + len].iter().any(|c| b"(<\"'\\".contains(c)) || goes_on(from + len + 1))
+    };
+    memchr::memchr3_iter(b'&', b'<', b']', b).any(|at| match b[at] {
+        b'&' => entity(at),
+        b'<' => tag(at),
+        _ => matches!(b.get(at + 1), Some(b'(' | b'[')) && address(at),
+    })
+}
+
+/// Whether `body`, which doesn't say `needle` as it's written, may say it once its Markdown is
+/// drawn: each word is there but for the marks in it. Reading the Markdown takes far longer.
+fn may_say(body: &str, folded: &str, needle: &str) -> bool {
+    if needle.bytes().any(|b| letter(b) && memchr::memchr(b, folded.as_bytes()).is_none()) {
+        return cuts_a_word(body);
+    }
+    let (mut letters, mut n) = (vec![0; folded.len()], 0);
+    for b in folded.bytes() {
+        letters[n] = b;
+        n += usize::from(letter(b));
+    }
+    let there = |word: &[u8]| memchr::memmem::find(&letters[..n], word).is_some();
+    needle.as_bytes().split(|&b| !letter(b)).all(there) || cuts_a_word(body)
+}
+
+fn find_message(body: &str, typed: &Typed, preview: bool) -> Option<String> {
     use crate::activity::{PLAIN_MARKDOWN_OPTIONS, push_plain_event};
-    let raw = body.to_lowercase().find(needle);
+    let needle = typed.text.as_str();
+    let folded = typed.fold(body);
+    let raw = folded.find(needle);
     if raw.is_some() && !preview {
         return Some(String::new());
     }
     if raw.is_none() && body.bytes().all(|b| b.is_ascii_alphanumeric() || b == b' ') && !body.contains("  ") {
         return None;
     }
-    let source = raw.map(|at| body.chars().take(match_offset(body, at)).map(char::len_utf8).sum::<usize>());
+    if raw.is_none() && !may_say(body, &folded, needle) {
+        return None;
+    }
+    // As it was folded, so that places in one are places in the other.
+    let body = crate::fuzzy::composed(body);
+    let body = body.as_ref();
+    let source = raw.map(|at| body.chars().take(match_offset(body, at, typed)).map(char::len_utf8).sum::<usize>());
     let mut text = String::new();
     let mut position = None;
     for (event, range) in pulldown_cmark::Parser::new_ext(body, PLAIN_MARKDOWN_OPTIONS).into_offset_iter() {
@@ -95,20 +153,20 @@ fn find_message(body: &str, needle: &str, preview: bool) -> Option<String> {
         }
     }
     let plain = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let folded = plain.to_lowercase();
+    let folded = typed.fold(&plain);
     let at = if raw.is_some() {
         let normalized = text[..position.unwrap_or(text.len())].split_whitespace().collect::<Vec<_>>().join(" ");
-        let offset = normalized.to_lowercase().len();
+        let offset = typed.fold(&normalized).len();
         folded.match_indices(needle).min_by_key(|(at, _)| at.abs_diff(offset)).map_or(offset, |(at, _)| at)
     } else {
         folded.find(needle)?
     };
-    Some(if preview { excerpt(&plain, at) } else { String::new() })
+    Some(if preview { excerpt(&plain, at, typed) } else { String::new() })
 }
 
-/// Where `body` says `needle` (in lowercase), in plain words with some of what's around it.
+/// Where `body` says `needle`, in plain words with some of what's around it.
 pub(crate) fn find(body: &str, needle: &str) -> Option<String> {
-    find_message(body, needle, true)
+    find_message(body, &Typed::new(needle), true)
 }
 
 impl Search {
@@ -118,10 +176,12 @@ impl Search {
         if self.query.is_empty() {
             return;
         }
-        let needle = self.query.to_lowercase();
+        let needle = Typed::new(&self.query);
         // Compare after folding. A raw prefix need not stay a prefix in lowercase
-        // (Greek final sigma).
-        let narrow = !previous.query.is_empty() && needle.contains(&previous.query.to_lowercase());
+        // (Greek final sigma). What said it without its accent may not say it with one, not the
+        // other way round.
+        let before = Typed::new(&previous.query);
+        let narrow = !previous.query.is_empty() && before.fold(&self.query).contains(&before.text);
         self.ranges.reserve(threads.len());
         for (index, t) in threads.iter().filter(|t| !t.archived).enumerate() {
             let start = self.hits.len();
@@ -169,7 +229,7 @@ impl Molly {
             .find(|t| t.id == id && !t.archived)
             .and_then(|t| t.items.get(item))
             .and_then(message)
-            .is_some_and(|(_, text)| find_message(text, &self.search.query.to_lowercase(), false).is_some());
+            .is_some_and(|(_, text)| find_message(text, &Typed::new(&self.search.query), false).is_some());
         if !valid {
             self.search_messages();
             self.overlay = Some(crate::state::Overlay::CommandPalette);
@@ -208,18 +268,92 @@ mod tests {
         assert_eq!(search.previews[0].excerpt, "Image audit Scratch marker Preview strips this markup");
     }
 
+    /// Find in a chat and the search over every chat agree on what the words are.
+    #[test]
+    fn a_search_finds_what_find_in_the_chat_does() {
+        for (said, typed) in [
+            ("Le déploiement a échoué hier", "deploiement"),
+            ("Le déploiement a **échoué** hier", "a echoue hier"),
+            ("Mein Straßenplan", "strassenplan"),
+            ("Trasa do Łodzi", "lodzi"),
+            ("テスト ＡＰＩ", "api"),
+        ] {
+            assert!(!rune_kit::markdown::find(said, typed, rune_kit::Case::Folded(Default::default())).is_empty());
+            assert!(finds(said, typed), "{typed} in {said:?}");
+        }
+        assert!(finds("Le de\u{301}ploiement", "déploiement"), "the accent is a character of its own");
+        assert!(!finds("Le deploiement", "déploiement"), "an accent that's typed counts");
+        let words = "Où est passé le café très noir que nous avions acheté hier";
+        assert_eq!(find(words, "achete").as_deref(), Some("très noir que nous avions acheté hier"));
+    }
+
+    fn finds(said: &str, typed: &str) -> bool {
+        let mut thread = Thread::new(1, "Chat".into(), None);
+        thread.push(Item::Assistant { text: said.into() });
+        let mut search = Search::default();
+        search.update(&[thread], typed);
+        search.hits.len() == 1
+    }
+
+    /// Leaving out messages without reading their Markdown leaves out none that say it.
+    #[test]
+    fn words_split_by_marks_are_still_found() {
+        for said in [
+            "the **wal**rus",
+            "the `wal`rus",
+            "the ~~wal~~*rus*",
+            "the [wal](https://a.b)rus",
+            "the [wal][1]rus\n\n[1]: https://a.b",
+            "the wal<b>rus</b>",
+            "the\n**wal**rus",
+            "- the\n- **wal**rus",
+            "1. the\n2. **wal**rus",
+            "the &#119;alrus",
+            "| the | **wal**rus |\n|-|-|",
+            // An end inside quotes, or one that's written with a backslash, isn't the end.
+            "the wal<b title='>'>rus</b>",
+            "the [wal](https://a.b/c\\).)rus",
+            "the [wal][a\\].]rus\n\n[a\\].]: https://a.b",
+            // A tag that starts a link's words, or follows a link.
+            "the wal[<code>rus</code>](https://a.b)",
+            "the [wal]<b>rus</b>\n\n[wal]: https://a.b",
+        ] {
+            assert!(finds(said, "the walrus"), "{said:?}");
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn no_message_left_unread_says_the_words(
+            bits in prop::collection::vec(prop::sample::select(vec![
+                "wal", "rus", "w", "al", "é", "&", "&amp;", "&eacute;", "<", "<b>", "</b>", ">", "[", "]", "](u)",
+                "](u v)", "](a(b))", "][1]", "`", "**", "_", "~~", " ", "\n", "\n\n", "- ", "# ", "> ", "|", "!",
+                "(", ")", "\\", ";", "\"", "<!-- a > b -->", "Vec<String>",
+            ]), 1..12),
+            typed in prop::sample::select(vec!["walrus", "wal rus", "walé", "wale", "w&al"]),
+        ) {
+            let body = bits.concat();
+            let drawn = crate::activity::plain(&body);
+            let typed = Typed::new(typed);
+            if typed.fold(&drawn).contains(&typed.text) {
+                prop_assert!(find_message(&body, &typed, false).is_some(), "{body:?} reads {drawn:?}");
+            }
+        }
+    }
+
     #[test]
     fn a_match_deep_in_a_message_is_shown_from_the_start_of_a_word() {
         let body = "It tries again straight up, so a short network drop fails the whole sync.";
         assert_eq!(
-            excerpt(body, body.find("network").unwrap()),
+            excerpt(body, body.find("network").unwrap(), &Typed::new("network")),
             "straight up, so a short network drop fails the whole sync."
         );
         // One long word is cut where it has to be.
         let long = "x".repeat(60) + "needle";
-        assert_eq!(excerpt(&long, 60), format!("{}needle", "x".repeat(28)));
+        assert_eq!(excerpt(&long, 60, &Typed::new("needle")), format!("{}needle", "x".repeat(28)));
         let accents = "Où est passé le café très noir que nous avions acheté hier";
-        assert_eq!(excerpt(accents, accents.find("acheté").unwrap()), "très noir que nous avions acheté hier");
+        let at = accents.find("acheté").unwrap();
+        assert_eq!(excerpt(accents, at, &Typed::new("acheté")), "très noir que nous avions acheté hier");
     }
 
     proptest! {
@@ -232,13 +366,14 @@ mod tests {
             let back = at.saturating_sub(28);
             let start = (back..=at).find(|&i| i == 0 || body.as_bytes()[i - 1].is_ascii_whitespace() || body.as_bytes()[i - 1] == 11).unwrap_or(back);
             let expected: String = body.chars().skip(start).take(110).map(|c| if c.is_whitespace() { ' ' } else { c }).collect();
-            prop_assert_eq!(excerpt(&body, at), expected);
+            prop_assert_eq!(excerpt(&body, at, &Typed::new("a")), expected);
         }
 
         #[test]
         fn edits_and_concurrent_changes_match_a_full_scan(
             events in prop::collection::vec((0..8u8, 0..5usize, prop::sample::select(vec![
-                "", " ", "a", "aa", "ba", "Σ", "ΟΣ", "ΟΣΑ", "İ", "i", "i\u{307}", "ß", "日", "🦀",
+                "", " ", "a", "aa", "ba", "á", "a\u{301}", "Σ", "ΟΣ", "ΟΣΑ", "İ", "i",
+                "i\u{307}", "ß", "日", "🦀",
             ])), 1..100)
         ) {
             let mut threads: Vec<_> = (0..5).map(|id| Thread::new(id, id.to_string(), None)).collect();
@@ -257,10 +392,10 @@ mod tests {
                 }
                 search.update(&threads, &query);
                 let mut expected = Vec::new();
-                let q = query.trim().to_lowercase();
+                let q = Typed::new(query.trim());
                 for t in &threads {
                     for (i, item) in t.items.iter().enumerate().rev() {
-                        if !t.archived && !q.is_empty() && message(item).unwrap().1.to_lowercase().contains(&q) {
+                        if !t.archived && !q.text.is_empty() && q.fold(message(item).unwrap().1).contains(&q.text) {
                             expected.push((t.id, i));
                         }
                     }

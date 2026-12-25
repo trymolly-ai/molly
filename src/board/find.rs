@@ -28,7 +28,8 @@ pub(crate) struct Found {
 /// those named so before those that only have it in them, and the latest first. When none do, the
 /// cards whose names nearly say it.
 pub(crate) fn search(s: &Molly, query: &str) -> (Vec<Found>, usize) {
-    let needle = query.trim().to_lowercase();
+    let needle = query.trim();
+    let typed = crate::fuzzy::Typed::new(needle);
     if needle.is_empty() {
         return Default::default();
     }
@@ -45,11 +46,11 @@ pub(crate) fn search(s: &Molly, query: &str) -> (Vec<Found>, usize) {
     for &(board, chat, _, on) in &boards {
         for c in on.cards.iter().rev() {
             let Some((glyph, kind, said)) = about(s, c) else { continue };
-            let Some(all) = crate::transcript::find(&said, &needle) else { continue };
+            let Some(all) = crate::transcript::find(&said, needle) else { continue };
             // The line that says it reads better than the middle of a list run together.
-            let excerpt = said.lines().find_map(|line| crate::transcript::find(line, &needle)).unwrap_or(all);
+            let excerpt = said.lines().find_map(|line| crate::transcript::find(line, needle)).unwrap_or(all);
             let title = cards::title(s, c);
-            let is_named = title.to_lowercase().contains(&needle);
+            let is_named = typed.fold(&title).contains(&typed.text);
             let place = format!("{} · {chat}", if is_named { kind } else { &title });
             found.push((board != here, !is_named, Found { board, card: c.id, glyph, place, excerpt, nearly: false }));
         }
@@ -187,6 +188,11 @@ mod tests {
         );
         assert_eq!(found(&rt, "birthdya"), [pair("Note · Release notes", "Ana's birthday")], "a slip of the keyboard");
         assert!(found(&rt, " ").is_empty() && found(&rt, "porto").is_empty());
+        rt.update(|s, _| {
+            s.threads[0].board.add(Kind::note("École\n- Fly to İstanbul"), AT, Author::You).unwrap();
+        });
+        assert_eq!(found(&rt, "ecole"), [pair("Note · Launch", "École")], "named so, without its accent");
+        assert_eq!(found(&rt, "İstanbul"), [pair("École · Launch", "Fly to İstanbul")]);
         rt.update(|s, _| s.threads[1].archived = true);
         assert_eq!(found(&rt, "birthday"), [], "archived chats stay out of the way");
     }

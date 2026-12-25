@@ -11,7 +11,8 @@
 //! tables below. No other data. `Case::Folded` finds
 //! the same way in rendered Markdown.
 
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
+use std::sync::LazyLock;
 
 use icu_normalizer::DecomposingNormalizerBorrowed;
 
@@ -38,7 +39,7 @@ impl Fold {
             let (hay, needle) = (text.to_ascii_lowercase(), query.to_ascii_lowercase());
             return hay.match_indices(&needle).map(|(at, _)| at..at + needle.len()).collect();
         }
-        let folder = Folder { turkic: self.turkic, nfd: DecomposingNormalizerBorrowed::new_nfd() };
+        let folder = self.folder();
         let strip = !folder.accented(query);
         let (needle, _) = folder.fold(query, strip);
         if needle.is_empty() {
@@ -53,11 +54,71 @@ impl Fold {
             .collect()
     }
 
+    /// Whether `query` names an accent, so that only text with it too matches.
+    pub fn accented(self, query: &str) -> bool {
+        !query.is_ascii() && self.folder().accented(query)
+    }
+
+    /// `text` as it's compared, with its accents or `plain` without. Text whose accents are
+    /// characters of their own has to be composed (NFC) first.
+    pub fn folded(self, text: &str, plain: bool) -> String {
+        if self.turkic {
+            return self.folder().fold(text, plain).0;
+        }
+        let (folder, mut out) = (self.folder(), String::with_capacity(text.len()));
+        // Plain letters and most scripts have only the case of A to Z to fold: they go together.
+        let special = |b: u8| matches!(b, 0xC3..=0xD5 | 0xE1 | 0xE2 | 0xEA | 0xEF | 0xF0);
+        let mut rest = text;
+        while !rest.is_empty() {
+            let run = rest.bytes().position(special).unwrap_or(rest.len());
+            let from = out.len();
+            out.push_str(&rest[..run]);
+            out[from..].make_ascii_lowercase();
+            let mut chars = rest[run..].chars();
+            if let Some(c) = chars.next() {
+                match letter(c, plain) {
+                    Some(folded) => out.push_str(folded),
+                    None => folder.push(&mut out, c, plain),
+                }
+            }
+            rest = chars.as_str();
+        }
+        out
+    }
+
+    fn folder(self) -> Folder {
+        Folder { turkic: self.turkic, nfd: DecomposingNormalizerBorrowed::new_nfd() }
+    }
+
     /// Whether `text` holds `query` (trimmed); an empty query matches everything.
     pub fn contains(self, text: &str, query: &str) -> bool {
         let query = query.trim();
         query.is_empty() || !self.find(text, query).is_empty()
     }
+}
+
+/// The letters with accents, or a case of their own, that many languages have in every word: Latin,
+/// Greek and Cyrillic, then more of Latin (Vietnamese) and old Greek.
+const LETTERS: [RangeInclusive<char>; 2] = ['\u{C0}'..='\u{52F}', '\u{1E00}'..='\u{1FFF}'];
+
+/// One of them folded, looked up. None for any other character.
+fn letter(c: char, plain: bool) -> Option<&'static str> {
+    static FOLDED: LazyLock<[[Vec<String>; 2]; 2]> = LazyLock::new(|| {
+        let folder = Fold::default().folder();
+        [false, true].map(|plain| {
+            LETTERS.map(|letters| {
+                let one = |c| {
+                    let mut out = String::new();
+                    folder.push(&mut out, c, plain);
+                    out
+                };
+                letters.map(one).collect()
+            })
+        })
+    });
+    let at = LETTERS.iter().position(|letters| letters.contains(&c))?;
+    let n = c as usize - *LETTERS[at].start() as usize;
+    FOLDED[usize::from(plain)][at].get(n).map(String::as_str)
 }
 
 struct Folder {
