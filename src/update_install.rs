@@ -502,6 +502,15 @@ impl Molly {
             return;
         };
         #[cfg(target_os = "macos")]
+        if current.components().any(|part| part.as_os_str() == "AppTranslocation") {
+            self.update_download = Download::Failed {
+                why: "macOS runs this Molly from a read-only copy, so it can’t replace itself. In Finder, move Molly out of Applications and back, then open it again.",
+                image: Some(image),
+                again: false,
+            };
+            return;
+        }
+        #[cfg(target_os = "macos")]
         let version = self.update.as_ref().map(|u| u.version.clone()).unwrap_or_default();
         self.update_confirm = false;
         self.update_download = Download::Installing;
