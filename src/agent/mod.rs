@@ -15,6 +15,8 @@ pub(crate) mod diff;
 #[cfg(all(test, windows))]
 mod ending_tests;
 pub mod forms;
+#[cfg(all(test, windows))]
+mod git_bash_tests;
 #[cfg(unix)]
 mod guard;
 #[cfg(windows)]

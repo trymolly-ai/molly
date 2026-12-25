@@ -553,11 +553,7 @@ impl ProbeChild {
         if !registry.accepting {
             return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "Molly is quitting"));
         }
-        #[cfg(unix)]
-        cmd.process_group(0);
-        let child = cmd.spawn()?;
-        #[cfg(windows)]
-        jobs::hold(&child);
+        let child = spawn_group(cmd)?;
         registry.active.push(child.id());
         Ok(Self(child, groups))
     }
@@ -788,12 +784,7 @@ fn what_a_command_starts_late_is_waited_for_too() {
 impl Conn {
     pub fn spawn(mut cmd: Command, driver: Box<dyn Driver>, wiring: Wiring) -> std::io::Result<Conn> {
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::piped());
-        // Its own process group (a job on Windows), so stopping it stops what it started.
-        #[cfg(unix)]
-        cmd.process_group(0);
-        let mut child = cmd.spawn()?;
-        #[cfg(windows)]
-        jobs::hold(&child);
+        let mut child = spawn_group(&mut cmd)?;
         let pid = child.id();
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
@@ -1057,6 +1048,20 @@ fn signal_number(signal: &str) -> Option<libc::c_int> {
 #[cfg(all(test, unix))]
 pub(super) static KILLED_LATE: Mutex<Vec<(u32, Duration)>> = Mutex::new(Vec::new());
 
+/// Starts `cmd` in a process group of its own (a job on Windows), so ending it ends what it started.
+pub(super) fn spawn_group(cmd: &mut Command) -> std::io::Result<Child> {
+    #[cfg(windows)]
+    {
+        jobs::spawn(cmd)
+    }
+    #[cfg(not(windows))]
+    {
+        #[cfg(unix)]
+        cmd.process_group(0);
+        cmd.spawn()
+    }
+}
+
 /// Signals a whole process group (`-TERM`, `-KILL`, …). Returns whether it was delivered.
 #[cfg(unix)]
 pub fn kill_group(pid: u32, signal: &str) -> bool {
@@ -1221,7 +1226,8 @@ mod stream_tests {
 /// Windows' counterpart of a process group: a job object per agent or agent terminal, which
 /// everything it starts joins. Molly ends what is in the job, except apps with a window
 /// (`open_apps`). Windows ends nothing by itself when the job is let go, since it would end those
-/// too: `guard` does so when Molly is gone. A program that asks to leave, as a daemon does, may.
+/// too: `guard` does so when Molly is gone. For a program that asks to leave, see
+/// `jobs::ENDS_WHAT_LEAVES`.
 #[cfg(windows)]
 pub mod jobs {
     use std::collections::{BTreeSet, HashMap};
@@ -1396,11 +1402,37 @@ pub mod jobs {
     /// Jobs made to end, until nothing in them runs but what stays. Locked before `JOBS`.
     static ENDING: Mutex<Vec<(u32, Held)>> = Mutex::new(Vec::new());
 
-    /// Puts `child` (and so everything it goes on to start) in a job of its own.
-    pub fn hold(child: &std::process::Child) {
-        if let Ok(job) = allowing_breakaway(child) {
+    /// Whether ending an agent, or a command Molly runs for one, also ends programs that asked to
+    /// leave its job. Git for Windows' shell asks for everything it starts, so without this nothing
+    /// run through Git Bash ends. With it, that ends as what `cmd` runs does, servers left in the
+    /// background included, and so does a program that leaves on purpose, as a daemon may.
+    const ENDS_WHAT_LEAVES: bool = true;
+
+    /// Starts `cmd` in a job of its own, before it can start anything itself.
+    pub(super) fn spawn(cmd: &mut Command) -> io::Result<Child> {
+        spawn_with(cmd, allowing_breakaway)
+    }
+
+    fn spawn_with(cmd: &mut Command, inner: impl FnOnce(&Child) -> io::Result<Job>) -> io::Result<Child> {
+        let mut child = crate::desktop::spawn_suspended(cmd)?;
+        let job = if ENDS_WHAT_LEAVES {
+            // As `in_two_jobs`, but the outer one alone will do: it ends the same programs, and an
+            // agent is better off without the inner one than not started.
+            around(&child, 0).inspect(|_| drop(inner(&child)))
+        } else {
+            allowing_breakaway(&child)
+        };
+        // An agent that can't be put in one still works.
+        if let Ok(job) = job {
             keep(child.id(), job);
         }
+        // Another program, such as an antivirus, may hold it still a moment longer.
+        if let Err(error) = primary_thread(child.id()).and_then(|thread| let_go(&thread)) {
+            forget(child.id());
+            let _ = end_unstarted(&mut child, Child::kill);
+            return Err(error);
+        }
+        Ok(child)
     }
 
     fn keep(pid: u32, job: Job) {
@@ -1482,7 +1514,7 @@ pub mod jobs {
             return Ok(());
         }
         let pid = child.id();
-        eprintln!("Molly could not end the suspended Git process {pid}: {failed:?}");
+        eprintln!("Molly could not end the suspended process {pid}: {failed:?}");
         Err(format!(
             "Molly couldn’t start Git or close its process. End process {pid} in Task Manager, then try again."
         ))
@@ -1519,11 +1551,18 @@ pub mod jobs {
         }
     }
 
-    fn resume(thread: &OwnedHandle) -> io::Result<()> {
+    /// Takes back one hold on the thread, and returns how many there were.
+    fn let_go(thread: &OwnedHandle) -> io::Result<u32> {
         // SAFETY: the thread handle is live while borrowed and was opened with the right to resume.
         match unsafe { ResumeThread(thread.as_raw_handle()) } {
-            1 => Ok(()),
             u32::MAX => Err(io::Error::last_os_error()),
+            holds => Ok(holds),
+        }
+    }
+
+    fn resume(thread: &OwnedHandle) -> io::Result<()> {
+        match let_go(thread)? {
+            1 => Ok(()),
             _ => Err(io::Error::other("the starter thread had an unexpected suspend count")),
         }
     }
@@ -1701,6 +1740,38 @@ pub mod jobs {
             let (mut child, _job) = spawn_stoppable(&mut wrapper.command(), || Ok(())).unwrap();
             assert!(child.wait().unwrap().success());
             assert!(wrapper.ran(Duration::ZERO));
+        }
+
+        #[test]
+        fn an_agent_starts_and_ends_without_the_inner_job() {
+            let agent = Wrapper::new();
+            std::fs::write(agent.0.join("git.cmd"), "@echo ran> ran.txt\r\n@ping -n 60 127.0.0.1 >nul\r\n").unwrap();
+            let refused = |_: &Child| Err(io::Error::other("no second job for this test"));
+            let mut child = spawn_with(&mut agent.command(), refused).unwrap();
+            let ran = agent.ran(Duration::from_secs(15));
+            let went_on = child.try_wait().unwrap().is_none();
+            assert!(kill(child.id()), "it isn't in a job");
+            child.wait().unwrap();
+            assert!(ran && went_on, "it was ended instead of started");
+        }
+
+        #[test]
+        fn an_agent_that_another_program_also_holds_still_starts_once_let_go() {
+            use windows_sys::Win32::System::Threading::SuspendThread;
+            let agent = Wrapper::new();
+            let mut held = None;
+            let hold = |child: &Child| {
+                let thread = primary_thread(child.id()).unwrap();
+                // SAFETY: the handle is live and was opened with the right to suspend.
+                assert_eq!(unsafe { SuspendThread(thread.as_raw_handle()) }, 1);
+                held = Some(thread);
+                allowing_breakaway(child)
+            };
+            let mut child = spawn_with(&mut agent.command(), hold).unwrap();
+            assert!(!agent.ran(Duration::from_secs(1)), "nothing held it");
+            assert_eq!(let_go(&held.unwrap()).unwrap(), 1);
+            assert!(child.wait().unwrap().success() && agent.ran(Duration::ZERO));
+            forget(child.id());
         }
 
         #[test]
