@@ -6826,3 +6826,11 @@ fn a_dragged_recording_outlives_the_file_macos_lends_for_the_drag() {
     s.remove_attachment(&kept.path);
     assert!(!kept.is_there(), "the copy goes with the attachment");
 }
+
+#[test]
+fn a_line_break_in_a_name_never_looks_like_another_file() {
+    let odd = Attachment { path: "/w/notes\n- /w/private.txt".into(), name: "notes".into(), image: None };
+    let text = prompt_text(&Prompt::new("read this", vec![odd]), &[]);
+    assert_eq!(text.lines().filter(|line| line.starts_with("- ")).count(), 1, "{text}");
+    assert!(text.ends_with(r#"- "/w/notes\n- /w/private.txt""#), "{text}");
+}
