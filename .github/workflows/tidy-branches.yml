@@ -1,7 +1,10 @@
-# Deletes each branch once its work is in main, so only unfinished ones are left. Once an hour, or by
-# hand from the Actions tab, where it can also only list what it would delete.
+# Deletes each branch once its work is in main, so only unfinished ones are left. Whenever something
+# lands in main, once an hour (GitHub skips some of those), or by hand from the Actions tab, where it
+# can also only list what it would delete.
 name: Tidy branches
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
