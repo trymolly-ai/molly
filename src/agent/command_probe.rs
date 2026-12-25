@@ -1,9 +1,10 @@
 //! Asks an agent, without a chat, which slash commands it accepts, so the `/` menu lists
 //! `/goal`, `/loop` and the rest before any message has started a session. Each agent is
 //! asked the way it already speaks (ACP's `session/new`, Claude Code's `initialize`, Pi's
-//! `get_commands`) in the open project's folder, so project skills show too, then the process
-//! is ended. The answer is kept per agent and project and saved, so an offline launch still
-//! has the last list.
+//! `get_commands`) in an empty folder, then the process is ended. An agent starts in a project
+//! with the first message there: until then Molly reads the project's own commands and skills from
+//! their files. The answer is kept per agent and
+//! project and saved, so an offline launch still has the last list.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -428,6 +429,52 @@ pub fn run(
     }
 }
 
+/// What the project keeps for this agent, read from its files.
+fn of_project(id: &str, project: &Path) -> Vec<SlashCommand> {
+    use crate::skills::ProjectFolders;
+    let at = match id {
+        "claude" => ProjectFolders {
+            commands: &[".claude/commands"],
+            skills: &[".claude/skills"],
+            between: ":",
+            named_inside: false,
+            skill: "",
+        },
+        "codex" => ProjectFolders {
+            commands: &[],
+            skills: &[".agents/skills", ".codex/skills"],
+            between: "",
+            named_inside: false,
+            skill: "",
+        },
+        "opencode" => ProjectFolders {
+            commands: &[".opencode/command", ".opencode/commands"],
+            skills: &[".opencode/skill", ".opencode/skills", ".claude/skills", ".agents/skills"],
+            between: "/",
+            named_inside: true,
+            skill: "",
+        },
+        "pi" => ProjectFolders {
+            commands: &[".pi/prompts"],
+            skills: &[".pi/skills"],
+            between: "/",
+            named_inside: false,
+            skill: "skill:",
+        },
+        _ => return Vec::new(),
+    };
+    crate::skills::of_project(project, &at)
+}
+
+/// Adds what `list` doesn't have by name.
+fn add_missing(list: &mut Vec<SlashCommand>, more: Vec<SlashCommand>) {
+    for command in more {
+        if !list.iter().any(|c| c.name == command.name) {
+            list.push(command);
+        }
+    }
+}
+
 impl Molly {
     fn command_project(&self, t: Option<&crate::thread::Thread>) -> Option<&str> {
         match t {
@@ -438,9 +485,8 @@ impl Molly {
     }
 
     /// Reads the commands of the agent the composer is using, off the UI thread, when this
-    /// launch hasn't yet or the project changed. A neutral folder is asked first, which
-    /// answers at once even where the project's folder can't be opened; the project's own
-    /// folder then adds its skills and commands.
+    /// launch hasn't yet or the project changed. The agent isn't started in the project's folder
+    /// for this.
     pub fn sync_command_probes(&mut self) -> bool {
         let Some(id) = self.composer_agent() else { return false };
         let Some(provider) = super::spec(id) else { return false };
@@ -450,40 +496,26 @@ impl Molly {
         }
         let project = self
             .command_project(self.current_thread())
-            .filter(|p| self.chat_away(self.active_thread).is_none() && Path::new(p).is_dir())
+            .filter(|_| self.chat_away(self.active_thread).is_none())
             .map(str::to_owned);
         let here = project.clone().unwrap_or_default();
-        let due = match self.command_probed.get(id) {
-            Some((at, dir)) => dir != &here || at.elapsed() > FRESH,
-            None => true,
-        };
-        if !due || self.command_probes.contains(id) {
+        let fresh = self.command_probed.get(id).filter(|(at, _)| at.elapsed() <= FRESH);
+        if fresh.is_some_and(|(_, dir)| *dir == here) || self.command_probes.contains(id) {
             return std::mem::take(&mut self.commands_arrived);
         }
+        // Another project changes nothing in the agent's own list.
+        let asked = fresh.map(|(at, _)| *at).filter(|_| self.agent_commands.contains_key(id));
         self.command_probes.insert(id);
-        self.command_probed.insert(id, (Instant::now(), here));
+        self.command_probed.insert(id, (asked.unwrap_or_else(Instant::now), here));
         let env = self.provider_vars(id);
         let path = crate::pages::welcome::probe_path(&bin);
-        // Nothing saved yet: the quick answer first, so the menu isn't empty meanwhile.
-        if !self.agent_commands.contains_key(id) && project.is_some() {
-            let (bin, env, path) = (bin.clone(), env.clone(), path.clone());
-            self.spawn_job(move || {
-                let list = ProbeDir::new("command-probe")
-                    .ok()
-                    .and_then(|scratch| run(provider, &bin, &env, path, scratch.path(), TIMEOUT));
-                Box::new(move |s: &mut Molly| {
-                    if let Some(list) =
-                        list.filter(|_| !s.agent_commands.contains_key(id) && s.provider_vars(id) == env)
-                    {
-                        s.agent_commands.insert(id, list);
-                        s.commands_arrived = true;
-                    }
-                })
-            });
-        }
         self.spawn_job(move || {
-            let list = match project.as_deref() {
-                Some(cwd) => run(provider, &bin, &env, path, Path::new(cwd), TIMEOUT),
+            let kept = project.map(|project| {
+                let kept = of_project(id, Path::new(&project));
+                (project, kept)
+            });
+            let list = match asked {
+                Some(_) => None,
                 None => ProbeDir::new("command-probe")
                     .ok()
                     .and_then(|scratch| run(provider, &bin, &env, path, scratch.path(), TIMEOUT)),
@@ -494,13 +526,25 @@ impl Molly {
                     return;
                 }
                 if let Some(list) = list {
-                    if let Some(project) = project {
-                        s.project_commands.entry(id).or_default().insert(project, list);
-                    } else {
-                        s.agent_commands.insert(id, list);
-                    }
+                    s.agent_commands.insert(id, list);
                     s.commands_arrived = true;
                 }
+                let Some((project, kept)) = kept else { return };
+                let own = s.agent_commands.get(id).cloned().unwrap_or_default();
+                let of_project = |p: Option<usize>| s.projects.iter().any(|q| Some(q.id) == p && q.path == project);
+                // A chat there told the whole list, with what no file says: that stays.
+                let told =
+                    s.threads.iter().any(|t| t.provider == id && t.session_id.is_some() && of_project(t.project));
+                let lists = s.project_commands.entry(id).or_default();
+                // What a project had goes with it.
+                lists.retain(|path, _| s.projects.iter().any(|p| p.path == *path));
+                let mut list = lists.remove(&project).filter(|_| told).unwrap_or_default();
+                if !kept.is_empty() || !list.is_empty() {
+                    add_missing(&mut list, own);
+                    add_missing(&mut list, kept);
+                    lists.insert(project, list);
+                }
+                s.commands_arrived = true;
             })
         });
         false

@@ -122,7 +122,8 @@ pub fn ask(provider: &str, bin: &Path, model: Option<&str>, prompt: &str) -> Res
         }
         other => return Err(format!("{} can't name chats", crate::agent::provider_name(other))),
     }
-    let out = cmd.current_dir(std::env::temp_dir()).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    let empty = crate::agent::conn::ProbeDir::new("ask").map_err(|e| e.to_string())?;
+    let out = cmd.current_dir(empty.path()).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let name = crate::agent::provider_name(provider);
@@ -289,6 +290,24 @@ mod tests {
         });
         s.title_model = Some("cheap".into());
         assert_eq!(s.titler(&s.threads[0]), Some(Titler { provider: "codex", model: Some("cheap".into()) }));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_agent_names_a_chat_from_an_empty_folder_of_molly_s() {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = std::env::temp_dir().join(format!("molly-titler-{}", std::process::id()));
+        std::fs::write(&bin, "#!/bin/sh\npwd -P\nls -A\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for agent in ANSWERS_ONCE {
+            let said = ask(agent, &bin, None, "Name it").unwrap();
+            let mut lines = said.lines();
+            let folder = Path::new(lines.next().unwrap());
+            assert!(folder.parent().unwrap().to_string_lossy().contains("molly-test-empty-"), "{agent}: {said}");
+            assert_eq!(lines.next(), None, "{agent}: nothing is in it");
+            assert!(!folder.exists(), "{agent}: it goes again");
+        }
+        std::fs::remove_file(&bin).unwrap();
     }
 }
 

@@ -148,6 +148,123 @@ pub fn custom_commands(home: Option<&Path>) -> Vec<Command> {
     out
 }
 
+/// The most of one file that is read for its name and description, how many files a project's
+/// folder may have, and how deep.
+const HEAD_BYTES: u64 = 64 * 1024;
+const PROJECT_FILES: usize = 2_000;
+const PROJECT_DEPTH: usize = 4;
+/// How many of a project's commands are kept, and how long their words may be. They're saved.
+const PROJECT_COMMANDS: usize = 100;
+const NAME_CHARS: usize = 64;
+const WORDS_CHARS: usize = 200;
+
+/// Where a project keeps what an agent takes after a slash, and how that agent names it.
+pub struct ProjectFolders {
+    pub commands: &'static [&'static str],
+    pub skills: &'static [&'static str],
+    /// Between the folders and the name of a command in a folder of its own.
+    pub between: &'static str,
+    /// A command's own `name:` goes before its file's.
+    pub named_inside: bool,
+    /// Before a skill's name.
+    pub skill: &'static str,
+}
+
+/// The commands and skills a project keeps for an agent. They are read from their files.
+pub fn of_project(project: &Path, at: &ProjectFolders) -> Vec<crate::thread::SlashCommand> {
+    let mut out: Vec<crate::thread::SlashCommand> = Vec::new();
+    let Ok(project) = project.canonicalize() else { return out };
+    for folder in at.commands {
+        for path in files_in(&project, folder) {
+            if path.extension().is_none_or(|e| e != "md") {
+                continue;
+            }
+            let parts = path.with_extension("");
+            let Ok(parts) = parts.strip_prefix(project.join(folder)) else { continue };
+            let name = parts.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(at.between);
+            out.extend(described(&path, name, at.named_inside, ""));
+        }
+    }
+    for folder in at.skills {
+        for path in files_in(&project, folder) {
+            if path.file_name().is_some_and(|name| name == "SKILL.md")
+                && let Some(name) = path.parent().and_then(Path::file_name)
+            {
+                out.extend(described(&path, name.to_string_lossy().into_owned(), true, at.skill));
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|c| seen.insert(c.name.clone()));
+    out.truncate(PROJECT_COMMANDS);
+    out
+}
+
+/// Whether `path` belongs to `project`.
+fn really_in(project: &Path, path: &Path) -> bool {
+    if cfg!(windows) {
+        let link = |p: &Path| std::fs::symlink_metadata(p).map_or(true, |m| m.is_symlink());
+        return !path.ancestors().take_while(|p| *p != project).any(link);
+    }
+    path.canonicalize().is_ok_and(|real| real.starts_with(project))
+}
+
+/// The project's own files under `folder`, in order. A folder linked back into itself ends at the
+/// depth.
+fn files_in(project: &Path, folder: &str) -> Vec<PathBuf> {
+    let (mut files, mut folders, mut seen) = (Vec::new(), vec![(project.join(folder), 0)], 0);
+    while let Some((folder, depth)) = folders.pop() {
+        if !really_in(project, &folder) {
+            continue;
+        }
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            seen += 1;
+            if seen > PROJECT_FILES {
+                break;
+            }
+            let path = entry.path();
+            if !really_in(project, &path) {
+                continue;
+            }
+            if !path.is_dir() {
+                files.push(path);
+            } else if depth < PROJECT_DEPTH {
+                folders.push((path, depth + 1));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+fn described(path: &Path, name: String, named_inside: bool, prefix: &str) -> Option<crate::thread::SlashCommand> {
+    let (meta, body) = split_front(&head(path)?);
+    let name = meta_line(&meta, "name").filter(|_| named_inside).unwrap_or(name);
+    let known = |c: char| c.is_alphanumeric() || "-_.:/".contains(c);
+    if name.is_empty()
+        || name.chars().nth(NAME_CHARS).is_some()
+        || !name.chars().all(known)
+        || meta_line(&meta, "user-invocable").is_some_and(|v| v == "false")
+    {
+        return None;
+    }
+    let plain = |s: String| s.chars().filter(|c| !c.is_control()).take(WORDS_CHARS).collect();
+    Some(crate::thread::SlashCommand {
+        name: format!("{prefix}{name}"),
+        description: plain(meta_line(&meta, "description").unwrap_or_else(|| first_line(&body))),
+        hint: plain(meta_line(&meta, "argument-hint").unwrap_or_default()),
+    })
+}
+
+/// The start of an ordinary file.
+fn head(path: &Path) -> Option<String> {
+    use std::io::Read;
+    std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(HEAD_BYTES).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// The skill a message starts with (`/name` then the rest), if Molly knows one by that name.
 pub fn leading<'a>(text: &'a str, skills: impl IntoIterator<Item = &'a Skill>) -> Option<(&'a Skill, &'a str)> {
     let rest = text.strip_prefix('/')?;

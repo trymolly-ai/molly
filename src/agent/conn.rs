@@ -491,16 +491,53 @@ mod strays {
     }
 }
 
-pub(super) struct ProbeDir(PathBuf);
+/// An empty folder of Molly's own, for an agent that is only asked something.
+pub(crate) struct ProbeDir(PathBuf);
+
+/// One this old was left behind when Molly was cut off.
+const PROBE_LEFT: Duration = Duration::from_secs(24 * 60 * 60);
 
 impl ProbeDir {
-    pub(super) fn new(kind: &str) -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!("molly-{kind}-{}", uuid::Uuid::now_v7()));
-        std::fs::create_dir(&path)?;
+    pub(crate) fn new(kind: &str) -> std::io::Result<Self> {
+        let place = Self::place().ok_or_else(|| std::io::Error::other("Molly has no folder of its own"))?;
+        Self::within(&place, kind)
+    }
+
+    /// In Molly's own data (the temporary folder in tests, which keep out of that).
+    fn place() -> Option<PathBuf> {
+        if cfg!(test) {
+            return Some(std::env::temp_dir().join(format!("molly-test-empty-{}", std::process::id())));
+        }
+        rune::dirs::AppDirs::new(crate::store::APP_ID).map(|dirs| dirs.data().join("empty"))
+    }
+
+    fn within(place: &Path, kind: &str) -> std::io::Result<Self> {
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut private = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut private, 0o700);
+        if let Some(data) = place.parent() {
+            std::fs::create_dir_all(data)?;
+        }
+        match private.create(place) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            made => made?,
+        }
+        for left in std::fs::read_dir(place)?.flatten() {
+            let old = left
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > PROBE_LEFT));
+            if old && left.file_name().to_string_lossy().starts_with("molly-") {
+                let _ = std::fs::remove_dir_all(left.path());
+            }
+        }
+        let path = place.join(format!("molly-{kind}-{}", uuid::Uuid::now_v7()));
+        private.create(&path)?;
         Ok(Self(path))
     }
 
-    pub(super) fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -577,6 +614,26 @@ impl Drop for ProbeChild {
         }
         let _ = self.0.wait();
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn the_empty_folder_is_closed_to_others_and_old_ones_go() {
+    use std::os::unix::fs::PermissionsExt;
+    let place = std::env::temp_dir().join(format!("molly-empty-{}/data/empty", std::process::id()));
+    let first = ProbeDir::within(&place, "ask").unwrap();
+    for folder in [&place, first.path()] {
+        assert_eq!(std::fs::metadata(folder).unwrap().permissions().mode() & 0o777, 0o700, "{folder:?}");
+    }
+    let old = place.join("molly-ask-old");
+    std::fs::create_dir(&old).unwrap();
+    let long_ago = std::time::SystemTime::now() - 2 * PROBE_LEFT;
+    std::fs::File::open(&old).unwrap().set_modified(long_ago).unwrap();
+    let second = ProbeDir::within(&place, "ask").unwrap();
+    assert!(!old.exists() && first.path().is_dir() && second.path().is_dir());
+    drop((first, second));
+    assert_eq!(std::fs::read_dir(&place).unwrap().count(), 0);
+    std::fs::remove_dir_all(place.ancestors().nth(2).unwrap()).unwrap();
 }
 
 #[cfg(all(test, unix))]

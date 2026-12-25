@@ -136,10 +136,11 @@ fn probe_with_timeout(
     }
     // From a neutral folder: an agent reads the project config where it starts (OpenCode's
     // model list failed from inside a checkout with config of its own).
+    let neutral = crate::agent::conn::ProbeDir::new("check").ok()?;
     let deadline = Instant::now() + timeout;
     let mut child = crate::agent::conn::ProbeChild::spawn(
         cmd.args(args)
-            .current_dir(std::env::temp_dir())
+            .current_dir(neutral.path())
             .env("PATH", probe_path(bin))
             .envs(env.iter().map(|(k, v)| (*k, *v)))
             .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
