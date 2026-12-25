@@ -1839,6 +1839,30 @@ fn a_reply_that_keeps_breaking_off_is_asked_for_three_more_times() {
     }
 }
 
+/// "Try again now" pressed twice is one try, and the count goes on.
+#[test]
+fn try_again_now_pressed_twice_does_not_start_the_count_again() {
+    let dir = scratch("offline-twice");
+    let end = claude_fails("API Error: Connection to the API was lost (ECONNRESET).");
+    std::fs::write(dir.join("says"), format!("{BEGUN}\n{end}\n")).unwrap();
+    let mut s = claude_that_says(&dir);
+    send(&mut s, "make a long page");
+    let tid = s.active_thread.unwrap();
+    let asked = || read(&dir, "asked.log").lines().count();
+    wait_until(&mut s, "the wait", |s| s.threads[0].reconnect.is_some() && !s.agents.is_running(tid));
+    while let Some(at) = s.next_reconnect() {
+        assert!(asked() < 4);
+        s.reconnect_now(tid, at);
+        s.reconnect_now(tid, at);
+        assert!(s.threads[0].reconnect.is_some(), "it still knows how often it tried");
+        wait_until(&mut s, "that try to break off", |s| {
+            !s.agents.is_running(tid) && s.agents.pending_threads().is_empty()
+        });
+    }
+    assert_eq!(asked(), 4);
+    s.agents.close(tid);
+}
+
 /// A try that never got through costs nothing, so those go on, and the work with them.
 #[test]
 fn claude_code_with_no_connection_is_waited_for_and_goes_on() {

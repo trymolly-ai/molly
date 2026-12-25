@@ -109,7 +109,7 @@ impl Molly {
     /// Has the agent go on from where the connection dropped, or sends the message it never answered.
     pub(crate) fn reconnect_now(&mut self, thread_id: usize, now: i64) {
         let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) else { return };
-        let Some(mut wait) = t.reconnect.take().filter(Wait::waits) else { return };
+        let Some(mut wait) = t.reconnect.take_if(|w| w.waits()) else { return };
         let again = |i: &Item| matches!(i, Item::Notice { action: Some(NoticeAction::SendAgain), .. });
         let Some(notice) = t.items.iter().rposition(again) else { return };
         let Some(t) = self.threads.iter().find(|t| t.id == thread_id) else { return };
