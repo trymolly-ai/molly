@@ -520,6 +520,9 @@ pub(super) fn open_note(s: &Molly, key: BoardKey, c: &Card, w: f32, k: &Kit, mc:
     note(s, key, &Card { w, ..c.clone() }, Some(edit), f32::MAX, k, mc)
 }
 
+/// How much of the end of a note fades out that's longer than its card can be: two lines.
+const FADE: f32 = 40.0;
+
 /// What's on a note, its words at most as tall as leaves the rest room in `most` points.
 fn note(s: &Molly, key: BoardKey, c: &Card, writing: Option<&TextEdit>, most: f32, k: &Kit, mc: &MollyColors) -> El {
     let Kind::Note { text: said, files, context } = &c.kind else { return col() };
@@ -536,13 +539,17 @@ fn note(s: &Molly, key: BoardKey, c: &Card, writing: Option<&TextEdit>, most: f3
                 .map(|from| row().gap(theme::GUTTER).children((from..(from + across).min(count)).map(of))),
         )
     });
+    let most = most - tiles.as_ref().map_or(0.0, |_| note_height(0.0, count, c.w) - PAD);
     let words = match writing {
-        Some(edit) => {
-            let most = most - tiles.as_ref().map_or(0.0, |_| note_height(0.0, count, c.w) - PAD);
-            Some(note::field(s, key, c.id, edit, c.w, most, k, mc))
-        }
+        Some(edit) => Some(note::field(s, key, c.id, edit, c.w, most, k, mc)),
         None if said.trim().is_empty() => None,
-        None => Some(col().padding(PAD).child(note::build(key, c.id, said, c.w - 2.0 * PAD, k, mc))),
+        None => {
+            let (w, room) = (c.w - 2.0 * PAD, most.max(MAX_H / 2.0) - 2.0 * PAD);
+            let words = note::build(key, c.id, said, w, k, mc);
+            // More than the tallest card holds fades out at its end: all of it is on the note's page.
+            let cut = note::height(said, w) > room;
+            Some(col().padding(PAD).child(if cut { words.h(room).clip_fade(0.0, 0.0, 0.0, FADE) } else { words }))
+        }
     };
     let bare = words.is_none();
     col().w(c.w).children(words).children(tiles.map(|tiles| if bare { tiles.pt(PAD) } else { tiles }))
