@@ -253,21 +253,18 @@ fn close(pids: impl IntoIterator<Item = u32>) {
 
 const COMMANDS: [&str; 3] = ["command", "own-window", "hidden"];
 
-/// An app with a window stays, with what it runs. A command, a server in a console window of its
-/// own and a windowed program that shows no window end.
-fn only_an_app_with_a_window_stays(way: Way) {
-    let folder = Folder::new();
-    let mut agent = AtWork::new(
-        way,
-        &folder.0,
-        &[
-            command("command", &["cmd", "/d", "/c", "beat.cmd", "command"]),
-            command("own-window", &["cmd", "/d", "/c", "start", "cmd", "/d", "/c", "beat.cmd", "own-window"]),
-            command("hidden", &["wscript", "//nologo", "hidden.js"]),
-            command("app", &["wscript", "//nologo", "app.js"]),
-        ],
-    );
-    folder.wait_for(&COMMANDS);
+/// Those, and an app with a window.
+fn at_work() -> [Command<'static>; 4] {
+    [
+        command("command", &["cmd", "/d", "/c", "beat.cmd", "command"]),
+        command("own-window", &["cmd", "/d", "/c", "start", "cmd", "/d", "/c", "beat.cmd", "own-window"]),
+        command("hidden", &["wscript", "//nologo", "hidden.js"]),
+        command("app", &["wscript", "//nologo", "app.js"]),
+    ]
+}
+
+/// The app, once it and what it runs are there.
+fn shown_app(folder: &Folder) -> u32 {
     folder.wait_for(&["app-command"]);
     let app = folder.pid("app");
     let until = Instant::now() + Duration::from_secs(30);
@@ -275,6 +272,16 @@ fn only_an_app_with_a_window_stays(way: Way) {
         assert!(Instant::now() < until, "the app never showed its window, so nothing was tested");
         std::thread::sleep(Duration::from_millis(50));
     }
+    app
+}
+
+/// An app with a window stays, with what it runs. A command, a server in a console window of its
+/// own and a windowed program that shows no window end.
+fn only_an_app_with_a_window_stays(way: Way) {
+    let folder = Folder::new();
+    let mut agent = AtWork::new(way, &folder.0, &at_work());
+    folder.wait_for(&COMMANDS);
+    let app = shown_app(&folder);
 
     let waited = agent.end(way);
     let left = folder.running(&[&COMMANDS[..], &["app-command"]].concat());
@@ -305,6 +312,69 @@ fn quitting_leaves_an_app_with_a_window_open_and_ends_the_rest() {
 #[test]
 fn a_crash_leaves_an_app_with_a_window_open_and_ends_the_rest() {
     only_an_app_with_a_window_stays(Way::Crash);
+}
+
+/// Stops a Git that runs `commands`, through another program as Git for Windows' own `git` is.
+/// Returns how long Molly took, once `ready` says they are there.
+fn stop_git(folder: &Folder, commands: &[Command], ready: impl FnOnce()) -> Duration {
+    std::fs::write(folder.0.join("commands.json"), serde_json::to_vec(commands).unwrap()).unwrap();
+    let this = std::env::current_exe().unwrap();
+    // What comes after must not be done either.
+    let git = format!(
+        "@\"{}\" --exact agent::ending_tests::an_agent_at_work --ignored\r\n@echo on> went-on.txt\r\n",
+        this.display()
+    );
+    std::fs::write(folder.0.join("git.cmd"), git).unwrap();
+    let cancel = crate::git_process::Cancel::default();
+    std::thread::scope(|scope| {
+        let work = scope.spawn(|| {
+            let mut git = crate::desktop::command(folder.0.join("git.cmd"));
+            git.env(PART, &folder.0).current_dir(&folder.0);
+            crate::git_process::run_until(&mut git, None, Some(&cancel), Instant::now() + Duration::from_secs(140))
+        });
+        // Also when that fails, or the test would wait for Git's time limit.
+        struct Stop<'a>(&'a crate::git_process::Cancel);
+        impl Drop for Stop<'_> {
+            fn drop(&mut self) {
+                self.0.cancel();
+            }
+        }
+        let stop = Stop(&cancel);
+        ready();
+        let since = Instant::now();
+        drop(stop);
+        assert_eq!(work.join().unwrap().unwrap_err(), "Git was stopped.");
+        since.elapsed()
+    })
+}
+
+#[test]
+fn stopping_git_leaves_an_app_with_a_window_open_and_ends_the_rest() {
+    let folder = Folder::new();
+    let mut app = 0;
+    let took = stop_git(&folder, &at_work(), || {
+        folder.wait_for(&COMMANDS);
+        app = shown_app(&folder);
+    });
+    let left = folder.running(&[&COMMANDS[..], &["app-command"]].concat());
+    let open = runs(app, "wscript.exe") && open_apps::with_windows().contains(&app);
+    close(app);
+    say(&format!("after stopping Git, which took {took:?}: the app is open: {open}. Still running: {left:?}"));
+    assert!(open, "the app closed with Git");
+    assert_eq!(left, ["app-command"], "only what the app runs goes on");
+    assert!(!folder.0.join("went-on.txt").exists(), "Git went on after Stop");
+    assert!(took < Duration::from_secs(2), "Molly waited for the app");
+}
+
+#[test]
+fn stopping_git_with_no_app_open_ends_everything() {
+    let folder = Folder::new();
+    let took = stop_git(&folder, &at_work()[..3], || folder.wait_for(&COMMANDS));
+    let left = folder.running(&COMMANDS);
+    say(&format!("after stopping Git with no app open, which took {took:?}: still running: {left:?}"));
+    assert!(left.is_empty(), "{left:?}");
+    assert!(!folder.0.join("went-on.txt").exists(), "Git went on after Stop");
+    assert!(took < Duration::from_secs(2), "Stop took {took:?}");
 }
 
 /// The same with the computer's real browser, opened as agents do. It opens and ends that browser,
@@ -492,6 +562,7 @@ mod browser {
             say("SKIPPED: it opens and ends the computer's own browser, so it only runs on GitHub's machines");
             return;
         }
+        let _alone = alone();
         let programs = std::env::var_os("ProgramFiles").map_or_else(|| r"C:\Program Files".into(), PathBuf::from);
         let bash = Some(programs.join(r"Git\bin\bash.exe")).filter(|bash| bash.is_file());
         if bash.is_none() {
@@ -519,5 +590,212 @@ mod browser {
             wrong.extend(found.into_iter().flatten().map(|what| format!("{way:?} through {through}: {what}")));
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Set, to the folder it works in, where this program plays Git's sign-in helper.
+    const HELPER: &str = "MOLLY_TEST_SIGN_IN";
+    const PAGE: &str = "MOLLY_TEST_SIGN_IN_PAGE";
+
+    /// That helper's part: opens the page as Git Credential Manager does, by asking Windows to, and
+    /// waits for the person. Not a test by itself.
+    #[test]
+    #[ignore = "started by Git, in the test below"]
+    fn a_sign_in_helper() {
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn ShellExecuteW(
+                window: isize,
+                verb: *const u16,
+                file: *const u16,
+                given: *const u16,
+                dir: *const u16,
+                show: i32,
+            ) -> isize;
+        }
+        let Some(dir) = std::env::var_os(HELPER).map(PathBuf::from) else { return };
+        // Git asks it to forget what didn't work, too.
+        if dir.join("helper.pid").exists() {
+            return;
+        }
+        std::fs::write(dir.join("helper.pid"), std::process::id().to_string()).unwrap();
+        let page: Vec<u16> = std::env::var(PAGE).unwrap().encode_utf16().chain([0]).collect();
+        let none = std::ptr::null();
+        // SAFETY: the address ends in a zero and outlives the call; the rest may be null.
+        unsafe { ShellExecuteW(0, none, page.as_ptr(), none, none, 1) };
+        let until = Instant::now() + Duration::from_secs(120);
+        while !dir.join("signed-in").exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// A server that asks Git to sign in, and has the page for that. Says who asked for the page.
+    fn sign_in_server(listener: TcpListener) -> std::sync::mpsc::Receiver<(Option<u32>, String)> {
+        let (tell, heard) = std::sync::mpsc::channel();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let tell = tell.clone();
+                std::thread::spawn(move || {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    let mut request = [0; 4096];
+                    let Ok(read @ 1..) = stream.read(&mut request) else { return };
+                    let request = String::from_utf8_lossy(&request[..read]).into_owned();
+                    let answer = if request.contains("/info/refs") {
+                        "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    } else {
+                        if request.contains("/page") {
+                            let name = request.lines().find_map(|line| line.strip_prefix("User-Agent: "));
+                            let who = stream.peer_addr().ok().and_then(|from| owner(from.port(), port));
+                            let _ = tell.send((who, name.unwrap_or("no name").to_owned()));
+                        }
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 17\r\nConnection: close\r\n\r\n<h1>A page.</h1>\n"
+                    };
+                    let _ = stream.write_all(answer.as_bytes());
+                });
+            }
+        });
+        heard
+    }
+
+    /// Has Git sign in, as Molly runs Git, and stops it (or lets it end). `None` when no page was
+    /// opened, so nothing was tested. Else whether the browser stayed.
+    fn stays_with_git(what: &str, real: bool, stop: bool) -> Option<bool> {
+        let folder = Folder::new();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", listener.local_addr().unwrap());
+        let heard = sign_in_server(listener);
+        let before = processes();
+        let mut settings = vec!["credential.helper=".to_owned()];
+        if real {
+            let of = |name: &str, value: &str| format!("credential.{at}.{name}={value}");
+            settings.extend([
+                "credential.helper=manager".into(),
+                "credential.allowUnsafeRemotes=true".into(),
+                of("provider", "generic"),
+                of("oauthClientId", "molly-test"),
+                of("oauthRedirectUri", "http://127.0.0.1"),
+                of("oauthAuthorizeEndpoint", "/page"),
+                of("oauthTokenEndpoint", "/token"),
+            ]);
+        } else {
+            let this = std::env::current_exe().unwrap().to_string_lossy().replace('\\', "/");
+            settings.push(format!(
+                "credential.helper=!'{this}' --exact agent::ending_tests::browser::a_sign_in_helper --ignored"
+            ));
+        }
+        let mut git = crate::agent::git_command();
+        for setting in &settings {
+            git.args(["-c", setting]);
+        }
+        git.args(["ls-remote", &format!("{at}/project.git")])
+            .current_dir(&folder.0)
+            .env(HELPER, &folder.0)
+            .env(PAGE, format!("{at}/page"));
+        if real {
+            // GitHub's machines tell it never to ask, which a person's computer doesn't.
+            git.env("GCM_INTERACTIVE", "auto");
+        }
+        let cancel = crate::git_process::Cancel::default();
+        let stopper = cancel.clone();
+        let deadline = Instant::now() + Duration::from_secs(150);
+        // As when it makes a copy of a project: while anything has this open, Git is still at it.
+        let note = folder.0.join("underway");
+        let alone_with = |note: &Path| {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::File::options().read(true).write(true).create(true).truncate(false).share_mode(0).open(note)
+        };
+        let held = alone_with(&note).unwrap();
+        let running =
+            std::thread::spawn(move || crate::git_process::run_holding(&mut git, held, Some(&cancel), deadline));
+
+        let until = Instant::now() + Duration::from_secs(45);
+        let asked = loop {
+            match heard.recv_timeout(Duration::from_millis(200)) {
+                Ok(asked) => break Some(asked),
+                Err(_) if running.is_finished() || Instant::now() >= until => break None,
+                Err(_) => {}
+            }
+        };
+        let started = |before: &Processes| -> std::collections::BTreeSet<String> {
+            let new = processes().into_iter().filter(|(pid, _)| !before.contains_key(pid));
+            new.map(|(_, (_, name))| name).collect()
+        };
+        let program = asked.as_ref().and_then(|(pid, _)| processes().get(&(*pid)?).map(|(_, name)| name.clone()));
+        let Some(program) = program.filter(|program| !before.values().any(|(_, name)| name == program)) else {
+            let new = started(&before);
+            stopper.cancel();
+            let said = running.join().unwrap().map(|out| String::from_utf8_lossy(&out.stderr).into_owned());
+            say(&format!(
+                "{what}: SKIPPED, nothing was tested. Who asked for the page: {asked:?}. New programs: {new:?}. \
+                 Git: {said:?}"
+            ));
+            return None;
+        };
+        // Until it has its window and all its processes.
+        std::thread::sleep(Duration::from_secs(8));
+        let open = new_ones(&program, &before);
+        let seen = open_apps::with_windows();
+        say(&format!(
+            "{what}: opened {program} ({}): {} processes, {} with a window. New programs: {:?}",
+            asked.map(|(_, name)| name).unwrap_or_default(),
+            open.len(),
+            open.keys().filter(|pid| seen.contains(pid)).count(),
+            started(&before),
+        ));
+        let since = Instant::now();
+        if stop {
+            stopper.cancel();
+        } else {
+            std::fs::write(folder.0.join("signed-in"), "").unwrap();
+        }
+        let said = running.join().unwrap();
+        let took = since.elapsed();
+        std::thread::sleep(Duration::from_secs(5));
+        let done = alone_with(&note).is_ok();
+        let now = new_ones(&program, &before);
+        let left = open.keys().filter(|pid| now.contains_key(pid)).count();
+        let main =
+            open.iter().filter(|(_, (parent, _))| !open.contains_key(parent)).all(|(pid, _)| now.contains_key(pid));
+        let helper = std::fs::read_to_string(folder.0.join("helper.pid")).ok().and_then(|pid| pid.parse().ok());
+        let helper = helper.map(|pid: u32| if processes().contains_key(&pid) { "STILL RUNS" } else { "ended" });
+        say(&format!(
+            "{what}: after {took:?} the browser is {}: {left} of {} processes left. The sign-in helper: {}. Git: {}. \
+             Molly sees that Git is done: {done}",
+            if main && left > 0 { "STILL THERE" } else { "GONE" },
+            open.len(),
+            helper.unwrap_or("not ours"),
+            said.map_or_else(|e| e, |out| out.status.to_string()),
+        ));
+        close_all(&program, &before);
+        assert!(done, "{what}: Molly takes Git for still at work while the browser is open");
+        Some(main && left > 0)
+    }
+
+    #[test]
+    fn a_browser_git_opened_for_a_sign_in_stays_when_git_is_stopped() {
+        let asked_for = std::env::var_os("MOLLY_TEST_BROWSER").is_some();
+        if !asked_for && std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+            say("SKIPPED: it opens and ends the computer's own browser, so it only runs on GitHub's machines");
+            return;
+        }
+        let _alone = alone();
+        let mut closed = Vec::new();
+        for (what, real, stop) in [
+            ("[Git, stand-in helper; Stop]", false, true),
+            ("[Git, stand-in helper; signed in, Git ends by itself]", false, false),
+            ("[Git Credential Manager; Stop]", true, true),
+        ] {
+            if stays_with_git(what, real, stop) == Some(false) {
+                closed.push(what);
+            }
+        }
+        assert!(closed.is_empty(), "the browser closed with Git: {closed:?}");
+    }
+
+    /// The tests that open the browser take turns: each needs it closed.
+    fn alone() -> std::sync::MutexGuard<'static, ()> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONE.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
