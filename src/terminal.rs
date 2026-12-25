@@ -316,6 +316,9 @@ const PTY_POLL: Duration = Duration::from_millis(10);
 struct Pty {
     pty: tty::Pty,
     output: Output,
+    /// The program's side, held open too. Once every program had closed it, though one ran on, Linux
+    /// woke the event loop without end, and it passed over what was still to read.
+    _side: Option<std::os::fd::OwnedFd>,
 }
 
 #[cfg(target_os = "linux")]
@@ -335,7 +338,25 @@ impl std::io::Read for Output {
 impl Pty {
     fn new(pty: tty::Pty) -> std::io::Result<Self> {
         let output = Output(pty.file().try_clone()?);
-        Ok(Self { pty, output })
+        let side = programs_side(pty.file());
+        Ok(Self { pty, output, _side: side })
+    }
+}
+
+/// Opens the program's side of a terminal: for no program Molly starts, and not as Molly's own
+/// terminal. `None` where Linux can't, before 4.13.
+#[cfg(target_os = "linux")]
+fn programs_side(terminal: &std::fs::File) -> Option<std::os::fd::OwnedFd> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    #[cfg(test)]
+    if tests::REFUSED.get() {
+        return None;
+    }
+    let flags = libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC;
+    // SAFETY: asks for a new descriptor, which nothing else owns.
+    unsafe {
+        let side = libc::ioctl(terminal.as_raw_fd(), libc::TIOCGPTPEER, flags);
+        (side >= 0).then(|| OwnedFd::from_raw_fd(side))
     }
 }
 
@@ -345,6 +366,9 @@ impl tty::EventedReadWrite for Pty {
     type Writer = std::fs::File;
 
     unsafe fn register(&mut self, poll: &Arc<Poller>, interest: polling::Event, mode: PollMode) -> std::io::Result<()> {
+        #[cfg(test)]
+        // SAFETY: only asks for this thread's number.
+        tests::READERS.lock().unwrap().push((self.pty.child().id(), unsafe { libc::gettid() }));
         // SAFETY: the caller keeps `self`, and so the terminal, until it's deregistered.
         unsafe { self.pty.register(poll, interest, mode) }
     }
@@ -2661,6 +2685,17 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn a_programs_last_words_show_when_the_screen_was_busy_as_it_ended() {
+        last_words_show_when_the_screen_was_busy();
+        // Linux reports the closed terminal as an error only when Molly doesn't hold that side too.
+        #[cfg(target_os = "linux")]
+        {
+            REFUSED.set(true);
+            last_words_show_when_the_screen_was_busy();
+        }
+    }
+
+    #[cfg(unix)]
+    fn last_words_show_when_the_screen_was_busy() {
         let s = crate::tests::hermetic();
         let script = "printf ready; read line; echo \"got $line\"";
         let program = Some(("/bin/sh".into(), vec!["-c".into(), script.into()]));
@@ -2694,6 +2729,115 @@ mod tests {
         std::thread::sleep(Duration::from_millis(100));
         drop(busy);
         shows("got yo");
+    }
+
+    #[cfg(target_os = "linux")]
+    thread_local! {
+        /// Terminals this thread opens are as where Linux won't open the program's side.
+        pub(super) static REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn what_a_program_says_before_it_closes_its_terminal_shows_while_it_runs_on() {
+        let s = crate::tests::hermetic();
+        let dir = std::env::temp_dir().join(format!("molly-last-line-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&dir).unwrap();
+        // Many times, since it depends on whether Molly reads before the terminal is closed.
+        let script = r#"
+t=$(tty)
+exec 0<&- 1>&- 2>&-
+i=0
+while [ $i -lt 20 ]; do
+  echo "line $i." >"$t"
+  n=0
+  while [ ! -e "seen$i" ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done
+  i=$((i+1))
+done
+"#;
+        let program = Some(("/bin/sh".into(), vec!["-c".into(), script.into()]));
+        let shell = Shell::spawn(9, dir.to_str().unwrap(), program, &fit(), false, s.jobs.sender()).expect("a pty");
+        for i in 0..20 {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !shell.tail(40).contains(&format!("line {i}.")) {
+                assert!(Instant::now() < deadline, "line {i} never showed: {}", shell.tail(40));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            std::fs::write(dir.join(format!("seen{i}")), "").unwrap();
+        }
+        drop(shell);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The threads that read terminals, by the program in each.
+    #[cfg(target_os = "linux")]
+    pub(super) static READERS: Mutex<Vec<(u32, libc::pid_t)>> = Mutex::new(Vec::new());
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_program_that_closed_its_terminal_costs_no_processor_and_can_open_it_again() {
+        let mut s = crate::tests::hermetic();
+        let dir = std::env::temp_dir().join(format!("molly-closed-terminal-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&dir).unwrap();
+        let script = r#"
+t=$(tty)
+printf ready
+exec 0<&- 1>&- 2>&-
+: > closed
+i=0
+while [ ! -e again ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done
+exec 0<"$t" 1>"$t" 2>&1
+read line
+echo "got $line"
+exit 3
+"#;
+        let program = Some(("/bin/sh".into(), vec!["-c".into(), script.into()]));
+        let shell = Shell::spawn(9, dir.to_str().unwrap(), program, &fit(), false, s.jobs.sender()).expect("a pty");
+        let wait = |what: &str, done: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !done() {
+                assert!(Instant::now() < deadline, "{what}: {}", shell.text());
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wait("it never closed its terminal", &|| dir.join("closed").exists());
+        let program = shell.front.as_ref().unwrap().0 as u32;
+        let reader = || READERS.lock().unwrap().iter().rev().find(|(of, _)| *of == program).map(|(_, reader)| *reader);
+        wait("Molly never listened to it", &|| reader().is_some());
+        let reader = reader().unwrap();
+        // What the thread has used, in hundredths of a second.
+        let used = || {
+            let stat = std::fs::read_to_string(format!("/proc/self/task/{reader}/stat")).unwrap();
+            let after_name: Vec<u64> =
+                stat.rsplit(')').next().unwrap().split_whitespace().map(|n| n.parse().unwrap_or(0)).collect();
+            after_name[11] + after_name[12]
+        };
+        let quiet = |when: &str| {
+            let mut spent = Vec::new();
+            // On a slow machine Molly may take a while to notice.
+            while spent.last().is_none_or(|&last| last > 2) {
+                assert!(spent.len() < 8, "{when} each second took {spent:?} hundredths of a second");
+                let before = used();
+                std::thread::sleep(Duration::from_secs(1));
+                spent.push(used() - before);
+            }
+        };
+        quiet("closed,");
+        shell.input("yo\r");
+        shell.fit(&Fit::new(400.0, 300.0, 1.0));
+        quiet("closed, with words waiting,");
+
+        std::fs::write(dir.join("again"), "").unwrap();
+        wait("what was typed meanwhile never arrived", &|| shell.text().contains("got yo"));
+        s.shells.push(shell);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !s.shells[0].exited {
+            assert!(Instant::now() < deadline, "the shell's exit never arrived");
+            s.drain_jobs();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(s.shells[0].exit_code, Some(3));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
