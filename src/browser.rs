@@ -57,7 +57,7 @@ pub struct Browser {
     files: std::collections::BTreeMap<u64, OnDisk>,
     /// Comments on pages for the chat.
     pub notes: crate::browser_notes::Notes,
-    /// A note on the start page (the tab limit).
+    /// A note about the address: why it isn't opened, or the tab limit.
     pub status: Option<String>,
     /// Whether the browser showed at the last poll: showing it warms the engine.
     was_shown: bool,
@@ -196,9 +196,7 @@ impl Browser {
         if let Some(why) = address::refusal(&address::typed(&raw)) {
             self.status = Some(
                 match why {
-                    address::Refusal::NotWeb => {
-                        "The browser only opens web pages. Enter an address that starts with https:// or http://."
-                    }
+                    address::Refusal::NotWeb => "Enter a web address that starts with https:// or http://.",
                     address::Refusal::Credentials => "Remove the user name and password from the address to open it.",
                 }
                 .into(),

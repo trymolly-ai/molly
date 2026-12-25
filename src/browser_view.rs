@@ -18,6 +18,9 @@ use crate::{icons, theme};
 
 const NAV_H: f32 = crate::rail::BAR_H;
 const MENU_W: f32 = 220.0;
+const STATUS_KEY: &str = "browser-address-status";
+/// The note about the address, while it's over a page.
+const STATUS_H: f32 = 56.0;
 
 pub(crate) fn icon_btn(
     key: impl Into<String>,
@@ -128,19 +131,19 @@ pub fn build(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool, area: (f32
     s.browser.notes.look.set((dark, k.motion.control == rune::Spring::NONE));
     root = root.child(nav_bar(s, k, mc));
     let strip = if b.tabs.len() > 1 || (b.active.is_none() && !b.tabs.is_empty()) { crate::tabs::STRIP_H } else { 0.0 };
-    let status =
-        b.status.as_ref().map(|note| text(note.clone()).font(k.ty.small).color(mc.text_muted).wrap().min_w(0.0));
-    let status_height = if status.is_some() { 56.0 } else { 0.0 };
-    if let Some(status) = status {
+    // A page can't be covered, so over one the note stays under the address bar.
+    let status = b.status.as_ref().filter(|_| shows_page(b));
+    let status_height = if status.is_some() { STATUS_H } else { 0.0 };
+    if let Some(note) = status {
         root = root.child(
             col()
-                .key("browser-address-status")
+                .key(STATUS_KEY)
                 .role("status")
                 .w_full()
                 .h(status_height)
                 .px(12.0)
                 .center_y()
-                .child(status),
+                .child(text(note.clone()).font(k.ty.small).color(mc.text_muted).wrap().min_w(0.0)),
         );
     }
     let page_area = (area.0, (area.1 - NAV_H - strip - status_height).max(0.0));
@@ -289,9 +292,39 @@ fn nav_bar(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
     .child(crate::browser_notes_view::nav_button(s, unavailable, k, mc))
 }
 
-/// Where the engine is, in the shape of every empty page: one line, then the next step.
-fn setup(line: impl Into<String>, action: Option<El>, k: &Kit) -> El {
-    empty(line, None, action, k).key("browser-setup")
+/// Whether a page fills the pane, rather than a message in its place.
+fn shows_page(b: &crate::browser::Browser) -> bool {
+    matches!(b.pages.state(), State::Running) && b.active_tab().is_some_and(|t| t.broke.is_none() || t.loading)
+}
+
+/// A message where there's no page: small, with its lines centered.
+fn message(words: impl Into<String>, k: &Kit, mc: &theme::MollyColors) -> El {
+    text(words.into())
+        .font(k.ty.small)
+        .color(mc.text_muted)
+        .align(rune::Align::Center)
+        .wrap()
+        .max_w(45.0 * theme::GUTTER)
+}
+
+/// The note about the address, where there's no page.
+fn status_message(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Option<El> {
+    s.browser.status.as_ref().map(|note| message(note.clone(), k, mc).key(STATUS_KEY).role("status"))
+}
+
+/// The pane with no page in it: one line, the note about the address if there is one, then the
+/// next step.
+fn no_page(s: &Molly, line: &str, more: Option<String>, action: Option<El>, k: &Kit, mc: &theme::MollyColors) -> El {
+    let below = match status_message(s, k, mc) {
+        Some(note) => Some(col().items_center().gap(2.0 * theme::GUTTER).child(note).children(action)),
+        None => action,
+    };
+    empty(line, more, below, k)
+}
+
+/// Where the engine is, in the shape of every empty page.
+fn setup(s: &Molly, line: &str, action: Option<El>, k: &Kit, mc: &theme::MollyColors) -> El {
+    no_page(s, line, None, action, k, mc).key("browser-setup")
 }
 
 /// What the Browser tab says when there's no engine beside this Molly. Only a development build
@@ -380,23 +413,16 @@ fn body(s: &Molly, k: &Kit, mc: &theme::MollyColors, area: (f32, f32)) -> El {
     if b.cant_draw() {
         let line = failure(&Why::Drawing.into()).0;
         if tab.is_none() {
-            let note = text(line).key("browser-drawing-failed").font(k.ty.small).color(mc.text_muted).wrap();
-            return start_page(s, k, mc, Some(note));
+            return start_page(s, k, mc, Some(message(line, k, mc).key("browser-drawing-failed")));
         }
-        return setup(line, external(s), k);
+        return setup(s, &line, external(s), k, mc);
     }
     if let Some(line) = no_engine.filter(|_| tab.is_none() && b.address.text.trim().is_empty()) {
         let note = col()
             .key("browser-no-engine")
-            .w_full()
-            .items_start()
-            .child(
-                text(format!("{line}. These open in your default browser."))
-                    .font(k.ty.small)
-                    .color(mc.text_muted)
-                    .wrap()
-                    .px(theme::GUTTER),
-            )
+            .items_center()
+            .gap(theme::GUTTER)
+            .child(message(format!("{line}. These open in your default browser."), k, mc))
             .child(crate::pages::settings::row_action("browser-retry", "Check again", k, mc, |s| {
                 s.browser.pages.restart()
             }));
@@ -405,26 +431,27 @@ fn body(s: &Molly, k: &Kit, mc: &theme::MollyColors, area: (f32, f32)) -> El {
     match (b.pages.state(), tab) {
         (State::Idle | State::Starting | State::Running, None) => start_page(s, k, mc, None),
         (State::Running, Some(tab)) => page(s, tab, k, mc, area),
-        (State::Idle | State::Starting, Some(_)) => setup("Starting the browser", None, k),
+        (State::Idle | State::Starting, Some(_)) => setup(s, "Starting the browser", None, k, mc),
         // A development build builds the engine on a Mac; a release says so plainly and offers
         // the default browser meanwhile.
         (State::Missing, _) => {
             let dev = cfg!(debug_assertions);
-            setup(not_installed_line(dev), if dev { restart("Check again") } else { check_or_open(s) }, k)
+            setup(s, not_installed_line(dev), if dev { restart("Check again") } else { check_or_open(s) }, k, mc)
         }
-        (State::Unsupported, _) => setup(UNSUPPORTED, external(s), k),
+        (State::Unsupported, _) => setup(s, UNSUPPORTED, external(s), k, mc),
         (State::Failed(why), _) => {
             let (line, again) = failure(why);
-            setup(line, restart(if again { "Try again" } else { "Restart the browser" }), k)
+            setup(s, &line, restart(if again { "Try again" } else { "Restart the browser" }), k, mc)
         }
     }
 }
 
-/// Under the address bar: the local servers this computer is running, one press each, in one
-/// group that stays put as servers start and stop. With none, how to start one. With no engine
-/// (`no_engine` says why, with its next step), each server opens in the default browser.
 const PLACE_H: f32 = 32.0;
 
+/// Under the address bar: the local servers this computer is running, one press each, in one
+/// group that stays put as servers start and stop. What there is to say is in the middle of the
+/// room that leaves, and a long list scrolls above it. With no engine (`no_engine` says why, with
+/// its next step), each server opens in the default browser.
 fn start_page(s: &Molly, k: &Kit, mc: &theme::MollyColors, no_engine: Option<El>) -> El {
     let external = no_engine.is_some();
     let servers = &s.dev_servers.list;
@@ -511,19 +538,16 @@ fn start_page(s: &Molly, k: &Kit, mc: &theme::MollyColors, no_engine: Option<El>
     };
     // What the tab is for, while there's nothing in it. A group is named once it has something,
     // and until the first look for servers is done nothing is said that it might take back.
-    let hint = (s.dev_servers.scanned && pages.is_empty() && rows.is_empty()).then(|| {
-        text("Pages your agent makes and sites running on this computer show up here.")
-            .key("browser-empty")
-            .font(k.ty.ui)
-            .color(mc.text_muted)
-            .wrap()
-            .px(theme::GUTTER)
-            .pt(6.0)
+    let nothing = pages.is_empty() && rows.is_empty();
+    let status = status_message(s, k, mc);
+    let hint = (s.dev_servers.scanned && nothing && (status.is_none() || external)).then(|| {
+        message("Pages your agent makes and sites running on this computer show up here.", k, mc).key("browser-empty")
     });
-    col()
+    let said: Vec<El> = [hint, status, no_engine].into_iter().flatten().collect();
+    let list = col()
         .key("dev-servers")
         .w_full()
-        .grow(1.0)
+        .shrink()
         .min_h(0.0)
         .child(
             col()
@@ -533,11 +557,22 @@ fn start_page(s: &Molly, k: &Kit, mc: &theme::MollyColors, no_engine: Option<El>
                 .px(crate::rail::BTN_INSET)
                 .py(theme::GUTTER)
                 .children((!pages.is_empty()).then(|| group("Pages in this chat", pages)))
-                .children((!rows.is_empty()).then(|| group("Local servers", rows)))
-                .children(hint)
-                .children(no_engine),
+                .children((!rows.is_empty()).then(|| group("Local servers", rows))),
         )
-        .scroll(rune::ScrollSpec::default())
+        .scroll(rune::ScrollSpec::default());
+    col().key("browser-start").w_full().grow(1.0).min_h(0.0).children((!nothing).then_some(list)).children(
+        (!said.is_empty()).then(|| {
+            col()
+                .w_full()
+                .grow(1.0)
+                .shrink_by(0.0)
+                .center()
+                .gap(2.0 * theme::GUTTER)
+                .px(theme::SETTINGS_GAP)
+                .py(theme::GUTTER)
+                .children(said)
+        }),
+    )
 }
 
 fn page_failure(broke: &Broke) -> String {
@@ -585,13 +620,15 @@ fn page(s: &Molly, t: &Tab, k: &Kit, mc: &theme::MollyColors, area: (f32, f32)) 
         el().key(format!("browser-page-{id}")).w_full().grow(1.0).min_h(0.0).fill(mc.page_card).child(surface);
 
     if let Some(broke) = t.broke.as_ref().filter(|_| !t.loading) {
-        stack = stack.child(col().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(mc.page_card).child(empty(
+        stack = stack.child(col().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(mc.page_card).child(no_page(
+            s,
             "This page didn't load",
             Some(page_failure(broke)),
             Some(quiet_labeled("browser-reload-page", "Reload page", k, mc, move |s| {
                 s.browser.pages.reload(id, false)
             })),
             k,
+            mc,
         )));
     }
 
@@ -1290,8 +1327,94 @@ mod tests {
         );
         rt.frame(0.0);
         assert_eq!(rt.state.browser.active, Some(tab));
-        assert!(rt.elements().iter().any(|el| el.text.as_deref()
-            == Some("The browser only opens web pages. Enter an address that starts with https:// or http://.")));
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|el| el.text.as_deref() == Some("Enter a web address that starts with https:// or http://."))
+        );
+    }
+
+    /// Each in the middle of the room under the address bar, both ways, in the narrowest pane.
+    #[test]
+    fn messages_sit_in_the_middle_where_there_is_no_page() {
+        use ::browser::{State, Why};
+        let refused = |s: &mut crate::state::Molly| {
+            s.browser.address = rune::TextEdit::new("ftp://files.example.com");
+            s.browser.submit_address();
+        };
+        let cases: [(&str, State, bool); 4] = [
+            (super::STATUS_KEY, State::Running, true),
+            ("browser-empty", State::Running, false),
+            ("browser-drawing-failed", State::Failed(Why::Drawing.into()), false),
+            ("browser-no-engine", State::Unsupported, false),
+        ];
+        for size in [(268.0, 400.0), (504.0, 716.0)] {
+            for (key, state, refuse) in cases.clone() {
+                let mut s = crate::tests::hermetic();
+                s.browser.pages.pretend(state);
+                // Where there's no engine the hint would sit above the note.
+                s.dev_servers.scanned = key == "browser-empty";
+                if refuse {
+                    refused(&mut s);
+                }
+                let mut rt = pane(s, size);
+                rt.frame(0.0);
+                let [x, y, w, h] = rect(&rt, key);
+                let middle = (super::NAV_H + size.1) / 2.0;
+                assert!((x + w / 2.0 - size.0 / 2.0).abs() < 1.0, "{key} in {size:?}: {x} {w}");
+                assert!((y + h / 2.0 - middle).abs() < 1.0, "{key} in {size:?}: {y} {h}, not {middle}");
+                assert!(x >= 0.0 && x + w <= size.0, "{key} fits {size:?}: {x} {w}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_list_of_servers_keeps_the_message_in_view() {
+        let mut s = crate::tests::hermetic();
+        s.browser.pages.pretend(::browser::State::Running);
+        s.dev_servers.scanned = true;
+        s.dev_servers.list = (0..30)
+            .map(|n| crate::dev_servers::DevServer {
+                port: 5173 + n,
+                title: "Fernhill Pottery".into(),
+                detail: "Vite".into(),
+            })
+            .collect();
+        s.browser.address = rune::TextEdit::new("ftp://files.example.com");
+        s.browser.submit_address();
+        let mut rt = pane(s, (268.0, 400.0));
+        rt.frame(0.0);
+        let [_, top, _, tall] = rect(&rt, "dev-servers");
+        let [_, y, _, h] = rect(&rt, super::STATUS_KEY);
+        assert!(top + tall <= y && y + h <= 400.0, "list {top} {tall}, message {y} {h}");
+    }
+
+    #[test]
+    fn a_message_stays_under_the_address_bar_while_a_page_shows() {
+        let mut s = crate::tests::hermetic();
+        s.browser.pages.stand_in();
+        let tab = s.browser.pages.open("http://localhost:46321/");
+        s.browser.tabs.push(tab);
+        s.browser.active = Some(tab);
+        s.browser.address = rune::TextEdit::new("https://ana:tulip@example.com");
+        s.browser.submit_address();
+        let mut rt = pane(s, (268.0, 400.0));
+        rt.frame(0.0);
+        let [_, y, _, h] = rect(&rt, super::STATUS_KEY);
+        let [_, page, _, _] = rect(&rt, &format!("browser-page-{tab}"));
+        assert_eq!((y, y + h), (super::NAV_H, page));
+    }
+
+    fn pane(s: crate::state::Molly, size: (f32, f32)) -> rune::Runtime<crate::state::Molly> {
+        let view: fn(&_, &mut _) -> _ = |s, _| {
+            let (k, mc) = (crate::theme::kit(false, true), crate::theme::colors(false));
+            super::build(s, &k, &mc, false, (268.0, 400.0), false)
+        };
+        rune::Runtime::new(s, view, size, rune::Env::new(false, 1.0))
+    }
+
+    fn rect(rt: &rune::Runtime<crate::state::Molly>, key: &str) -> [f32; 4] {
+        rt.elements().into_iter().find(|el| el.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect
     }
 
     #[test]
