@@ -2364,11 +2364,17 @@ fn arrow(s: &mut Molly, key: BoardKey, ev: &KeyEvent, tx: &mut Tx) {
     if stays(board, &ids) {
         return;
     }
-    // A held key is one move, unless something else changed the board in between.
+    // A held key is one move, unless something else changed the board in between. The arrows drawn
+    // to what moves go along without being part of the selection.
     let all = board.with_held(&ids);
     let held = tx.key_repeat()
         && ui.history.last().is_some_and(|step| {
-            step.by == Author::You && step.what == "Move" && step.touched().collect::<BTreeSet<_>>() == all
+            let moved: BTreeSet<CardId> = step.touched().collect();
+            let apart = &moved ^ &all;
+            step.by == Author::You
+                && step.what == "Move"
+                && !moved.is_disjoint(&all)
+                && apart.iter().all(|&id| board.get(id).is_some_and(|c| matches!(c.kind, Kind::Arrow { .. })))
         });
     let moved = s.edit_board(key, Author::You, "Move", |b| {
         let was = bounds(b.cards.iter().filter(|c| ids.contains(&c.id)).map(Card::rect));
