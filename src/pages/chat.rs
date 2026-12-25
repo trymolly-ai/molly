@@ -198,11 +198,32 @@ fn linked_row(s: &Molly, k: &Kit, mc: &MollyColors) -> Option<El> {
         r = r.child(chip);
     }
     if !s.linking {
-        r = r.child(tiny_key("chat-link-open".into(), &icons::PLUS, "Link a pull request or issue", k, mc, |s| {
-            s.linking = true
-        }));
+        r = r.child(
+            icon_key("chat-link-open".into(), &icons::PLUS, "Link a pull request or issue", k, mc).on_press_tx(
+                |s: &mut Molly, tx| {
+                    s.linking = true;
+                    // What's pasted next is the link, not part of the message.
+                    tx.focus_when_shown("chat-link-input", false);
+                },
+            ),
+        );
     }
     Some(r)
+}
+
+/// Links what's in the field. Once that's done the keyboard is back in the message.
+fn link_typed(s: &mut Molly) {
+    s.link_from_input();
+    if !s.linking {
+        s.focus_composer_soon();
+    }
+}
+
+/// Shuts the field with nothing linked.
+fn link_nothing(s: &mut Molly) {
+    s.linking = false;
+    s.link_input = rune::TextEdit::new("");
+    s.focus_composer_soon();
 }
 
 /// The field for linking a pull request or issue by its GitHub URL.
@@ -223,18 +244,16 @@ fn link_field(s: &Molly, k: &Kit, mc: &MollyColors) -> Option<El> {
                     .width(None)
                     .placeholder("https://github.com/owner/repo/pull/12")
                     .on_edit(|s: &mut Molly| &mut s.link_input)
-                    .on_submit(|s: &mut Molly, _| s.link_from_input())
+                    .on_submit(|s: &mut Molly, _| link_typed(s))
                     .build(k)
                     .key("chat-link-input")
+                    .on_escape(|s: &mut Molly, _| link_nothing(s))
                     .w(0.0)
                     .min_w(0.0)
                     .grow(1.0),
             )
-            .child(quiet_labeled("chat-link-ok", "Link", k, mc, |s: &mut Molly| s.link_from_input()))
-            .child(quiet_labeled("chat-link-cancel", "Cancel", k, mc, |s: &mut Molly| {
-                s.linking = false;
-                s.link_input = rune::TextEdit::new("");
-            })),
+            .child(quiet_labeled("chat-link-ok", "Link", k, mc, link_typed))
+            .child(quiet_labeled("chat-link-cancel", "Cancel", k, mc, link_nothing)),
     )
 }
 

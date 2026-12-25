@@ -1452,3 +1452,35 @@ fn opening_the_list_of_the_work_leaves_the_box_where_it_was_in_a_low_pane() {
     assert!(rt.state.threads.iter().any(|t| t.id == 4 && t.panel == Some(RunPanel::Progress)), "the list is open");
     assert_eq!(rect(&rt, send), was);
 }
+
+#[test]
+fn a_link_is_pasted_where_its_field_opened_and_the_message_goes_on_after() {
+    let (url, message) = ("https://github.com/acme/molly/issues/3", "Fix this ");
+    // How the field is left, and how many links the chat has then.
+    for (leave, links) in [("Return", 2), ("chat-link-ok", 2), ("Escape", 1), ("chat-link-cancel", 1)] {
+        let mut rt = keyed(|s| {
+            crate::sidebar::chats_scene(s, 3);
+            // Nothing asks GitHub.
+            s.defer_jobs();
+        });
+        let chat = rt.state.active_thread.unwrap();
+        let linked = |rt: &Runtime<Molly>| rt.state.threads.iter().find(|t| t.id == chat).unwrap().links.len();
+        assert_eq!(linked(&rt), 1);
+        rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, false));
+        rt.frame(0.1);
+        press(&mut rt, Key::Text(message.into()), Mods::default());
+        mouse(&mut rt, "chat-link-open", rune::PointerButton::Primary, 1);
+        press(&mut rt, Key::Text(url.into()), Mods::default());
+        assert_eq!((rt.state.link_input.text.as_str(), rt.state.composer.text.as_str()), (url, message));
+        match leave {
+            "Return" => press_and_rest(&mut rt, Key::Enter),
+            "Escape" => press_and_rest(&mut rt, Key::Escape),
+            key => mouse(&mut rt, key, rune::PointerButton::Primary, 1),
+        }
+        assert!(!drawn(&rt, "chat-link-input"), "{leave} shuts the field");
+        assert_eq!(linked(&rt), links, "{leave}");
+        press(&mut rt, Key::Text("next".into()), Mods::default());
+        assert_eq!(rt.state.composer.text, "Fix this next", "{leave}");
+        assert!(rt.state.link_input.text.is_empty());
+    }
+}
