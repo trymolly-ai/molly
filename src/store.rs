@@ -979,6 +979,65 @@ fn claim(root: &Path, wait: Duration) -> Claim {
     }
 }
 
+/// How many small histories are read at once, and up to what size one is small: a disk reads that much
+/// in one go, so having many asked for keeps none waiting, and all of them take little memory.
+const SMALL_READERS: usize = 32;
+const SMALL: u64 = 128 * 1024;
+
+type Timeline = io::Result<Option<Result<Vec<Item>, Vec<u8>>>>;
+
+/// Each chat's history in the order of `ids`, from `staged` where that has one. A long history
+/// shouldn't hold up the first frame. On a slow disk or a network drive nearly all of it is waiting,
+/// so small ones are asked for many at a time, however few cores there are. A large one takes memory
+/// and keeps the disk busy by itself: those come after, one for each core.
+fn read_timelines(root: &Path, staged: Option<&Path>, ids: &[usize]) -> Vec<(usize, Timeline)> {
+    let read = |id: usize, most: u64| -> Option<Timeline> {
+        let bytes = match staged.map(|dir| read_up_to(&timeline_path(dir, id), most)) {
+            None | Some(Some(Ok(None))) => read_up_to(&timeline_path(root, id), most)?,
+            Some(found) => found?,
+        };
+        Some(bytes.map(|bytes| bytes.map(|bytes| serde_json::from_slice(&bytes).map_err(|_| bytes))))
+    };
+    let mut all = at_once(SMALL_READERS, ids, |id| read(id, SMALL));
+    let large: Vec<usize> = ids.iter().zip(&all).filter(|(_, read)| read.is_none()).map(|(id, _)| *id).collect();
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8);
+    let mut large = at_once(cores, &large, |id| read(id, u64::MAX)).into_iter();
+    for read in all.iter_mut().filter(|read| read.is_none()) {
+        *read = large.next().flatten();
+    }
+    ids.iter().copied().zip(all.into_iter().map(|read| read.expect("read in the end, whatever its size"))).collect()
+}
+
+/// `read` for each of `ids`, on up to `threads` threads that each take the next one.
+fn at_once<T: Send>(threads: usize, ids: &[usize], read: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut done = Vec::new();
+        loop {
+            let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some(&id) = ids.get(at) else { break };
+            done.push((at, read(id)));
+        }
+        done
+    };
+    let mut done: Vec<(usize, T)> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..threads.min(ids.len())).map(|_| scope.spawn(work)).collect();
+        threads.into_iter().flat_map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+    });
+    done.sort_unstable_by_key(|(at, _)| *at);
+    done.into_iter().map(|(_, read)| read).collect()
+}
+
+/// `read_optional`, or `None` for a file larger than `most`, which is left unread.
+fn read_up_to(path: &Path, most: u64) -> Option<io::Result<Option<Vec<u8>>>> {
+    let Ok(mut file) = std::fs::File::open(path) else { return Some(read_optional(path)) };
+    if file.metadata().is_ok_and(|m| m.len() > most) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    Some(io::Read::read_to_end(&mut file, &mut bytes).map(|_| Some(bytes)))
+}
+
 fn load(root: &Path) -> Loaded {
     load_shared(root, false)
 }
@@ -1139,40 +1198,8 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
             t.queued.append(&mut pending);
         }
     }
-    // Timelines parse in parallel: a long history shouldn't hold up the first frame.
     let ids: Vec<usize> = workspace.threads.iter().map(|t| t.id).collect();
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8);
-    let chunk = ids.len().div_ceil(workers).max(1);
-    let pending = &pending;
-    let read_timelines: Vec<_> = std::thread::scope(|scope| {
-        let handles: Vec<_> = ids
-            .chunks(chunk)
-            .map(|part| {
-                scope.spawn(move || {
-                    part.iter()
-                        .map(|&id| {
-                            let staged = timeline_path(pending, id);
-                            let bytes = if overlay {
-                                read_optional(&staged).and_then(|value| match value {
-                                    Some(bytes) => Ok(Some(bytes)),
-                                    None => read_optional(&timeline_path(root, id)),
-                                })
-                            } else {
-                                read_optional(&timeline_path(root, id))
-                            };
-                            (
-                                id,
-                                bytes.map(|bytes| {
-                                    bytes.map(|bytes| serde_json::from_slice::<Vec<Item>>(&bytes).map_err(|_| bytes))
-                                }),
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-    });
+    let read_timelines = read_timelines(root, overlay.then_some(pending.as_path()), &ids);
     let mut timelines = HashMap::new();
     for (id, result) in read_timelines {
         match result {
