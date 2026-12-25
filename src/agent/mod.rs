@@ -966,12 +966,25 @@ pub fn tool_env(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
+/// What Molly sets for every Git it starts, whatever a project sets. A bare repository is one only
+/// when it's named, by a `.git` file or `--git-dir`.
+const GIT_SETTINGS: [(&str, &str); 2] = [("core.fsmonitor", "false"), ("safe.bareRepository", "explicit")];
+
+/// Gives `cmd` those after any that Molly itself was started with (`before` of them).
+fn git_settings(cmd: &mut Command, before: usize) {
+    for (n, (key, value)) in (before..).zip(GIT_SETTINGS) {
+        cmd.env(format!("GIT_CONFIG_KEY_{n}"), key).env(format!("GIT_CONFIG_VALUE_{n}"), value);
+    }
+    cmd.env("GIT_CONFIG_COUNT", (before + GIT_SETTINGS.len()).to_string());
+}
+
 /// A `git` command with the tools' `PATH`: the first git on that `PATH`, except that a
 /// Homebrew git is taken over Apple's `/usr/bin/git`.
 pub fn git_command() -> Command {
     let path = agent_path();
     let bin = path.as_deref().and_then(pick_git).unwrap_or_else(|| PathBuf::from("git"));
     let mut cmd = crate::desktop::command(bin);
+    git_settings(&mut cmd, std::env::var("GIT_CONFIG_COUNT").ok().and_then(|n| n.parse().ok()).unwrap_or(0));
     if let Some(path) = path {
         cmd.env("PATH", path);
     }
@@ -1028,6 +1041,23 @@ fn developer_tools() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod runnable_tests {
+    #[test]
+    fn gits_settings_go_after_the_ones_molly_was_started_with() {
+        let mut cmd = std::process::Command::new("git");
+        super::git_settings(&mut cmd, 1);
+        let set: Vec<_> = cmd.get_envs().map(|(k, v)| format!("{}={}", k.display(), v.unwrap().display())).collect();
+        assert_eq!(
+            set,
+            [
+                "GIT_CONFIG_COUNT=3",
+                "GIT_CONFIG_KEY_1=core.fsmonitor",
+                "GIT_CONFIG_KEY_2=safe.bareRepository",
+                "GIT_CONFIG_VALUE_1=false",
+                "GIT_CONFIG_VALUE_2=explicit"
+            ]
+        );
+    }
+
     #[test]
     fn a_sign_in_in_molly_s_terminal_reports_how_it_ended() {
         let status = std::path::Path::new("/tmp/molly-sign-in.status");

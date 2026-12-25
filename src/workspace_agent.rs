@@ -476,7 +476,7 @@ pub fn changes_text(dir: &str) -> Result<String, String> {
         .and_then(|l| l.strip_prefix("## "))
         .map(|b| b.split("...").next().unwrap_or(b).trim_start_matches("No commits yet on ").to_owned())
         .unwrap_or_default();
-    let numstat = git(dir, &["diff", "HEAD", "--numstat", "-z"]).unwrap_or_default();
+    let numstat = git(dir, &["diff", "HEAD", "--no-ext-diff", "--no-textconv", "--numstat", "-z"]).unwrap_or_default();
     let mut stats = numstat.split_terminator('\0');
     let mut counts = std::collections::HashMap::new();
     while let Some(record) = stats.next() {
@@ -523,8 +523,9 @@ pub fn diff_text(dir: &str, path: &str) -> Result<String, String> {
     if path.contains("..") || path.starts_with('/') {
         return Err("Give a path inside the folder.".into());
     }
-    let tracked =
-        git(dir, &["diff", "HEAD", "--", path]).or_else(|| git(dir, &["diff", "--", path])).unwrap_or_default();
+    let diff =
+        |against: &[&str]| git(dir, &[&["diff"], against, &["--no-ext-diff", "--no-textconv", "--", path]].concat());
+    let tracked = diff(&["HEAD"]).or_else(|| diff(&[])).unwrap_or_default();
     let body = if tracked.trim().is_empty() {
         let new = git(dir, &["ls-files", "--others", "--exclude-standard", "--", path]).unwrap_or_default();
         if new.trim().is_empty() {

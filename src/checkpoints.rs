@@ -1717,7 +1717,9 @@ mod tests {
         let bare = Repo::empty("bare");
         bare.run(&["init", "-q", "--bare"]);
         let said = capture_checkpoint(bare.d(), PREFIX, &Allow::default()).unwrap_err();
-        assert!(said.contains("must be run in a work tree"), "{said}");
+        // An older Git doesn't know the setting that has it say the second.
+        let says = ["must be run in a work tree", "cannot use bare repository"];
+        assert!(says.iter().any(|words| said.contains(words)), "{said}");
 
         // As Git sees a folder whose repository `GIT_DIR` says is elsewhere.
         let away = Repo::empty("away");

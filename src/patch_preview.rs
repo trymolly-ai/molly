@@ -121,6 +121,7 @@ pub fn tracked(dir: &str, revisions: &[&str], scope: &[&str], deadline: Instant)
         "--no-relative",
         "--no-color",
         "--no-ext-diff",
+        "--no-textconv",
         "-M",
         "--src-prefix=a/",
         "--dst-prefix=b/",

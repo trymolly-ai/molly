@@ -434,7 +434,11 @@ esac
         /// What GitHub holds on `branch` of a repository.
         fn sent(&self, repo: &str, branch: &str) -> Vec<String> {
             let at = self.0.join(format!("{repo}.git")).to_string_lossy().into_owned();
-            git(&at, &["ls-tree", "-r", "--name-only", branch]).unwrap_or_default().lines().map(str::to_owned).collect()
+            git(&at, &["--git-dir", &at, "ls-tree", "-r", "--name-only", branch])
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect()
         }
 
         fn molly(&self) -> Molly {

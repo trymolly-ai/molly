@@ -278,7 +278,8 @@ pub fn remove(path: &str, force: bool) -> Result<(), String> {
 fn remove_until(path: &str, force: bool, underway: Option<&Underway>, deadline: Instant) -> Result<(), (String, bool)> {
     let run = |from: &str, args: &[&str]| {
         let mut git = crate::agent::git_command();
-        git.arg("-C").arg(from).args(args);
+        // Named, since Git takes a folder without a `.git` for a repository only when told to.
+        git.arg("-C").arg(from).arg("--git-dir").arg(from).args(args);
         let held = underway.map(Underway::held).transpose().map_err(|e| (e.to_string(), false))?;
         let out = match held {
             Some(held) => git_process::run_holding(&mut git, held, None, deadline),
@@ -1861,6 +1862,25 @@ mod tests {
         assert!(!Path::new(wt).exists());
         assert!(branch_exists(&repo));
         assert_eq!(read_status(wt), Status::Missing);
+    }
+
+    /// Some keep a bare repository and only work in copies of it: `project/.bare`, and a `.git`
+    /// file that names it.
+    #[test]
+    fn a_copy_of_a_bare_repository_is_made_and_removed() {
+        let (scratch, repo, _) = repo("bare");
+        let project = scratch.0.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        sh(&project, &["clone", "-q", "--bare", repo.to_str().unwrap(), ".bare"]);
+        std::fs::write(project.join(".git"), "gitdir: ./.bare\n").unwrap();
+        sh(&project, &["worktree", "add", "-q", "main"]);
+        let main = project.join("main");
+        let copy = scratch.0.join("copy");
+        let deadline = std::time::Instant::now() + crate::git_process::COPY_LIMIT;
+        assert_eq!(super::checkout(main.to_str().unwrap(), &copy, "molly/copy", true, None, deadline), Ok(false));
+        assert!(copy.join("a.txt").exists());
+        assert_eq!(park(copy.to_str().unwrap()), Parked::Removed);
+        assert!(!copy.exists());
     }
 
     #[test]
