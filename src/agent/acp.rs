@@ -827,8 +827,9 @@ impl Acp {
                 let stopped = self.stopping || result["stopReason"] == "cancelled";
                 if !stopped && prompt_limit(err) {
                     // ACP has no limit field: only a message that clearly says so counts. OpenCode 2
-                    // adds how long until it resets.
-                    let wait = err.and_then(|e| e["data"]["retryAfterMs"].as_u64()).map(|ms| ms / 1000);
+                    // adds how long until it resets, and others say it in words.
+                    let said = || err.and_then(|e| crate::limits::wait_in(e["message"].as_str()?)?.try_into().ok());
+                    let wait = err.and_then(|e| e["data"]["retryAfterMs"].as_u64()).map(|ms| ms / 1000).or_else(said);
                     io.emit(AgentEvent::Limit {
                         resets_at: wait.map(|wait| (crate::clock::now().max(0) as u64).saturating_add(wait)),
                     });
