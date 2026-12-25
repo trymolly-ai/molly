@@ -272,17 +272,14 @@ impl Known {
         let git = root.join(".git");
         let record = record_in(&git).and_then(|path| path.canonicalize().ok());
         let common = record.as_ref().and_then(|_| copied_repository(root));
-        self.folders
-            .iter()
-            .map(|f| &f.path)
-            .chain(&self.ran)
-            .filter(|f| covered(&self.folders, &self.ran, f))
-            .filter_map(|f| repository(f))
-            .any(|repo| {
-                common.as_ref() == Some(&repo)
-                    || (record.is_none() && bare(root) && root == repo)
-                    || record.as_ref().is_some_and(|record| registered_submodule(root, record, &repo))
-            })
+        // The one that holds the record comes first: another may be on a drive that doesn't answer.
+        let mut near: Vec<&PathBuf> = self.folders.iter().map(|f| &f.path).chain(&self.ran).collect();
+        near.sort_by_key(|f| !record.as_ref().is_some_and(|record| record.starts_with(f)));
+        near.into_iter().filter(|f| covered(&self.folders, &self.ran, f)).filter_map(|f| repository(f)).any(|repo| {
+            common.as_ref() == Some(&repo)
+                || (record.is_none() && bare(root) && root == repo)
+                || record.as_ref().is_some_and(|record| registered_submodule(root, record, &repo))
+        })
     }
 }
 
