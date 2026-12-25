@@ -1310,9 +1310,16 @@ mod tests {
         let run = |script: &str| {
             std::fs::write(&gh, script).unwrap();
             std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-            let from = Instant::now();
-            let said = run_gh_within(&gh, &[], dir.to_str().unwrap(), Duration::from_millis(1500));
-            (said, from.elapsed())
+            loop {
+                let from = Instant::now();
+                let said = run_gh_within(&gh, &[], dir.to_str().unwrap(), Duration::from_millis(1500));
+                // Another test starting a program just then can hold the new script open for a moment.
+                if said.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::ExecutableFileBusy) {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                return (said, from.elapsed());
+            }
         };
         let (said, took) = run("#!/bin/sh\nsleep 6\n");
         assert_eq!(said.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
