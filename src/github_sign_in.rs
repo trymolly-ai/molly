@@ -5,6 +5,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use crate::jobs::deliver;
@@ -12,6 +13,14 @@ use crate::pull_requests::{NOT_STARTED, gh_binary, run_gh};
 use crate::state::{Molly, Overlay};
 
 pub(crate) const GITHUB: &str = "github.com";
+
+/// How long GitHub may take to give a code, and then how long to wait for the code to be used:
+/// GitHub's own limit is a quarter of an hour. `gh` itself waits forever for an answer that
+/// doesn't come.
+const WAIT: (Duration, Duration) = (Duration::from_secs(60), Duration::from_secs(16 * 60));
+/// How long to wait for the end of what `gh` said, once it has ended.
+const LAST_WORDS: Duration = Duration::from_secs(2);
+const NO_ANSWER: &str = "Can’t reach GitHub. Check your connection or VPN and try again.";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Step {
@@ -76,7 +85,12 @@ fn why(said: &str) -> String {
 }
 
 /// Runs the whole sign-in on a worker thread. `ready` hears the code and the page.
-fn sign_in(gh: &Path, host: &str, ready: impl Fn(String, String)) -> Result<(), String> {
+fn sign_in(
+    gh: &Path,
+    host: &str,
+    (first, whole): (Duration, Duration),
+    ready: impl Fn(String, String),
+) -> Result<(), String> {
     let mut child = crate::agent::tool_env(&mut crate::desktop::command(gh))
         .args(["auth", "login", "--hostname", host, "--git-protocol", "https", "--web", "--scopes", "workflow"])
         .env("GH_PROMPT_DISABLED", "1")
@@ -87,19 +101,55 @@ fn sign_in(gh: &Path, host: &str, ready: impl Fn(String, String)) -> Result<(), 
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let (mut said, mut code) = (String::new(), None);
-    for line in child.stderr.take().map(BufReader::new).into_iter().flat_map(BufRead::lines).map_while(Result::ok) {
-        code = code.or_else(|| code_in(&line).map(str::to_owned));
-        if let Some(url) = page_in(&line)
-            && let Some(code) = &code
-        {
-            ready(code.clone(), url.to_owned());
+    let (mut said, mut code, mut shown) = (String::new(), None, false);
+    let (tx, lines) = mpsc::channel();
+    let pipe = child.stderr.take();
+    std::thread::spawn(move || {
+        for line in pipe.map(BufReader::new).into_iter().flat_map(BufRead::lines).map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
         }
-        said.push_str(&line);
-        said.push('\n');
-    }
-    // It answers within GitHub's own limit, a quarter of an hour, or stops.
-    if !child.wait().map_err(|e| e.to_string())?.success() {
+    });
+    let mut until = Instant::now() + first;
+    let mut ended = None;
+    let status = loop {
+        match lines.recv_timeout(Duration::from_millis(50)) {
+            Ok(line) => {
+                code = code.or_else(|| code_in(&line).map(str::to_owned));
+                if let Some(url) = page_in(&line)
+                    && let Some(code) = &code
+                    && !shown
+                {
+                    ready(code.clone(), url.to_owned());
+                    (shown, until) = (true, Instant::now() + whole);
+                }
+                said.push_str(&line);
+                said.push('\n');
+                continue;
+            }
+            // Something it started can go on holding its output, so its end is looked for as well.
+            Err(quiet) => {
+                if ended.is_none() {
+                    ended = child.try_wait().map_err(|e| e.to_string())?.map(|status| (status, Instant::now()));
+                }
+                if let Some((status, at)) = ended
+                    && (quiet == RecvTimeoutError::Disconnected || at.elapsed() >= LAST_WORDS)
+                {
+                    break status;
+                }
+                if quiet == RecvTimeoutError::Disconnected {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        }
+        if ended.is_none() && Instant::now() >= until {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(NO_ANSWER.into());
+        }
+    };
+    if !status.success() {
         return Err(why(&said));
     }
     if !git_can_sign_in(host) {
@@ -164,7 +214,7 @@ impl Molly {
         let (tx, waker) = self.jobs.sender();
         let started = self.try_spawn_job(move || {
             let origin = dir.and_then(|dir| crate::git_actions::git(&dir, &["remote", "get-url", "origin"]));
-            let done = sign_in(&gh, &host(origin.as_deref()), |code, url| {
+            let done = sign_in(&gh, &host(origin.as_deref()), WAIT, |code, url| {
                 deliver(
                     &tx,
                     &waker,
@@ -297,6 +347,30 @@ mod tests {
         assert!(rt.find("chat-link-refresh-0").is_none(), "reading it again can't help");
         crate::tests::click(&mut rt, "chat-link-body-0");
         assert_eq!(rt.state.overlay, Some(Overlay::GitHubSignIn));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sign_in_that_github_never_answers_ends_and_can_be_tried_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let at = std::env::temp_dir().join(format!("molly-sign-in-quiet-{}", std::process::id()));
+        std::fs::create_dir_all(&at).unwrap();
+        let gh = at.join("gh");
+        let run = |script: &str| {
+            std::fs::write(&gh, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let (from, codes) = (Instant::now(), std::cell::Cell::new(0));
+            let wait = (Duration::from_millis(1500), Duration::from_millis(1500));
+            let done = sign_in(&gh, GITHUB, wait, |_, _| codes.set(codes.get() + 1));
+            assert!(from.elapsed() < Duration::from_secs(10), "{:?}", from.elapsed());
+            (done, codes.get())
+        };
+        let code = "echo '! First copy your one-time code: 7F3A-91CD' >&2; echo 'Open this URL to continue in your web browser: https://github.com/login/device' >&2";
+        assert_eq!(run("exec sleep 20"), (Err(NO_ANSWER.into()), 0));
+        assert_eq!(run(&format!("{code}; exec sleep 20")), (Err(NO_ANSWER.into()), 1));
+        // One that's done has answered, whatever it leaves running.
+        assert_eq!(run(&format!("{code}; sleep 20 & echo 'access_denied' >&2; exit 1")).0, Err(why("access_denied")));
+        let _ = std::fs::remove_dir_all(&at);
     }
 
     #[cfg(unix)]
