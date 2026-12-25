@@ -111,7 +111,9 @@ impl Math {
         let Found { runs, opaque, elements, blocks: single_blocks, .. } = found;
         let mut spans = Vec::new();
         for run in runs {
-            if !single_blocks.iter().any(|b| b.opener.start <= run.start && run.end <= b.opener.end) {
+            // Both come in the source's order, and no paragraph reaches into another.
+            let at = single_blocks.partition_point(|b| b.opener.start <= run.start);
+            if at.checked_sub(1).is_none_or(|at| run.end > single_blocks[at].opener.end) {
                 scan(&parse_src, run, &opaque, allow_suffix, &mut spans);
             }
         }
@@ -119,7 +121,13 @@ impl Math {
         // Never across an emphasis or link's edge: only around one, or inside one.
         let apart = |a: &Range<usize>, b: &Range<usize>| a.end <= b.start || b.end <= a.start;
         let holds = |a: &Range<usize>, b: &Range<usize>| a.start <= b.start && b.end <= a.end;
-        spans.retain(|m| elements.iter().all(|e| apart(e, m) || holds(m, e) || holds(e, m)));
+        // They start in the source's order; `reach` is how far each and all before it go.
+        let reach: Vec<usize> =
+            elements.iter().scan(0, |far: &mut usize, e| { *far = (*far).max(e.end); Some(*far) }).collect();
+        spans.retain(|m| {
+            let from = reach.partition_point(|&end| end <= m.start);
+            elements[from..].iter().take_while(|e| e.start < m.end).all(|e| apart(e, m) || holds(m, e) || holds(e, m))
+        });
         (
             parse_src,
             Math { spans: spans.into_iter().map(|m| (m, false)).collect(), blocks, block: None, open_display_from },
