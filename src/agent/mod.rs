@@ -3424,7 +3424,9 @@ impl Molly {
         let mut soonest = |d: Duration| next = Some(next.map_or(d, |n: Duration| n.min(d)));
         for tid in busy {
             let t = self.threads.iter().find(|t| t.id == tid);
-            let waiting = t.is_some_and(Thread::has_pending_approval);
+            // One that waits for the answer of a chat it started is quiet for as long as that takes.
+            let waiting = t.is_some_and(Thread::has_pending_approval)
+                || self.delegated.values().flatten().any(|call| call.thread == tid);
             let tool_running =
                 t.is_some_and(|t| t.items.iter().any(|i| matches!(i, Item::Tool { state: ToolState::Running, .. })));
             let Some(s) = self.agents.sessions.get_mut(&tid) else {
@@ -3439,7 +3441,7 @@ impl Molly {
                 soonest(left);
             }
             if waiting {
-                // The clock restarts once the user answers.
+                // The clock restarts once the answer comes.
                 s.last_activity = now;
                 soonest(limits.first_event.min(limits.silent));
                 continue;

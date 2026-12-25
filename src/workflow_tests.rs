@@ -909,3 +909,33 @@ fn the_queue_moves_again_after_a_limit_resets() {
     assert_eq!((launched(&dir, "first ask"), launched(&dir, "second ask")), (2, 1));
     s.agents.close(1);
 }
+
+fn thread(s: &Molly, id: usize) -> &Thread {
+    s.threads.iter().find(|t| t.id == id).expect("the chat")
+}
+
+/// Runs the watchdog a minute at a time, as `poll` does, for this many minutes.
+fn watch_for(s: &mut Molly, minutes: u64) {
+    let start = Instant::now();
+    for minute in 0..=minutes {
+        s.watch_agents(start + Duration::from_secs(60 * minute));
+        s.drain_agent_events();
+    }
+}
+
+/// A chat that waits for another one says nothing itself, however long that one takes.
+#[test]
+fn a_chat_that_waits_for_another_one_isnt_ended_for_being_quiet() {
+    let dir = scratch("quiet-parent");
+    let mut s = molly(&dir);
+    say(&mut s, "hold here");
+    wait(&mut s, "the call that waits", |s| chat(s).tool("hold1").is_some());
+    let (child, answers) = delegate(&mut s, serde_json::json!({ "prompt": "ask first" }));
+    wait(&mut s, "the other chat's question", |s| thread(s, child).has_pending_approval());
+    watch_for(&mut s, 40);
+    assert!(s.turn_running(1), "it was ended while it waited: {:?}", notices(&s));
+    s.answer_approval(child, "req-1", "allow");
+    wait(&mut s, "the answer", |s| !s.delegated.contains_key(&child));
+    assert_eq!(answers.try_recv().unwrap().unwrap()["text"], "approved 1");
+    s.agents.close(1);
+}
