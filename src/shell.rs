@@ -1532,6 +1532,7 @@ fn view_with_appearance(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
                 .paint_order(CHROME)
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .fill(mc.hover)
+                .a11y_hidden()
                 .on_press(|s: &mut Molly| s.close_sidebar_drawer())
         }))
         .children(left)

@@ -1819,7 +1819,8 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
         .children(permission_line)
         .child(toolbar);
     // A press beside its words and keys writes in it too, and doesn't leave the keyboard elsewhere.
-    let surface = surface.on_press_tx(write_here);
+    // A screen reader has the field itself for that.
+    let surface = surface.on_press_tx(write_here).role("group").a11y_actions(&[]);
     let surface = if launch {
         crate::backdrop::frosted(s, surface, dark, mc.composer_tray, mc.text_muted)
     } else {

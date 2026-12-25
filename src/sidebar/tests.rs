@@ -461,3 +461,30 @@ fn new_chat_lists_a_question_only_while_its_row_cant_be_read() {
         "without a sidebar it's the way back"
     );
 }
+
+#[test]
+fn everything_a_screen_reader_can_press_has_a_name() {
+    fn nameless(n: &serde_json::Value, found: &mut Vec<String>) {
+        let named = ["label", "name"].iter().any(|k| n[k].as_str().is_some_and(|name| !name.trim().is_empty()));
+        if n["actions"].to_string().contains("click") && !named {
+            found.push(n["key"].to_string());
+        }
+        n["children"].as_array().into_iter().flatten().for_each(|child| nameless(child, found));
+    }
+    // Wide, and narrow with the sidebar over the chat.
+    for (size, zoom) in [((1240.0, 780.0), 1.0), ((560.0, 480.0), 2.0)] {
+        let mut s = hermetic();
+        super::chats_scene(&mut s, 12);
+        let mut rt = Runtime::new(s, view, size, Env::new(true, 1.0));
+        rt.set_system_text_scale(zoom);
+        rt.frame(0.0);
+        if zoom > 1.0 {
+            rt.update(|s, _| s.toggle_sidebar());
+            rt.frame(0.0);
+            assert!(rt.state.sidebar_drawer());
+        }
+        let mut found = Vec::new();
+        nameless(&rt.accessibility_json(), &mut found);
+        assert!(found.is_empty(), "{size:?}: {found:?}");
+    }
+}
