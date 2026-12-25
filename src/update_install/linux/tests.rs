@@ -120,3 +120,31 @@ fn an_update_is_on_the_disk_before_it_takes_the_old_mollys_place() {
     fs::remove_dir_all(root).unwrap();
     assert_eq!(waiting.unwrap_or(0), 0, "a power cut now would leave no Molly that opens");
 }
+
+#[test]
+fn an_update_clears_what_a_cut_off_one_left_and_nothing_else() {
+    let (root, current, archive, asset) = an_update_to("#!/bin/sh\n");
+    let make = |name: String| {
+        fs::create_dir_all(root.join(&name).join("Molly-1.2.2-linux-x64")).unwrap();
+        root.join(name)
+    };
+    // Molly was killed while it unpacked one. Another Molly still unpacks the next.
+    let left = make(format!("{STAGE}{}", uuid::Uuid::now_v7()));
+    let in_use = make(format!("{STAGE}{}", uuid::Uuid::now_v7()));
+    let held = File::open(&in_use).unwrap();
+    held.try_lock().unwrap();
+    let theirs = [make(format!("{STAGE}notes")), make("com.chloevpin.molly".into())];
+    install(&asset, &archive, &current, |_| Ok(())).unwrap();
+    let found = [&left, &in_use, &theirs[0], &theirs[1]].map(|folder| folder.exists());
+    drop(held);
+    // A program that another test starts just now has the lock too, for a moment.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while in_use.exists() && std::time::Instant::now() < until {
+        clear_cut_off(&current);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let later = in_use.exists();
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(found, [false, true, true, true]);
+    assert!(!later, "that one goes once its Molly is gone too");
+}

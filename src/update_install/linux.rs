@@ -59,6 +59,23 @@ fn keep_on_disk(folder: &File) -> io::Result<()> {
     if unsafe { libc::syncfs(folder.as_raw_fd()) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
+const STAGE: &str = ".molly-update-";
+
+/// Removes the half gigabyte an update leaves beside `current` when Molly is killed or the power goes
+/// while it unpacks. Only a Molly that runs from `current` may ask: its copy is a good one.
+pub(super) fn clear_cut_off(current: &Path) {
+    for entry in current.parent().and_then(|folder| fs::read_dir(folder).ok()).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let id = name.to_str().and_then(|name| name.strip_prefix(STAGE));
+        if id.is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && File::open(entry.path()).is_ok_and(|folder| folder.try_lock().is_ok())
+        {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 pub(super) fn install(
     asset: &Installer,
     archive: &Path,
@@ -71,8 +88,12 @@ pub(super) fn install(
     asset.verify(&mut file, io::sink(), &AtomicU64::new(0)).map_err(|_| INVALID)?;
     file.rewind().map_err(|_| INVALID)?;
     let parent = current.parent().ok_or(REPLACE)?;
-    let stage = parent.join(format!(".molly-update-{}", uuid::Uuid::now_v7()));
+    // First, as its room may be what this one needs.
+    clear_cut_off(current);
+    let stage = parent.join(format!("{STAGE}{}", uuid::Uuid::now_v7()));
     fs::DirBuilder::new().mode(0o700).create(&stage).map_err(|_| REPLACE)?;
+    // Locked while this lasts, so no other Molly takes the folder for one that's left over.
+    let _held = File::open(&stage).ok().filter(|folder| folder.try_lock().is_ok());
     let mut remove_stage = true;
     let result = (|| {
         let unpacked = crate::desktop::command("tar")
