@@ -358,9 +358,10 @@ fn forgetting_board_history_waits_for_a_successful_save() {
         assert!(s.store.as_mut().unwrap().saved());
         let saved = std::fs::read(root.join("workspace.json")).unwrap();
 
-        let obstruction = root.join("pending-save");
-        let _ = std::fs::remove_dir_all(&obstruction);
-        std::fs::write(&obstruction, b"blocked").unwrap();
+        let full = [root.join("workspace.json.tmp"), root.join("pending-save/workspace.json.tmp")];
+        for f in &full {
+            std::fs::create_dir_all(f).unwrap();
+        }
         s.edit_board(Some(1), Author::You, "Delete", |b| b.remove(&BTreeSet::from([id])));
         if quit {
             s.shutdown();
@@ -375,7 +376,9 @@ fn forgetting_board_history_waits_for_a_successful_save() {
         assert!(path.is_file(), "the saved board still has its picture");
         assert_eq!(std::fs::read(root.join("workspace.json")).unwrap(), saved);
 
-        std::fs::remove_file(obstruction).unwrap();
+        for f in &full {
+            std::fs::remove_dir(f).unwrap();
+        }
         assert!(s.store.as_mut().unwrap().saved());
         s.poll_discarded_images();
         assert!(!path.exists(), "the save without the card has landed");
