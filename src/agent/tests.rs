@@ -6810,3 +6810,19 @@ fn a_picture_goes_out_as_what_it_is_whatever_its_name_says() {
     std::fs::write(&file, "not a picture any more").unwrap();
     assert!(image_base64(&chart).is_none(), "this one goes by its path, for the agent to open");
 }
+
+#[test]
+fn a_dragged_recording_outlives_the_file_macos_lends_for_the_drag() {
+    let dir = scratch("attach-lent");
+    let lent = dir.join("TemporaryItems");
+    std::fs::create_dir_all(&lent).unwrap();
+    let clip = lent.join("Screen Recording.mov");
+    std::fs::write(&clip, "a recording").unwrap();
+    let mut s = hermetic();
+    s.attach_files(std::slice::from_ref(&clip));
+    std::fs::remove_file(&clip).unwrap();
+    let kept = s.composer_files[0].clone();
+    assert!(kept.is_there() && kept.name == "Screen Recording.mov" && kept.path.ends_with(".mov"));
+    s.remove_attachment(&kept.path);
+    assert!(!kept.is_there(), "the copy goes with the attachment");
+}

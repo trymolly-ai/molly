@@ -2413,6 +2413,11 @@ impl Molly {
                         crate::attachment_image::prepare_file(a, resize, dir)
                     });
                 }
+                Some(a) if !a.is_folder() && crate::attachment_image::is_lent(p) => {
+                    self.prepare_attachment(Some(a.path.clone()), move |dir| {
+                        crate::attachment_image::keep_lent(a, dir)
+                    });
+                }
                 Some(a) => {
                     let was_missing = self.missing_attachments.remove(&a.path);
                     if let Some(existing) = self.composer_files.iter_mut().find(|f| f.path == a.path) {
