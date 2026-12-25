@@ -989,9 +989,38 @@ fn pick_git(path: &str) -> Option<PathBuf> {
     if first.starts_with("/usr/bin") {
         let brew =
             ["/opt/homebrew/bin/git", "/usr/local/bin/git"].map(PathBuf::from).into_iter().find(|g| executable_file(g));
-        return Some(brew.unwrap_or(first));
+        let apples = || if cfg!(target_os = "macos") { apples_git(first, developer_tools()) } else { first };
+        return Some(brew.unwrap_or_else(apples));
     }
     Some(first)
+}
+
+/// Apple's `/usr/bin/git` only passes on to the one in its developer tools. Without them each run
+/// opens a window that offers to install them, so then it's the tools' own, which can't start
+/// before they're there.
+fn apples_git(git: PathBuf, tools: Option<PathBuf>) -> PathBuf {
+    if tools.is_some_and(|dir| has_git(&dir)) {
+        git
+    } else {
+        PathBuf::from("/Library/Developer/CommandLineTools/usr/bin/git")
+    }
+}
+
+fn has_git(tools: &Path) -> bool {
+    executable_file(&tools.join("usr/bin/git"))
+}
+
+/// Where Apple's developer tools are. Asking opens no window. It's asked again until there's a
+/// git in them, for tools installed or moved while Molly is open.
+fn developer_tools() -> Option<PathBuf> {
+    static FOUND: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+    let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    if found.as_ref().is_some_and(|dir| has_git(dir)) {
+        return found.clone();
+    }
+    let out = crate::desktop::command("/usr/bin/xcode-select").arg("-p").output().ok()?;
+    *found = out.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()));
+    found.clone()
 }
 
 #[cfg(test)]
