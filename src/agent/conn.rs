@@ -9,6 +9,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -28,6 +29,8 @@ const WATCH_POLL: Duration = Duration::from_millis(25);
 const EXIT_POLL: Duration = Duration::from_millis(10);
 const QUIT_GRACE: Duration = Duration::from_millis(250);
 const QUIT_REAP: Duration = Duration::from_millis(500);
+/// How long to wait for the commands Molly ran for an agent, once the agent is gone.
+const RELEASE_LIMIT: Duration = Duration::from_secs(2);
 /// How long an agent has to answer that its chat closed.
 const CLOSE_GRACE: Duration = Duration::from_secs(2);
 /// How long an agent asked to end has to save its conversation and end its commands.
@@ -237,6 +240,8 @@ pub struct Conn {
 pub(super) struct Process {
     pid: u32,
     state: Mutex<ProcessState>,
+    /// Its driver ended what Molly ran for it (`Driver::stop`).
+    released: AtomicBool,
 }
 
 struct ProcessState {
@@ -717,6 +722,7 @@ impl Conn {
                 #[cfg(unix)]
                 held: Some(super::guard::hold(pid)),
             }),
+            released: AtomicBool::new(false),
         });
 
         let (stdin_tx, stdin_rx) = mpsc::channel::<String>();
@@ -816,6 +822,8 @@ impl Conn {
         })?;
 
         let mut io = Io { stdin: stdin_tx, wiring, inbox: inbox.clone() };
+        let conn = Conn { inbox, process };
+        let ended = conn.process.clone();
         let mut driver = driver;
         std::thread::Builder::new().name("molly-agent-driver".into()).spawn(move || {
             driver.start(&mut io);
@@ -832,6 +840,7 @@ impl Conn {
                 }
             }
             driver.stop();
+            ended.released.store(true, Ordering::Release);
             drop(io.stdin);
             if let Ok((code, stderr, error)) = exit.recv() {
                 if let Some(text) = error {
@@ -841,7 +850,7 @@ impl Conn {
             }
         })?;
 
-        Ok(Conn { inbox, process })
+        Ok(conn)
     }
 
     /// A harness that never answers, for scenes and tests: it has already exited.
@@ -861,6 +870,7 @@ impl Conn {
                 #[cfg(unix)]
                 held: None,
             }),
+            released: AtomicBool::new(true),
         });
         Ok(Conn { inbox: mpsc::channel().0, process })
     }
@@ -875,43 +885,65 @@ impl Conn {
     }
 
     /// Asks the harness to end, and ends it once it has had time to.
-    pub(crate) fn terminate(&self) {
+    pub(crate) fn terminate(&self) -> Ending {
         self.process.signal("-TERM");
-        self.end_with(|process| {
+        self.ending(|process| {
             let mut left = vec![process];
             Process::wait_until(&mut left, Instant::now() + END_GRACE);
             for process in left {
                 process.kill_all();
             }
-        });
+        })
     }
 
     /// Ends the harness and every command it started, for a chat that is done with it. One that
     /// was `asked` to close gets a moment to do it by itself.
-    pub(super) fn end(&self, asked: bool) {
-        self.end_with(move |process| {
+    pub(super) fn end(&self, asked: bool) -> Ending {
+        self.ending(move |process| {
             // Once it's gone, nothing leads to them any more.
             let strays = strays::of(process.pid);
             if asked {
                 Process::wait_until(&mut vec![process.clone()], Instant::now() + CLOSE_GRACE);
             }
             Process::end_within(vec![process], strays, END_GRACE);
-        });
+        })
     }
 
     /// Ends the harness at once, with every command it started.
-    pub(crate) fn kill(&self) {
+    pub(crate) fn kill(&self) -> Ending {
         self.process.kill_all();
+        self.ending(|process| Process::wait_until(&mut vec![process], Instant::now() + QUIT_REAP))
     }
 
-    fn end_with(&self, end: impl FnOnce(Arc<Process>) + Send + 'static) {
+    fn ending(&self, end: impl FnOnce(Arc<Process>) + Send + 'static) -> Ending {
         let process = self.process.clone();
+        let (at_work, over) = mpsc::channel();
         let started = std::thread::Builder::new().name("molly-agent-end".into()).spawn(move || {
-            end(process);
+            end(process.clone());
+            let deadline = Instant::now() + RELEASE_LIMIT;
+            while !process.released.load(Ordering::Acquire) && Instant::now() < deadline {
+                std::thread::sleep(EXIT_POLL);
+            }
+            drop(at_work);
         });
         if started.is_err() {
             self.process.kill_all();
         }
+        Ending(over)
+    }
+}
+
+/// A harness on its way out.
+pub(crate) struct Ending(mpsc::Receiver<()>);
+
+impl Ending {
+    /// Waits until it and the commands ended with it are gone. That takes a few seconds at most.
+    pub(crate) fn wait(self) {
+        let _ = self.0.recv();
+    }
+
+    pub(super) fn over(&self) -> bool {
+        self.0.try_recv() == Err(mpsc::TryRecvError::Disconnected)
     }
 }
 

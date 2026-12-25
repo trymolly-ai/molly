@@ -3896,6 +3896,37 @@ done
     }
 
     #[test]
+    fn an_agent_is_only_gone_once_the_commands_molly_ran_for_it_are() {
+        const ACP: &str = r#"
+idof() { sed -n 's/^{"id":\([0-9]*\),.*/\1/p' <<< "$1"; }
+out() { printf '%s\n' "$1"; }
+while read -r line; do
+  id=$(idof "$line")
+  case "$line" in
+    *'"method":"initialize"'*)
+      out '{"jsonrpc":"2.0","id":'$id',"result":{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}}';;
+    *'"method":"session/new"'*)
+      out '{"jsonrpc":"2.0","id":'$id',"result":{"sessionId":"s-1"}}';;
+    *'"method":"session/prompt"'*)
+      out '{"jsonrpc":"2.0","id":90,"method":"terminal/create","params":{"sessionId":"s-1","command":"/bin/sh","args":["-c","trap \"\" TERM; echo $$ > command.pid; while :; do sleep 0.01; done"]}}';;
+  esac
+done
+"#;
+        let dir = scratch("acp-close-command");
+        let mut s = with_harness("antigravity", script(&dir, "agy", ACP), &dir);
+        send(&mut s, "build it");
+        let tid = s.active_thread.unwrap();
+        wait_until(&mut s, "the command", |_| read(&dir, "command.pid").ends_with('\n'));
+        let command: i32 = read(&dir, "command.pid").trim().parse().unwrap();
+
+        s.agents.close(tid);
+        s.agents.take_endings(tid).into_iter().for_each(conn::Ending::wait);
+
+        // SAFETY: signal 0 only checks that the process group exists.
+        assert_ne!(unsafe { libc::killpg(command, 0) }, 0, "it still writes in the folder");
+    }
+
+    #[test]
     fn a_forced_host_stop_ends_an_agent_that_ignores_sigterm() {
         let dir = scratch("host-stop");
         let bin = script(&dir, "claude", &format!("trap '' TERM\n{DEAF_CLAUDE}"));
