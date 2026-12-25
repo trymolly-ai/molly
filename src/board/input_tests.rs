@@ -2954,3 +2954,43 @@ fn what_is_too_long_to_paste_on_an_arrow_stays_out_and_molly_says_why() {
         "Nothing was pasted: an arrow holds up to 200 characters. Paste it in a note instead."
     );
 }
+
+/// Rune draws by itself where there's no GPU, and one frame it can't draw moves the window to a
+/// software one, many times slower, for as long as Molly runs.
+#[test]
+fn a_board_needs_no_gpu() {
+    use rune::render::cpu_boot::Scene;
+    // The board is what Molly opens on, so its first frame counts too.
+    let mut s = hermetic();
+    s.threads.push(Thread::new(1, "Launch".into(), None));
+    s.open_chat(1);
+    let b = &mut s.threads[0].board;
+    b.open = true;
+    for (kind, at) in [(Kind::note("One"), [0.0, 0.0, 240.0, 44.0]), group([0.0, 100.0, 400.0, 300.0])] {
+        b.add(kind, at, Author::You).unwrap();
+    }
+    b.tidy();
+    let mut rt = Runtime::new(s, crate::shell::view, (1240.0, 780.0), Env::new(false, 1.0));
+    rt.set_renderer_kind(rune::RendererKind::Cpu);
+    rt.on_key = Some(crate::shell::on_key);
+    rt.frame(0.0);
+    let mut draws = |what: &str, step: &dyn Fn(&mut Runtime<Molly>)| {
+        step(&mut rt);
+        for n in 0..30 {
+            if n > 0 {
+                settle(&mut rt);
+                rt.frame(1.0 / 60.0);
+            }
+            let scene = Scene::new(&rt.instances, &rt.text.atlas, &rt.images, (1240, 780), rt.clear_color())
+                .srgb_blend(rt.srgb_blend());
+            assert_eq!(scene.needs_gpu(), None, "{what}, frame {n}");
+        }
+        assert!(rt.find("board-dots").is_some(), "{what}: the dots are there all the same");
+    };
+    draws("open", &|_| {});
+    draws("panned", &|rt| rt.wheel_xy(800.0, 400.0, -40.0, -25.0));
+    draws("zoomed", &|rt| {
+        rt.update(|s, tx| s.boards.get_mut(&Some(1)).unwrap().look(View { scale: 0.3, x: 0.0, y: 0.0 }, tx))
+    });
+    draws("selected", &|rt| select(rt, &[1, 2]));
+}

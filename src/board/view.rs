@@ -5,8 +5,8 @@
 //! the cards a good way past the page's edges and the next one waits until the page gets there.
 
 use rune::{
-    Anim, Color, Cursor, El, LineCap, Live, Path, PayloadHoverPhase, PointerButton, canvas_with_live, col, el, icon,
-    row,
+    Anim, Color, Cursor, El, LineCap, Live, Path, PayloadHoverPhase, PointerButton, Shape, canvas_with,
+    canvas_with_live, col, el, icon, row,
 };
 use rune_kit::Kit;
 use rune_kit::zoom_pan::ZoomPanGeom;
@@ -64,6 +64,8 @@ const HANDLE: f32 = 10.0;
 /// The space between dots at full size, and the least there is on the page.
 const DOTS: f32 = 24.0;
 const DOTS_LEAST: f32 = 12.0;
+/// How far a dot reaches from its middle, as in `dots.wgsl`.
+const DOT: f32 = 0.75;
 
 const DOTS_SRC: &str = include_str!("dots.wgsl");
 
@@ -554,6 +556,8 @@ pub(crate) fn canvas(s: &Molly, key: BoardKey, board: &Board, ui: &BoardUi, at: 
         .pixel_snap(shown.len() <= MANY)
         .live_offset(live)
         .children(shown);
+    // Before the first build has said so, there may be no GPU yet.
+    let drawn_dots = s.theme_reveal.seen.get().is_none_or(|seen| seen.still);
     let cursor = match &ui.gesture {
         Gesture::Pan { .. } => Cursor::Grabbing,
         Gesture::Size { side, .. } => side_cursor(*side),
@@ -621,7 +625,7 @@ pub(crate) fn canvas(s: &Molly, key: BoardKey, board: &Board, ui: &BoardUi, at: 
                 .inert()
                 .a11y_hidden()
         }))
-        .child(dots(at.scale, zero, live, mc.board_dot))
+        .child(dots(at.scale, zero, live, size, mc.board_dot, drawn_dots))
         .child(sheet)
         .child(guides(ui, mc.pick_edge))
         .children(input::picking(ui).map(|r| {
@@ -674,12 +678,16 @@ pub(crate) fn canvas(s: &Molly, key: BoardKey, board: &Board, ui: &BoardUi, at: 
         .child(pane)
 }
 
-/// The dots under the cards, drawn by the GPU as the page moves. Without one there are none.
-fn dots(scale: f32, zero: [f32; 2], pan: &Live<[f32; 2]>, ink: Color) -> El {
+/// The dots under the cards, drawn by the GPU as the page moves. Where there is none, or Molly only
+/// knows that nothing should move, Rune draws them itself (`dots_drawn`).
+fn dots(scale: f32, zero: [f32; 2], pan: &Live<[f32; 2]>, page: [f32; 2], ink: Color, drawn: bool) -> El {
     let life = DOTS * scale;
     let halved = (DOTS_LEAST / life).log2().max(0.0);
     let space = life * halved.ceil().exp2();
     let between = (space / DOTS_LEAST).log2().clamp(0.0, 1.0);
+    if drawn {
+        return dots_drawn(space, between, zero, pan, page, ink);
+    }
     let shader = rune::ElementShader::new(DOTS_SPEC.with(Clone::clone))
         .live_vec2(pan)
         .uniform_vec2(zero)
@@ -692,6 +700,43 @@ fn dots(scale: f32, zero: [f32; 2], pan: &Live<[f32; 2]>, ink: Color) -> El {
         .inert()
         .shader(shader)
         .child(el().size(1.0, 1.0))
+}
+
+/// The dots as shapes of their own. Rune can't draw a shader without a GPU: one frame with one moves
+/// the window to a software GPU, many times slower, for as long as Molly runs. A picture that repeats
+/// would do, but costs Rune twice as much to scroll as these.
+fn dots_drawn(space: f32, between: f32, zero: [f32; 2], pan: &Live<[f32; 2]>, [w, h]: [f32; 2], ink: Color) -> El {
+    // They go along with the page, as far past its edges as the cards are drawn.
+    let [x, y] = pan.get().map(|by| -by - PAST);
+    let first = [zero[0] - x, zero[1] - y];
+    canvas_with(move |[w, h], scale| {
+        // Whole pixels, as many as a dot reaches into. Two across are each a little over half covered.
+        let across = (2.0 * DOT * scale).round().max(2.0);
+        let ink = if across > 2.0 { ink } else { ink.alpha(ink.a * 0.56) };
+        let size = across / scale;
+        let sharp = |v: f32| (v * scale - across / 2.0).round() / scale;
+        let from = first.map(|v| (-v / space).ceil() as i32);
+        let to = [w - first[0], h - first[1]].map(|v| (v / space).floor() as i32);
+        let mut shape = Shape::new();
+        for row in from[1]..=to[1] {
+            for column in from[0]..=to[0] {
+                let odd = row % 2 != 0 || column % 2 != 0;
+                if odd && between < 0.05 {
+                    continue;
+                }
+                let at = [sharp(first[0] + column as f32 * space), sharp(first[1] + row as f32 * space), size, size];
+                let ink = if odd { ink.alpha(ink.a * between) } else { ink };
+                shape = if across > 2.0 { shape.rounded_rect(at, size / 2.0, ink) } else { shape.rect(at, ink) };
+            }
+        }
+        shape
+    })
+    .key("board-dots")
+    .absolute(x, y)
+    .size(w + 2.0 * PAST, h + 2.0 * PAST)
+    .a11y_hidden()
+    .inert()
+    .live_offset(pan)
 }
 
 /// The lines that say what's in hand is in line with something.
