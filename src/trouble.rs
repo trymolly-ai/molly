@@ -92,8 +92,20 @@ fn broke(said: &str) -> bool {
 /// not something signing in mends.
 pub fn signed_out(said: &str) -> bool {
     let said = said.to_lowercase();
-    says(&said, &["not logged in", "run /login", "please sign in again", "log out and sign in again", "missing bearer"])
-        && !says(&said, &["unset "])
+    says(
+        &said,
+        &[
+            "not logged in",
+            "run /login",
+            "please sign in again",
+            "log out and sign in again",
+            "missing bearer",
+            "oauth token has expired",
+            "oauth token revoked",
+            "oauth token has been revoked",
+            "oauth session expired",
+        ],
+    ) && !says(&said, &["unset "])
 }
 
 /// What the notice of a failure says to people: Molly's words, or the part of the agent's that
@@ -235,11 +247,16 @@ mod tests {
             "Not logged in · Please run /login",
             "Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again.",
             "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header",
+            "Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token.",
+            "Failed to authenticate. API Error: 401 OAuth token has been revoked. Please obtain a new token.",
+            "Failed to authenticate: OAuth session expired and could not be refreshed",
+            "Login expired · Please run /login",
         ] {
             assert!(signed_out(said), "{said}");
         }
         for said in [
             "Your organization has disabled API key authentication · Unset ANTHROPIC_API_KEY and run /login to sign in",
+            "Failed to authenticate: OAuth token revoked. Set CLAUDE_CODE_OAUTH_TOKEN to a new token from `claude setup-token`, or unset it and run `claude auth login`.",
             "API Error: 500 Internal server error",
         ] {
             assert!(!signed_out(said), "{said}");

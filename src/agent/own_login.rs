@@ -11,10 +11,21 @@ use crate::workflow::Phase;
 /// Names the agent's own login among the ways to sign in.
 pub(super) const METHOD: &str = "molly:own-login";
 
+/// Whether it's a token from outside Claude Code that ran out: the login leaves it as it is, and
+/// Claude Code goes on using it. An added account runs without it.
+fn token_from_outside(t: &Thread, said: &str, set: bool) -> bool {
+    set && t.provider == "claude"
+        && t.account.as_deref().unwrap_or_default().is_empty()
+        && said.to_lowercase().contains("oauth token")
+}
+
 /// The line that offers the login, when `said` is `t`'s agent saying that it needs one.
 pub(super) fn offer(t: &Thread, said: &str) -> Option<Item> {
     // On another computer the login has to happen there.
     if t.host.is_some() || !crate::trouble::signed_out(said) {
+        return None;
+    }
+    if token_from_outside(t, said, std::env::var_os("CLAUDE_CODE_OAUTH_TOKEN").is_some()) {
         return None;
     }
     let (_, login) = crate::pages::welcome::auth_commands(&t.provider)?;
@@ -108,5 +119,22 @@ impl Molly {
         } else {
             self.resend(thread_id, message, None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_expired_sign_in_offers_the_login_and_a_token_from_outside_does_not() {
+        let said = "Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token.";
+        let mut t = Thread::new(1, "Party".into(), None);
+        t.provider = "claude".into();
+        assert!(crate::trouble::signed_out(said) && !token_from_outside(&t, said, false));
+        assert!(token_from_outside(&t, said, true), "signing in would only bring it back");
+        assert!(!token_from_outside(&t, "Not logged in · Please run /login", true));
+        t.account = Some("claude-work".into());
+        assert!(!token_from_outside(&t, said, true), "an added account runs without it");
     }
 }
