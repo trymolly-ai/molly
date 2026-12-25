@@ -7,6 +7,13 @@ use rune::{Block, Mark, TextEdit};
 use super::keys::STEP;
 use super::{MAX_TEXT, Note};
 
+/// Around the number of a list's item, before its first words. No text has this character.
+const ITEM: char = '\u{fdd0}';
+
+/// How many spaces are as wide as the column a list's mark has, so more of an item starts under its
+/// words.
+const UNDER: usize = 6;
+
 /// `html` as a note says it, when that's more than the plain `text` copied with it does.
 pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
     let low = html.to_ascii_lowercase();
@@ -17,18 +24,22 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
     if low.contains("<table") || editor() {
         return None;
     }
-    let page = TextEdit::from_html(&shown(html));
-    if !says(&page.text, text) {
+    let page = TextEdit::from_html(&counted(&shown(html)));
+    if !says(&page.text.split(ITEM).step_by(2).collect::<String>(), text) {
         return None;
     }
     let mut gaps = Gaps::of(text);
     let (mut out, mut more): (Vec<String>, bool) = (Vec::new(), false);
-    // The kind of the last line, whether an empty one came after it, and how far lists have counted.
-    let (mut last, mut empty, mut counts): (Option<Block>, bool, Vec<usize>) = (None, false, Vec::new());
+    // The kind of the last line, and whether an empty one came after it.
+    let (mut last, mut empty): (Option<Block>, bool) = (None, false);
     let mut start = 0;
     for (n, line) in page.text.split('\n').enumerate() {
-        let at = start..start + line.len();
-        start = at.end + 1;
+        let end = start + line.len();
+        start = end + 1;
+        // What's in a list without a number is more of the item before it.
+        let item = line.strip_prefix(ITEM).and_then(|line| line.split_once(ITEM));
+        let line = item.map_or(line, |(_, line)| line);
+        let at = end - line.len()..end;
         let block = page.blocks().get(n).copied().unwrap_or_default();
         if last == Some(Block::Code) && block != Block::Code {
             out.push("```".into());
@@ -42,9 +53,6 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
         }
         let soft = page.soft_breaks().contains(&(n as u32)) && !empty;
         let gap = gaps.before(line);
-        if empty {
-            counts.clear();
-        }
         if !soft && last.is_some_and(|last| empty || apart(last, block, gap)) {
             out.push(String::new());
         }
@@ -57,8 +65,8 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
             line.push_str(&words());
             continue;
         }
-        let deep = block.list_level().map_or(0, usize::from);
-        counts.resize(if block.is_list() { deep + 1 } else { 0 }, 0);
+        let level = block.list_level().map_or(0, usize::from);
+        let deep = " ".repeat(STEP * level);
         more |= block != Block::Paragraph;
         if block == Block::Code && last != Some(Block::Code) {
             out.push("```".into());
@@ -71,14 +79,11 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
             }
             // The words of a title are strong as they are.
             Block::Heading(level) => format!("{} {}", "#".repeat(usize::from(level.min(3))), plain(line)),
-            Block::Bullet(_) => {
-                counts[deep] = 0;
-                format!("{}- {}", " ".repeat(STEP * deep), words())
-            }
-            Block::Numbered(_) => {
-                counts[deep] += 1;
-                format!("{}{}. {}", " ".repeat(STEP * deep), counts[deep], words())
-            }
+            Block::Bullet(_) | Block::Numbered(_) => match item {
+                Some((no, _)) if matches!(block, Block::Numbered(_)) => format!("{deep}{no}. {}", words()),
+                Some(_) => format!("{deep}- {}", words()),
+                None => format!("{}{}", " ".repeat(UNDER * (level + 1)), words()),
+            },
             Block::Quote => format!("> {}", words()),
             Block::Code => line.to_owned(),
             Block::Rule => "---".into(),
@@ -88,7 +93,50 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
     if last == Some(Block::Code) {
         out.push("```".into());
     }
-    more.then(|| out.join("\n"))
+    more.then(|| out.join("\n")).filter(|note| !note.contains(ITEM))
+}
+
+/// `html` with the number of each item of its lists before the item's first words: the page's own
+/// numbers, which the plain words copied with it can leave out.
+fn counted(html: &str) -> String {
+    let html = html.replace(ITEM, "");
+    let mut out = String::with_capacity(html.len());
+    // The next number in each list that's open, and that of an item still without words.
+    let (mut lists, mut due): (Vec<u32>, Option<u32>) = (Vec::new(), None);
+    let mut rest = html.as_str();
+    while !rest.is_empty() {
+        let (words, tag) = rest.split_at(rest.find('<').unwrap_or(rest.len()));
+        let (space, words) = words.split_at(words.len() - words.trim_ascii_start().len());
+        out.push_str(space);
+        if let Some(no) = due.take_if(|_| !words.is_empty()) {
+            out.push_str(&format!("{ITEM}{no}{ITEM}"));
+        }
+        out.push_str(words);
+        let (tag, after) = tag.split_at(tag.find('>').map_or(tag.len(), |at| at + 1));
+        out.push_str(tag);
+        rest = after;
+        let low = tag.to_ascii_lowercase();
+        let mut parts = low.split(|c: char| c.is_whitespace() || matches!(c, '<' | '>')).filter(|p| !p.is_empty());
+        let name = parts.next().unwrap_or_default();
+        let mut set = |what| parts.find_map(|p| p.strip_prefix(what)?.trim_matches(['"', '\'']).parse::<u32>().ok());
+        match name {
+            "ol" | "ul" => lists.push(set("start=").unwrap_or(1)),
+            "li" => {
+                if let Some(next) = lists.last_mut() {
+                    let no = set("value=").unwrap_or(*next);
+                    (due, *next) = (Some(no), no.saturating_add(1));
+                }
+            }
+            // Code has no mark of a list's before it.
+            "/li" | "pre" => due = None,
+            "/ol" | "/ul" => {
+                lists.pop();
+                due = None;
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// `html` without its head, styles, scripts and comments, which a page never shows. Rune's reader

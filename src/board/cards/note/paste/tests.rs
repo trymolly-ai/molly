@@ -152,3 +152,66 @@ fn a_page_with_other_languages_in_its_styles_pastes() {
     assert_eq!(noted(html, "One\nTwo").as_deref(), Some("**One**\nTwo"));
     assert_eq!(noted("<p><b>One</b></p><style>é", "One").as_deref(), Some("**One**"));
 }
+
+#[test]
+fn a_numbered_list_keeps_its_numbers() {
+    // Chrome leaves the numbers out of the plain words, and Safari has them.
+    for (html, text, pasted) in [
+        ("<ol start=\"3\"><li>Build</li><li>Ship</li></ol>", "Build\nShip", "3. Build\n4. Ship"),
+        ("<ol><li>A</li><li value='7'>B</li><li><b>C</b></li></ol>", "1. A\n7. B\n8. C", "1. A\n7. B\n8. **C**"),
+        (
+            "<ol><li><p>Build</p><p>It takes <i>a minute</i>.</p></li><li><p>Ship</p></li></ol>",
+            "Build\n\nIt takes a minute.\n\nShip",
+            "1. Build\n      It takes *a minute*.\n2. Ship",
+        ),
+        (
+            "<ol start=\"2\">\n<li>A<ul><li>x</li></ul></li>\n<li><!-- > --><style>p > b {}</style>B<ol><li>y</li></ol></li>\n<li></li><li>D</li></ol><p>End</p>",
+            "A\nx\nB\ny\nD\nEnd",
+            "2. A\n    - x\n3. B\n    1. y\n\n5. D\n\nEnd",
+        ),
+        ("<ol><li>\u{a0}<b>A</b></li><li>\u{a0}B</li></ol>", "\u{a0}A\n\u{a0}B", "1. **A**\n2. B"),
+        ("<ol><li><pre>    let x;</pre></li><li><b>B</b></li></ol>", "    let x;\nB", "```\n    let x;\n```\n2. **B**"),
+        ("<ul><li><p>One</p><p>More</p></li></ul>", "One\nMore", "- One\n      More"),
+    ] {
+        assert_eq!(noted(html, text).as_deref(), Some(pasted), "{html}");
+    }
+}
+
+#[test]
+fn any_page_pastes_without_a_trace_of_how_its_read() {
+    let parts = [
+        "<ol start=4>",
+        "<ul>",
+        "<li>",
+        "</li>",
+        "</ol>",
+        "</ul>",
+        "<p>",
+        "<br>",
+        "<pre>",
+        "</pre>",
+        "<b>",
+        "</b>",
+        "a",
+        " é ",
+        "<",
+        ">",
+        "<!--",
+        "-->",
+        "<style>",
+        "\u{fdd0}7\u{fdd0}",
+        "<li value=\"9\"",
+        "&nbsp;",
+        "\n",
+    ];
+    let mut seed = 7_u64;
+    for _ in 0..4_000 {
+        let html: String = (0..14)
+            .map(|_| {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                parts[(seed >> 33) as usize % parts.len()]
+            })
+            .collect();
+        assert!(from(&html).is_none_or(|note| !note.contains(ITEM)), "{html}");
+    }
+}
