@@ -1,7 +1,7 @@
 //! Changes with only the keyboard: what can be reached, and where focus is after each press.
 
 use rune::{Env, Key, Mods, Runtime};
-use rune_kit::diff::FileDiff;
+use rune_kit::diff::{DiffLine, FileDiff, LineRef, Side};
 
 use crate::review_scene;
 use crate::state::Molly;
@@ -56,6 +56,10 @@ fn land(s: &mut Molly, change: impl FnOnce(&mut Vec<FileDiff>)) {
     s.land_changes(s.rail_req, &dir, s.rail_branch.clone(), files, n, Vec::new());
 }
 
+fn at(file: usize, side: Side, line: u32) -> Option<DiffLine> {
+    Some(DiffLine { file, at: LineRef::new(side, line) })
+}
+
 fn all_open(s: &mut Molly) {
     review_scene::large(s);
     s.rail_diffs.set_all_collapsed(false);
@@ -100,4 +104,44 @@ fn ticking_files_with_space_goes_from_tick_to_tick() {
     settle(&mut rt);
     assert_eq!(rt.state.reviewed_count(), 3);
     assert!(focused(&rt).0.ends_with("/reviewed-3"), "{:?}", focused(&rt));
+}
+
+#[test]
+fn the_line_cursor_and_the_selection_stay_when_changes_is_read_again() {
+    let mut s = hermetic();
+    review_scene::scene(&mut s);
+    let one = |path: &str, text: &str| FileDiff::from_texts(path, "", text);
+    s.rail_diffs.set_cursor(at(1, Side::New, 8));
+    let lines =
+        rune_kit::diff::LineRange { file: 1, start: LineRef::new(Side::New, 6), end: LineRef::new(Side::New, 8) };
+    s.rail_diffs.set_selection(Some(lines));
+    // Another file changes, and one comes before it.
+    land(&mut s, |files| files[2] = one("src/discounts.ts", "x\n"));
+    assert_eq!((s.rail_diffs.cursor(), s.rail_diffs.selection()), (at(1, Side::New, 8), Some(lines)));
+    land(&mut s, |files| files.insert(0, one("A.md", "x\n")));
+    assert_eq!(s.rail_diffs.cursor(), at(2, Side::New, 8));
+    assert_eq!(s.rail_diffs.selection(), Some(rune_kit::diff::LineRange { file: 2, ..lines }));
+
+    // Lines come before the one it's on, which goes further down.
+    let was = "}\na\n}\nb\n}\nc\n";
+    land(&mut s, |files| *files = vec![one("a.rs", was), one("b.rs", "last\n")]);
+    s.rail_diffs.set_cursor(at(0, Side::New, 5));
+    land(&mut s, |files| files[0] = one("a.rs", &format!("new\nnew\n{was}")));
+    assert_eq!(s.rail_diffs.cursor(), at(0, Side::New, 7));
+    // Its line goes: the one in its place. Its file goes: the one in its place.
+    land(&mut s, |files| files[0] = one("a.rs", "new\nnew\n}\na\n}\nb\nc\n"));
+    assert_eq!(s.rail_diffs.cursor(), at(0, Side::New, 7));
+    land(&mut s, |files| drop(files.remove(0)));
+    assert_eq!(s.rail_diffs.cursor(), at(0, Side::New, 1));
+
+    // Git lists a file twice that was taken out of it but is still there: as deleted, and as added.
+    let mut gone = FileDiff::from_texts("b.rs", "last\n", "");
+    gone.status = rune_kit::diff::FileStatus::Deleted;
+    gone.new_path = None;
+    let mut added = one("b.rs", "last\n");
+    added.status = rune_kit::diff::FileStatus::Added;
+    land(&mut s, |files| *files = vec![gone, added]);
+    s.rail_diffs.set_cursor(at(1, Side::New, 1));
+    land(&mut s, |files| files.push(one("z.rs", "x\n")));
+    assert_eq!(s.rail_diffs.cursor(), at(1, Side::New, 1));
 }

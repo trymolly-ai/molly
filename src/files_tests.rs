@@ -715,3 +715,33 @@ fn opening_a_file_from_the_keyboard_keeps_focus_by_the_list() {
         assert!(rt.state.rail_preview.is_some() && on(&mut rt, "files-filter"));
     }
 }
+
+#[test]
+fn the_line_cursor_stays_on_its_line_when_the_open_file_changes() {
+    let dir = scratch("cursor");
+    let path = write(&dir.join("a.rs"), "one\ntwo\nthree\n");
+    let mut s = molly(&[&dir]);
+    s.open_rail_file(&path);
+    let at = |line| Some(rune_kit::diff::DiffLine { file: 0, at: LineRef::new(Side::New, line) });
+    s.files_diff.set_cursor(at(2));
+    write(&dir.join("a.rs"), "zero\none\ntwo\nthree\n");
+    tick(&mut s);
+    assert_eq!(s.files_diff.cursor(), at(3));
+    write(&dir.join("a.rs"), "zero\none\nTWO\nthree\n");
+    tick(&mut s);
+    assert_eq!(s.files_diff.cursor(), at(3), "its own line written anew");
+}
+
+#[test]
+fn the_line_cursor_isnt_moved_to_another_part_of_a_long_file() {
+    let dir = scratch("cursor-parts");
+    let path = write(&dir.join("long.txt"), &(1..=7_000).map(|n| format!("line {n}\n")).collect::<String>());
+    let at = |line| Some(rune_kit::diff::DiffLine { file: 0, at: LineRef::new(Side::New, line) });
+    for (line, kept) in [(10, None), (2_990, at(2_990))] {
+        let mut s = molly(&[&dir]);
+        s.open_rail_file(&path);
+        s.files_diff.set_cursor(at(line));
+        s.show_file_part(false);
+        assert_eq!(s.files_diff.cursor(), kept, "from line {line}");
+    }
+}

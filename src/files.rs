@@ -779,11 +779,15 @@ impl Molly {
         if before == (p.edit.text.clone(), p.state, p.first, p.total) {
             return;
         }
-        let selected = self.files_diff.selection().zip(self.files_diff.selected_text());
+        // Another part of a long file: a cursor left behind in the last one has no place here.
+        let left = p.first != before.2
+            && self.files_diff.cursor().is_some_and(|c| !(p.first..=p.last()).contains(&(c.at.line as usize)));
+        let place = self.files_diff.place();
         self.load_file_diff();
-        self.files_diff.set_selection(selected.as_ref().map(|(lines, _)| *lines));
-        if self.files_diff.selected_text() != selected.map(|(_, text)| text) {
-            self.files_diff.set_selection(None);
+        self.files_diff.set_selection(None);
+        self.files_diff.put_back(place);
+        if left {
+            self.files_diff.set_cursor(None);
         }
     }
 
