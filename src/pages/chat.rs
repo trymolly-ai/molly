@@ -655,7 +655,16 @@ pub(crate) fn compact_composer(
             false
         })
         .build(k)
-        .key(format!("{prefix}-composer-input"));
+        .key(format!("{prefix}-composer-input"))
+        .on_focus_within_change({
+            let key = format!("{prefix}-composer-input");
+            // As the open chat's.
+            move |_: &mut Molly, focused, tx| {
+                if focused && tx.focus_visible() {
+                    tx.scroll_into_view(key.clone());
+                }
+            }
+        });
     let empty = edit.text.trim().is_empty() && attached == 0 && !ask::ticks(s, id);
     // Which box the keyboard is in, as `send_button` names it: two windows share a field's key.
     let place = if prefix == "detached" { text_key.to_owned() } else { format!("{prefix}-composer-input") };
@@ -736,7 +745,14 @@ pub(crate) fn compact_composer(
         .child(controls);
     let shelf = (!passive).then(|| composer::shelf(prefix, drawer, lines, k, mc));
     let stack = col().w_full().max_w(COMPOSER_W).gap(theme::GUTTER).children(shelf).child(surface);
-    let dock = col().w_full().items_center().px(timeline::SIDE_INSET).pt(4.0).pb(timeline::SIDE_INSET).child(stack);
+    let dock = col()
+        .key(format!("{prefix}-dock"))
+        .w_full()
+        .items_center()
+        .px(timeline::SIDE_INSET)
+        .pt(4.0)
+        .pb(timeline::SIDE_INSET)
+        .child(stack);
     if passive { dock.group_opacity(0.0, 1.0) } else { dock }
 }
 
@@ -751,6 +767,22 @@ pub(crate) fn dock(s: &Molly, k: &Kit, dark: bool, width: f32, said: Option<El>)
 /// Whether the line behind the chat box says the notice.
 pub(crate) fn on_box(s: &Molly) -> bool {
     s.toast.is_some() && !s.onboarding.is_open()
+}
+
+/// The least of a chat that shows over its box: two lines.
+const LEAST: f32 = 48.0;
+
+/// Whether the box keyed `dock`, with all that's on it, leaves the chat above too little of `room`,
+/// as a low pane of a split does. Its own end, with the send key, would be out of reach.
+pub(super) fn crowded(room: &str, dock: &str) -> bool {
+    let height = |key: &str| rune::memo::layout_size(key).map(|[_, h]| h);
+    height(room).zip(height(dock)).is_some_and(|(room, dock)| room - dock < LEAST)
+}
+
+/// The box at the end of what scrolls, so all of both can be reached. It still rests at the bottom
+/// under a chat that doesn't fill the page, and an open list of the work has its room between them.
+pub(super) fn over_box(s: &Molly, t: &Thread, k: &Kit, scroll: El, dock: El) -> El {
+    scroll.child(super::progress::clear(s, t, rune::el().grow(1.0), k)).child(dock)
 }
 
 fn dock_with(s: &Molly, k: &Kit, dark: bool, width: f32, said: Option<El>, picker: Option<composer::Picker>) -> El {
@@ -851,9 +883,8 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32, show_toast: bool) -> El
             let dock = dock_with(s, k, dark, width, None, picker);
 
             // In a short window the editor and transcript would compete for the last line.
-            let (scroll, dock) = if s.viewport.get().1 < composer::TINY {
-                // The box still rests at the bottom under a chat that doesn't fill the page.
-                (scroll.child(rune::el().grow(1.0)).child(dock), None)
+            let (scroll, dock) = if s.viewport.get().1 < composer::TINY || crowded("main", "chat-dock") {
+                (over_box(s, t, k, scroll, dock), None)
             } else {
                 (scroll, Some(dock))
             };
@@ -882,7 +913,7 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, width: f32, show_toast: bool) -> El
                 .children(aside)
                 .children(super::find::bar(s, t, k, &mc))
                 .children(floating);
-            let above = super::progress::clear(s, t, above, k);
+            let above = if dock.is_some() { super::progress::clear(s, t, above, k) } else { above };
 
             col()
                 .key("main")

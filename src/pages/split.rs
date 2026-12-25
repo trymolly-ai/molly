@@ -391,7 +391,12 @@ fn pane(
         let composer = chat::compact_composer(s, &format!("pane-{id}"), &text_key(id), id, width, k, mc, move |s| {
             s.send_pane_message(id)
         });
-        col().w_full().h_full().child(super::progress::clear(s, t, scroll, k)).child(composer)
+        let page = col().w_full().h_full();
+        if chat::crowded(&format!("pane-body-{id}"), &format!("pane-{id}-dock")) {
+            page.child(chat::over_box(s, t, k, scroll, composer))
+        } else {
+            page.child(super::progress::clear(s, t, scroll, k)).child(composer)
+        }
     };
     // The chat is drawn anew as it takes or loses the focus, with the same words in the same place:
     // they stay as they are, rather than fade out and in under someone who reads.

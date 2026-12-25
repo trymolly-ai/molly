@@ -1369,7 +1369,11 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
     };
     let editor =
         editor.build(k).key(crate::browser::COMPOSER_KEY).on_focus_within_change(|s: &mut Molly, focused, tx| {
-            s.tabbed_to_box = focused && s.tab_pressed && tx.focus_visible()
+            s.tabbed_to_box = focused && s.tab_pressed && tx.focus_visible();
+            // In a low pane the box scrolls with its chat, and may be out of sight as Tab reaches it.
+            if focused && tx.focus_visible() && s.current_thread().is_some() {
+                tx.scroll_into_view(crate::browser::COMPOSER_KEY);
+            }
         });
     let editor = if let Some(item) = selection {
         editor.controls(format!("{}-rows", item.list)).active_descendant(&item.key)
