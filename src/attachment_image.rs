@@ -116,8 +116,21 @@ fn save(bytes: &[u8], ext: &str, stem: &str, dir: &Path) -> Result<Attachment, &
 
 /// Whether macOS only lends this file while it's dragged, as it does the thumbnail of a screenshot
 /// just taken: it's soon gone again.
-fn is_lent(path: &Path) -> bool {
+pub(crate) fn is_lent(path: &Path) -> bool {
     path.components().any(|part| part.as_os_str() == "TemporaryItems")
+}
+
+/// Keeps a copy of a file that's only lent and isn't a picture agents look at, as a screen recording.
+pub(crate) fn keep_lent(mut attachment: Attachment, dir: &Path) -> Result<Attachment, &'static str> {
+    let ext = Path::new(&attachment.path).extension().unwrap_or_default();
+    let copy = dir.join(format!("dragged-{}", uuid::Uuid::now_v7())).with_extension(ext);
+    if std::fs::create_dir_all(dir).and_then(|()| std::fs::copy(&attachment.path, &copy)).is_err() {
+        // Half a file only takes room on a disk that has none.
+        let _ = std::fs::remove_file(&copy);
+        return Err("Molly couldn't save the attachment.");
+    }
+    attachment.path = copy.to_string_lossy().into_owned();
+    Ok(attachment)
 }
 
 pub(crate) fn prepare_file(mut attachment: Attachment, resize: bool, dir: &Path) -> Result<Attachment, &'static str> {
