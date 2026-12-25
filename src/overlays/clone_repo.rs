@@ -281,7 +281,8 @@ fn build_picker_card(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
             }
             RepoListState::Ready(_) => format!(
                 "No repositories matching “{}”. Enter owner/repo or a URL to clone directly.",
-                state.query.text.trim()
+                // In quotes, as Git puts an address, so that a space in a password doesn't end it.
+                crate::git_actions::no_sign_in(&format!("'{}'", state.query.text.trim())).trim_matches('\'')
             ),
             RepoListState::Unavailable(why) => why.clone(),
             RepoListState::Idle | RepoListState::Loading => String::new(),

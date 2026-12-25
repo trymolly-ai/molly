@@ -1250,6 +1250,7 @@ impl Molly {
                     Some(Ok(())) => s.worktree_removed(id, branch, status == Status::Clean),
                     Some(Err(e)) => {
                         s.worktrees.status.insert(id, status);
+                        let e = crate::git_actions::no_sign_in(&e);
                         s.worktree_toast(format!("Couldn't remove the copy. {e}"), None);
                     }
                     None => {
@@ -1439,7 +1440,10 @@ impl Molly {
             let mended = git(&repo, &["worktree", "repair"]);
             Box::new(move |s: &mut Molly| match mended {
                 Ok(_) => s.refresh_outside_changes(),
-                Err(e) => s.notify(format!("Couldn’t connect the project’s own copies to it again. {e}")),
+                Err(e) => {
+                    let e = crate::git_actions::no_sign_in(&e);
+                    s.notify(format!("Couldn’t connect the project’s own copies to it again. {e}"));
+                }
             })
         });
         Some(found)
@@ -2535,6 +2539,43 @@ mod tests {
         assert_eq!(project.path, moved.to_str().unwrap());
         assert_eq!(rt.state.active_project, Some(id));
         assert!(super::git(wt.to_str().unwrap(), &["status", "--porcelain"]).unwrap().contains("work.txt"));
+    }
+
+    /// Runs `f` where `git worktree <what>` fails with a password in what it says.
+    #[cfg(unix)]
+    fn failing(root: &Path, what: &str, f: impl FnOnce()) {
+        use std::os::unix::fs::PermissionsExt;
+        let paths = std::env::var("PATH").unwrap();
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let said = "fatal: unable to access 'https://me:TOK/EN123@example.com/a/': no";
+        let script = format!(
+            "#!/bin/sh\ncase \"$*\" in *'worktree {what}'*) echo \"{said}\" >&2; exit 128 ;; esac\nPATH='{paths}' exec git \"$@\"\n"
+        );
+        std::fs::write(bin.join("git"), script).unwrap();
+        std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::agent::with_test_paths(bin.to_str(), &paths, f);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_that_cant_be_removed_or_connected_never_shows_a_password() {
+        let shown = "fatal: unable to access 'https://example.com/a/': no";
+        let (g, repo, wt) = repo("password");
+        let mut rt = runtime(&repo, &wt, false);
+        let toast = |s: &Molly| s.toast.as_ref().map(|t| t.message.clone()).unwrap_or_default();
+        failing(&g.0, "remove", || rt.state.remove_worktree(7));
+        assert_eq!(toast(&rt.state), format!("Couldn't remove the copy. {shown}"));
+        assert!(wt.exists());
+
+        rt.state.threads[0].project = Some(rt.state.projects[0].id);
+        let moved = repo.with_file_name("moved");
+        std::fs::rename(&repo, &moved).unwrap();
+        rt.state.look_at_projects(crate::project_folders::Drives::here);
+        failing(&g.0, "repair", || {
+            rt.state.project_moved_to(moved.to_str().unwrap());
+        });
+        assert_eq!(toast(&rt.state), format!("Couldn’t connect the project’s own copies to it again. {shown}"));
     }
 
     /// Deleted by hand, or by an archive Molly was closed under.

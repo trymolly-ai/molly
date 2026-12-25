@@ -256,7 +256,8 @@ fn git_in(dir: &Path, args: &[&str], index: Option<&Path>) -> std::process::Comm
 
 fn said(out: &std::process::Output) -> (bool, String, String) {
     let err = String::from_utf8_lossy(&out.stderr);
-    let err = err.lines().find(|l| !l.trim().is_empty()).unwrap_or("git failed").trim().to_owned();
+    let err = err.lines().find(|l| !l.trim().is_empty()).unwrap_or("git failed").trim();
+    let err = crate::git_actions::no_sign_in(err);
     (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned(), err)
 }
 
@@ -1810,6 +1811,15 @@ mod tests {
         crate::agent::with_test_paths(Some(bin.d()), "/usr/bin:/bin", || {
             capture_checkpoint(dir.to_str().unwrap(), PREFIX, &Allow::default())
         })
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_checkpoint_that_fails_never_shows_a_password() {
+        let r = Repo::new("password");
+        let git =
+            "#!/bin/sh\necho \"fatal: unable to access 'https://me:TOK/EN123@example.com/a/': no\" >&2\nexit 128\n";
+        assert_eq!(captured_with(git, &r.0), Err("fatal: unable to access 'https://example.com/a/': no".into()));
     }
 
     /// Git that isn't there, and what a Mac without Apple's developer tools has in its place.

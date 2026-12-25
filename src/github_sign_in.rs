@@ -80,7 +80,11 @@ fn why(said: &str) -> String {
             .into()
     } else {
         let last = said.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or_default();
-        if last.is_empty() { "GitHub CLI stopped without saying why.".into() } else { last.to_owned() }
+        if last.is_empty() {
+            "GitHub CLI stopped without saying why.".into()
+        } else {
+            crate::git_actions::no_sign_in(last)
+        }
     }
 }
 
@@ -325,6 +329,7 @@ mod tests {
         );
         assert_eq!(why("dial tcp: no such host\n\n"), "dial tcp: no such host");
         assert!(!why("").is_empty());
+        assert_eq!(why("proxy https://me:TOK/EN123@example.com refused it"), "proxy https://example.com refused it");
     }
 
     #[test]

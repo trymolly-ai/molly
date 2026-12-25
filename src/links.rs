@@ -217,6 +217,12 @@ fn read_link(link: &mut ThreadLink, gh: &Path, dir: &str) -> Refresh {
     Refresh::Current
 }
 
+/// Why `gh` didn't run the checks again.
+fn why_not(err: &str) -> String {
+    let line = err.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("gh stopped");
+    crate::git_actions::no_sign_in(line)
+}
+
 impl Molly {
     /// The chat's folder for gh: where the chat runs, else its project.
     fn link_dir(&self) -> String {
@@ -361,15 +367,7 @@ impl Molly {
                             let refs: Vec<&str> = refs.iter().map(String::as_str).collect();
                             match crate::pull_requests::run_gh(&gh, &refs, &dir) {
                                 Ok((Some(0), _, _)) => {}
-                                Ok((_, _, err)) => {
-                                    error = Some(
-                                        err.lines()
-                                            .map(str::trim)
-                                            .find(|l| !l.is_empty())
-                                            .unwrap_or("gh stopped")
-                                            .to_owned(),
-                                    )
-                                }
+                                Ok((_, _, err)) => error = Some(why_not(&err)),
                                 Err(e) => error = Some(e.to_string()),
                             }
                         }
@@ -524,6 +522,15 @@ mod tests {
         assert_eq!(failed_runs(runs), [111], "failed runs once each, passing ones left out");
         assert_eq!(run_id("https://github.com/o/r/actions/runs/42/job/9"), Some(42));
         assert_eq!(&rerun_args(42, "o/r")[..4], ["run", "rerun", "42", "--failed"]);
+    }
+
+    #[test]
+    fn a_retry_that_fails_never_shows_a_password() {
+        assert_eq!(
+            why_not("\nfailed at https://me:TOK/EN123@example.com/a?token=TOKEN123\nmore"),
+            "failed at https://example.com/a"
+        );
+        assert_eq!(why_not(""), "gh stopped");
     }
 
     #[test]

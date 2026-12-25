@@ -4953,8 +4953,13 @@ fn a_delegated_child_gets_its_own_worktree_when_the_parent_has_one() {
     assert!(child.preparing.is_some(), "its own worktree is being made");
     assert_eq!(child.held.len(), 1, "its prompt waits for it");
     let id = child.id;
-    s.worktree_ready(id, 0, Err("checkout failed".into()));
-    assert!(_answers.try_recv().unwrap().is_err());
+    s.worktree_ready(id, 0, Err("fatal: unable to access 'https://me:TOK/EN123@example.com/a/': no".into()));
+    let told = _answers.try_recv().unwrap().unwrap_err();
+    let child = s.threads.iter().find(|t| t.id == id).unwrap();
+    let Some(Item::Notice { text, .. }) = child.items.last() else { panic!("the chat says why") };
+    for said in [&told, text] {
+        assert!(said.contains("'https://example.com/a/'") && !said.contains("EN123"), "no password: {said}");
+    }
     assert!(!s.turn_running(id));
     assert!(s.threads[0].held.is_empty());
     assert!(!s.agents.sessions.contains_key(&id));
