@@ -412,6 +412,8 @@ pub struct Codex {
     /// Rate-limit windows Codex reported (`limitId/primary` → used %, reset), merged as its
     /// sparse updates arrive.
     windows: HashMap<String, (f64, Option<u64>)>,
+    /// The `limitId` of the last of those updates.
+    last_limit: String,
     /// This turn stopped on a usage limit (reported once).
     limited: bool,
     /// Settings > Providers options, applied when the thread opens.
@@ -449,6 +451,7 @@ impl Codex {
             compacted: false,
             models_ready: false,
             windows: HashMap::new(),
+            last_limit: String::new(),
             limited: false,
             options: cfg.codex.clone(),
         }
@@ -456,6 +459,7 @@ impl Codex {
 
     fn note_rate_limits(&mut self, limits: &Value) {
         let id = limits["limitId"].as_str().unwrap_or("codex");
+        self.last_limit = id.to_owned();
         for key in ["primary", "secondary"] {
             let w = &limits[key];
             if let Some(used) = w["usedPercent"].as_f64() {
@@ -465,12 +469,18 @@ impl Codex {
         }
     }
 
-    /// The turn hit a usage limit: it resets when the last full window does.
+    /// The turn hit a usage limit: it resets when the last full window of that limit does. Codex
+    /// counts some models apart, and sends the state of the limit it met before it says so.
     fn report_limit(&mut self, io: &Io) {
         if std::mem::replace(&mut self.limited, true) {
             return;
         }
-        let resets_at = self.windows.values().filter(|(used, _)| *used >= 100.0).filter_map(|(_, at)| *at).max();
+        let resets_at = ["primary", "secondary"]
+            .iter()
+            .filter_map(|key| self.windows.get(&format!("{}/{key}", self.last_limit)))
+            .filter(|(used, _)| *used >= 100.0)
+            .filter_map(|(_, at)| *at)
+            .max();
         io.emit(AgentEvent::Limit { resets_at });
     }
 
@@ -1549,5 +1559,31 @@ mod tests {
             let wire: Value = serde_json::from_str(&sent.try_iter().last().unwrap()).unwrap();
             assert_eq!((&wire["id"], &wire["result"]["answers"]), (&json!(7), &answers));
         }
+    }
+
+    /// Codex counts some models apart. A full limit of theirs says nothing about this turn's.
+    #[test]
+    fn the_reset_is_the_one_of_the_limit_that_was_met() {
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
+        let mut driver = Codex::new(&cfg);
+        let (mut io, events) = Io::for_test();
+        for (id, reset) in [("codex_other", 1_797_000_000u64), ("codex", 1_796_830_800)] {
+            let limits = json!({"limitId":id,"primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":reset}});
+            driver.line(
+                &json!({"method":"account/rateLimits/updated","params":{"rateLimits":limits}}).to_string(),
+                &mut io,
+            );
+        }
+        driver.line(&json!({"method":"error","params":{"error":{"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"},"willRetry":false}}).to_string(), &mut io);
+        let events: Vec<_> = events.try_iter().map(|m| m.event).collect();
+        assert!(events.contains(&AgentEvent::Limit { resets_at: Some(1_796_830_800) }), "{events:?}");
     }
 }
