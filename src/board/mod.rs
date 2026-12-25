@@ -568,7 +568,7 @@ impl Molly {
             .unwrap_or([0.0, 0.0])
     }
 
-    /// Whether a board has the picture at `path`, or Undo could bring it back to one.
+    /// Whether a board has the picture at `path`, or Undo or Paste could bring it back to one.
     pub(crate) fn board_has(&self, path: &str) -> bool {
         self.threads
             .iter()
@@ -581,11 +581,23 @@ impl Molly {
                     .flat_map(|ui| ui.history.steps())
                     .flat_map(|step| crate::drafts::card_image_paths(step.remembered())),
             )
+            .chain(self.board_clip.iter().flat_map(|(_, cards, _)| crate::drafts::card_image_paths(cards)))
             .any(|p| p == path)
     }
 
-    /// Lets go of every board's Undo as Molly quits, and of the pictures only it still had.
+    /// Lets go of the pictures only `cards`, which are nowhere any more, still had.
+    fn discard_pictures(&self, cards: &[model::Card]) {
+        for path in crate::drafts::card_image_paths(cards) {
+            self.discard_unused_image(&path);
+        }
+    }
+
+    /// Lets go of every board's Undo and of what was copied as Molly quits, and of the pictures only
+    /// they still had.
     pub(crate) fn forget_board_steps(&mut self) {
+        if let Some((_, cards, _)) = self.board_clip.take() {
+            self.discard_pictures(&cards);
+        }
         let steps: Vec<History> = self.boards.values_mut().map(|ui| std::mem::take(&mut ui.history)).collect();
         for path in
             steps.iter().flat_map(History::steps).flat_map(|step| crate::drafts::card_image_paths(step.remembered()))
