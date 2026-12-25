@@ -2,6 +2,7 @@
 
 use std::io::{Cursor, Read};
 use std::path::Path;
+use std::sync::{Condvar, Mutex, PoisonError};
 
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
@@ -10,6 +11,34 @@ use crate::thread::Attachment;
 const LONGEST_EDGE: u32 = 2000;
 const ORIGINAL_BYTES: u64 = 10_000_000;
 const RESIZE_INPUT_BYTES: u64 = 32_000_000;
+
+/// The most pixels made smaller at the same time. Each takes about seven bytes while it's worked on,
+/// so without a limit twenty large photos added at once could take more memory than there is.
+const PIXELS_AT_ONCE: u64 = 100_000_000;
+
+static PIXELS_IN_HAND: Mutex<u64> = Mutex::new(0);
+static ONE_DONE: Condvar = Condvar::new();
+
+/// Room for one picture's pixels among those being made smaller, until it's dropped.
+struct Room(u64);
+
+impl Room {
+    fn wait(pixels: u64) -> Room {
+        let mut in_hand = PIXELS_IN_HAND.lock().unwrap_or_else(PoisonError::into_inner);
+        while *in_hand > 0 && *in_hand + pixels > PIXELS_AT_ONCE {
+            in_hand = ONE_DONE.wait(in_hand).unwrap_or_else(PoisonError::into_inner);
+        }
+        *in_hand += pixels;
+        Room(pixels)
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        *PIXELS_IN_HAND.lock().unwrap_or_else(PoisonError::into_inner) -= self.0;
+        ONE_DONE.notify_all();
+    }
+}
 
 fn oversize(resize: bool) -> &'static str {
     if resize {
@@ -33,9 +62,11 @@ fn resized(bytes: &[u8], format: ImageFormat) -> Result<Option<(Vec<u8>, ImageFo
     if w.max(h) <= LONGEST_EDGE {
         return Ok(None);
     }
-    if u64::from(w) * u64::from(h) > 80_000_000 {
+    let pixels = u64::from(w) * u64::from(h);
+    if pixels > 80_000_000 {
         return Err("This image has too many pixels to resize. Choose a smaller image.");
     }
+    let _room = Room::wait(pixels);
     let image = if format == ImageFormat::Jpeg {
         let mut decoder = reader().into_decoder().map_err(|_| unreadable)?;
         let orientation = decoder.orientation().map_err(|_| unreadable)?;
@@ -147,6 +178,28 @@ mod tests {
         assert!(prepare_file(original.clone(), false, &root).is_ok());
         file.set_len(ORIGINAL_BYTES + 1).unwrap();
         assert!(prepare_file(original, false, &root).unwrap_err().contains("10 MB"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn large_pictures_added_together_wait_for_room() {
+        let root = std::env::temp_dir().join(format!("molly-attachment-room-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&root).unwrap();
+        let source = root.join("photo.png");
+        image::RgbImage::new(2100, 10).save(&source).unwrap();
+        let photo = Attachment::from_path(&source).unwrap();
+        let png = std::fs::read(&source).unwrap();
+        let (tx, done) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            let full = Room::wait(PIXELS_AT_ONCE);
+            let (also, root) = (tx.clone(), &root);
+            s.spawn(move || tx.send(prepare_file(photo, true, root).is_ok()));
+            s.spawn(move || also.send(prepare_paste(&png, true, root).is_ok()));
+            let early = done.recv_timeout(std::time::Duration::from_millis(500));
+            drop(full);
+            assert!(early.is_err(), "they wait while the pictures in hand take all the room");
+            assert_eq!(done.iter().collect::<Vec<_>>(), [true, true], "and go on once there is some");
+        });
         std::fs::remove_dir_all(root).unwrap();
     }
 }
