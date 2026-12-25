@@ -84,6 +84,11 @@ pub struct PrCreate {
     pub found: Found,
     pub title: TextEdit,
     pub body: TextEdit,
+    /// The folder and branch those words are about, and what they started as.
+    about: Option<(String, String)>,
+    offered: (String, String),
+    /// Words written about other work, by its folder and branch, until it's their turn again.
+    kept: HashMap<(String, String), (TextEdit, TextEdit)>,
     /// Create was pressed without a title.
     pub needs_title: bool,
     /// It's created as a draft, which ⌘K offers.
@@ -205,6 +210,32 @@ fn create(dir: &str, work: &Work, title: &str, body: &str, draft: bool) -> Resul
         .ok_or_else(|| "GitHub didn’t say where the pull request is. Refresh the list to see it.".to_owned())
 }
 
+impl PrCreate {
+    /// Puts away what was written about one folder's work and takes out what was written about the
+    /// `work` in another, by its folder and branch.
+    fn turn_to(&mut self, work: Option<(String, String)>) {
+        // Creating one can put the work on a branch of its own, and the words go along. Written
+        // before the folder was known, they're about the one that is found, unless it has its own.
+        let along = match (&self.about, &work) {
+            (Some((was, _)), Some((dir, _))) => was == dir,
+            (None, Some(work)) => !self.kept.contains_key(work),
+            (_, None) => false,
+        };
+        if along {
+            self.about = work;
+            return;
+        }
+        let words = (std::mem::take(&mut self.title), std::mem::take(&mut self.body));
+        let written = (words.0.text.as_str(), words.1.text.as_str()) != (&self.offered.0, &self.offered.1);
+        if let Some(about) = self.about.take().filter(|_| written) {
+            self.kept.insert(about, words);
+        }
+        self.offered = Default::default();
+        (self.title, self.body) = work.as_ref().and_then(|work| self.kept.remove(work)).unwrap_or_default();
+        self.about = work;
+    }
+}
+
 impl Molly {
     /// The folders a pull request could come from: the one on screen, and on the Pull requests page the
     /// project's own, since work outside the last chat's folder counts there too.
@@ -255,8 +286,10 @@ impl Molly {
             return;
         }
         if self.pr_create.dirs != dirs {
-            let waiting = std::mem::take(&mut self.pr_create.waiting);
-            self.pr_create = PrCreate { req: self.pr_create.req, dirs, waiting, ..Default::default() };
+            let mut was = std::mem::take(&mut self.pr_create);
+            was.turn_to(None);
+            self.pr_create =
+                PrCreate { req: was.req, dirs, waiting: was.waiting, kept: was.kept, ..Default::default() };
         }
         self.pr_create.error = None;
         self.pr_create.draft = draft;
@@ -294,9 +327,10 @@ impl Molly {
         if self.pr_create.req != req {
             return;
         }
-        // Words written about one folder's work aren't about another's.
-        if self.pr_create.dir.is_some() && self.pr_create.dir != dir {
-            (self.pr_create.title, self.pr_create.body) = Default::default();
+        // Words written about one folder's work aren't about another's. A look that found no work, as
+        // when GitHub can't be reached, leaves them where they are.
+        if let (Found::Work(work), Some(dir)) = (&found, &dir) {
+            self.pr_create.turn_to(Some((dir.clone(), work.branch.clone())));
         }
         self.pr_create.dir = dir;
         if let Found::Work(work) = &found {
@@ -304,8 +338,9 @@ impl Molly {
             let (title, body) = work.words(chat.as_deref());
             let c = &mut self.pr_create;
             if c.title.text.trim().is_empty() && c.body.text.trim().is_empty() {
-                c.title = TextEdit::new(title);
-                c.body = TextEdit::new(body);
+                c.title = TextEdit::new(title.as_str());
+                c.body = TextEdit::new(body.as_str());
+                c.offered = (title, body);
             }
         }
         // Return goes on from wherever the dialog has got to.
@@ -344,7 +379,16 @@ impl Molly {
         let folder = dir.clone();
         let started = self.try_spawn_job(move || {
             let done = create(&folder, &work, &title, &body, draft);
-            Box::new(move |s: &mut Molly| s.pr_created(&folder, done))
+            // It can be on a branch of its own by now, also when a later step failed.
+            let on = git(&folder, &["symbolic-ref", "--short", "-q", "HEAD"]);
+            Box::new(move |s: &mut Molly| {
+                if let (Some((at, branch)), Some(on)) = (&mut s.pr_create.about, on)
+                    && *at == folder
+                {
+                    *branch = on;
+                }
+                s.pr_created(&folder, done);
+            })
         });
         if !started {
             self.pr_created(&dir, Err(NOT_STARTED.into()));
@@ -360,7 +404,8 @@ impl Molly {
             self.workspace_root().as_deref() == Some(dir) || self.current_project().is_some_and(|p| p.path == dir);
         match done {
             Ok(url) => {
-                self.pr_create = PrCreate { req: self.pr_create.req, ..Default::default() };
+                let kept = std::mem::take(&mut self.pr_create.kept);
+                self.pr_create = PrCreate { req: self.pr_create.req, kept, ..Default::default() };
                 let Some((repo, number, kind)) = crate::links::parse(&url) else { return self.open_link_later(url) };
                 // The chat that did the work shows how the checks go.
                 if let Some(t) =
@@ -478,7 +523,7 @@ mod tests {
 d="$(dirname "$0")"
 printf '%s\n' "$*" >> "$d/calls.log"
 case "$1 $2" in
-  "repo view") if [ -f "$d/signed-out" ]; then exit 4; fi; echo '{"defaultBranchRef": {"name": "main"}}' ;;
+  "repo view") if [ -f "$d/signed-out" ]; then exit 4; fi; if [ -f "$d/offline" ]; then echo "error connecting to api.github.com" >&2; exit 1; fi; echo '{"defaultBranchRef": {"name": "main"}}' ;;
   "pr view") if [ -f "$d/open" ]; then echo '{"state": "OPEN", "url": "https://github.com/acme/rocket/pull/7"}'; else echo "no pull requests found" >&2; exit 1; fi ;;
   "pr create") if [ -f "$d/refuse" ]; then cat "$d/refuse" >&2; exit 1; fi; echo "https://github.com/acme/rocket/pull/7" ;;
   "pr list") echo '[]' ;;
@@ -674,6 +719,112 @@ esac
             (Some(tree.as_str()), "Chat"),
             "the chat's work comes first, in its own words"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn words_follow_the_work_to_the_branch_a_failed_try_made() {
+        let r = Rocket::new("follow");
+        let tree = r.0.join("tree").to_string_lossy().into_owned();
+        r.git(&["worktree", "add", "-q", "-b", "chat", &tree]);
+        r.write("work/new.txt", "one\n");
+        r.write("tree/theirs.txt", "one\n");
+        let mut s = r.molly();
+        s.threads.push(crate::thread::Thread::new(1, "Chat".into(), Some(1)));
+        s.threads[0].cwd = Some(tree.clone());
+        s.threads[0].worktree_branch = Some("chat".into());
+        s.open_pr_create(false);
+        s.pr_create.title = TextEdit::new("My title");
+        s.pr_create.body = TextEdit::new("A long description");
+        r.write("offline", "");
+        r.write("refuse", "error connecting to api.github.com\n");
+        s.create_pr();
+        assert_eq!(r.git(&["branch", "--show-current"]), "my-title");
+        std::fs::remove_file(r.0.join("offline")).unwrap();
+        s.active_thread = Some(1);
+        s.open_pr_create(false);
+        assert_eq!((s.pr_create.dir.as_deref(), s.pr_create.title.text.as_str()), (Some(tree.as_str()), "Chat"));
+        s.active_thread = None;
+        s.open_pr_create(false);
+        let words = (s.pr_create.title.text.as_str(), s.pr_create.body.text.as_str());
+        assert_eq!(words, ("My title", "A long description"));
+    }
+
+    /// Offline, the chat's own folder is the one the page hears about, which isn't the one written about.
+    #[cfg(unix)]
+    #[test]
+    fn words_written_for_a_pull_request_outlast_a_lost_connection_and_a_look_elsewhere() {
+        let r = Rocket::new("words");
+        let tree = r.0.join("tree").to_string_lossy().into_owned();
+        r.git(&["worktree", "add", "-q", "-b", "chat", &tree]);
+        r.write("work/new.txt", "one\n");
+        let mut s = r.molly();
+        s.threads.push(crate::thread::Thread::new(1, "Chat".into(), Some(1)));
+        s.threads[0].cwd = Some(tree.clone());
+        s.threads[0].worktree_branch = Some("chat".into());
+        s.active_thread = Some(1);
+        s.route = Route::PullRequests;
+        s.open_pr_create(false);
+        s.pr_create.title = TextEdit::new("About the project's file");
+        s.pr_create.body = TextEdit::new("A long description");
+        let written = |s: &Molly| (s.pr_create.title.text.clone(), s.pr_create.body.text.clone());
+        let words = written(&s);
+        r.write("offline", "");
+        r.write("refuse", "error connecting to api.github.com\n");
+        s.create_pr();
+        assert!(matches!(s.pr_create.found, Found::Refused(PrError::Failed(_))), "{:?}", s.pr_create.found);
+        std::fs::remove_file(r.0.join("offline")).unwrap();
+        s.open_pr_create(false);
+        assert_eq!((s.pr_create.dir.clone(), written(&s)), (Some(r.dir()), words.clone()));
+        // The chat's work comes first once there is some, and the words wait for their own folder.
+        r.write("tree/theirs.txt", "one\n");
+        s.read_pr_create();
+        assert_eq!((s.pr_create.dir.as_deref(), s.pr_create.title.text.as_str()), (Some(tree.as_str()), "Chat"));
+        s.active_thread = None;
+        s.open_pr_create(false);
+        assert_eq!((s.pr_create.dir.clone(), written(&s)), (Some(r.dir()), words));
+        // One created takes its own words along and no others.
+        s.active_thread = Some(1);
+        s.route = Route::Chat;
+        s.open_pr_create(false);
+        s.pr_create.title = TextEdit::new("Theirs");
+        std::fs::remove_file(r.0.join("refuse")).unwrap();
+        s.create_pr();
+        assert_eq!(r.created().len(), 2);
+        s.active_thread = None;
+        s.route = Route::PullRequests;
+        s.open_pr_create(false);
+        assert_eq!(s.pr_create.title.text, "About the project's file");
+    }
+
+    #[test]
+    fn words_typed_while_the_folder_is_read_stay() {
+        let mut s = crate::tests::hermetic();
+        let land = |s: &mut Molly, dir: &str| {
+            s.land_pr_create(s.pr_create.req, Some(dir.into()), Found::Work(work("fix", 0, &["Suggested"])))
+        };
+        let title = |s: &Molly| s.pr_create.title.text.clone();
+        s.pr_create.title = TextEdit::new("Typed early");
+        land(&mut s, "/one");
+        assert_eq!(title(&s), "Typed early");
+        // The same after another folder's words were put away.
+        s.pr_create.turn_to(None);
+        s.pr_create.title = TextEdit::new("About two");
+        land(&mut s, "/two");
+        assert_eq!(title(&s), "About two");
+        land(&mut s, "/one");
+        assert_eq!(title(&s), "Typed early", "each folder still has its own");
+        // A folder's own words aren't pushed out.
+        s.pr_create.turn_to(None);
+        s.pr_create.title = TextEdit::new("Whose?");
+        land(&mut s, "/two");
+        assert_eq!(title(&s), "About two");
+        land(&mut s, "/three");
+        assert_eq!(title(&s), "Suggested");
+        // Another branch in the folder by then: its work has words of its own.
+        let other = Found::Work(work("other", 0, &["Other"]));
+        s.land_pr_create(s.pr_create.req, Some("/one".into()), other);
+        assert_eq!(title(&s), "Other");
     }
 
     #[cfg(unix)]
