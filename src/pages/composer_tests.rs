@@ -1484,3 +1484,21 @@ fn a_link_is_pasted_where_its_field_opened_and_the_message_goes_on_after() {
         assert!(rt.state.link_input.text.is_empty());
     }
 }
+
+#[test]
+fn a_link_begun_in_one_chat_never_goes_to_another() {
+    let mut rt = keyed(|s| {
+        crate::sidebar::chats_scene(s, 3);
+        s.defer_jobs();
+    });
+    let links = |rt: &Runtime<Molly>| rt.state.threads.iter().map(|t| t.links.len()).collect::<Vec<_>>();
+    let was = links(&rt);
+    let other = rt.state.sidebar_order().into_iter().find(|id| Some(*id) != rt.state.active_thread).unwrap();
+    mouse(&mut rt, "chat-link-open", rune::PointerButton::Primary, 1);
+    press(&mut rt, Key::Text("https://github.com/acme/molly/issues/3".into()), Mods::default());
+    mouse(&mut rt, &format!("thread-{other}"), rune::PointerButton::Primary, 1);
+    assert_eq!(rt.state.active_thread, Some(other));
+    assert!(!drawn(&rt, "chat-link-input"), "the field belongs to the chat it opened in");
+    press_and_rest(&mut rt, Key::Enter);
+    assert_eq!(links(&rt), was);
+}
