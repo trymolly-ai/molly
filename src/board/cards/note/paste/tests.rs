@@ -75,6 +75,38 @@ fn a_line_broken_in_a_list_stays_one_item() {
 }
 
 #[test]
+fn boxes_stay_ticked_or_open() {
+    let github = "<ul class=\"contains-task-list\"><li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled=\"\" checked=\"\"> Pick <b>one</b></li><li><p><input type=\"checkbox\" disabled>&nbsp;Send it</p><ul><li><label><input checked type=checkbox />Twice</label></li></ul></li><li>No box</li></ul>";
+    let note = "- [x] Pick **one**\n- [ ] Send it\n    - [x] Twice\n- No box";
+    assert_eq!(md(github), note);
+    assert_eq!(noted(github, "Pick one\nSend it\nTwice\nNo box").as_deref(), Some(note));
+    // Google Docs says it of the item itself.
+    let docs = "<ul><li role=\"checkbox\" aria-checked=\"true\"><img src=\"x\"><p>Done</p></li><li role=\"checkbox\" aria-checked=\"false\"><p>Open</p></li></ul>";
+    assert_eq!(md(docs), "- [x] Done\n- [ ] Open");
+    let spaced =
+        "<ul><li><input type=checkbox checked>&nbsp;<b>Send</b> it</li><li><input type=checkbox> <i>Rest</i></li></ul>";
+    assert_eq!(md(spaced), "- [x] **Send** it\n- [ ] *Rest*");
+    // Only the box itself says it's ticked, not what it's called.
+    assert_eq!(
+        md("<ul><li><input type=checkbox aria-label='Mark > as checked'> Send it</li><li>Rest</li></ul>"),
+        "- [ ] Send it\n- Rest"
+    );
+    // Anywhere else a box is a page's control, and no words.
+    assert_eq!(from("<p><input type=checkbox checked> Remember me</p>"), None);
+    assert_eq!(
+        md("<ul><li>Tick <input type=checkbox> this</li><li><input type=text>that</li></ul>"),
+        "- Tick this\n- that"
+    );
+    // Beside a list that keeps the page's own numbers, and with more of an item under its words.
+    assert_eq!(
+        md("<ol start=3><li>Build</li></ol><ul><li>&nbsp;<input type=checkbox checked> Ship<p>Then rest</p></li></ul>"),
+        "3. Build\n- [x] Ship\n      Then rest"
+    );
+    // A bare `<` before a box takes no words after it along.
+    assert_eq!(md("<ul><li>5 < x <input type=checkbox>one two</li></ul>"), "- 5 one two");
+}
+
+#[test]
 fn a_whole_google_doc_isnt_bold() {
     let html = "<meta charset='utf-8'><b style=\"font-weight:normal;\" id=\"docs-internal-guid-1\"><p dir=\"ltr\"><span style=\"font-size:11pt;font-weight:400;white-space:pre;white-space:pre-wrap;\">Plain, then </span><span style=\"font-weight:700;white-space:pre;white-space:pre-wrap;\">bold</span></p></b>";
     assert_eq!(md(html), "Plain, then **bold**");
@@ -202,6 +234,8 @@ fn any_page_pastes_without_a_trace_of_how_its_read() {
         "\u{fdd0}7\u{fdd0}",
         "<li value=\"9\"",
         "&nbsp;",
+        "<input type=checkbox checked>",
+        "\u{fdd2}",
         "\n",
     ];
     let mut seed = 7_u64;
@@ -212,6 +246,6 @@ fn any_page_pastes_without_a_trace_of_how_its_read() {
                 parts[(seed >> 33) as usize % parts.len()]
             })
             .collect();
-        assert!(from(&html).is_none_or(|note| !note.contains(ITEM)), "{html}");
+        assert!(from(&html).is_none_or(|note| !note.contains(ITEM) && !note.contains(BOXES)), "{html}");
     }
 }
