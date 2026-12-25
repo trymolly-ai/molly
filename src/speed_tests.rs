@@ -488,6 +488,109 @@ fn coding(mut s: Molly, lines: usize) -> Cost {
     })
 }
 
+/// An answer that starts with `already` and goes on with `words`, again and again.
+fn growing(mut s: Molly, already: String, words: &[&str]) -> Cost {
+    s.settings.assistant_streaming = true;
+    let t = &mut s.threads[0];
+    t.status = ThreadStatus::Working;
+    t.items.push(Item::User { text: "Go on.".into(), attachments: Vec::new(), context: Vec::new(), checkpoint: None });
+    t.touch();
+    t.streaming = already;
+    let mut rt = open(s);
+    cost(60, |n| {
+        rt.update(|s, _| s.threads[0].streaming.push_str(words[n % words.len()]));
+        frame(&mut rt, n);
+    })
+}
+
+/// One list of `rows`, still going.
+fn listing(rows: usize) -> Cost {
+    let list = (0..rows).map(|n| format!("- **Part {n}**: `value_{n}` is read once, then kept.\n")).collect();
+    growing(workspace(4, 2), list, &["- **One** ", "more: ", "`value` ", "is read.\n"])
+}
+
+/// One table of `rows`, still going.
+fn tabling(rows: usize) -> Cost {
+    let rows = (0..rows).map(|n| format!("| part {n} | `value_{n}` | read once, then kept | {n} |\n"));
+    let table = format!("| Part | Name | What for | Size |\n| --- | --- | --- | --- |\n{}", rows.collect::<String>());
+    growing(workspace(4, 2), table, &["| one more ", "| `value` ", "| read ", "| 7 |\n"])
+}
+
+/// One change of `lines`, still going.
+fn patching(lines: usize) -> Cost {
+    let lines = (0..lines).map(|n| format!("{}    let value_{n} = compute(input, {n});\n", ["+", "-", " "][n % 3]));
+    growing(
+        workspace(4, 2),
+        format!("Here:\n\n```diff\n{}", lines.collect::<String>()),
+        &["+    let ", "next ", "= 7;\n"],
+    )
+}
+
+/// An answer of `parts`, still going, that names files the agent read.
+fn naming(parts: usize) -> Cost {
+    let mut s = workspace(4, 2);
+    for n in 0..40 {
+        s.threads[0].items.push(Item::Tool {
+            id: format!("named-{n}"),
+            name: "Read".into(),
+            summary: format!("src/named_{n}.rs"),
+            state: ToolState::Done,
+            output: "a line of a file\n".into(),
+            diffs: Vec::new(),
+            steps: Vec::new(),
+        });
+    }
+    let already = (0..parts)
+        .map(|n| format!("Part {n} reads `src/named_{}.rs`, and **keeps** what it found there.\n\n", n % 40))
+        .collect();
+    growing(s, already, &["It ", "also reads ", "`named_7.rs` ", "again.\n\n"])
+}
+
+/// An answer of `parts`, still going, about prices and formulas.
+fn reckoning(parts: usize) -> Cost {
+    let already = (0..parts)
+        .map(|n| format!("Part {n} is **$x_{n}$** of `$HOME`, so *all* of it is $a + {n}$ or $5.\n\n"))
+        .collect();
+    growing(workspace(4, 2), already, &["It ", "costs $7 ", "for `$one` ", "more.\n\n"])
+}
+
+/// An agent thinking, `parts` paragraphs in.
+fn thinking(parts: usize) -> Cost {
+    let mut s = workspace(4, 2);
+    let t = &mut s.threads[0];
+    t.status = ThreadStatus::Working;
+    t.items.push(Item::User {
+        text: "Think it through.".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
+    t.touch();
+    t.thinking = (0..parts)
+        .map(|n| format!("Part {n} reads `value_{n}`, so **it** has to come first, or nothing does.\n\n"))
+        .collect();
+    let mut rt = open(s);
+    let words = ["Then ", "the next ", "`part` ", "has it.\n\n"];
+    cost(60, |n| {
+        rt.update(|s, _| s.threads[0].thinking.push_str(words[n % words.len()]));
+        frame(&mut rt, n);
+    })
+}
+
+/// Finding words in the chat, a letter at a time.
+fn finding(s: Molly, words: &str) -> Cost {
+    let mut rt = open(s);
+    press(&mut rt, Key::Command('f'), CMD);
+    settle(&mut rt);
+    let words: Vec<char> = words.chars().collect();
+    let cost = cost(words.len(), |n| {
+        press(&mut rt, Key::Text(words[n].to_string()), Mods::default());
+        frame(&mut rt, n);
+    });
+    assert!(rt.state.find.is_some(), "the field took the words");
+    cost
+}
+
 /// Each chat for the first time.
 fn visiting(s: Molly) -> Cost {
     let mut rt = open(s);
@@ -729,6 +832,18 @@ fn timings() {
     for lines in [100, 1_000, 5_000] {
         show(&format!("code arriving after {lines} lines"), &|| coding(workspace(10, 10), lines));
     }
+    for rows in [100, 1_000, 3_000] {
+        show(&format!("list arriving after {rows} rows"), &|| listing(rows));
+        show(&format!("table arriving after {rows} rows"), &|| tabling(rows));
+        show(&format!("change arriving after {rows} lines"), &|| patching(rows));
+        show(&format!("answer naming files, after {rows} parts"), &|| naming(rows));
+        show(&format!("thinking, after {rows} parts"), &|| thinking(rows));
+        show(&format!("answer with formulas, after {rows} parts"), &|| reckoning(rows));
+    }
+    show("answer arriving, already enormous", &|| arriving(workspace(10, 10), 600));
+    show("find in a long chat", &|| finding(workspace(10, 1_000), "first wait"));
+    show("find in a huge answer", &|| finding(second(huge(workspace(10, 10), 5_000)), "first wait"));
+    show("rest on a huge answer", &|| resting(second(huge(workspace(10, 10), 5_000))));
     show("save, 10 chats", &|| saving(workspace(10, 10)));
     show("save, 1000 chats", &|| saving(workspace(1_000, 10)));
     show("save, long chat", &|| saving(workspace(10, 1_000)));

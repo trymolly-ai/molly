@@ -5,7 +5,6 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
 use pulldown_cmark::{Event, Options, Parser, Tag};
@@ -15,26 +14,76 @@ pub fn prepare(src: &str) -> String {
     if !needs_work(src) {
         return src.to_owned();
     }
-    // A reply is drawn every frame; its rewrite is made once per distinct text.
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    src.hash(&mut h);
-    let key = h.finish();
-    CACHE.with(|c| {
-        let mut c = c.borrow_mut();
-        if let Some(hit) = c.get(&key) {
-            return hit.clone();
+    // A reply is drawn many times, and one still arriving only gets longer: what can't change any
+    // more is rewritten once, and each new word only looks at the end.
+    RECENT.with_borrow_mut(|recent| {
+        if let Some(hit) = recent.iter().find(|r| r.src == src) {
+            return hit.drawn.clone();
         }
-        if c.len() > 64 {
-            c.clear();
-        }
-        let out = rewrite(src);
-        c.insert(key, out.clone());
-        out
+        // A footnote is numbered by the ones before it and written at the end.
+        let grows = !src.contains("[^");
+        let from = recent
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| grows && r.at > 0 && src.starts_with(&r.src[..r.at]))
+            .max_by_key(|(_, r)| r.at)
+            .map(|(n, _)| n);
+        let mut next = from.map_or_else(Drawn::default, |n| recent.remove(n));
+        next.src.truncate(next.at);
+        next.drawn.truncate(next.drawn_at);
+        let tail = &src[next.at..];
+        let whole = if grows { settled(tail, Options::empty()) } else { 0 };
+        next.drawn.push_str(&rewrite(&tail[..whole]));
+        (next.at, next.drawn_at) = (next.at + whole, next.drawn.len());
+        next.drawn.push_str(&rewrite(&tail[whole..]));
+        next.src.push_str(tail);
+        let drawn = next.drawn.clone();
+        recent.insert(0, next);
+        recent.truncate(RECENTLY);
+        drawn
     })
 }
 
+/// How many replies are kept as they were last drawn.
+const RECENTLY: usize = 16;
+
+/// A reply as it was last drawn, and how much of both can't change however it goes on.
+#[derive(Default)]
+struct Drawn {
+    src: String,
+    drawn: String,
+    at: usize,
+    drawn_at: usize,
+}
+
 thread_local! {
-    static CACHE: RefCell<HashMap<u64, String>> = RefCell::new(HashMap::new());
+    static RECENT: RefCell<Vec<Drawn>> = const { RefCell::new(Vec::new()) };
+}
+
+/// How much of `src` reads the same whatever is written after it: all before the last block that
+/// has a whole line and stands after an empty one. A formula can hold what looks like the start of
+/// another block, but never an empty line.
+pub(crate) fn settled(src: &str, options: Options) -> usize {
+    let (mut depth, mut at) = (0usize, 0);
+    for (event, range) in Parser::new_ext(src, options).into_offset_iter() {
+        let starts = depth == 0;
+        match event {
+            Event::Start(_) => depth += 1,
+            Event::End(_) => {
+                depth -= 1;
+                continue;
+            }
+            _ => {}
+        }
+        if starts {
+            let line = src[..range.start].rfind('\n').map_or(0, |i| i + 1);
+            let apart = src[..line].lines().next_back().is_some_and(|before| before.trim().is_empty());
+            if apart && src[line..].contains('\n') {
+                at = line;
+            }
+        }
+    }
+    at
 }
 
 /// A cheap look for anything worth rewriting, so plain replies cost nothing.
@@ -246,6 +295,10 @@ fn inline(
 }
 
 fn prose(s: &str, notes: &HashMap<String, String>, order: &mut Vec<String>) -> String {
+    // Most lines have none of it, and a long answer has many lines.
+    if !s.contains(['<', '^', ':']) && !s.contains("==") {
+        return s.to_owned();
+    }
     let mut s = html(s);
     s = footnote_refs(&s, notes, order);
     s = pair(&s, "==", |t| format!("**{t}**"));
@@ -255,6 +308,9 @@ fn prose(s: &str, notes: &HashMap<String, String>, order: &mut Vec<String>) -> S
 
 /// Tags the renderer shows as text.
 fn html(s: &str) -> String {
+    if !s.contains('<') {
+        return s.to_owned();
+    }
     let mut s = s.replace("<details open>", "").replace("<details>", "").replace("</details>", "");
     s = s.replace("<br>", "  \n").replace("<br/>", "  \n").replace("<br />", "  \n");
     s = tag(&s, "summary", |t| format!("**{t}**"));
@@ -452,6 +508,40 @@ pub fn heading_block(drawn: &str, link: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::rewrite as prep;
+
+    /// Every way an answer can start with `src`, drawn as it grows and drawn at once.
+    fn grows(src: &str) {
+        super::RECENT.take();
+        for end in (0..=src.len()).filter(|&i| src.is_char_boundary(i)) {
+            let at_once = if super::needs_work(&src[..end]) { prep(&src[..end]) } else { src[..end].to_owned() };
+            assert_eq!(super::prepare(&src[..end]), at_once, "{:?}", &src[..end]);
+        }
+    }
+
+    #[test]
+    fn an_answer_reads_the_same_as_it_arrives_and_at_once() {
+        for src in [
+            "One: ==two==.\n\nTerm\n: Meaning\n\n: Another\n\n> [!NOTE]\n> Look.\n\n:rocket: x^2^\n",
+            "1. a :bug:\n\n2. b\n\n   ==c==\n\n    d :bug:\n\ne\n\n    code :bug:\n\nf :bug:",
+            "```md\n:bug:\n\n==x==\n```\n\nand `:bug:`\n\n~~~\n\n:bug:\n",
+            "a: b\n\n$$\nx^2^\n- y :bug:\n$$\n\n:bug: $x^2^$\n\n$$\nz :bug:\n\n:bug:\n",
+            "<pre>\n\n:bug:\n\n</pre>\n\n- :bug:\n\n<br>:bug:\n\n---\n\n| a: | b |\n| - | - |\n| ==c== | d |\n",
+            "One.[^b]\n\n[^b]: Beta: `code`.\n\nTwo.[^b]\r\n\r\nThree: `:bug:`\r\n\r\n:bug:\r\n",
+            "a: \u{e9}\r\n\r\n==\u{e9}==\r\n \t\r\nb: ^\u{e9}^ \u{1f680}\n\n\n\n[x]: y :bug:\n\nz",
+        ] {
+            grows(src);
+        }
+    }
+
+    #[test]
+    fn a_word_more_is_as_quick_after_a_long_answer() {
+        super::RECENT.take();
+        let long = "Part: `one` and ==two==.\n\n- a :bug:\n- b\n\n".repeat(400);
+        super::prepare(&long);
+        super::RECENT.with_borrow(|r| assert!(long.len() - r[0].at < 100, "only the end can still change"));
+        super::prepare(&format!("{long}More: "));
+        super::RECENT.with_borrow(|r| assert_eq!(r.len(), 1, "one answer is kept once however it grows"));
+    }
 
     #[test]
     fn alerts_get_a_title_line() {

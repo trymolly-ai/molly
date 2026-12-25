@@ -2,7 +2,8 @@
 //! the agent opened or found is a source, with its title when the agent reported one, and a file
 //! in inline code opens beside the chat. Nothing is fetched and nothing is read from the disk.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -150,6 +151,7 @@ fn opening(output: &str) -> String {
     format!("{}…", cut.rsplit_once(' ').map_or(cut.as_str(), |(start, _)| start).trim_end_matches([',', '.', ':', ';']))
 }
 
+#[derive(Clone, Debug, PartialEq)]
 struct Linked {
     url: String,
     label: String,
@@ -165,28 +167,92 @@ impl Linked {
 
 /// The web links written in `src`, with the words they're on.
 fn links(src: &str) -> Vec<Linked> {
-    let mut out = Vec::new();
-    if !src.contains("](http") && !src.contains("<http") && !src.contains("]: http") && !src.contains("](<http") {
-        return out;
+    if !may_link(src) {
+        return Vec::new();
     }
-    let mut open: Option<Linked> = None;
-    for (event, _) in streamer::parsed(src) {
-        match event {
-            Event::Start(Tag::Link { dest_url, link_type, .. })
-                if !matches!(link_type, LinkType::Email) && trail::host(&dest_url).is_some() =>
-            {
-                open = Some(Linked { url: dest_url.into_string(), label: String::new() });
+    reading(src, |r| r.links.clone())
+}
+
+fn may_link(src: &str) -> bool {
+    ["](http", "<http", "]: http", "](<http"].iter().any(|t| src.contains(t))
+}
+
+/// The inline code and the web links in an answer.
+#[derive(Default)]
+struct Reading {
+    src: String,
+    /// Each piece of code, and where it's written without its backticks.
+    code: Vec<(String, Option<Range<usize>>)>,
+    links: Vec<Linked>,
+    /// How much of the three stays as it is however the answer goes on.
+    settled: (usize, usize, usize),
+}
+
+impl Reading {
+    /// Reads `more`, which follows what was read before.
+    fn read(&mut self, more: &str) {
+        let from = self.src.len();
+        self.src.push_str(more);
+        let mut open: Option<Linked> = None;
+        for (event, r) in streamer::parsed(more) {
+            if let Event::Code(words) = &event {
+                let at = more[r.clone()].find(words.as_ref()).map(|n| from + r.start + n);
+                self.code.push((words.to_string(), at.map(|at| at..at + words.len())));
             }
-            Event::Text(t) | Event::Code(t) => {
-                if let Some(link) = &mut open {
-                    link.label.push_str(&t)
+            match event {
+                Event::Start(Tag::Link { dest_url, link_type, .. })
+                    if !matches!(link_type, LinkType::Email) && trail::host(&dest_url).is_some() =>
+                {
+                    open = Some(Linked { url: dest_url.into_string(), label: String::new() });
                 }
+                Event::Text(t) | Event::Code(t) => {
+                    if let Some(link) = &mut open {
+                        link.label.push_str(&t)
+                    }
+                }
+                Event::End(TagEnd::Link) => self.links.extend(open.take()),
+                _ => {}
             }
-            Event::End(TagEnd::Link) => out.extend(open.take()),
-            _ => {}
         }
     }
-    out
+}
+
+/// How many answers are kept as they were last read.
+const RECENTLY: usize = 8;
+
+thread_local! {
+    static RECENT: RefCell<Vec<Reading>> = const { RefCell::new(Vec::new()) };
+}
+
+/// `look` at what's in `src`. An answer still arriving is read on from where it can still change.
+fn reading<T>(src: &str, look: impl FnOnce(&Reading) -> T) -> T {
+    RECENT.with_borrow_mut(|recent| {
+        if let Some(hit) = recent.iter().find(|r| r.src == src) {
+            return look(hit);
+        }
+        // An address given at the end can make a link of words anywhere.
+        let grows = !src.contains("]:");
+        let from = recent
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| grows && r.settled.0 > 0 && src.starts_with(&r.src[..r.settled.0]))
+            .max_by_key(|(_, r)| r.settled.0)
+            .map(|(n, _)| n);
+        let mut next = from.map_or_else(Reading::default, |n| recent.remove(n));
+        let (at, code, links) = next.settled;
+        next.src.truncate(at);
+        next.code.truncate(code);
+        next.links.truncate(links);
+        let tail = &src[at..];
+        let whole = if grows { crate::md_prep::settled(tail, crate::activity::PLAIN_MARKDOWN_OPTIONS) } else { 0 };
+        next.read(&tail[..whole]);
+        next.settled = (at + whole, next.code.len(), next.links.len());
+        next.read(&tail[whole..]);
+        let seen = look(&next);
+        recent.insert(0, next);
+        recent.truncate(RECENTLY);
+        seen
+    })
 }
 
 /// The files an agent opened or changed in a chat, by name.
@@ -277,6 +343,8 @@ struct Look {
     colors: MollyColors,
     /// Inline code that names a file, and the link that opens it.
     files: HashMap<String, String>,
+    /// Those links.
+    opens: HashSet<String>,
     /// Web links, and what is known about each.
     web: HashMap<String, String>,
 }
@@ -284,16 +352,18 @@ struct Look {
 impl Links {
     /// The links in `drawn`, an answer as it is drawn.
     pub fn of(drawn: &str, pages: &Pages, files: &Files, index: Option<&FileIndex>, colors: &MollyColors) -> Self {
-        let mut look = Look { colors: *colors, files: HashMap::new(), web: HashMap::new() };
+        let mut look = Look { colors: *colors, files: HashMap::new(), opens: HashSet::new(), web: HashMap::new() };
         if drawn.contains('`') {
-            for (event, _) in streamer::parsed(drawn) {
-                if let Event::Code(code) = event
-                    && !look.files.contains_key(code.trim())
-                    && let Some(link) = file_link(&code, files, index)
-                {
-                    look.files.insert(code.trim().to_owned(), link);
+            reading(drawn, |read| {
+                for (code, _) in &read.code {
+                    if !look.files.contains_key(code.trim())
+                        && let Some(link) = file_link(code, files, index)
+                    {
+                        look.opens.insert(link.clone());
+                        look.files.insert(code.trim().to_owned(), link);
+                    }
                 }
-            }
+            });
         }
         for link in links(drawn) {
             let Some(page) = pages.known(&link.url).cloned().or_else(|| Source::new(&link.url, "")) else { continue };
@@ -313,19 +383,17 @@ impl Links {
         if let Some(help) = look.web.get(url) {
             return (!help.is_empty()).then(|| streamer::plain(help).into_owned());
         }
-        look.files
-            .values()
-            .any(|link| link == url)
-            .then(|| streamer::plain(&format!("Open {}", crate::percent::decode(url))).into_owned())
+        look.opens.contains(url).then(|| streamer::plain(&format!("Open {}", crate::percent::decode(url))).into_owned())
     }
 
     /// The code in `src` that opens a file keeps its chip, which Rune drops from code that is a link.
     pub fn chips(&self, src: &str) -> Vec<(Vec<Range<usize>>, Highlight)> {
         let Some(look) = self.0.as_ref().filter(|look| !look.files.is_empty()) else { return Vec::new() };
-        streamer::code_ranges(src, |words| look.files.contains_key(words.trim()))
-            .into_iter()
-            .map(|code| (vec![code], streamer::code_chip(look.colors.code_chip)))
-            .collect()
+        let named = |r: &Reading| {
+            let at = r.code.iter().filter(|(words, _)| look.files.contains_key(words.trim()));
+            at.filter_map(|(_, at)| at.clone()).collect::<Vec<_>>()
+        };
+        reading(src, named).into_iter().map(|code| (vec![code], streamer::code_chip(look.colors.code_chip))).collect()
     }
 
     /// `words` with all of it on. `src` is what they are made of.
@@ -478,6 +546,25 @@ mod tests {
         let link = file_link("a.rs:3", &files, None).unwrap();
         let to = crate::files::resolve_link(&link, Some(std::path::Path::new("/w")), None);
         assert_eq!(to, crate::files::LinkTarget::File { path: "/w/50% off#2?/a.rs".into(), line: Some(3), col: None });
+    }
+
+    #[test]
+    fn an_answer_holds_the_same_as_it_arrives_and_at_once() {
+        for src in [
+            "Read `a.rs`, then [one](https://a.com).\n\n- `b.rs`\n\n  <https://b.com>\n\n[`c`](https://c.com) x\n\ny\n",
+            "1. `a`\n\n2. `b`\n\n```\n`c`\n\n[d](https://d.com)\n```\n\n| `e` | f |\n| - | - |\n| `g\\|h` | i |\n\n`j`",
+            "`a` and [one][x].\n\n`b`\n\n[x]: https://a.com\n\nand `c`\n",
+        ] {
+            RECENT.take();
+            for end in 0..=src.len() {
+                let part = &src[..end];
+                let mut at_once = Reading::default();
+                at_once.read(part);
+                reading(part, |r| assert_eq!((&r.code, &r.links), (&at_once.code, &at_once.links), "{part:?}"));
+            }
+        }
+        let long = "`a.rs` and [b](https://b.com).\n\n".repeat(400);
+        reading(&long, |r| assert!(long.len() - r.settled.0 < 100, "only the end is read again"));
     }
 
     #[test]
