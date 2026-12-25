@@ -1,6 +1,6 @@
 [package]
 name = "molly"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 # What the pinned Rune needs (its `rust-toolchain.toml`): an older one stops here, saying so.
 rust-version = "1.99.1"
