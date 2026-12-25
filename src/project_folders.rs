@@ -5,6 +5,7 @@
 
 pub(crate) mod scenes;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::io::ErrorKind;
@@ -457,8 +458,74 @@ impl Look {
     }
 }
 
+/// The folders that were there when they were last asked about. The chat asks many times a letter,
+/// and a slow drive takes its time over each answer. One that isn't there is asked for every time,
+/// so a folder that was only just made is never missed.
+#[derive(Default)]
+struct Known {
+    /// Folders are looked at again and again, so an answer is never old. Without that, nothing is
+    /// kept.
+    kept: bool,
+    folders: HashMap<String, Use>,
+    /// Those a look found gone.
+    gone: Arc<Mutex<Vec<String>>>,
+}
+
+struct Use {
+    /// Asked about since the last look.
+    asked: bool,
+    /// Held by a look that still waits for its drive.
+    looking: Arc<()>,
+}
+
+impl Known {
+    fn there(&mut self, dir: &str) -> bool {
+        if let Some(known) = self.folders.get_mut(dir) {
+            known.asked = true;
+            return true;
+        }
+        let there = Path::new(dir).is_dir();
+        if there && self.kept {
+            self.folders.insert(dir.to_owned(), Use { asked: true, looking: Arc::default() });
+        }
+        there
+    }
+
+    /// The folders that looks have found gone.
+    fn land(&mut self) -> Vec<String> {
+        let mut gone = std::mem::take(&mut *self.gone.lock().unwrap_or_else(|e| e.into_inner()));
+        gone.retain(|dir| self.folders.remove(dir).is_some());
+        gone
+    }
+
+    /// The folders in use, each to be looked at by itself: a drive that doesn't answer holds up
+    /// only its own.
+    fn look(&mut self) -> Vec<impl FnOnce() -> bool + Send + 'static> {
+        self.kept = true;
+        self.folders.retain(|_, known| std::mem::take(&mut known.asked));
+        let free = self.folders.iter().filter(|(_, known)| Arc::strong_count(&known.looking) == 1);
+        free.map(|(dir, known)| {
+            let (dir, gone, looking) = (dir.clone(), self.gone.clone(), known.looking.clone());
+            move || {
+                let left = !Path::new(&dir).is_dir();
+                if left {
+                    gone.lock().unwrap_or_else(|e| e.into_inner()).push(dir);
+                }
+                drop(looking);
+                left
+            }
+        })
+        .collect()
+    }
+
+    fn forget(&mut self) {
+        (self.kept, self.folders) = Default::default();
+    }
+}
+
 #[derive(Default)]
 pub struct ProjectFolders {
+    known: RefCell<Known>,
     away: HashMap<usize, Away>,
     /// Removed projects that left because their folder was gone. They come back with it. One
     /// taken away by hand isn't in here.
@@ -492,7 +559,7 @@ impl ProjectFolders {
     /// Whether `dir` can be worked in. For a project on a drive the last look says: asking the
     /// drive here could hold the window up.
     pub(crate) fn there(&self, dir: &str) -> bool {
-        self.drives.contains_key(dir) || Path::new(dir).is_dir()
+        self.drives.contains_key(dir) || self.known.borrow_mut().there(dir)
     }
 
     /// Looks again on the next poll.
@@ -565,6 +632,7 @@ impl Molly {
         // `there` answers for what is on a drive, and this one was deleted.
         if found == Found::Gone {
             self.project_folders.drives.remove(&folder);
+            self.project_folders.known.get_mut().folders.remove(&folder);
         }
         let Found::Away(away) = found else { return None };
         if let Some(id) = project {
@@ -598,10 +666,12 @@ impl Molly {
         if cfg!(test) || rune::is_headless() {
             return false;
         }
-        let changed = self.land_looks(PATIENCE);
+        let changed = self.land_looks(PATIENCE) | self.land_known();
         let nothing = self.projects.is_empty() && self.project_folders.left.is_empty();
         if nothing || !tx.window_visible() {
             self.project_folders.last = None;
+            // Nothing looks meanwhile, so whoever asks gets the disk's own answer.
+            self.project_folders.known.get_mut().forget();
             tx.cancel_wake(WAKE);
             return changed;
         }
@@ -610,6 +680,7 @@ impl Molly {
         if due && self.project_folders.looking.is_none() {
             self.project_folders.last = Some(now);
             self.start_look();
+            self.look_at_known();
         }
         // One on its way is asked now and then whether it is stuck.
         let looking = self.project_folders.looking.is_some();
@@ -634,6 +705,36 @@ impl Molly {
         });
         if started.is_ok() {
             self.project_folders.looking = Some(look);
+        }
+    }
+
+    fn land_known(&mut self) -> bool {
+        let gone = self.project_folders.known.get_mut().land();
+        for dir in &gone {
+            // A terminal that was tried there meanwhile starts by itself once the folder is back.
+            self.term_error.take_if(|(at, _)| at == dir);
+            if !self.shells.iter().any(|shell| shell.cwd == *dir) {
+                self.term_started.remove(dir);
+            }
+        }
+        !gone.is_empty()
+    }
+
+    fn look_at_known(&mut self) {
+        let (_, waker) = self.jobs.sender();
+        for look in self.project_folders.known.get_mut().look() {
+            let waker = waker.clone();
+            let started = std::thread::Builder::new().name("molly-folder".into()).spawn(move || {
+                if look()
+                    && let Some(wake) = waker
+                {
+                    wake();
+                }
+            });
+            if started.is_err() {
+                self.project_folders.known.get_mut().forget();
+                return;
+            }
         }
     }
 
