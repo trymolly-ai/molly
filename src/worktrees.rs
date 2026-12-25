@@ -748,6 +748,7 @@ impl Molly {
                 Some(Parked::Removed) => {
                     let gone = self.worktrees.leftovers.remove(at);
                     self.worktrees.status.remove(&id);
+                    self.close_terminals_of_copy(&gone.path);
                     // Its commits are safe there, but nothing in Molly leads to them any more.
                     if missing {
                         kept.push(format!("Kept the work of {title} on its branch, {}.", gone.branch));
@@ -900,6 +901,18 @@ impl Molly {
         });
     }
 
+    /// Closes the terminals of a copy that's gone. No chat leads to them any more, so what runs
+    /// there couldn't be seen or stopped. One whose folder is still there stays.
+    fn close_terminals_of_copy(&mut self, copy: &str) {
+        let gone = |dir: &str| Path::new(dir).starts_with(copy) && matches!(Path::new(dir).try_exists(), Ok(false));
+        let left: Vec<u64> = self.shells.iter().filter(|shell| gone(&shell.cwd)).map(|shell| shell.id).collect();
+        for id in left {
+            self.close_terminal(id);
+        }
+        // Back with its chat, the copy gets a first terminal again.
+        self.term_started.retain(|dir| !gone(dir));
+    }
+
     fn worktree_parked(&mut self, id: usize, branch: String, parked: Parked, missing: bool) {
         let Some(t) = self.threads.iter_mut().find(|t| t.id == id) else {
             return;
@@ -910,6 +923,9 @@ impl Molly {
                 // It comes back on the branch it was left on.
                 t.worktree_branch = Some(branch);
                 self.worktrees.status.remove(&id);
+                if let Some(path) = t.cwd.clone() {
+                    self.close_terminals_of_copy(&path);
+                }
                 missing
             }
             Parked::Kept(st) => {
@@ -1248,6 +1264,7 @@ impl Molly {
             if let Some(at) = self.worktrees.leftovers.iter().position(|w| w.id == id) {
                 let gone = self.worktrees.leftovers.remove(at);
                 self.worktrees.status.remove(&id);
+                self.close_terminals_of_copy(&gone.path);
                 self.removed_copy(id, format!("Removed the copy for {}.", quoted(&gone.title)), false);
             }
             return;
@@ -1258,6 +1275,9 @@ impl Molly {
             t.worktree_branch = branch;
         }
         let message = format!("Removed the copy for {}.", quoted(&t.title));
+        if let Some(path) = t.cwd.clone() {
+            self.close_terminals_of_copy(&path);
+        }
         self.worktrees.status.remove(&id);
         self.refresh_thread_status(id);
         self.removed_copy(id, message, undoable);
@@ -2137,6 +2157,42 @@ mod tests {
             assert!(!wt.exists());
             assert!(branch_exists(&repo));
             assert!(rt.state.worktrees.leftovers.is_empty() && rt.state.worktrees.removing.is_empty());
+        }
+    }
+
+    /// What runs in them has no page left to be seen or stopped on, and Molly has room for 16.
+    #[test]
+    fn the_terminals_of_a_copy_close_once_its_folder_is_gone_and_no_others_do() {
+        let ways: [(&str, fn(&mut Molly)); 3] = [
+            ("deleted", |s| s.delete_thread(7)),
+            ("archived", |s| s.archive_chats(&[7])),
+            ("removed", |s| s.remove_worktree(7)),
+        ];
+        for (how, end) in ways {
+            for holds_work in [false, true] {
+                let (_g, repo, wt) = repo(&format!("terminals-{how}-{holds_work}"));
+                if holds_work {
+                    std::fs::write(wt.join("new.txt"), "new\n").unwrap();
+                }
+                let mut rt = runtime(&repo, &wt, false);
+                let s = &mut rt.state;
+                s.threads.push(Thread::new(8, "In the project".into(), Some(1)));
+                s.open_chat(8);
+                s.new_terminal();
+                let project = s.visible_shell().unwrap().id;
+                s.open_chat(7);
+                s.new_terminal();
+                s.new_terminal();
+                assert_eq!(s.chat_shells(7).len(), 2);
+
+                end(s);
+
+                assert_eq!(wt.exists(), holds_work, "{how}");
+                let left = s.shells.iter().filter(|shell| Path::new(&shell.cwd) == wt).count();
+                assert_eq!(left, if holds_work { 2 } else { 0 }, "{how}, holds work: {holds_work}");
+                assert!(s.shells.iter().any(|shell| shell.id == project), "{how}: the project's own stays");
+                assert_eq!(s.term_started.contains(wt.to_str().unwrap()), holds_work);
+            }
         }
     }
 
