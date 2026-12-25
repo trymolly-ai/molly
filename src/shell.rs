@@ -354,6 +354,12 @@ pub fn on_key_capture(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !ev.is_command('z') || ev.mods.shift || ev.mods.alt || extra_ctrl(ev) || s.undo_stack.is_empty() {
         return false;
     }
+    // A web page has an undo of its own, and off macOS Ctrl+Z is the shell's, to pause a program.
+    if tx.focused() == Some(crate::browser::SURFACE_KEY)
+        || !cfg!(target_os = "macos") && tx.focused() == Some("terminal-screen")
+    {
+        return false;
+    }
     // The board has its own.
     if s.board_showing() && tx.focused() == Some(crate::board::input::CANVAS) {
         return false;
@@ -1587,4 +1593,84 @@ fn view_with_appearance(s: &Molly, zoom: f32, cx: &mut Cx<Molly>) -> El {
     root.children(over)
         .children(s.theme_reveal.layer().map(|el| el.paint_order(REVEAL)))
         .children(crate::window_buttons::layer(s, cx).into_iter().map(|el| el.paint_order(LIGHTS)))
+}
+
+#[cfg(test)]
+mod key_tests {
+    use rune::{Env, Mods, Runtime};
+
+    use super::*;
+    use crate::state::RailTab;
+    use crate::thread::Thread;
+
+    fn held() -> Mods {
+        Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), logo: cfg!(target_os = "macos"), ..Mods::default() }
+    }
+
+    /// Molly's window, which hears a key before what has the keyboard, with three chats.
+    fn window() -> Runtime<Molly> {
+        let size = (1240.0, 780.0);
+        let spec = rune::AppSpec::new("Molly", size, crate::tests::hermetic, view);
+        let mut rt = crate::molly_app(spec).on_key_capture(on_key_capture).headless_runtime(size, Env::new(false, 1.0));
+        rt.poll = None;
+        rt.on_key = Some(on_key);
+        rt.set_system_reduced_motion(true);
+        rt.update(|s, _| {
+            s.threads.extend((1..=3).map(|id| Thread::new(id, format!("Chat {id}"), None)));
+            s.active_thread = Some(1);
+            s.archive_chats(&[3]);
+        });
+        rt
+    }
+
+    fn rest(rt: &mut Runtime<Molly>) {
+        for _ in 0..6 {
+            rt.frame(0.05);
+        }
+    }
+
+    /// Off macOS Ctrl+Z is the shell's, to pause a program. It never brings back a chat put away a
+    /// while ago.
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn ctrl_z_in_the_terminal_is_the_shells() {
+        let mut rt = window();
+        rt.update(|s, _| {
+            s.rail.toggle();
+            s.rail_tab = RailTab::Terminal;
+            let cwd = s.terminal_cwd().unwrap();
+            let fit = crate::terminal::Fit::new(420.0, 480.0, 1.0);
+            s.shells.push(crate::terminal::Shell::fixture(1, &cwd, b"$ ", &fit, false, s.jobs.sender()));
+            s.term_active.insert(cwd.clone(), 1);
+            s.term_started.insert(cwd);
+        });
+        rest(&mut rt);
+        rt.update(|_, tx| tx.focus("terminal-screen", false));
+        rest(&mut rt);
+        assert_eq!(rt.presented_focus_key(), Some("terminal-screen"));
+        rt.key(KeyEvent { key: Key::Command('z'), mods: held() });
+        rest(&mut rt);
+        assert!(rt.state.threads[2].archived, "the chat came back, and the shell never heard the key");
+        assert_eq!(rt.state.undo_stack.len(), 1);
+    }
+
+    /// A page has an undo of its own, for what's typed on it.
+    #[test]
+    fn undo_on_a_web_page_is_the_pages() {
+        let mut rt = window();
+        rt.update(|s, _| {
+            let _sent = s.browser.host.capture_sent();
+            s.browser.host.set_mock_status(browser_pane::EngineStatus::Ready);
+            s.rail.toggle();
+            s.rail_tab = RailTab::Browser;
+            s.browser.go("http://localhost:46321/");
+        });
+        rest(&mut rt);
+        rt.update(|_, tx| tx.focus(crate::browser::SURFACE_KEY, false));
+        rest(&mut rt);
+        assert_eq!(rt.presented_focus_key(), Some(crate::browser::SURFACE_KEY));
+        rt.key(KeyEvent { key: Key::Command('z'), mods: held() });
+        rest(&mut rt);
+        assert!(rt.state.threads[2].archived, "the chat came back, and the page never heard the key");
+    }
 }
