@@ -5,8 +5,6 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
 use std::process::Stdio;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -14,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::conn::{Input, Note, group_runs, kill_group};
+use super::conn::{Input, Note, group_runs, kill_group, spawn_group};
 
 const DEFAULT_LIMIT: usize = 1_000_000;
 const THROTTLE: Duration = Duration::from_millis(150);
@@ -183,11 +181,7 @@ impl Terminals {
             }
         }
         cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        #[cfg(unix)]
-        cmd.process_group(0);
-        let mut child = cmd.spawn().map_err(|e| format!("Couldn't run {command}: {e}"))?;
-        #[cfg(windows)]
-        super::conn::jobs::hold(&child);
+        let mut child = spawn_group(&mut cmd).map_err(|e| format!("Couldn't run {command}: {e}"))?;
         #[cfg(unix)]
         let held = super::guard::hold(child.id());
 
