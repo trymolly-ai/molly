@@ -259,6 +259,7 @@ pub fn on_limit(
     let step = t.workflow.as_ref().is_some_and(|w| w.phase == Phase::Running);
     // The reset the agent named has passed, so the limit should go any minute.
     let overdue = tries > 0 && !t.limit_wait.guess;
+    let was_auto = t.limit_wait.auto || t.stopping;
     t.resume_at = None;
     t.limit_wait =
         Wait { tries, step, access: t.turn_access, queue: t.queue_access, ran: Some(runs(t)), ..Wait::default() };
@@ -276,11 +277,12 @@ pub fn on_limit(
         t.items.pop();
     }
     t.push(notice);
-    if auto && tries < MAX_TRIES {
+    // A wait its person chose goes on, too, when the limit turns out to be still there.
+    if (auto || tries > 0 && !was_auto) && tries < MAX_TRIES {
         let next = at
             .unwrap_or_else(|| now.saturating_add(if overdue { 0 } else { HOUR }))
             .max(now.saturating_add(pause_before(tries)));
-        t.limit_wait.auto = true;
+        t.limit_wait.auto = auto;
         wait(t, t.items.len() - 1, next, at.is_none(), now, use_24h, zone);
     }
 }
@@ -356,6 +358,10 @@ impl Molly {
             t.resume_at = Some(now - MARGIN);
         }
         self.resume_chat(thread_id, now, &Local);
+        // One try, now. Whether it waits after that is up to the setting.
+        if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
+            t.limit_wait.auto = true;
+        }
     }
 
     /// Stops a chat waiting for its reset; Resume at reset shows again.
@@ -500,7 +506,8 @@ impl Molly {
             None => self.send_with_access(thread_id, FOLLOW_UP.to_owned(), Vec::new(), Vec::new(), wait.access),
         }
         if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
-            (t.limit_wait.tries, t.limit_wait.guess) = (wait.tries.saturating_add(1), wait.guess);
+            (t.limit_wait.tries, t.limit_wait.guess, t.limit_wait.auto) =
+                (wait.tries.saturating_add(1), wait.guess, wait.auto);
         }
         // A later try, or one at a time Molly picked, may well be refused: its answer is the news.
         if wait.tries == 0 && !wait.guess {
@@ -1118,5 +1125,30 @@ mod tests {
         on_limit(&mut t, Some((now + 3600) as u64), None, true, now, false, &Local);
         assert_eq!(t.resume_at, None);
         assert!(matches!(t.items.last(), Some(Item::Notice { action: Some(NoticeAction::ResumeAtReset { .. }), .. })));
+    }
+
+    /// The setting is off, and the person chose to wait in this chat.
+    #[test]
+    fn a_wait_chosen_in_its_chat_goes_on_while_the_limit_is_still_there() {
+        let (mut s, now) = stopped(Some(3600));
+        s.set_resume_after_limit(false);
+        s.resume_at_reset(1, 1);
+        let refused = |s: &mut Molly, reset: i64, now: i64| {
+            let t = &mut s.threads[0];
+            while !matches!(t.items.last(), Some(Item::Notice { text, .. }) if says_limit(text)) {
+                t.items.pop();
+            }
+            on_limit(t, Some(reset as u64), None, false, now, false, &Local);
+        };
+        let at = now + 3600 + MARGIN;
+        assert!(s.resume_due(at, &Local));
+        refused(&mut s, at + HOUR, at);
+        assert_eq!((s.threads[0].resume_at, s.threads[0].limit_wait.auto), (Some(at + HOUR), false));
+        assert_eq!(s.threads[0].items.len(), 2, "{:?}", s.threads[0].items);
+
+        // Resume now asks for one try, not for a wait.
+        s.resume_now(1);
+        refused(&mut s, now + HOUR, now);
+        assert_eq!(s.threads[0].resume_at, None);
     }
 }
