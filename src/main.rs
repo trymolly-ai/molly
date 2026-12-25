@@ -970,6 +970,9 @@ fn on_quit(s: &mut state::Molly, _tx: &mut Tx) {
     // A note half written is saved with the rest.
     board::cards::finish_all(s);
     s.shutdown();
+    // What ending the agents left to do, for all of them together.
+    #[cfg(windows)]
+    agent::conn::jobs::settle(agent::conn::jobs::SETTLES);
 }
 
 fn poll(s: &mut state::Molly, t: f64, tx: &mut Tx) -> bool {

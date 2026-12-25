@@ -1219,30 +1219,38 @@ mod stream_tests {
 }
 
 /// Windows' counterpart of a process group: a job object per agent or agent terminal, which
-/// everything it starts joins. Ending the job ends them all, and a job let go (or Molly
-/// quitting) ends what's left in it. A program that asks to leave, as a daemon does, may.
+/// everything it starts joins. Molly ends what is in the job, except apps with a window
+/// (`open_apps`). Windows ends nothing by itself when the job is let go, since it would end those
+/// too. A program that asks to leave, as a daemon does, may.
 #[cfg(windows)]
 pub mod jobs {
-    use std::collections::HashMap;
+    use std::collections::{BTreeSet, HashMap};
     use std::io;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::process::{Child, Command};
     use std::sync::Mutex;
+    use std::time::{Duration, Instant};
 
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
     };
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
         JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation, QueryInformationJobObject,
-        SetInformationJobObject, TerminateJobObject,
+        JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation,
+        QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
     };
 
     use windows_sys::Win32::System::Threading::{
-        GetProcessIdOfThread, OpenThread, ResumeThread, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+        GetProcessIdOfThread, OpenProcess, OpenThread, PROCESS_QUERY_INFORMATION, PROCESS_TERMINATE, ResumeThread,
+        THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, TerminateProcess,
     };
+
+    use crate::agent::open_apps;
+
+    /// How long Molly goes on ending what an agent's commands still start, beside an app that stays.
+    pub(crate) const SETTLES: Duration = Duration::from_millis(500);
 
     pub(crate) struct Job(HANDLE);
     // SAFETY: a job handle names a kernel object; any thread may use or close it.
@@ -1285,15 +1293,109 @@ pub mod jobs {
         }
     }
 
-    static JOBS: Mutex<Option<HashMap<u32, Job>>> = Mutex::new(None);
-    /// Jobs made to end, until nothing in them runs. Locked before `JOBS`.
-    static ENDING: Mutex<Vec<(u32, Job)>> = Mutex::new(Vec::new());
+    impl Job {
+        /// The processes in it. `None` when Windows doesn't say.
+        fn members(&self) -> Option<BTreeSet<u32>> {
+            // Two counts of 32 bits, then the ids, each as wide as a pointer.
+            const HEAD: usize = 8 / size_of::<usize>();
+            let mut room = 256;
+            loop {
+                let mut list = vec![0usize; HEAD + room];
+                // SAFETY: the handle is live as long as `self`, and `list` has the size passed. The
+                // counts are at its start, where a `usize` is aligned for them.
+                let (read, assigned, listed) = unsafe {
+                    let read = QueryInformationJobObject(
+                        self.0,
+                        JobObjectBasicProcessIdList,
+                        list.as_mut_ptr().cast(),
+                        size_of_val(list.as_slice()) as u32,
+                        std::ptr::null_mut(),
+                    ) != 0;
+                    let counts = list.as_ptr().cast::<u32>();
+                    (read, *counts as usize, *counts.add(1) as usize)
+                };
+                if read && listed >= assigned {
+                    return Some(list[HEAD..].iter().take(listed).map(|&pid| pid as u32).collect());
+                }
+                if assigned <= room || room > 1 << 16 {
+                    return None;
+                }
+                room = assigned * 2;
+            }
+        }
+
+        /// Ends one process, if it is still in the job: its number may be another program's by now.
+        fn end_member(&self, pid: u32) {
+            // SAFETY: the process handle is checked and closed, and names the same process throughout.
+            unsafe {
+                let process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_TERMINATE, 0, pid);
+                if process.is_null() {
+                    return;
+                }
+                let mut inside = 0;
+                if IsProcessInJob(process, self.0, &mut inside) != 0 && inside != 0 {
+                    TerminateProcess(process, 1);
+                }
+                CloseHandle(process);
+            }
+        }
+    }
+
+    /// The job of an agent, or of a command Molly runs for one.
+    struct Held {
+        job: Job,
+        /// What stays: apps with a window. Once found they do, also when their window closes.
+        kept: BTreeSet<u32>,
+    }
+
+    impl Held {
+        /// Ends what is in the job, except apps with a window. False when Windows refuses.
+        fn end(&mut self) -> bool {
+            let members = self.job.members();
+            if let Some(members) = &members {
+                self.kept = open_apps::among(members, &self.kept);
+            }
+            if self.kept.is_empty() {
+                // SAFETY: the handle is live as long as `self`.
+                return unsafe { TerminateJobObject(self.job.0, 1) } != 0;
+            }
+            for pid in members.iter().flatten().filter(|pid| !self.kept.contains(pid)) {
+                self.job.end_member(*pid);
+            }
+            true
+        }
+
+        /// Whether nothing of the agent's runs any more. An app that stays isn't the agent's.
+        fn over(&self) -> bool {
+            !self.job.running()
+                || !self.kept.is_empty() && self.job.members().is_some_and(|members| members.is_subset(&self.kept))
+        }
+
+        /// The same for one made to end, which what it started meanwhile is too.
+        fn ended(&mut self) -> bool {
+            self.over() || {
+                self.end();
+                self.over()
+            }
+        }
+    }
+
+    static JOBS: Mutex<Option<HashMap<u32, Held>>> = Mutex::new(None);
+    /// Jobs made to end, until nothing in them runs but what stays. Locked before `JOBS`.
+    static ENDING: Mutex<Vec<(u32, Held)>> = Mutex::new(Vec::new());
 
     /// Puts `child` (and so everything it goes on to start) in a job of its own.
     pub fn hold(child: &std::process::Child) {
-        if let Ok(job) = around(child, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK) {
-            JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(child.id(), job);
+        if let Ok(job) = allowing_breakaway(child) {
+            keep(child.id(), job);
         }
+    }
+
+    fn keep(pid: u32, job: Job) {
+        // One with this number is long gone, but may have left something running.
+        kill(pid);
+        let held = Held { job, kept: BTreeSet::new() };
+        JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(pid, held);
     }
 
     /// Starts Git in a job before it can run, so that ending the job ends everything it starts.
@@ -1442,35 +1544,58 @@ pub mod jobs {
         }
     }
 
-    /// Ends `pid`'s job and everything in it. False when it has none.
+    /// Ends what is in `pid`'s job, except apps with a window. False when it has none.
     pub fn kill(pid: u32) -> bool {
         let mut ending = ENDING.lock().unwrap_or_else(|e| e.into_inner());
-        ending.retain(|(_, job)| job.running());
-        let job = JOBS.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(&pid));
-        // SAFETY: the handle is live as long as `job`.
-        let Some(job) = job.filter(|job| unsafe { TerminateJobObject(job.0, 1) } != 0) else {
-            return false;
-        };
-        ending.push((pid, job));
-        true
+        ending.retain_mut(|(_, held)| !held.ended());
+        let held = JOBS.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(&pid));
+        let Some(mut held) = held else { return false };
+        let asked = held.end();
+        // Ending a whole job leaves nothing behind. One by one, a program may start another meanwhile.
+        let look_again = !held.kept.is_empty() && !held.over();
+        ending.push((pid, held));
+        drop(ending);
+        if look_again {
+            let _ = std::thread::Builder::new().name("molly-agent-rest".into()).spawn(|| settle(SETTLES));
+        }
+        asked
     }
 
-    /// Lets go of `pid`'s job, ending whatever is still running in it.
+    /// Waits, at most `limit` for all of them, until what was made to end is gone, and ends what
+    /// that started meanwhile.
+    pub(crate) fn settle(limit: Duration) {
+        let until = Instant::now() + limit;
+        loop {
+            {
+                let mut ending = ENDING.lock().unwrap_or_else(|e| e.into_inner());
+                ending.retain_mut(|(_, held)| !held.ended());
+                if ending.is_empty() {
+                    return;
+                }
+            }
+            if Instant::now() >= until {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Lets go of `pid`'s job, ending whatever is still running in it, except apps with a window.
     pub fn forget(pid: u32) {
         kill(pid);
     }
 
-    /// Whether anything in `pid`'s job still runs, also once it was made to end.
+    /// Whether anything of the agent's in `pid`'s job still runs, also once it was made to end.
     pub(crate) fn running(pid: u32) -> bool {
         let mut ending = ENDING.lock().unwrap_or_else(|e| e.into_inner());
-        ending.retain(|(_, job)| job.running());
+        ending.retain_mut(|(_, held)| !held.ended());
         ending.iter().any(|(of, _)| *of == pid)
             || JOBS
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .as_ref()
                 .and_then(|m| m.get(&pid))
-                .is_some_and(Job::running)
+                .is_some_and(|held| held.job.running())
     }
 
     /// What happens between Git's launch and its first instruction.
@@ -1480,9 +1605,8 @@ pub mod jobs {
         use crate::git_process::{Cancel, TOO_LONG, check_deadline};
         use std::os::windows::io::AsHandle;
         use std::path::PathBuf;
-        use std::time::{Duration, Instant};
         use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
-        use windows_sys::Win32::System::Threading::{GetProcessId, TerminateProcess, WaitForSingleObject};
+        use windows_sys::Win32::System::Threading::{GetProcessId, WaitForSingleObject};
 
         const NOT_READY: &str = "Molly couldn’t start Git with Stop available. Try again or run Git in Terminal.";
 

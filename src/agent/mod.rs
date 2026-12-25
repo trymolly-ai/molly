@@ -12,12 +12,16 @@ pub mod codex;
 pub mod command_probe;
 pub mod conn;
 pub(crate) mod diff;
+#[cfg(all(test, windows))]
+mod ending_tests;
 pub mod forms;
 #[cfg(unix)]
 mod guard;
 mod login;
 pub mod models;
 mod muse;
+#[cfg(any(windows, test))]
+mod open_apps;
 mod opencode_log;
 mod own_login;
 pub mod pi;

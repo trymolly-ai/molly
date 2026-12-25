@@ -321,8 +321,10 @@ fn remove_until(path: &str, force: bool, underway: Option<&Underway>, deadline: 
     if !dir.exists() {
         return Ok(());
     }
+    // Nothing of the copy is left. An app that works in the folder, such as an editor the agent
+    // opened, still holds it on Windows, and the copy can come back in it.
     if std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none()) {
-        return Err(("Another program is using its folder. Close it and try again.".into(), false));
+        return Ok(());
     }
     removed
 }
@@ -536,9 +538,9 @@ fn checkout_underway(
                 .unwrap_or_else(|| "Git couldn’t check its branch.".into()));
         }
     };
-    if occupied.is_some_and(|m| {
-        exists || !m.is_dir() || !std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
-    }) {
+    if occupied
+        .is_some_and(|m| !m.is_dir() || !std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none()))
+    {
         return Err(format!("Something else is in its folder. Move that away, then try again: {target}"));
     }
     if exists {
@@ -1729,6 +1731,36 @@ mod tests {
         assert!(s.threads[0].archived && s.threads[0].worktree_parked);
         assert!(!wt.exists());
         assert!(branch_exists(&repo));
+    }
+
+    /// As when an app works in the folder on Windows: all that is in it can go, and it can't.
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_whose_folder_is_held_open_is_removed_and_comes_back_in_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_g, repo, wt) = repo("held-open");
+        let held = wt.parent().unwrap().join("held");
+        std::fs::create_dir(&held).unwrap();
+        let copy = held.join("wt");
+        sh(&repo, &["worktree", "move", wt.to_str().unwrap(), copy.to_str().unwrap()]);
+        let mode = |mode| std::fs::set_permissions(&held, std::fs::Permissions::from_mode(mode)).unwrap();
+        let mut s = crate::tests::hermetic();
+        s.projects = vec![Project { id: 1, name: "repo".into(), path: repo.to_string_lossy().into_owned() }];
+        let mut t = Thread::new(1, "Release notes".into(), Some(1));
+        t.cwd = Some(copy.to_string_lossy().into_owned());
+        t.worktree_branch = Some("molly/wt".into());
+        s.threads.push(t);
+        s.defer_jobs();
+        // Molly's own note beside the folder, which this parent wouldn't take now.
+        std::fs::write(held.join(".wt.underway"), "").unwrap();
+        mode(0o555);
+        s.archive_chats(&[1]);
+        s.finish_jobs();
+        mode(0o755);
+        assert!(s.threads[0].worktree_parked, "{:?}", s.toast.as_ref().map(|t| &t.message));
+        assert_eq!(std::fs::read_dir(&copy).unwrap().count(), 0, "its folder stays, empty");
+        recreate(repo.to_str().unwrap(), copy.to_str().unwrap(), "molly/wt").unwrap();
+        assert!(copy.join("a.txt").exists());
     }
 
     #[test]
