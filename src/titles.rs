@@ -84,6 +84,10 @@ pub const ANSWERS_ONCE: [&str; 5] = ["claude", "codex", "antigravity", "opencode
 
 /// Runs `provider`'s CLI once, non-interactively, and returns what it wrote.
 pub fn ask(provider: &str, bin: &Path, model: Option<&str>, prompt: &str) -> Result<String, String> {
+    // npm's agents on Windows are `.cmd` files, which can't be given more than one line.
+    let script = cfg!(windows) && bin.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("cmd"));
+    let line = script.then(|| prompt.replace(['\r', '\n'], " "));
+    let prompt = line.as_deref().unwrap_or(prompt);
     let mut cmd = crate::desktop::command(bin);
     match provider {
         "claude" => {
@@ -285,5 +289,23 @@ mod tests {
         });
         s.title_model = Some("cheap".into());
         assert_eq!(s.titler(&s.threads[0]), Some(Titler { provider: "codex", model: Some("cheap".into()) }));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    #[test]
+    fn an_agent_npm_installed_can_name_a_chat() {
+        let dir = std::env::temp_dir().join(format!("molly-title-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&dir).unwrap();
+        let (bin, heard) = (dir.join("claude.cmd"), dir.join("heard.txt"));
+        std::fs::write(&bin, "@echo %*> \"%~dp0heard.txt\"\r\n@echo Fix the login\r\n").unwrap();
+        let asked = "Write a title.\n\nFirst message:\r\nThe login is broken & slow";
+        for agent in super::ANSWERS_ONCE {
+            assert_eq!(super::ask(agent, &bin, None, asked).as_deref().map(str::trim), Ok("Fix the login"), "{agent}");
+            let heard = std::fs::read_to_string(&heard).unwrap();
+            assert!(heard.contains("Write a title.  First message:  The login is broken & slow"), "{agent}: {heard}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
