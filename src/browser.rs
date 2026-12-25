@@ -708,9 +708,7 @@ impl Browser {
         }
         if self.host.has_app_links() {
             let links: Vec<_> = self.host.drain_app_links().collect();
-            if let Some(link) = links.into_iter().rfind(|(tab, _)| self.owns(*tab)) {
-                self.app_link = Some(link);
-            }
+            self.offer_app_link(links, cfg!(windows));
             changed = true;
         }
         while let Some(req) = self.host.pop_download_save_request() {
@@ -784,6 +782,16 @@ impl Browser {
         self.sync_address(false);
         out.changed = changed | (before != self.address_from_page);
         out
+    }
+
+    /// Offers the last link that one of the tabs wants to open in another app. On Windows only one
+    /// that [`open_external`] opens there.
+    fn offer_app_link(&mut self, links: Vec<(u64, String)>, windows: bool) {
+        use browser_pane::policy::{AppSchemeSource, is_confirmed_app_scheme_url};
+        let opens = |url: &str| !windows || is_confirmed_app_scheme_url(url, AppSchemeSource::Page);
+        if let Some(link) = links.into_iter().rfind(|(tab, url)| self.owns(*tab) && opens(url)) {
+            self.app_link = Some(link);
+        }
     }
 
     /// Whether `tab` is one of the strip's, not a page that runs for something else.
@@ -1105,6 +1113,26 @@ impl Molly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_s_link_is_offered_where_it_opens() {
+        let offered = |links: &[&str], windows: bool| {
+            let mut browser = Browser::default();
+            let _messages = browser.host.capture_sent();
+            let tab = browser.host.open_tab("https://example.test");
+            browser.tabs.push(tab);
+            browser.offer_app_link(links.iter().map(|url| (tab, url.to_string())).collect(), windows);
+            browser.app_link.map(|(_, url)| url)
+        };
+        let (mail, game) = ("mailto:ann@example.com?subject=Hello", "steam://run/1");
+        for windows in [true, false] {
+            assert_eq!(offered(&[mail], windows).as_deref(), Some(mail));
+        }
+        assert_eq!(offered(&[game], true), None);
+        assert_eq!(offered(&[game], false).as_deref(), Some(game));
+        assert_eq!(offered(&[mail, game], true).as_deref(), Some(mail));
+        assert_eq!(offered(&[mail, game], false).as_deref(), Some(game));
+    }
 
     #[cfg(windows)]
     #[test]
