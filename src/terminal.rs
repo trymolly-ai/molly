@@ -1779,7 +1779,8 @@ impl Molly {
             ('t', _) if own => self.new_terminal(),
             ('w', _) if own => match self.visible_shell().map(|s| s.id) {
                 Some(id) => self.close_terminal(id),
-                None => return false,
+                // Given back, it would close the window on a Mac.
+                None => {}
             },
             ('[' | '{', true) => self.cycle_terminal(false),
             (']' | '}', true) => self.cycle_terminal(true),
@@ -2228,6 +2229,21 @@ mod tests {
         assert_eq!(s.term_find_at, 1);
         s.terminal_find_step(false);
         assert_eq!(s.term_find_at, 9500);
+    }
+
+    /// On a Mac a ⌘W that nothing takes goes on to the window's close button, and closing the main
+    /// window quits Molly with every agent in it.
+    #[test]
+    fn the_key_that_closes_a_terminal_never_goes_on_to_the_window() {
+        let mac = cfg!(target_os = "macos");
+        let mut s = crate::tests::hermetic();
+        s.rail.toggle();
+        s.rail_tab = crate::state::RailTab::Terminal;
+        s.new_terminal();
+        let mods = Mods { cmd: true, ctrl: !mac, shift: !mac, ..Mods::default() };
+        let close = KeyEvent { key: Key::Command('w'), mods };
+        assert!(s.terminal_chord(&close, &mut Tx::default()) && s.visible_shell().is_none(), "the last one closes");
+        assert!(s.terminal_chord(&close, &mut Tx::default()), "pressed once more, Molly stays open");
     }
 
     #[test]
