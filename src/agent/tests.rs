@@ -4231,9 +4231,8 @@ done
         assert!(group_ends(pid, 7), "an agent with nothing to do is still running");
     }
 
-    #[test]
-    fn an_agent_is_only_gone_once_the_commands_molly_ran_for_it_are() {
-        const ACP: &str = r#"
+    /// Runs one command through Molly that won’t end when asked.
+    const ACP_COMMAND: &str = r#"
 idof() { sed -n 's/^{"id":\([0-9]*\),.*/\1/p' <<< "$1"; }
 out() { printf '%s\n' "$1"; }
 while read -r line; do
@@ -4248,16 +4247,40 @@ while read -r line; do
   esac
 done
 "#;
+
+    #[test]
+    fn an_agent_is_only_gone_once_the_commands_molly_ran_for_it_are() {
         let dir = scratch("acp-close-command");
-        let mut s = with_harness("antigravity", script(&dir, "agy", ACP), &dir);
+        let mut s = with_harness("antigravity", script(&dir, "agy", ACP_COMMAND), &dir);
         send(&mut s, "build it");
         let tid = s.active_thread.unwrap();
         wait_until(&mut s, "the command", |_| read(&dir, "command.pid").ends_with('\n'));
         let command: i32 = read(&dir, "command.pid").trim().parse().unwrap();
+        conn::KILLED_LATE.lock().unwrap().push((command as u32, Duration::from_millis(800)));
 
         s.agents.close(tid);
         s.agents.take_endings(tid).into_iter().for_each(conn::Ending::wait);
 
+        assert!(!group_runs(command), "it still writes in the folder");
+    }
+
+    #[test]
+    fn a_crash_is_told_at_once_and_its_commands_are_still_waited_for() {
+        let dir = scratch("acp-crash-command");
+        let mut s = with_harness("antigravity", script(&dir, "agy", ACP_COMMAND), &dir);
+        send(&mut s, "build it");
+        let tid = s.active_thread.unwrap();
+        wait_until(&mut s, "the command", |_| read(&dir, "command.pid").ends_with('\n'));
+        let command: i32 = read(&dir, "command.pid").trim().parse().unwrap();
+        conn::KILLED_LATE.lock().unwrap().push((command as u32, Duration::from_secs(4)));
+
+        conn::kill_group(s.agents.pid(tid).unwrap(), "-KILL");
+        wait_until(&mut s, "the crash", |s| !s.turn_running(tid));
+        assert!(group_runs(command), "the chat says so only once the command is gone");
+
+        // As when the chat is deleted now: its copy is looked at after this.
+        s.agents.close(tid);
+        s.agents.take_endings(tid).into_iter().for_each(conn::Ending::wait);
         assert!(!group_runs(command), "it still writes in the folder");
     }
 
