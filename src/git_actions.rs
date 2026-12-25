@@ -652,25 +652,43 @@ fn follows_another(dir: &str, branch: &str, main_only: bool) -> bool {
     at != branch && (!main_only || main.map_or(matches!(at, "main" | "master"), |main| main == at))
 }
 
-/// Whether Git is told to push `branch` somewhere other than where it came from, such as a fork.
-fn pushes_elsewhere(dir: &str, branch: &str) -> bool {
+/// Where Git is told to push `branch` when that isn't where it came from, such as a fork.
+fn push_remote(dir: &str, branch: &str) -> Option<String> {
     git(dir, &["config", &format!("branch.{branch}.pushRemote")])
         .or_else(|| git(dir, &["config", "remote.pushDefault"]))
-        .is_some_and(|remote| !remote.is_empty())
+        .filter(|remote| !remote.is_empty())
+}
+
+/// The repository that `remote` pushes to, going by its address: the server, who has it, and its
+/// name. None for a folder.
+pub(crate) fn repo_of(dir: &str, remote: &str) -> Option<(String, String, String)> {
+    let at = git(dir, &["config", &format!("remote.{remote}.pushurl")])
+        .or_else(|| git(dir, &["remote", "get-url", remote]))
+        .unwrap_or_else(|| remote.to_owned());
+    let path = match at.split_once("://") {
+        Some(("file", _)) => return None,
+        Some((_, rest)) => rest.split_once('/')?.1,
+        // `git@github.com:sam/rocket`, with or without who signs in. One letter is a Windows drive.
+        None => at.split_once(':').filter(|(host, _)| host.len() > 1 && !host.contains(['/', '\\']))?.1,
+    };
+    let (owner, name) = path.trim_matches('/').split_once('/')?;
+    let name = name.trim_end_matches(".git");
+    (!owner.is_empty() && !name.is_empty())
+        .then(|| (crate::github_sign_in::host(Some(&at)), owner.to_owned(), name.to_owned()))
 }
 
 /// Pushes the branch (setting its upstream on origin the first time); returns where it went.
 pub(crate) fn push(dir: &str, expected: &str) -> Result<String, String> {
     // Someone who set Git up to push where a branch follows, or to another remote, meant it.
     let chosen = git(dir, &["config", "push.default"]).is_some_and(|how| how != "simple");
-    let anew = !chosen && !pushes_elsewhere(dir, expected) && follows_another(dir, expected, true);
+    let anew = !chosen && push_remote(dir, expected).is_none() && follows_another(dir, expected, true);
     push_to(dir, expected, anew)
 }
 
 /// Pushes the branch under its own name, for a pull request to come from. Whatever Git is set up to
 /// do, the commits never go to the branch it asks to merge into.
 pub(crate) fn push_own(dir: &str, expected: &str) -> Result<String, String> {
-    push_to(dir, expected, follows_another(dir, expected, false) || pushes_elsewhere(dir, expected))
+    push_to(dir, expected, follows_another(dir, expected, false) || push_remote(dir, expected).is_some())
 }
 
 /// `anew`: to a branch of its own, whichever it follows.
@@ -685,7 +703,12 @@ fn push_to(dir: &str, expected: &str, anew: bool) -> Result<String, String> {
         // Both names, or Git set up to push where a branch follows sends it there all the same.
         None => {
             let names = format!("refs/heads/{branch}:refs/heads/{branch}");
-            run_for(dir, &["push", "-u", "origin", &names], PUSH_LIMIT).map(|_| format!("origin/{branch}"))
+            // A pull request has to say whose the branch is, so only a fork on the same server will do.
+            let server = |remote: &str| repo_of(dir, remote).map(|(server, ..)| server);
+            let fork = push_remote(dir, &branch)
+                .filter(|remote| anew && server(remote).is_some_and(|at| Some(at) == server("origin")));
+            let to = fork.unwrap_or_else(|| "origin".to_owned());
+            run_for(dir, &["push", "-u", &to, &names], PUSH_LIMIT).map(|_| format!("{to}/{branch}"))
         }
     }
 }
@@ -1818,6 +1841,27 @@ mod tests {
         commit(&d, "One more", None, &Cancel::default()).unwrap();
         assert_eq!(push_own(&d, "one").as_deref(), Ok("origin/one"));
         assert_eq!(on_origin("one"), "One more");
+    }
+
+    #[test]
+    fn a_remote_says_whose_it_is() {
+        let r = Repo::new("owner");
+        for (at, owner) in [
+            ("https://github.com/sam/rocket.git", Some("sam")),
+            ("https://me@github.com/sam/rocket", Some("sam")),
+            ("git@github.com:sam/rocket.git", Some("sam")),
+            ("ssh://git@ssh.github.com:443/sam/rocket.git", Some("sam")),
+            ("github.com:sam/rocket.git", Some("sam")),
+            ("work:sam/rocket.git", Some("sam")),
+            ("/srv/sam/rocket.git", None),
+            ("C:/sam/rocket.git", None),
+            ("file:///srv/sam/rocket.git", None),
+        ] {
+            r.run(&["remote", "set-url", "origin", at]);
+            let repo = owner.map(|owner| ("github.com".to_owned(), owner.to_owned(), "rocket".to_owned()));
+            assert_eq!(repo_of(&r.d(), "origin"), repo, "{at}");
+            assert_eq!(repo_of(&r.d(), at), repo, "{at}, without a name");
+        }
     }
 
     /// Mid-merge with a conflict, and on a detached HEAD: no button, and commit refuses.
