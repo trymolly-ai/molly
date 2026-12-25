@@ -148,7 +148,15 @@ pub fn split_words(s: &str) -> Vec<String> {
                 started = true;
             }
             (None, '\\') | (Some('"'), '\\') => {
-                if let Some(n) = chars.next() {
+                // Paths on Windows are full of them: there one only escapes a quote or a space.
+                let kept = match chars.clone().next() {
+                    Some(n) => n != '"' && (quote.is_some() || n != '\'' && !n.is_whitespace()),
+                    None => started,
+                };
+                if cfg!(windows) && kept {
+                    cur.push(c);
+                    started = true;
+                } else if let Some(n) = chars.next() {
                     cur.push(n);
                     started = true;
                 }
@@ -399,5 +407,17 @@ mod tests {
             [("A".to_owned(), "1".to_owned()), ("B".to_owned(), "x y".to_owned())]
         );
         assert!(split_pairs("oops").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_server_keeps_the_backslashes_of_its_path() {
+        let mut m = crate::tests::hermetic();
+        m.mcp_form.name = TextEdit::new("Files");
+        m.mcp_form.target = TextEdit::new(r#""C:\Program Files\@me\server.exe" --root \\nas\-shop\ü "say \"hi\"" D:\"#);
+        m.add_mcp_server();
+        let McpTransport::Stdio { command, args, .. } = &m.mcp_servers[0].transport else { panic!("a command") };
+        assert_eq!(command, r"C:\Program Files\@me\server.exe");
+        assert_eq!(args[..], ["--root", r"\\nas\-shop\ü", r#"say "hi""#, r"D:\"]);
     }
 }
