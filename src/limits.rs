@@ -510,9 +510,13 @@ impl Molly {
         let shown =
             t.items.iter().any(|i| matches!(i, Item::Notice { action: Some(NoticeAction::CancelResume { .. }), .. }));
         let late = now.saturating_sub(at) > TOO_LATE;
-        settle_notices(t, late && !t.archived, now, use_24h, zone);
+        settle_notices(t, late || t.archived, now, use_24h, zone);
         let mut wait = std::mem::take(&mut t.limit_wait);
         t.touch();
+        if t.archived || late {
+            // Its button goes on as the wait would have.
+            t.limit_wait = Wait { auto: false, tries: 0, queue: None, ..wait };
+        }
         if t.archived || !shown || late {
             return;
         }
@@ -1198,5 +1202,22 @@ mod tests {
         let (mut s, now) = stopped(Some(5 * DAY));
         s.resume_tick(now - DAY, &Local);
         assert_eq!(s.threads[0].resume_at, Some(now + 5 * DAY));
+    }
+
+    #[test]
+    fn a_chat_back_from_the_archive_after_its_reset_offers_to_go_on() {
+        let (mut s, now) = stopped(Some(3600));
+        s.archive_quietly(1);
+        s.resume_due(now + 3600 + MARGIN, &Local);
+        assert_eq!((s.threads[0].items.len(), s.threads[0].resume_at), (2, None), "nothing goes while it's archived");
+        s.restore_thread(1);
+        assert!(
+            matches!(
+                s.threads[0].items.last(),
+                Some(Item::Notice { action: Some(NoticeAction::ResumeAtReset { .. }), .. })
+            ),
+            "{:?}",
+            s.threads[0].items
+        );
     }
 }
