@@ -328,7 +328,8 @@ impl Renderer<'_> {
     pub(super) fn text_highlights_for(&self, text: &str, map: Option<&SpanMap>) -> Vec<TextHighlight> {
         let Some(map) = map.filter(|_| !self.highlights.is_empty()) else { return Vec::new() };
         let mut out = Vec::new();
-        for (idx, (src_ranges, hl)) in self.highlights.iter().enumerate() {
+        for idx in map.extent().map_or_else(Vec::new, |source| self.highlight_index.within(&source)) {
+            let (src_ranges, hl) = &self.highlights[idx];
             let mapped = map.map_ranges(src_ranges, text);
             let Some((last, prefix)) = mapped.split_last() else { continue };
             let base = self.text_highlight_template(idx, hl);

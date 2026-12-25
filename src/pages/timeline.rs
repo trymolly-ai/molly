@@ -200,6 +200,7 @@ pub(super) fn quiet_prose(src: &str, place: &str, k: &Kit, mc: &theme::MollyColo
     let pressed = veil.clone();
     veil.copies(
         email_keys(words, &veil, place, mc.code_well, k)
+            .on_link_key(veil.key())
             .on_link_tx(move |s: &mut Molly, url, tx| {
                 if !pressed.press(s, url) {
                     s.open_link(url, tx)
@@ -215,6 +216,7 @@ pub(crate) fn markdown(src: &str, place: &str, streaming: bool, k: &Kit, mc: &th
     let pressed = veil.clone();
     veil.copies(
         words
+            .on_link_key(veil.key())
             .on_link_tx(move |s: &mut Molly, url, tx| {
                 if !pressed.press(s, url) {
                     s.open_link(url, tx)
@@ -280,21 +282,27 @@ pub(super) fn reply(
     let (morphs, colors, fill) = (morphs.clone(), *mc, mc.code_well);
     let frame_key = (key.clone(), k.dark, streamer::stamp());
     let code_prefix = key.clone();
-    // A link to `#section` scrolls to that heading in this reply.
-    let anchors = src.contains("](#").then(|| crate::md_prep::prepare(src));
-    let scope = match key.strip_prefix("msg-").and_then(|i| i.parse::<usize>().ok()) {
-        Some(i) => format!("item-{thread_id}-{i}"),
-        None => key.clone(),
-    };
+    let at = key.strip_prefix("msg-").and_then(|i| i.parse::<usize>().ok());
+    let scope = at.map_or_else(|| key.clone(), |i| format!("item-{thread_id}-{i}"));
+    let own = at.is_none().then(|| src.to_owned());
     let (words, veil) = prose_markdown(src, &format!("{thread_id}/{key}"), streaming, links, column, marks, k, mc);
     let (pressed, held) = (veil.clone(), veil.clone());
     let mut words = words
+        .on_link_key((thread_id, &key, veil.key(), &own))
         .on_link_tx(move |s: &mut Molly, url, tx| {
             if pressed.press(s, url) {
                 return;
             }
             if url.starts_with('#') {
-                if let Some(b) = anchors.as_deref().and_then(|drawn| crate::md_prep::heading_block(drawn, url)) {
+                // It scrolls to that heading in this reply, which may have gone on since it was drawn.
+                let t = s.threads.iter().find(|t| t.id == thread_id);
+                let said = own.as_deref().or_else(|| match t?.items.get(at?) {
+                    Some(Item::Assistant { text }) => Some(text),
+                    None => Some(&t?.streaming),
+                    _ => None,
+                });
+                if let Some(b) = said.and_then(|src| crate::md_prep::heading_block(&crate::md_prep::prepare(src), url))
+                {
                     tx.scroll_center(format!("{scope}/b{b}"));
                 }
                 return;
