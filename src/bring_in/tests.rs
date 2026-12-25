@@ -658,3 +658,16 @@ fn a_message_queued_just_before_quitting_comes_in() {
     );
     assert_eq!(told(&read(&f.only()).unwrap().items), ["user: Fix the clock", "agent: Looking.", "user: and the date"]);
 }
+
+#[test]
+fn a_record_written_twice_shows_once() {
+    let f = Folder::new("written-twice");
+    let cwd = f.project();
+    let asked = rec(&cwd, "a", None, "user", json!("one"));
+    let answered = rec(&cwd, "b", Some("a"), "assistant", json!("first"));
+    f.write(
+        "claude/projects/-p/s.jsonl",
+        &[asked.clone(), answered.clone(), asked, answered, rec(&cwd, "c", Some("b"), "user", json!("two"))],
+    );
+    assert_eq!(told(&read(&f.only()).unwrap().items), ["user: one", "agent: first", "user: two"]);
+}
