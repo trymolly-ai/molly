@@ -138,13 +138,38 @@ fn an_update_clears_what_a_cut_off_one_left_and_nothing_else() {
     let found = [&left, &in_use, &theirs[0], &theirs[1]].map(|folder| folder.exists());
     drop(held);
     // A program that another test starts just now has the lock too, for a moment.
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while in_use.exists() && std::time::Instant::now() < until {
+    let until = Instant::now() + Duration::from_secs(10);
+    while in_use.exists() && Instant::now() < until {
         clear_cut_off(&current);
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
     let later = in_use.exists();
     fs::remove_dir_all(root).unwrap();
     assert_eq!(found, [false, true, true, true]);
     assert!(!later, "that one goes once its Molly is gone too");
+}
+
+#[test]
+fn an_update_that_cant_start_leaves_the_molly_there_was() {
+    // What the system does with a program that needs a library or a glibc this computer lacks.
+    let (root, current, archive, asset) = an_update_to("#!/bin/sh\nexit 127\n");
+    let result = install(&asset, &archive, &current, |exe| crate::desktop::command(exe).spawn().map(drop));
+    let left = crate::desktop::command(current.join("molly")).output().unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(left.stdout, b"old", "the copy that worked is still the one installed");
+    assert!(result.is_err(), "and the person is told");
+}
+
+#[test]
+fn a_new_copy_has_to_run_and_finish_to_count_as_working() {
+    let (root, current, ..) = an_update_to("#!/bin/sh\n");
+    let exe = current.join("molly");
+    let runs = |script: &str| {
+        fs::write(&exe, script).unwrap();
+        starts(&exe, Duration::from_millis(300))
+    };
+    let found = [runs("#!/bin/sh\nkill -SEGV $$\n"), runs("not a program"), runs("#!/bin/sh\nexec sleep 60\n")];
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(found, [false, false, false]);
+    assert!(starts(Path::new("/bin/true"), Duration::from_secs(10)));
 }
