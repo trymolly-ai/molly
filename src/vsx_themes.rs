@@ -413,12 +413,25 @@ fn parse_package(data: &[u8], package: &str) -> Result<Vec<InstalledTheme>, Stri
     }
     let mut remaining = MAX_THEME_DATA;
     let manifest: Manifest = document(&mut archive, "extension/package.json", &mut remaining)?;
-    if manifest.contributes.themes.len() > MAX_PACKAGE_THEMES {
+    let themes = manifest.contributes.themes;
+    if themes.len() > MAX_PACKAGE_THEMES {
         return Err("This package declares too many themes.".into());
     }
+    // A manifest may have only the key of a name (`%key%`), and the words in a file of their own.
+    let key = |label: &str| Some(label.strip_prefix('%')?.strip_suffix('%')?.to_owned());
+    let words: BTreeMap<String, serde_json::Value> = if themes.iter().any(|entry| key(&entry.label).is_some()) {
+        document(&mut archive, "extension/package.nls.json", &mut remaining).unwrap_or_default()
+    } else {
+        BTreeMap::new()
+    };
+    let named = |label: &str| {
+        let Some(key) = key(label) else { return label.to_owned() };
+        let own = words.get(&key).and_then(|word| word.as_str().or_else(|| word["message"].as_str()));
+        own.filter(|name| valid_label(name)).unwrap_or(package.rsplit('.').next().unwrap_or(package)).to_owned()
+    };
     let mut ids = HashSet::new();
     let mut result = Vec::new();
-    for entry in manifest.contributes.themes {
+    for entry in themes {
         let dark = match entry.ui_theme.as_str() {
             "vs-dark" | "hc-black" => true,
             "vs" | "hc-light" => false,
@@ -438,7 +451,7 @@ fn parse_package(data: &[u8], package: &str) -> Result<Vec<InstalledTheme>, Stri
             result.push(InstalledTheme {
                 id,
                 package: package.to_owned(),
-                label: entry.label,
+                label: named(&entry.label),
                 dark,
                 colors,
                 code: code_colors(&rules),
@@ -757,6 +770,25 @@ mod tests {
         assert_eq!(code("operator"), Some("#222222"));
         assert_eq!((code("function"), code("type")), (Some("#555555"), Some("#555555")));
         assert_eq!((code("variable"), code("number")), (None, None));
+    }
+
+    /// VS Code's own themes, and others, keep their names in a file of words and write only its key
+    /// in the manifest. The name is what's shown, never the key.
+    #[test]
+    fn a_theme_named_by_a_key_shows_its_name() {
+        let manifest = r#"{"displayName": "Solar", "contributes": {"themes": [
+            {"id": "dark", "label": "%darkLabel%", "uiTheme": "vs-dark", "path": "./dark.json"},
+            {"id": "light", "label": "%missing%", "uiTheme": "vs", "path": "./dark.json"},
+            {"id": "own", "label": "100% Night", "uiTheme": "vs-dark", "path": "./dark.json"}]}}"#;
+        let zip = archive(&[
+            ("extension/package.json", manifest),
+            ("extension/package.nls.json", r#"{"darkLabel": "Solar Dark"}"#),
+            ("extension/dark.json", r##"{"colors": {"editor.background": "#18171D"}}"##),
+        ]);
+        let themes = parse_package(&zip, "solar.colors").unwrap();
+        let named: Vec<&str> = themes.iter().map(|t| t.label.as_str()).collect();
+        assert_eq!((named[0], named[2]), ("Solar Dark", "100% Night"));
+        assert!(!named[1].contains('%'), "a key without words is shown as {}", named[1]);
     }
 
     #[test]
