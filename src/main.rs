@@ -1251,6 +1251,11 @@ fn main() {
         // SAFETY: this is the first thing `main` does, before any thread exists.
         unsafe { std::env::remove_var(name) };
     }
+    // Waits for the Molly that started it to be gone, to end the agents that one left.
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some(agent::guard::FLAG) {
+        return agent::guard::watch();
+    }
     // The MCP server an agent starts for browser tools: no window, no single-instance check.
     if std::env::args().skip(1).any(|a| a == "--mcp-browser") {
         std::process::exit(browser_agent::serve());

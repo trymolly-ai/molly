@@ -3,8 +3,8 @@
 //! stop it, and beside the one that goes on once Molly is open again.
 //!
 //! A small shell outlives Molly for that moment. It hears which process groups are at work, and
-//! when the pipe from Molly closes it ends those that still are. On Windows the job that holds each
-//! agent does this (`conn::jobs`).
+//! when the pipe from Molly closes it ends those that still are. `guard_windows.rs` does this on
+//! Windows.
 
 use std::io::Write;
 use std::process::{ChildStdin, Stdio};

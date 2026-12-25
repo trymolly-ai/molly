@@ -17,6 +17,9 @@ mod ending_tests;
 pub mod forms;
 #[cfg(unix)]
 mod guard;
+#[cfg(windows)]
+#[path = "guard_windows.rs"]
+pub(crate) mod guard;
 mod login;
 pub mod models;
 mod muse;
