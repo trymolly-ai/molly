@@ -237,3 +237,96 @@ fn focus_can_leave_changes_immediately_after_tab_lands_inside() {
     crate::tests::snap_window(&mut rt, "tab-focus-leaves");
     assert!(focused(&rt).0.ends_with("/changes-summary"), "{:?}", focused(&rt));
 }
+
+/// Which sides of the ring round `rect` are drawn: above, below, left and right. It's `width` wide,
+/// and just outside of the control or just inside.
+fn ring_sides(rt: &mut Runtime<Molly>, [x, y, w, h]: [f32; 4], width: f32) -> [bool; 4] {
+    let (across, _, rgba) = rt.capture_subtree_pixels("molly-root").unwrap().to_rgba().unwrap();
+    let scale = across as f32 / 1240.0;
+    let dark = |x: f32, y: f32| {
+        let i = ((y * scale) as usize * across as usize + (x * scale) as usize) * 4;
+        rgba[i..i + 3].iter().all(|c| *c < 130)
+    };
+    let sides = |d: f32| {
+        [dark(x + w / 2.0, y - d), dark(x + w / 2.0, y + h + d), dark(x - d, y + h / 2.0), dark(x + w + d, y + h / 2.0)]
+    };
+    let count = |sides: [bool; 4]| sides.iter().filter(|on| **on).count();
+    let (outside, inside) = (sides(width / 2.0), sides(-width / 2.0));
+    if count(outside) > count(inside) { outside } else { inside }
+}
+
+/// With the line that has the cursor scrolled away, nothing showed where the keyboard was.
+#[test]
+fn the_list_has_the_ring_while_the_line_with_the_cursor_is_out_of_sight() {
+    let mut rt = runtime(all_open);
+    rt.update(|s, tx| {
+        s.rail_diffs.set_cursor(at(0, Side::New, 1));
+        tx.focus("changes-diff", true);
+    });
+    settle(&mut rt);
+    let ring = |rt: &mut Runtime<Molly>| {
+        let (path, rect) = focused(rt);
+        assert!(path.ends_with("/changes-diff"), "{path}");
+        ring_sides(rt, rect, crate::theme::RING) == [true; 4]
+    };
+    assert!(!ring(&mut rt), "the line has its own");
+    // With the wheel, a row at a time: under the head held at the top it's out of sight too.
+    let [x, y, w, h] = focused(&rt).1;
+    let mut shown = false;
+    for step in 0..12 {
+        rt.wheel(x + w / 2.0, y + h / 2.0, -16.0);
+        settle(&mut rt);
+        let line = rt.state.rail_diffs.cursor_key().unwrap();
+        let line = rt.elements().into_iter().find(|e| e.path.ends_with(&line)).map(|e| e.rect);
+        let hidden = line.is_none_or(|[_, ly, _, lh]| ly + lh <= y + 32.0);
+        shown = ring(&mut rt);
+        assert!(shown || !hidden, "step {step}: {line:?}");
+    }
+    assert!(shown);
+    crate::tests::snap_window(&mut rt, "offscreen-cursor");
+    for _ in 0..12 {
+        rt.wheel(x + w / 2.0, y + h / 2.0, 16.0);
+        settle(&mut rt);
+    }
+    assert!(!ring(&mut rt), "and back in sight");
+}
+
+/// The head of a file covered the ring round its tick, and the line numbers the one round a line.
+#[test]
+fn every_focus_ring_in_changes_is_whole() {
+    let mut rt = runtime(far_apart);
+    tab_to(&mut rt, "/changes-summary");
+    let mut cut = Vec::new();
+    let mut seen = 0;
+    loop {
+        let (path, rect) = focused(&rt);
+        if !path.contains("rail-page-Changes") {
+            break;
+        }
+        rt.frame(0.1);
+        let sides = ring_sides(&mut rt, rect, crate::theme::RING);
+        if sides != [true; 4] {
+            cut.push((path, sides));
+        }
+        seen += 1;
+        press(&mut rt, Key::Tab, Mods::default());
+    }
+    assert!(seen > 8, "{seen}");
+    for split in [false, true] {
+        rt.update(move |s, tx| {
+            use rune_kit::diff::DiffMode;
+            s.rail_diffs.set_mode(if split { DiffMode::Split } else { DiffMode::Unified });
+            s.rail_diffs.set_cursor(at(0, Side::New, 100));
+            tx.focus("changes-diff", true);
+        });
+        settle(&mut rt);
+        settle(&mut rt);
+        let line = rt.state.rail_diffs.cursor_key().unwrap();
+        let rect = rt.elements().into_iter().find(|e| e.path.ends_with(&line)).unwrap().rect;
+        let sides = ring_sides(&mut rt, rect, 1.0);
+        if sides != [true; 4] {
+            cut.push((format!("{line} {:?}", rt.state.rail_diffs.mode()), sides));
+        }
+    }
+    assert!(cut.is_empty(), "{cut:#?}");
+}

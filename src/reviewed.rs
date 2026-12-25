@@ -174,6 +174,8 @@ pub(crate) fn tick(s: &Molly, file: usize, k: &Kit, mc: &MollyColors) -> El {
         .focusable(true)
         .size(TICK, TICK)
         .radius(theme::RADIUS_ROW)
+        // Inside it: the tick is as tall as the head, whose edges would cut the ring off.
+        .focus_ring(theme::RING, -theme::RING, k.c.border_focus)
         .center()
         .hover(mc.hover)
         .press(mc.press)
