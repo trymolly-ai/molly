@@ -975,6 +975,12 @@ fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
     [m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2])]
 }
 
+/// A character programs draw with rather than write: blocks and shapes, dots of a graph, and the
+/// arrows between the parts of a prompt, whose color has to match the part beside them.
+fn is_picture(c: char) -> bool {
+    matches!(c, '\u{2500}'..='\u{25FF}' | '\u{2800}'..='\u{28FF}' | '\u{E000}'..='\u{F8FF}' | '\u{1FB00}'..='\u{1FBFF}' | '\u{F0000}'..)
+}
+
 /// What lies over a cell.
 enum Over {
     Nothing,
@@ -1047,6 +1053,9 @@ impl CellLook {
             c if !wide && accents.is_empty() && FACE.has(c) => Mark::Letter(c),
             c => Mark::Alone(c),
         };
+        if ground != p.bg && matches!(mark, Mark::Letter(c) | Mark::Alone(c) if !is_picture(c)) {
+            ink = theme::term_ink(ink, ground);
+        }
         CellLook {
             accents: (!accents.is_empty() && matches!(mark, Mark::Alone(_))).then(|| accents.into()),
             mark,
@@ -2509,6 +2518,49 @@ mod tests {
         let after = shell.screen(&f, true, true);
         assert!(!Rc::ptr_eq(&first.rows[0], &after.rows[0]));
         assert!(Rc::ptr_eq(&first.rows[1], &after.rows[1]));
+    }
+
+    /// What a program wrote reads on whatever lies under it: the terminal's own ground, a selection,
+    /// and a color of the program's own. What it draws, and what it hides, keeps its colors.
+    #[test]
+    fn colored_words_read_on_every_ground_and_while_selected() {
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let f = Fit::new(900.0, 400.0, 2.0);
+        let words: String = (31..=37)
+            .chain(90..=97)
+            .map(|ink| format!("\x1b[{ink}mw\x1b[0m"))
+            // Highlighted lines in `less` and `git add -p`, and labels: words on a color.
+            .chain(["\x1b[7mi\x1b[0m".to_owned()])
+            .chain((41..=46).map(|ground| format!("\x1b[{ground}ml\x1b[0m")))
+            .collect();
+        // An arrow between two parts of a prompt, a block, a graph, and words in their own ground.
+        let drawn = "\x1b[31;41m\u{E0B0}\x1b[33;41m\u{E0B0}\u{2588}\u{28FF}\x1b[38;2;9;9;9;48;2;9;9;9mx\x1b[0m";
+        let shell = Shell::fixture(1, "/", format!("{words}\r\n{drawn}").as_bytes(), &f, true, (tx, None));
+        let apart = |a: [u8; 3], b: [u8; 3]| {
+            let [a, b] = [a, b].map(|c| theme::term_color(c).luminance() + 0.05);
+            a.max(b) / a.min(b)
+        };
+        let mut faint = Vec::new();
+        for dark in [true, false] {
+            let p = theme::term_palette(dark);
+            let t = shell.term.lock();
+            let row = |line, selected| {
+                let over = move |_| if selected { Over::Selection } else { Over::Nothing };
+                RowLook::read(&t.grid()[Line(line)], &p, t.colors(), over)
+            };
+            for selected in [false, true] {
+                for (at, cell) in row(0, selected).cells.iter().enumerate().filter(|(_, c)| c.mark != Mark::Blank) {
+                    let ratio = apart(cell.ink, cell.ground.unwrap_or(p.bg));
+                    if ratio < 4.5 {
+                        faint.push(format!("dark={dark} selected={selected} cell {at} {:?}: {ratio:.2}:1", cell.mark));
+                    }
+                }
+            }
+            let inks: Vec<_> = row(1, false).cells[..5].iter().map(|cell| cell.ink).collect();
+            let [red, yellow] = [p.ansi[1], p.ansi[3]];
+            assert_eq!(inks, [red, yellow, yellow, yellow, [9; 3]], "dark={dark}: what's drawn or hidden");
+        }
+        assert!(faint.is_empty(), "{} can't be read:\n{}", faint.len(), faint.join("\n"));
     }
 
     #[test]
