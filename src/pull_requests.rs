@@ -442,6 +442,9 @@ pub fn classify(code: Option<i32>, stderr: &str) -> PrError {
         "network is unreachable",
         "connection refused",
         "i/o timeout",
+        "tls handshake timeout",
+        "connection reset by peer",
+        "unexpected eof",
     ]
     .iter()
     .any(|p| lower.contains(p))
@@ -450,6 +453,12 @@ pub fn classify(code: Option<i32>, stderr: &str) -> PrError {
     }
     if lower.contains("rate limit") {
         return PrError::Failed("GitHub’s request limit was reached. Wait before trying again.".into());
+    }
+    // One from before a field or command that Molly asks for, as older Linux systems still have.
+    if ["unknown json field", "unknown flag", "unknown command"].iter().any(|p| lower.contains(p)) {
+        return PrError::Failed(
+            "Your GitHub CLI is too old for this. Install a newer one from cli.github.com, then try again.".into(),
+        );
     }
     let no_repo = ["no git remote", "not a git repository", "known github host", "unable to determine base repository"];
     if no_repo.iter().any(|p| lower.contains(p)) {
@@ -463,7 +472,16 @@ pub fn classify(code: Option<i32>, stderr: &str) -> PrError {
         .map(str::trim)
         .find(|l| !l.is_empty())
         .unwrap_or("GitHub CLI returned no details. Check your connection and try again.");
-    PrError::Failed(line.chars().take(160).collect())
+    PrError::Failed(crate::git_actions::no_sign_in(line).chars().take(160).collect())
+}
+
+/// What stopped `gh`, when it's something Molly has words for; `None` leaves GitHub's own.
+pub(crate) fn known(code: Option<i32>, stderr: &str) -> Option<String> {
+    match classify(code, stderr) {
+        PrError::SignedOut => Some("Sign in to GitHub, then try again.".into()),
+        PrError::Failed(why) => (!crate::git_actions::no_sign_in(stderr).contains(&why)).then_some(why),
+        PrError::GhMissing | PrError::NotGitHub => None,
+    }
 }
 
 /// Whether a pull request matches every word of a search: `@author`, `#number`, or part of its
@@ -1194,6 +1212,21 @@ mod tests {
             PrError::Failed("Can’t reach GitHub. Check your connection or VPN and try again.".into())
         );
         assert!(matches!(classify(None, ""), PrError::Failed(_)));
+        // As version 2.4 answers, which Ubuntu 22.04 installs.
+        assert_eq!(
+            classify(Some(1), "Unknown JSON field: \"autoMergeRequest\"\nAvailable fields:\n  additions\n  assignees"),
+            PrError::Failed(
+                "Your GitHub CLI is too old for this. Install a newer one from cli.github.com, then try again.".into()
+            )
+        );
+        for secret in
+            ["me:TOKEN123@example.com/a", "me:TOK/EN123@example.com/a", "example.com/a?private_token=TOKEN123"]
+        {
+            let secret = format!("no pushes to https://{secret}");
+            assert_eq!(classify(Some(1), &secret), PrError::Failed("no pushes to https://example.com/a".into()));
+            assert_eq!(known(Some(1), &secret), None);
+        }
+        assert_eq!(known(Some(1), "GraphQL: Something is off (mergePullRequest)"), None);
         let PrError::Failed(why) =
             classify(Some(1), "GraphQL: Could not resolve to a Repository with the name 'acme/rocket'. (repository)")
         else {

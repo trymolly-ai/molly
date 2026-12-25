@@ -10,7 +10,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::pull_requests::{
-    Checks, NOT_STARTED, PrError, RawCheck, Review, check_state, classify, gh_binary, latest, parse_time, run_gh,
+    Checks, NOT_STARTED, PrError, RawCheck, Review, check_state, classify, gh_binary, known, latest, parse_time, run_gh,
 };
 use crate::state::{Molly, Route};
 use crate::thread::{ContextKind, ContextRef, FileDiff};
@@ -946,9 +946,10 @@ fn perform(gh: &Path, dir: &str, action: PrAction, d: &PrDetail, body: &str) -> 
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let ran = match run_gh(gh, &refs, dir) {
         Ok((Some(0), _, _)) => Ok(()),
+        Ok((code, _, err)) if known(code, &err).is_some() => Err(known(code, &err).unwrap_or_default()),
         Ok((_, _, err)) => {
             let line = err.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("gh stopped without saying why");
-            Err(line.trim_start_matches("GraphQL: ").trim_start_matches("gh: ").to_owned())
+            Err(crate::git_actions::no_sign_in(line.trim_start_matches("GraphQL: ").trim_start_matches("gh: ")))
         }
         Err(e) => Err(e.to_string()),
     };
@@ -1957,6 +1958,33 @@ esac
         s.pr_action(PrAction::Close);
         assert_eq!(said(&mut s, PrAction::Close), "#412 · Pull request closed");
         assert!(said(&mut s, PrAction::Reopen).contains("failed"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_action_that_cant_reach_github_says_so_plainly() {
+        let gh = FakeGh::new("plain");
+        let mut s = gh.molly();
+        for (said, words) in [
+            (
+                "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com",
+                "Can’t reach GitHub. Check your connection or VPN and try again.",
+            ),
+            ("HTTP 401: Bad credentials (https://api.github.com/graphql)", "Sign in to GitHub, then try again."),
+            (
+                "unknown flag: --match-head-commit\n\nUsage:  gh pr merge",
+                "Your GitHub CLI is too old for this. Install a newer one from cli.github.com, then try again.",
+            ),
+            ("GraphQL: Not allowed (approve)", "Not allowed (approve)"),
+            ("Not at https://me:TOKEN123@example.com/a", "Not at https://example.com/a"),
+            ("Not at https://me:TOK/EN123@example.com/a", "Not at https://example.com/a"),
+            ("Not at https://example.com/a?private_token=TOKEN123", "Not at https://example.com/a"),
+        ] {
+            gh.write("act.err", said);
+            s.pr_action(PrAction::Approve);
+            let toast = s.toast.as_ref().map(|t| t.message.clone()).unwrap_or_default();
+            assert_eq!(toast, format!("GitHub action failed on #412. {words}"));
+        }
     }
 
     #[cfg(unix)]
