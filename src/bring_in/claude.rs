@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::{Value, value::RawValue};
 
-use super::lines::{Lines, tail};
+use super::lines::{Lines, parse, tail};
 use super::timeline::Timeline;
 use super::{Chat, Glance};
 use crate::agent::claude::{edit_diffs, todos, tool_result_text};
@@ -174,7 +174,7 @@ pub fn glance(path: &Path) -> Glance {
     let mut any = false;
     while let Some(line) = lines.next() {
         any = true;
-        let Ok(r) = serde_json::from_slice::<Record>(line) else { continue };
+        let Some(r) = parse::<Record>(line) else { continue };
         read |= !r.kind.is_empty();
         // `claude -p`, run by a script or another app. Claude Code leaves these out of its own list too.
         if r.entrypoint.as_deref() == Some("sdk-cli") {
@@ -196,7 +196,7 @@ pub fn glance(path: &Path) -> Glance {
     let Some(first) = first else { return Glance::Nothing };
     let mut last = None;
     for line in tail(path, TAIL).unwrap_or_default().split(|b| *b == b'\n') {
-        let Ok(r) = serde_json::from_slice::<Record>(line) else { continue };
+        let Some(r) = parse::<Record>(line) else { continue };
         last = r.at().or(last);
         named = r.custom_title.clone().or(named);
         title = r.ai_title.clone().or(title);
@@ -235,7 +235,7 @@ fn read_without(chat: &Chat, without: &[bool]) -> Option<(Timeline, Vec<bool>)> 
     let mut end = None;
     let mut hidden: HashSet<String> = HashSet::new();
     while let Some(line) = lines.next() {
-        let Ok(r) = serde_json::from_slice::<Record>(line) else { continue };
+        let Some(r) = parse::<Record>(line) else { continue };
         // One written twice counts once.
         let Some(uuid) = r.uuid.clone().filter(|id| !places.contains_key(id)) else { continue };
         let n = follows.len();

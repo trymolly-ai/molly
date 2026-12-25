@@ -671,3 +671,52 @@ fn a_record_written_twice_shows_once() {
     );
     assert_eq!(told(&read(&f.only()).unwrap().items), ["user: one", "agent: first", "user: two"]);
 }
+
+/// An agent that was killed while writing goes on right after the half it left.
+#[test]
+fn a_record_after_one_that_was_cut_off_still_reads() {
+    let f = Folder::new("cut-off");
+    let cwd = f.project();
+    let half = |record: Value| {
+        let text = record.to_string();
+        let at = text.find("lost").unwrap();
+        text[..at].to_owned()
+    };
+    let claude = [
+        rec(&cwd, "a", None, "user", json!("one")),
+        rec(
+            &cwd,
+            "b",
+            Some("a"),
+            "assistant",
+            json!([{ "type": "text", "text": "kept" }, { "type": "text", "text": "lost" }]),
+        ),
+        rec(&cwd, "c", Some("a"), "user", json!([{ "type": "text", "text": "two" }])),
+        rec(&cwd, "d", Some("c"), "assistant", json!("second")),
+    ];
+    let codex = [
+        meta("x1", &cwd, json!({})),
+        message("user", "one"),
+        message("assistant", "lost"),
+        message("user", "two"),
+        message("assistant", "second"),
+    ];
+    for (path, records, cut) in [
+        ("claude/projects/-p/s.jsonl", claude.as_slice(), 1),
+        ("codex/sessions/2026/12/20/rollout-a-x1.jsonl", codex.as_slice(), 2),
+    ] {
+        let file = f.write(path, &[]);
+        let text: String = records
+            .iter()
+            .enumerate()
+            .map(|(n, r)| if n == cut { half(r.clone()) } else { format!("{r}\n") })
+            .collect();
+        std::fs::write(file, text).unwrap();
+    }
+    let found = f.look();
+    let chats: Vec<_> = found.places.iter().flat_map(|p| &p.chats).collect();
+    assert_eq!(chats.len(), 2);
+    for chat in chats {
+        assert_eq!(told(&read(chat).unwrap().items), ["user: one", "user: two", "agent: second"], "{}", chat.agent);
+    }
+}

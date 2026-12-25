@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::{Value, value::RawValue};
 
-use super::lines::{Lines, tail};
+use super::lines::{Lines, parse, tail};
 use super::timeline::Timeline;
 use super::{Chat, Glance};
 use crate::agent::{codex::clean_command, diff, first_line, relative};
@@ -34,7 +34,7 @@ struct Line<'a> {
 /// One line, whichever way it's written: what kind it is, and what it holds. The largest kinds only
 /// matter to Codex, and aren't unpacked.
 fn record(line: &[u8]) -> Option<(String, Value, Option<i64>)> {
-    let r: Line = serde_json::from_slice(line).ok()?;
+    let r: Line = parse(line)?;
     let at = r.timestamp.as_deref().and_then(parse_time);
     match (r.kind, r.payload) {
         (Some(kind), Some(payload)) => {
@@ -43,9 +43,9 @@ fn record(line: &[u8]) -> Option<(String, Value, Option<i64>)> {
             Some((kind, payload, at))
         }
         // The first Codex wrote what the model was sent and nothing around it.
-        (Some(_), None) => Some(("response_item".into(), serde_json::from_slice(line).ok()?, at)),
+        (Some(_), None) => Some(("response_item".into(), parse(line)?, at)),
         (None, _) => {
-            let v: Value = serde_json::from_slice(line).ok()?;
+            let v: Value = parse(line)?;
             v["id"].is_string().then(|| ("session_meta".into(), v, at))
         }
     }
