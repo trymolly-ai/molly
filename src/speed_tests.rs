@@ -986,6 +986,15 @@ fn a_step_that_was_taken_costs_next_to_nothing_as_the_agent_works_on() {
 }
 
 #[test]
+fn a_fence_names_a_formula_only_on_its_own_line() {
+    use rune_kit::math::may_have_math_fence as may;
+    assert!(may("Is:\n\n```math\nx\n```") && may("~~~~ LaTeX\nx\n~~~~") && may("```rust\na\n```\n\n````math\nx\n````"));
+    assert!(!may("```rust\nlet math = latex;\n```\n\nThe math.") && !may("The math.") && !may(""));
+    // Each line is read once, however many fences it has: in an hour, or at once.
+    assert!(!may(&"``` ".repeat(1 << 20)));
+}
+
+#[test]
 fn a_page_of_formulas_is_searched_for_room_once() {
     let mut s = workspace(2, 2);
     let formulas = (0..2_000).map(|n| format!("Part {n} is $y_{{{n}}} + {n}$.\n\n")).collect();
