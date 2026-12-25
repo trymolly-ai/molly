@@ -473,7 +473,9 @@ mod tests {
     /// No address of the web can be in them, and nothing that would let any in.
     #[test]
     fn the_rules_name_only_what_the_page_has() {
-        let folder = Folder::open(&std::env::temp_dir()).unwrap();
+        // macOS keeps it behind a link, which Molly follows before it asks. Windows' `\\?\` isn't Molly's way.
+        let folder = std::env::temp_dir().canonicalize().unwrap();
+        let folder = Folder::open(Path::new(folder.to_str().unwrap().trim_start_matches(r"\\?\"))).unwrap();
         let file =
             Site { host: "h0st".into(), holds: Holds::File { folder, path: "/a".into(), name: "a.html".into() } };
         for site in [site(), file] {
