@@ -514,3 +514,26 @@ fn folding_what_folds_draws_nothing_the_processor_cant() {
         }
     }
 }
+
+/// The chats' rows from the top down, as drawn.
+fn drawn_order(rt: &Runtime<Molly>) -> Vec<usize> {
+    let mut rows: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| Some((e.rect[1], e.key?.strip_prefix("thread-")?.parse().ok()?)))
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter().map(|(_, id)| id).collect()
+}
+
+#[test]
+fn a_pinned_subagent_chat_stands_where_the_keyboard_finds_it() {
+    let mut rt = sidebar(crate::chat_org::sidebar_scene);
+    assert_eq!(drawn_order(&rt)[..3], [1, 2, 3]);
+    rt.update(|s, _| s.pin_chats(&[3], true));
+    rt.frame(0.1);
+    rt.settle_all();
+    assert_eq!(drawn_order(&rt)[..3], [1, 3, 2], "a pinned one comes first");
+    assert_eq!(drawn_order(&rt), rt.state.sidebar_order());
+}
