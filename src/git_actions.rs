@@ -336,9 +336,128 @@ pub(crate) fn no_room(err: &str) -> Option<&'static str> {
         .then_some("Git couldn’t write every file. The disk may be full. Make some room, then try again.")
 }
 
+/// `words` without who signs in, and with what, in any address. Git leaves a password out of its own
+/// lines, but not one with a `/` in it, nor a token after `?` or `#`. It also gives the project's
+/// checks the whole address, and they can say it.
+pub(crate) fn no_sign_in(words: &str) -> String {
+    let (mut out, mut rest) = (String::new(), words);
+    while let Some(at) = rest.find("://") {
+        let (before, after) = rest.split_at(at + "://".len());
+        out.push_str(before);
+        // Git puts an address in quotes, and then a password can have a space in it.
+        let name = before[..at].trim_end_matches(|c: char| c.is_ascii_alphanumeric() || "+-.".contains(c));
+        let quoted = name.chars().next_back().filter(|c| "'\"".contains(*c)).and_then(|quote| closed(after, quote));
+        let end = quoted.or_else(|| after.find(char::is_whitespace)).unwrap_or(after.len());
+        let address = &after[..end];
+        let shown = &address[sign_in_end(address)..];
+        // A page the server asks people to visit needs what follows its `?` or `#`.
+        let mut said = before.split_whitespace().rev().skip(1).filter(|word| *word != "remote:");
+        let to_visit = said.next().is_some_and(|word| word.trim_end_matches(':').eq_ignore_ascii_case("visit"));
+        // One in a later address of the same word is seen to when its turn comes.
+        let asks = shown.find(['?', '#']).filter(|asks| !to_visit && !shown[..*asks].contains("://"));
+        rest = match asks {
+            Some(asks) => {
+                out.push_str(&shown[..asks]);
+                // The quote and colon that Git puts after an address stay.
+                let bare = shown.trim_end_matches(['\'', '"', ')', ':', ',', '.', ';']).len().max(asks);
+                &after[end - (shown.len() - bare)..]
+            }
+            None => &after[end - shown.len()..],
+        };
+    }
+    out + rest
+}
+
+/// Where the `quote` around the address that `after` starts with closes, on the same line.
+fn closed(after: &str, quote: char) -> Option<usize> {
+    let line = after.lines().next()?;
+    let closes = |at: &usize| line[at + 1..].chars().next().is_none_or(|c| c.is_whitespace() || ":;,.)".contains(c));
+    let mut ends = line.match_indices(quote).map(|(at, _)| at).filter(closes);
+    let end = ends.next()?;
+    // A password can have the quote in it too.
+    Some(if has_password(&line[..end]) { ends.next_back().unwrap_or(end) } else { end })
+}
+
+/// Where the sign-in at the start of `address`, which is what follows `://`, ends.
+fn sign_in_end(address: &str) -> usize {
+    // A password can have a `/` or `@` in it.
+    let within = if has_password(address) { address } else { address.split('/').next().unwrap_or_default() };
+    within.rfind('@').map_or(0, |at| at + 1)
+}
+
+/// Whether what stands behind the first colon of `address` is a password, not a port.
+fn has_password(address: &str) -> bool {
+    let first = address.split('/').next().unwrap_or_default();
+    let port = |said: &str| said.bytes().all(|b| b.is_ascii_digit()) && said.parse::<u16>().is_ok();
+    // An IPv6 address has colons of its own.
+    let host = first.rsplit('@').next().unwrap_or_default();
+    let ipv6 = host.strip_prefix('[').and_then(|host| host.split_once(']')).is_some_and(|(ip, after)| {
+        ip.contains(':')
+            && ip.chars().all(|c| c.is_ascii_hexdigit() || ":.".contains(c))
+            && (after.is_empty() || after.strip_prefix(':').is_some_and(port))
+    });
+    !ipv6 && first.split_once(':').is_some_and(|(_, said)| !port(said))
+}
+
+/// SSH's warning that a server isn't, or may not be, the one it says it is.
+pub(crate) fn posing(err: &str) -> Option<&'static str> {
+    if err.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
+        return Some(
+            "This server’s SSH key isn’t the one it had before, so someone could be posing as it. Ask whoever runs the server before you accept the new key.",
+        );
+    }
+    err.contains("REVOKED HOST KEY DETECTED").then_some(
+        "This server’s SSH key is no longer trusted, so someone could be posing as it. Ask whoever runs the server before you connect again.",
+    )
+}
+
+/// Why the other side turned a push down, in its own words. Git only adds that it failed.
+fn turned_down(err: &str) -> Option<String> {
+    let marks = ["[remote rejected]", "[remote failure]"];
+    if !marks.iter().any(|mark| err.contains(mark)) {
+        return None;
+    }
+    let said = || {
+        err.lines()
+            .filter_map(|l| Some(l.trim().strip_prefix("remote:")?.trim().trim_start_matches("error:").trim()))
+            .map(|l| l.trim_start_matches("- ").trim())
+    };
+    // GitHub starts with a code (`GH006: Protected branch update failed`), and says what to do after.
+    let code = |l: &&str| l.starts_with("GH0");
+    let aside = |l: &&str| {
+        !l.contains(' ')
+            || l.ends_with(':')
+            || l.contains("http")
+            || l.contains("% (")
+            || ["Trace", "warning:", "Resolve the following"].iter().any(|start| l.starts_with(start))
+            // A heading, as in `GITHUB PUSH PROTECTION`.
+            || !l.contains(char::is_lowercase)
+    };
+    let from = said().position(|l| code(&l)).unwrap_or(0);
+    let words = |l: &&str| !aside(l) && !code(l);
+    let line = said().skip(from).find(words).or_else(|| said().find(words));
+    let line = line.or_else(|| said().find(code).and_then(|l| l.split_once(": ")).map(|(_, l)| l)).or_else(|| {
+        // ` ! [remote rejected] fix -> fix (shallow update not allowed)`
+        let (_, why) = err.lines().find(|l| marks.iter().any(|mark| l.contains(mark)))?.rsplit_once('(')?;
+        why.strip_suffix(')')
+    })?;
+    Some(plain_line(line))
+}
+
+/// A line as a sentence of its own, no longer than there's room for.
+fn plain_line(line: &str) -> String {
+    let mut chars = line.chars();
+    let line: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+    line.chars().take(160).collect()
+}
+
 pub fn first_error(err: &str) -> String {
+    let err = &no_sign_in(err);
     if let Some(why) = no_room(err) {
         return why.to_owned();
+    }
+    if let Some(why) = turned_down(err) {
+        return why;
     }
     if err.contains("[rejected]") || err.contains("non-fast-forward") {
         return "Push rejected: the remote has commits this branch doesn't.".to_owned();
@@ -367,6 +486,21 @@ pub fn first_error(err: &str) -> String {
         return "The SSH key on this computer wasn’t accepted. Add it to your account there, then try again."
             .to_owned();
     }
+    if let Some(why) = posing(err) {
+        return why.to_owned();
+    }
+    let by_git = |start: &'static str| err.lines().map(str::trim).filter(move |l| l.starts_with(start));
+    if by_git("Host key verification failed").next().is_some() {
+        return "SSH doesn’t know this server yet. In Terminal, run git fetch here and accept its key, then try again."
+            .to_owned();
+    }
+    if ["Failed to connect to ", "Connection timed out", "Operation timed out", "Connection refused"]
+        .iter()
+        // Not what a check of the project's says about a server of its own.
+        .any(|said| by_git("ssh: ").chain(by_git("fatal: unable to access ")).any(|l| l.contains(said)))
+    {
+        return "Can’t reach the server. Check your connection or VPN and try again.".to_owned();
+    }
     // An agent's own Git, or one that was stopped partway and left this behind.
     if let Some((_, rest)) = err.split_once("Unable to create '")
         && let Some((lock, _)) = rest.split_once(".lock': File exists")
@@ -384,7 +518,14 @@ pub fn first_error(err: &str) -> String {
     {
         return CHANGING.to_owned();
     }
-    let lines = || err.lines().map(str::trim).filter(|l| !l.is_empty());
+    // A push that a check of the project's stopped ends with this, after what the check said.
+    let after = |l: &&str| {
+        // Where it was going. `To fix this, run npm test` is a check's own.
+        let to = l.strip_prefix("To ").is_some_and(|at| !at.contains(' ') || at.contains("://") || at.starts_with('/'));
+        to || l.starts_with("error: failed to push some refs to ")
+    };
+    let only = !err.lines().any(|l| !l.trim().is_empty() && !after(&l.trim()));
+    let lines = || err.lines().map(str::trim).filter(|l| !l.is_empty() && (only || !after(l)));
     let line = lines()
         .find(|l| l.starts_with("error:") || l.starts_with("fatal:"))
         .or_else(|| lines().next())
@@ -398,9 +539,7 @@ pub fn first_error(err: &str) -> String {
     {
         return line.chars().take(160).collect();
     }
-    let mut chars = line.chars();
-    let line: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
-    line.chars().take(160).collect()
+    plain_line(line)
 }
 
 const STATUS: [&str; 4] = ["status", "--porcelain", "-z", "--untracked-files=all"];
@@ -2027,6 +2166,85 @@ mod tests {
     }
 
     #[test]
+    fn a_password_with_a_slash_in_it_is_never_shown() {
+        for (said, shown) in [
+            // As Git 2.43 says it, the second for someone whose name there is an email address.
+            (
+                "fatal: unable to access 'https://me:TOK/EN123@example.com/a/b/': URL rejected: Port number was not a decimal number between 0 and 65535",
+                "fatal: unable to access 'https://example.com/a/b/': URL rejected: Port number was not a decimal number between 0 and 65535",
+            ),
+            ("'https://work.com:TOK/EN123@example.com/a/': no", "'https://example.com/a/': no"),
+            ("https://me@work.com:TOK/EN123@example.com/a", "https://example.com/a"),
+            ("https://me:TO@K/EN/123@example.com:8443/a", "https://example.com:8443/a"),
+            ("https://me:/EN123@example.com/a", "https://example.com/a"),
+            ("https://me:123@example.com/a", "https://example.com/a"),
+            ("'https://me:+12/EN123@example.com/a/': no", "'https://example.com/a/': no"),
+            ("'https://me:my TOK/EN 123@example.com/a/' not found", "'https://example.com/a/' not found"),
+            ("'https://me:it's TOK/EN123@example.com/a/': no", "'https://example.com/a/': no"),
+            ("'https://me:TOK' 1/EN123@example.com/a/': no", "'https://example.com/a/': no"),
+            ("https://me:TOK@[/EN123@example.com/a", "https://example.com/a"),
+            ("https://a.example/b,ssh://me:TOK/EN123@example.com", "https://a.example/b,ssh://example.com"),
+        ] {
+            assert_eq!(no_sign_in(said), shown);
+        }
+        assert_eq!(
+            first_error("fatal: unable to access 'https://me:TOK/EN123@example.com/a/': URL rejected: Bad port"),
+            "Unable to access 'https://example.com/a/': URL rejected: Bad port"
+        );
+    }
+
+    #[test]
+    fn a_token_after_an_address_is_never_shown() {
+        for (said, shown) in [
+            // Each as Git 2.43 says it.
+            (
+                "fatal: unable to access 'https://example.com/a/b?private_token=TOKEN123/': The requested URL returned error: 403",
+                "fatal: unable to access 'https://example.com/a/b': The requested URL returned error: 403",
+            ),
+            (
+                "fatal: repository 'https://example.com/a/b?private_token=TOKEN123/' not found",
+                "fatal: repository 'https://example.com/a/b' not found",
+            ),
+            ("https://example.com/a?token=TOKEN123&next=https://b.example/c", "https://example.com/a"),
+            (
+                "https://example.com/a,https://me:TOK@b.example/c?token=TOKEN123.",
+                "https://example.com/a,https://b.example/c.",
+            ),
+            (
+                "remote: visit https://me:TOK/EN123@example.com/sso?ask=A1B2",
+                "remote: visit https://example.com/sso?ask=A1B2",
+            ),
+            ("'https://example.com/a?token=TOK EN123': no", "'https://example.com/a': no"),
+            ("'https://example.com/a/b#TOKEN123/': no", "'https://example.com/a/b': no"),
+            ("Did you visit? https://example.com/a?token=TOKEN123", "Did you visit? https://example.com/a"),
+        ] {
+            assert_eq!(no_sign_in(said), shown);
+        }
+        assert_eq!(
+            first_error("fatal: repository 'https://example.com/a/b?private_token=TOKEN123/' not found"),
+            "Repository 'https://example.com/a/b' not found"
+        );
+    }
+
+    #[test]
+    fn ordinary_addresses_and_pages_to_visit_stay_whole() {
+        for said in [
+            "To access this repository, visit https://github.com/orgs/acme/sso?authorization_request=A1B2 and try again.",
+            "remote: To create a merge request, visit:\nremote:   https://gitlab.com/a/b/-/merge_requests/new?source=fix",
+            "https://example.com:8443/@scope/pkg@1.2.3 and http://localhost:3000/a@b",
+            "To sign in, visit https://example.com/sso#ask=A1B2 now.",
+            "'https://example.com/a' isn't me@example.com's, nor is 'https://example.com:8443/a@b'",
+            "http://[::1]:8080/a@b and ssh://[2001:db8::1]/srv/b@2.git",
+            "https://example.com/a/@me, file:///srv/b@2.git, C:\\work\\a@b and /srv/a@b",
+            "git@example.com:a/b.git: is this right? me@example.com says so",
+            "fatal: could not read Username for 'https://example.com:8443': terminal prompts disabled",
+            "://",
+        ] {
+            assert_eq!(no_sign_in(said), said);
+        }
+    }
+
+    #[test]
     fn git_errors_read_as_one_line() {
         assert_eq!(first_error("hint: x\nfatal: not a git repository\n"), "Not a git repository");
         assert_eq!(
@@ -2072,6 +2290,78 @@ mod tests {
             (
                 "ssh: Could not resolve hostname github.com: Name or service not known",
                 "You seem to be offline. Try again once you’re connected.",
+            ),
+            // Each as Git passes on what GitHub, or the project's own check, said.
+            (
+                "remote: error: GH006: Protected branch update failed for refs/heads/main.        \nremote: error: Changes must be made through a pull request.        \nTo https://github.com/a/b.git\n ! [remote rejected] main -> main (protected branch hook declined)\nerror: failed to push some refs to 'https://github.com/a/b.git'",
+                "Changes must be made through a pull request.",
+            ),
+            (
+                "remote: error: GH013: Repository rule violations found for refs/heads/main.        \nremote: Review all repository rules at https://github.com/a/b/rules?ref=refs%2Fheads%2Fmain        \nremote:         \nremote: - Cannot update this protected ref.        \nremote:         \nTo https://github.com/a/b.git\n ! [remote rejected] main -> main (push declined due to repository rule violations)\nerror: failed to push some refs to 'https://github.com/a/b.git'",
+                "Cannot update this protected ref.",
+            ),
+            (
+                "remote: error: Trace: 0123456789abcdef        \nremote: error: See https://gh.io/lfs for more information.        \nremote: error: File film.mov is 120.00 MB; this exceeds GitHub's file size limit of 100.00 MB        \nremote: error: GH001: Large files detected. You may want to try Git Large File Storage - https://git-lfs.github.com.        \nTo https://github.com/a/b.git\n ! [remote rejected] main -> main (pre-receive hook declined)\nerror: failed to push some refs to 'https://github.com/a/b.git'",
+                "File film.mov is 120.00 MB; this exceeds GitHub's file size limit of 100.00 MB",
+            ),
+            (
+                "remote: Resolving deltas: 100% (3/3), done.        \nremote: error: GH013: Repository rule violations found for refs/heads/fix.        \nremote:         \nremote: - GITHUB PUSH PROTECTION        \nremote:   —————————————————————————————————————————        \nremote:     Resolve the following violations before pushing again        \nremote:         \nremote:     - Push cannot contain secrets        \nTo https://github.com/a/b.git\n ! [remote rejected] fix -> fix (push declined due to repository rule violations)\nerror: failed to push some refs to 'https://github.com/a/b.git'",
+                "Push cannot contain secrets",
+            ),
+            (
+                "To /srv/b.git\n ! [remote rejected] fix -> fix (shallow update not allowed)\nerror: failed to push some refs to '/srv/b.git'",
+                "Shallow update not allowed",
+            ),
+            ("2 tests failed\nerror: failed to push some refs to '/srv/b.git'", "2 tests failed"),
+            (
+                "Host key verification failed.\nfatal: Could not read from remote repository.",
+                "SSH doesn’t know this server yet. In Terminal, run git fetch here and accept its key, then try again.",
+            ),
+            (
+                "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.\nfatal: Could not read from remote repository.",
+                "This server’s SSH key isn’t the one it had before, so someone could be posing as it. Ask whoever runs the server before you accept the new key.",
+            ),
+            (
+                "@       WARNING: REVOKED HOST KEY DETECTED!               @\nHost key verification failed.\nfatal: Could not read from remote repository.",
+                "This server’s SSH key is no longer trusted, so someone could be posing as it. Ask whoever runs the server before you connect again.",
+            ),
+            (
+                "To /srv/b.git\n ! [remote failure] fix -> fix (remote failed to report status)\nerror: failed to push some refs to '/srv/b.git'",
+                "Remote failed to report status",
+            ),
+            (
+                "To ssh://example.com/srv/b.git\nTo fix this, run npm test\nerror: failed to push some refs to 'ssh://example.com/srv/b.git'",
+                "To fix this, run npm test",
+            ),
+            ("error: failed to push some refs to '/srv/b.git'", "Failed to push some refs to '/srv/b.git'"),
+            // What a check says of the address it was given, and what `set -x` in it does.
+            (
+                "Checks failed for ssh://me:TOKEN123@example.com/srv/b.git\nerror: failed to push some refs to 'ssh://example.com/srv/b.git'",
+                "Checks failed for ssh://example.com/srv/b.git",
+            ),
+            (
+                "+ test ssh://me:TOKEN123@example.com/srv/b.git = none\nerror: failed to push some refs to 'ssh://example.com/srv/b.git'",
+                "+ test ssh://example.com/srv/b.git = none",
+            ),
+            (
+                "https://TOKEN123@example.com/a https://me:TOK@EN123@example.com is wrong",
+                "https://example.com/a https://example.com is wrong",
+            ),
+            (
+                "remote: error: No pushes to ssh://me:TOKEN123@example.com here        \n ! [remote rejected] a -> a (https://me:TOKEN123@example.com)",
+                "No pushes to ssh://example.com here",
+            ),
+            (
+                "3 tests failed: connect to localhost: Connection refused\nerror: failed to push some refs to '/srv/b.git'",
+                "3 tests failed: connect to localhost: Connection refused",
+            ),
+            (
+                "ssh: connect to host github.com port 22: Connection timed out\nfatal: Could not read from remote repository.",
+                "Can’t reach the server. Check your connection or VPN and try again.",
+            ),
+            (
+                "fatal: unable to access 'https://github.com/a/b.git/': Failed to connect to github.com port 443 after 75002 ms: Couldn't connect to server",
+                "Can’t reach the server. Check your connection or VPN and try again.",
             ),
             ("error: short read while indexing a.txt\nerror: unable to index file 'a.txt'", CHANGING),
             ("fatal: unable to stat 'a.txt': No such file or directory", CHANGING),
