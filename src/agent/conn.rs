@@ -29,8 +29,9 @@ const WATCH_POLL: Duration = Duration::from_millis(25);
 const EXIT_POLL: Duration = Duration::from_millis(10);
 const QUIT_GRACE: Duration = Duration::from_millis(250);
 const QUIT_REAP: Duration = Duration::from_millis(500);
-/// How long to wait for the commands Molly ran for an agent, once the agent is gone.
-const RELEASE_LIMIT: Duration = Duration::from_secs(2);
+/// How long to wait for an agent and its commands to be gone once they were made to end. They can't
+/// refuse, but a busy computer takes its time.
+const GONE_LIMIT: Duration = Duration::from_secs(10);
 /// How long an agent has to answer that its chat closed.
 const CLOSE_GRACE: Duration = Duration::from_secs(2);
 /// How long an agent asked to end has to save its conversation and end its commands.
@@ -167,8 +168,10 @@ pub trait Driver: Send + 'static {
     fn log(&self) -> Option<fn(&str) -> Logged> {
         None
     }
-    /// The harness exited: release anything the driver started for it.
+    /// The harness exited: end anything the driver started for it.
     fn stop(&mut self) {}
+    /// Waits until what `stop` ended is gone.
+    fn stopped(&mut self) {}
 }
 
 pub struct Wiring {
@@ -280,6 +283,12 @@ impl Process {
         self.observe_exit().is_ok_and(|(_, gone)| gone)
     }
 
+    /// Whether nothing of it runs any more. What has ended may still wait to be collected.
+    fn ended(&self) -> bool {
+        self.observe_exit()
+            .is_ok_and(|(status, gone)| (gone && cfg!(unix)) || (status.is_some() && !group_runs(self.pid)))
+    }
+
     fn wait_for_exit(&self, output_error: &OnceLock<(String, Instant)>) -> std::io::Result<ExitStatus> {
         loop {
             if let (Some(status), _) = self.observe_exit()? {
@@ -299,11 +308,12 @@ impl Process {
         }
     }
 
-    /// Ends the harness and every command it started, including those in groups of their own.
-    fn kill_all(&self) {
+    /// Ends the harness and every command it started, including those in groups of their own,
+    /// which it returns: they may take a moment to be gone.
+    fn kill_all(&self) -> Vec<strays::Stray> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.gone {
-            return;
+            return Vec::new();
         }
         // Held still, it can't start anything more while its commands are looked up; once it
         // is gone they no longer lead back to it.
@@ -315,6 +325,7 @@ impl Process {
         for stray in &strays {
             stray.signal("-KILL");
         }
+        strays
     }
 
     pub(super) fn shutdown_all(processes: Vec<Arc<Self>>) {
@@ -322,8 +333,12 @@ impl Process {
     }
 
     /// Ends the harnesses, every command they started and the `strays` known already: those that
-    /// don't within `grace` are made to.
-    fn end_within(mut processes: Vec<Arc<Self>>, mut strays: Vec<strays::Stray>, grace: Duration) {
+    /// don't within `grace` are made to. Returns the commands that may take a moment to be gone.
+    fn end_within(
+        mut processes: Vec<Arc<Self>>,
+        mut strays: Vec<strays::Stray>,
+        grace: Duration,
+    ) -> Vec<strays::Stray> {
         processes.retain(|p| !p.finished());
         strays.extend(processes.iter().flat_map(|p| strays::of(p.pid)));
         for process in &processes {
@@ -335,22 +350,22 @@ impl Process {
         let grace = Instant::now() + grace;
         Self::wait_until(&mut processes, grace);
         loop {
-            strays.retain(strays::Stray::running);
+            strays.retain(|stray| !stray.ended());
             if strays.is_empty() || Instant::now() >= grace {
                 break;
             }
             std::thread::sleep(EXIT_POLL);
         }
-        for process in &processes {
-            process.kill_all();
-        }
+        let started_since: Vec<_> = processes.iter().flat_map(|process| process.kill_all()).collect();
         for stray in &strays {
             stray.signal("-KILL");
         }
+        strays.extend(started_since);
         Self::wait_until(&mut processes, Instant::now() + QUIT_REAP);
         for process in &processes {
             eprintln!("Molly could not confirm provider process group {} exited.", process.pid);
         }
+        strays
     }
 
     fn wait_until(processes: &mut Vec<Arc<Self>>, deadline: Instant) {
@@ -380,9 +395,25 @@ mod strays {
             info(self.pid).is_some_and(|(_, _, start)| start == self.start)
         }
 
+        /// Whether it is gone, with everything in the group it leads.
+        pub(super) fn ended(&self) -> bool {
+            match info(self.pid) {
+                // Its number is another program's: that takes an empty group.
+                Some((_, _, start)) => start != self.start,
+                None => !self.left_running(),
+            }
+        }
+
+        /// Whether it is gone, but something in the group it leads runs on.
+        fn left_running(&self) -> bool {
+            self.group == self.pid && info(self.pid).is_none() && super::group_runs(self.pid)
+        }
+
         pub(super) fn signal(&self, signal: &str) {
             // Only its own group: another's may hold processes the harness didn't start.
-            if self.running() && !(self.group == self.pid && super::kill_group(self.pid, signal)) {
+            if self.left_running() {
+                super::kill_group(self.pid, signal);
+            } else if self.running() && !(self.group == self.pid && super::kill_group(self.pid, signal)) {
                 #[cfg(unix)]
                 if let (Ok(pid), Some(signal)) = (libc::pid_t::try_from(self.pid), super::signal_number(signal)) {
                     // SAFETY: kill only reads its two integer arguments; `pid` is a live process.
@@ -390,6 +421,12 @@ mod strays {
                 }
             }
         }
+    }
+
+    /// Whether something in the process group still runs, other than what waits to be collected.
+    #[cfg(target_os = "linux")]
+    pub(super) fn in_group(group: u32) -> bool {
+        pids().into_iter().filter_map(info).any(|(_, of, _)| of == group)
     }
 
     /// Every descendant of `root` outside its process group.
@@ -699,6 +736,53 @@ fn stopping_and_quitting_reach_commands_in_their_own_groups() {
         start("set -m; (trap '' TERM; exec /bin/sleep 60) & trap 'exit 0' TERM; echo $!; wait");
     Process::shutdown_all(vec![conn.process.clone()]);
     assert!(ends(helper), "quitting left {helper} running");
+
+    // Nothing may look at the folder they work in, or take it away, before they are gone.
+    let deaf =
+        "set -m; (trap '' TERM; exec /bin/sleep 60 >/dev/null 2>&1) & trap '' TERM; echo $!; while :; do wait; done";
+    let ways: [(&str, fn(&Conn) -> Ending); 3] =
+        [("kill", Conn::kill), ("terminate", Conn::terminate), ("end", |conn| conn.end(false))];
+    let ending = ways.map(|(way, end)| {
+        let (conn, helper, events) = start(deaf);
+        KILLED_LATE.lock().unwrap().push((helper as u32, Duration::from_millis(800)));
+        (way, end(&conn), conn, helper as u32, events)
+    });
+    let early = ending.map(|(way, ending, conn, helper, _events)| {
+        ending.wait();
+        (group_runs(conn.pid()) || group_runs(helper)).then_some(way)
+    });
+    assert_eq!(early, [None; 3], "something still runs after these");
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn what_a_command_starts_late_is_waited_for_too() {
+    struct Ready(Sender<u32>);
+    impl Driver for Ready {
+        fn line(&mut self, line: &str, _io: &mut Io) {
+            if let Ok(pid) = line.parse() {
+                let _ = self.0.send(pid);
+            }
+        }
+        fn command(&mut self, _cmd: Cmd, _io: &mut Io) {}
+    }
+    let (tx, rx) = mpsc::channel();
+    let mut cmd = crate::desktop::command("/bin/bash");
+    // The command's leader listens when asked to end. What it starts once the chat is closing doesn't.
+    cmd.args([
+        "-c",
+        "set -m; /bin/bash -c 'sleep 0.6; (trap \"\" TERM; exec sleep 60) & wait' >/dev/null 2>&1 & echo $!; sleep 1.2",
+    ]);
+    let (events, _received) = mpsc::sync_channel(super::EVENT_QUEUE);
+    let conn =
+        Conn::spawn(cmd, Box::new(Ready(tx)), Wiring { thread_id: 0, generation: 0, events, waker: None }).unwrap();
+    let command = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    conn.end(true).wait();
+    let runs = group_runs(command);
+    if runs {
+        kill_group(command, "-KILL");
+    }
+    assert!(!runs, "what the command started still runs");
 }
 
 impl Conn {
@@ -840,7 +924,6 @@ impl Conn {
                 }
             }
             driver.stop();
-            ended.released.store(true, Ordering::Release);
             drop(io.stdin);
             if let Ok((code, stderr, error)) = exit.recv() {
                 if let Some(text) = error {
@@ -848,6 +931,9 @@ impl Conn {
                 }
                 io.wiring.emit(AgentEvent::Exited { code, stderr });
             }
+            // The chat needn't wait for this to say that the agent is gone.
+            driver.stopped();
+            ended.released.store(true, Ordering::Release);
         })?;
 
         Ok(conn)
@@ -890,9 +976,7 @@ impl Conn {
         self.ending(|process| {
             let mut left = vec![process];
             Process::wait_until(&mut left, Instant::now() + END_GRACE);
-            for process in left {
-                process.kill_all();
-            }
+            left.iter().flat_map(|process| process.kill_all()).collect()
         })
     }
 
@@ -905,23 +989,32 @@ impl Conn {
             if asked {
                 Process::wait_until(&mut vec![process.clone()], Instant::now() + CLOSE_GRACE);
             }
-            Process::end_within(vec![process], strays, END_GRACE);
+            Process::end_within(vec![process], strays, END_GRACE)
         })
     }
 
     /// Ends the harness at once, with every command it started.
     pub(crate) fn kill(&self) -> Ending {
-        self.process.kill_all();
-        self.ending(|process| Process::wait_until(&mut vec![process], Instant::now() + QUIT_REAP))
+        let strays = self.process.kill_all();
+        self.ending(|_| strays)
     }
 
-    fn ending(&self, end: impl FnOnce(Arc<Process>) + Send + 'static) -> Ending {
+    /// The harness ended by itself: what Molly ran for it may take a moment more.
+    pub(super) fn exited(&self) -> Ending {
+        self.ending(|_| Vec::new())
+    }
+
+    /// `end` returns the commands to wait for, besides the harness and what Molly ran for it.
+    fn ending(&self, end: impl FnOnce(Arc<Process>) -> Vec<strays::Stray> + Send + 'static) -> Ending {
         let process = self.process.clone();
         let (at_work, over) = mpsc::channel();
         let started = std::thread::Builder::new().name("molly-agent-end".into()).spawn(move || {
-            end(process.clone());
-            let deadline = Instant::now() + RELEASE_LIMIT;
-            while !process.released.load(Ordering::Acquire) && Instant::now() < deadline {
+            let strays = end(process.clone());
+            let gone = || {
+                process.released.load(Ordering::Acquire) && process.ended() && strays.iter().all(strays::Stray::ended)
+            };
+            let deadline = Instant::now() + GONE_LIMIT;
+            while !gone() && Instant::now() < deadline {
                 std::thread::sleep(EXIT_POLL);
             }
             drop(at_work);
@@ -937,7 +1030,8 @@ impl Conn {
 pub(crate) struct Ending(mpsc::Receiver<()>);
 
 impl Ending {
-    /// Waits until it and the commands ended with it are gone. That takes a few seconds at most.
+    /// Waits until it and the commands ended with it are gone: a few seconds, and more only when
+    /// the system can't end one.
     pub(crate) fn wait(self) {
         let _ = self.0.recv();
     }
@@ -959,6 +1053,10 @@ fn signal_number(signal: &str) -> Option<libc::c_int> {
     })
 }
 
+/// Groups that end only this long after they're made to, as on a computer with too much to do (tests).
+#[cfg(all(test, unix))]
+pub(super) static KILLED_LATE: Mutex<Vec<(u32, Duration)>> = Mutex::new(Vec::new());
+
 /// Signals a whole process group (`-TERM`, `-KILL`, …). Returns whether it was delivered.
 #[cfg(unix)]
 pub fn kill_group(pid: u32, signal: &str) -> bool {
@@ -968,6 +1066,17 @@ pub fn kill_group(pid: u32, signal: &str) -> bool {
     let Ok(pgid) = libc::pid_t::try_from(pid) else {
         return false;
     };
+    #[cfg(test)]
+    if sig == libc::SIGKILL
+        && let Some(&(_, late)) = KILLED_LATE.lock().unwrap().iter().find(|(group, _)| *group == pid)
+    {
+        std::thread::spawn(move || {
+            std::thread::sleep(late);
+            // SAFETY: as below.
+            unsafe { libc::killpg(pgid, sig) };
+        });
+        return true;
+    }
     // SAFETY: killpg only reads its two integer arguments.
     pgid > 1 && unsafe { libc::killpg(pgid, sig) } == 0
 }
@@ -982,6 +1091,31 @@ pub fn kill_group(pid: u32, _signal: &str) -> bool {
 #[cfg(not(any(unix, windows)))]
 pub fn kill_group(_pid: u32, _signal: &str) -> bool {
     false
+}
+
+/// Whether anything in the process group (the job, on Windows) still runs. A signal only asks: what
+/// it ends may write for a moment longer.
+pub(super) fn group_runs(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        // SAFETY: signal zero only checks for members of the group.
+        let there = libc::pid_t::try_from(pid).is_ok_and(|group| unsafe { libc::killpg(group, 0) } == 0);
+        // Linux counts what has ended until its parent collects it, which can take seconds.
+        // A look misses what starts during it, by a parent that ends before its turn. What was made
+        // to end starts nothing more, so a second look sees that.
+        #[cfg(target_os = "linux")]
+        let there = there && (strays::in_group(pid) || strays::in_group(pid));
+        there
+    }
+    #[cfg(windows)]
+    {
+        jobs::running(pid)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = pid;
+        false
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -1124,28 +1258,36 @@ pub mod jobs {
     impl Job {
         /// Ends everything in it, and gives that a moment to be gone.
         pub(crate) fn end(&self) {
+            // SAFETY: the handle is live as long as `self`.
+            unsafe { TerminateJobObject(self.0, 1) };
+            for _ in 0..50 {
+                if !self.running() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+
+        /// Whether anything in it still runs.
+        fn running(&self) -> bool {
             // SAFETY: the handle is live as long as `self`, and `info` is a plain struct of the size passed.
             unsafe {
-                TerminateJobObject(self.0, 1);
-                for _ in 0..50 {
-                    let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = std::mem::zeroed();
-                    let read = QueryInformationJobObject(
-                        self.0,
-                        JobObjectBasicAccountingInformation,
-                        (&raw mut info).cast(),
-                        size_of_val(&info) as u32,
-                        std::ptr::null_mut(),
-                    ) != 0;
-                    if !read || info.ActiveProcesses == 0 {
-                        return;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
+                let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = std::mem::zeroed();
+                let read = QueryInformationJobObject(
+                    self.0,
+                    JobObjectBasicAccountingInformation,
+                    (&raw mut info).cast(),
+                    size_of_val(&info) as u32,
+                    std::ptr::null_mut(),
+                ) != 0;
+                read && info.ActiveProcesses != 0
             }
         }
     }
 
     static JOBS: Mutex<Option<HashMap<u32, Job>>> = Mutex::new(None);
+    /// Jobs made to end, until nothing in them runs. Locked before `JOBS`.
+    static ENDING: Mutex<Vec<(u32, Job)>> = Mutex::new(Vec::new());
 
     /// Puts `child` (and so everything it goes on to start) in a job of its own.
     pub fn hold(child: &std::process::Child) {
@@ -1302,14 +1444,33 @@ pub mod jobs {
 
     /// Ends `pid`'s job and everything in it. False when it has none.
     pub fn kill(pid: u32) -> bool {
+        let mut ending = ENDING.lock().unwrap_or_else(|e| e.into_inner());
+        ending.retain(|(_, job)| job.running());
         let job = JOBS.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(&pid));
-        // SAFETY: the handle is live until `job` drops at the end of this call.
-        job.is_some_and(|job| unsafe { TerminateJobObject(job.0, 1) } != 0)
+        // SAFETY: the handle is live as long as `job`.
+        let Some(job) = job.filter(|job| unsafe { TerminateJobObject(job.0, 1) } != 0) else {
+            return false;
+        };
+        ending.push((pid, job));
+        true
     }
 
     /// Lets go of `pid`'s job, ending whatever is still running in it.
     pub fn forget(pid: u32) {
-        drop(JOBS.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(&pid)));
+        kill(pid);
+    }
+
+    /// Whether anything in `pid`'s job still runs, also once it was made to end.
+    pub(crate) fn running(pid: u32) -> bool {
+        let mut ending = ENDING.lock().unwrap_or_else(|e| e.into_inner());
+        ending.retain(|(_, job)| job.running());
+        ending.iter().any(|(of, _)| *of == pid)
+            || JOBS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .and_then(|m| m.get(&pid))
+                .is_some_and(Job::running)
     }
 
     /// What happens between Git's launch and its first instruction.
