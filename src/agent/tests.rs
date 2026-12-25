@@ -3773,10 +3773,28 @@ mod unresponsive {
         read(dir, "pids.log").lines().filter_map(|l| l.trim().parse().ok()).collect()
     }
 
+    /// Whether anything in the process group still runs. What has ended stays in its group until its
+    /// parent collects it, and in a container the first process may take seconds to.
+    fn group_runs(group: i32) -> bool {
+        // SAFETY: signal 0 only checks that the process group exists.
+        if unsafe { libc::killpg(group, 0) } != 0 {
+            return false;
+        }
+        if !cfg!(target_os = "linux") {
+            return true;
+        }
+        std::fs::read_dir("/proc").unwrap().flatten().any(|process| {
+            let stat = std::fs::read_to_string(process.path().join("stat")).unwrap_or_default();
+            // The name before it, in brackets, may have spaces: the state, the parent, the group.
+            let mut after = stat.rsplit(") ").next().unwrap_or_default().split(' ');
+            let state = after.next();
+            after.nth(1).and_then(|n| n.parse().ok()) == Some(group) && !matches!(state, Some("Z" | "X"))
+        })
+    }
+
     fn wait_gone(pid: i32) {
         let deadline = Instant::now() + Duration::from_secs(10);
-        // SAFETY: signal 0 only checks that the group exists.
-        while unsafe { libc::killpg(pid, 0) } == 0 {
+        while group_runs(pid) {
             assert!(Instant::now() < deadline, "process group {pid} is still running");
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -3829,28 +3847,13 @@ done
         s.stop_active_turn();
         s.stop_active_turn();
 
-        let deadline = Instant::now() + Duration::from_secs(1);
-        let survived = loop {
-            // SAFETY: signal 0 only checks that the process group exists.
-            if unsafe { libc::killpg(pid as i32, 0) } != 0 {
-                break false;
-            }
-            if Instant::now() >= deadline {
-                break true;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        };
-        if survived {
-            conn::kill_group(pid, "-KILL");
-        }
-        assert!(!survived, "the agent survived a forced stop");
+        assert!(group_ends(pid, 1), "the agent survived a forced stop");
     }
 
     /// Whether the process group is gone within `secs`. One that isn't is ended here.
     fn group_ends(pid: u32, secs: u64) -> bool {
         let deadline = Instant::now() + Duration::from_secs(secs);
-        // SAFETY: signal 0 only checks that the process group exists.
-        while unsafe { libc::killpg(pid as i32, 0) } == 0 {
+        while group_runs(pid as i32) {
             if Instant::now() >= deadline {
                 conn::kill_group(pid, "-KILL");
                 return false;
@@ -3922,8 +3925,7 @@ done
         s.agents.close(tid);
         s.agents.take_endings(tid).into_iter().for_each(conn::Ending::wait);
 
-        // SAFETY: signal 0 only checks that the process group exists.
-        assert_ne!(unsafe { libc::killpg(command, 0) }, 0, "it still writes in the folder");
+        assert!(!group_runs(command), "it still writes in the folder");
     }
 
     #[test]
@@ -3942,21 +3944,7 @@ done
 
         s.stop_turn(tid);
         wait_until(&mut s, "host stop", |s| !s.turn_running(tid));
-        let deadline = Instant::now() + Duration::from_secs(1);
-        let survived = loop {
-            // SAFETY: signal 0 only checks that the process group exists.
-            if unsafe { libc::killpg(pid, 0) } != 0 {
-                break false;
-            }
-            if Instant::now() >= deadline {
-                break true;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        };
-        if survived {
-            conn::kill_group(pid as u32, "-KILL");
-        }
-        assert!(!survived, "the hosted agent survived a forced stop");
+        assert!(group_ends(pid as u32, 1), "the hosted agent survived a forced stop");
     }
 
     #[test]
@@ -4112,8 +4100,7 @@ done
             s.threads[0].items
         );
         assert_eq!(pids(&dir).len(), 1);
-        // SAFETY: signal 0 only checks that the group exists.
-        assert_eq!(unsafe { libc::killpg(pids(&dir)[0], 0) }, 0, "the agent keeps running for the next message");
+        assert!(group_runs(pids(&dir)[0]), "the agent keeps running for the next message");
     }
 
     /// An ACP agent that ignores `session/cancel`, and never answers a `hang` prompt.
