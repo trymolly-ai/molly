@@ -1573,9 +1573,10 @@ fn paste_makes_a_card_of_whatever_it_is() {
     assert_eq!(steps(&rt), ["Paste", "Add files", "Paste"]);
     assert!(rt.state.composer.text.is_empty() && rt.state.composer_files.is_empty(), "none of it went to the chat");
     let long = "word ".repeat(4_000);
+    let there = ids(&rt);
     paste_in(&mut rt, ClipboardContent::new(long));
-    let id = *ids(&rt).last().unwrap();
-    assert!(said(&rt, id).chars().count() <= super::super::model::MAX_TEXT);
+    assert_eq!(ids(&rt), there, "more than a note holds is left where it was copied");
+    assert!(rt.state.toast.take().is_some_and(|t| t.message.contains("8,000 characters")));
     let _ = std::fs::remove_file(path);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -2915,4 +2916,25 @@ fn the_boards_letters_work_whatever_the_keyboard_types() {
         rt.frame(1.0 / 60.0);
     }
     assert!((ui(&rt).zoom.scale() - 1.0).abs() < 0.01, "at {}", ui(&rt).zoom.scale());
+}
+
+#[test]
+fn what_is_too_long_to_paste_on_an_arrow_stays_out_and_molly_says_why() {
+    let line = Kind::Arrow {
+        from: End::At([0.0, 0.0]),
+        to: End::At([300.0, 0.0]),
+        text: "then".into(),
+        heads: Default::default(),
+    };
+    let mut rt = with(vec![(line, [0.0; 4])]);
+    rt.update(|s, tx| write(s, Some(1), 1, tx));
+    settle(&mut rt);
+    rt.paste("x".repeat(model::MAX_TITLE));
+    settle(&mut rt);
+    tap(&mut rt, Key::Escape, Mods::default());
+    assert_eq!(board(&rt).get(1).unwrap().kind.text().unwrap(), "then");
+    assert_eq!(
+        rt.state.toast.take().unwrap().message,
+        "Nothing was pasted: an arrow holds up to 200 characters. Paste it in a note instead."
+    );
 }

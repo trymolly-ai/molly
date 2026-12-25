@@ -8,7 +8,7 @@ use rune::{
 };
 use rune_kit::Kit;
 
-use super::{EDITOR, Look, finish_card, leave_card, pressed, written_in};
+use super::{EDITOR, Look, finish_card, leave_card, pressed, turn_down, written_in};
 use crate::board::BoardKey;
 use crate::board::model::{Card, CardId, Form, Kind, MAX_TEXT, MAX_TITLE, TextSize, Tone};
 use crate::board::wire::Wire;
@@ -110,7 +110,7 @@ pub(super) fn words(
     let (font, ink) = (theme::board_text(of), words_ink(c.tone, toned, mc));
     let w = c.w - 2.0 * ROOM[0];
     let body = match writing {
-        Some(edit) => field(key, c.id, edit, font, ink, "Text", MAX_TEXT, Align::Start, k).w(w),
+        Some(edit) => field(key, c.id, edit, font, ink, "Text", ("text on the board", MAX_TEXT), Align::Start, k).w(w),
         None => text(said.to_owned()).font(font).color(ink).line_height_mode(LINES).wrap_anywhere().w(w),
     };
     col().w(c.w).px(ROOM[0]).py(ROOM[1]).child(body)
@@ -136,9 +136,20 @@ pub(super) fn shape(
     .a11y_hidden();
     let [w, _] = inside(form, [c.w, c.h]);
     let words = match writing {
-        Some(edit) => {
-            Some(field(key, c.id, edit, shape_font(), on.text, "Words in the shape", MAX_TITLE, Align::Center, k).w(w))
-        }
+        Some(edit) => Some(
+            field(
+                key,
+                c.id,
+                edit,
+                shape_font(),
+                on.text,
+                "Words in the shape",
+                ("a shape", MAX_TITLE),
+                Align::Center,
+                k,
+            )
+            .w(w),
+        ),
         None if said.trim().is_empty() => None,
         None => Some(
             text(said.to_owned())
@@ -238,10 +249,18 @@ pub(crate) fn arrow(s: &Molly, key: BoardKey, c: &Card, wire: &Wire, look: Look,
         let [lx, ly, lw, lh] = label_rect(writing.map_or(said.as_str(), |edit| edit.text.as_str()), wire);
         let (lx, lw) = if writing.is_some() { (lx - 12.0, lw + 24.0) } else { (lx, lw) };
         let words = match writing {
-            Some(edit) => {
-                field(key, c.id, edit, shape_font(), mc.text, "Words on the arrow", MAX_TITLE, Align::Center, k)
-                    .w(lw - 2.0 * ROOM[0])
-            }
+            Some(edit) => field(
+                key,
+                c.id,
+                edit,
+                shape_font(),
+                mc.text,
+                "Words on the arrow",
+                ("an arrow", MAX_TITLE),
+                Align::Center,
+                k,
+            )
+            .w(lw - 2.0 * ROOM[0]),
             None => text(said.clone())
                 .font(shape_font())
                 .color(mc.text)
@@ -343,7 +362,8 @@ pub(crate) fn ink_points(path: &str) -> Vec<[f32; 2]> {
 
 // ── Writing ──
 
-/// The place to write the words of `id`, over the very words it changes.
+/// The place to write the words of `id`, over the very words it changes: `what` it is, and how many
+/// characters that holds.
 fn field(
     key: BoardKey,
     id: CardId,
@@ -351,7 +371,7 @@ fn field(
     font: TextStyle,
     ink: rune::Color,
     label: &'static str,
-    most: usize,
+    (what, most): (&'static str, usize),
     align: Align,
     k: &Kit,
 ) -> El {
@@ -365,6 +385,7 @@ fn field(
         .wrap_anywhere()
         .align(align)
         .max_len(most)
+        .on_input_paste(move |s: &mut Molly, pasted, _| turn_down(s, key, id, pasted.text(), what, most))
         .on_edit_opt(move |s: &mut Molly| written_in(s, key, id))
         .return_inserts_newline(true)
         .on_submit(move |s: &mut Molly, tx| leave_card(s, key, id, tx))

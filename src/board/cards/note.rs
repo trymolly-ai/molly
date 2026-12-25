@@ -16,7 +16,7 @@ use rune::{
 };
 use rune_kit::Kit;
 
-use super::{EDITOR, PAD, finish_card, leave_card, pressed, taken_up};
+use super::{EDITOR, PAD, finish_card, leave_card, pressed, taken_up, turn_down};
 use crate::board::BoardKey;
 use crate::board::model::{Author, CardId, Kind, MAX_H, MAX_TEXT};
 use crate::state::Molly;
@@ -1106,6 +1106,7 @@ pub(super) fn field(
         .on_input_change(move |s: &mut Molly, _| tools::typed(s, key))
         .on_input_paste(move |s: &mut Molly, pasted, _| {
             super::written_in(s, key, id).is_some_and(|edit| keys::paste(edit, pasted.text(), pasted.html()))
+                || turn_down(s, key, id, pasted.text(), "a note", MAX_TEXT)
         })
         .return_inserts_newline(true)
         .on_submit(move |s: &mut Molly, tx| leave_card(s, key, id, tx))

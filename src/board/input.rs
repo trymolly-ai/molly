@@ -1875,8 +1875,10 @@ pub(crate) fn paste(
         return;
     }
     if !words.trim().is_empty() {
-        let mut words = cards::pasted(content).trim_end().to_owned();
-        super::model::cut(&mut words, super::model::MAX_TEXT);
+        let words = cards::pasted(content).trim_end().to_owned();
+        if words.chars().count() > super::model::MAX_TEXT {
+            return s.notify(cards::too_long("a note", super::model::MAX_TEXT));
+        }
         put(s, key, vec![Kind::note(words)], near, "Paste", tx);
         return;
     }

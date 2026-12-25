@@ -8,7 +8,9 @@ use rune::{El, PointerEvent, TextEdit, TextStyle, col, el, row};
 use rune_kit::{Kit, TextInput};
 
 use super::input::CANVAS;
-use super::model::{Author, Board, Card, CardId, Form, GAP, GROUP_HEAD, Kind, MAX_H, MAX_W, MIN_H, NOTE_W, Wires};
+use super::model::{
+    Author, Board, Card, CardId, Form, GAP, GROUP_HEAD, Kind, MAX_H, MAX_TEXT, MAX_W, MIN_H, NOTE_W, Wires,
+};
 use super::wire::Wire;
 use super::{BoardKey, widget_view};
 use crate::activity::Attention;
@@ -599,6 +601,28 @@ pub(crate) use note::paste::tidied;
 pub(crate) fn pasted(content: &rune::ClipboardContent) -> String {
     let words = content.text();
     content.html().and_then(|html| note::paste::noted(html, words)).unwrap_or_else(|| tidied(words))
+}
+
+/// Why nothing was pasted into what a card has room for: `what` holds `most` characters.
+pub(crate) fn too_long(what: &str, most: usize) -> String {
+    // Where words are few by nature, a note is the place for more.
+    let instead = if most < MAX_TEXT { "Paste it in a note instead." } else { "Paste it in parts." };
+    format!("Nothing was pasted: {what} holds up to {} characters. {instead}", crate::file_kinds::grouped(most))
+}
+
+/// Turns down what's pasted where the card's words would be more than the `most` that `what` holds,
+/// and says so: the field by itself would keep the beginning and drop the rest without a word.
+fn turn_down(s: &mut Molly, key: BoardKey, id: CardId, pasted: &str, what: &str, most: usize) -> bool {
+    let Some(edit) = taken_up(s, key, id) else { return false };
+    let mut then = edit.clone();
+    then.set_input_budget(None);
+    // An end of nothing but space is no loss.
+    then.insert(pasted.replace("\r\n", "\n").trim_end());
+    let over = then.text.chars().count() > most;
+    if over {
+        s.notify(too_long(what, most));
+    }
+    over
 }
 
 /// A name's field keeps this much room before its words whatever it's told.
