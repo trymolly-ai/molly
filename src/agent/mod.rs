@@ -999,13 +999,14 @@ mod runnable_tests {
     #[test]
     fn a_sign_in_in_molly_s_terminal_reports_how_it_ended() {
         let status = std::path::Path::new("/tmp/molly-sign-in.status");
-        let env = vec![("HOME".to_owned(), "/home/me".to_owned()), ("bad name".to_owned(), "x".to_owned())];
+        let var = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+        let env = vec![var("HOME", "/home/me"), var("PATH", "/own/bin"), var("bad name", "x")];
         let args = vec!["login".to_owned()];
         let (program, argv) = super::terminal_login_command("agy", &args, &env, status, false);
         assert_eq!((program.as_str(), argv[0].as_str()), ("/bin/sh", "-c"));
         assert_eq!(
             argv[1],
-            "export HOME='/home/me'\n'agy' 'login'\ncode=$?\nprintf '%s' \"$code\" > '/tmp/molly-sign-in.status.tmp' && mv -f '/tmp/molly-sign-in.status.tmp' '/tmp/molly-sign-in.status'\nexit $code\n"
+            "export HOME='/home/me'\nexport PATH='/own/bin'\n'agy' 'login'\ncode=$?\nprintf '%s' \"$code\" > '/tmp/molly-sign-in.status.tmp' && mv -f '/tmp/molly-sign-in.status.tmp' '/tmp/molly-sign-in.status'\nexit $code\n"
         );
         let (program, argv) = super::terminal_login_command(
             "C:\\bin\\agy.exe",
@@ -1328,7 +1329,9 @@ fn quote(s: &str) -> String {
 fn open_terminal_login(program: &str, args: &[String], env: &[(String, String)], status: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mut script = String::from("#!/bin/zsh -l\n");
-    for (k, v) in env {
+    // A login shell doesn't read `~/.zshrc`, where nvm puts the `node` an agent runs on.
+    let path = agent_path().filter(|_| !env.iter().any(|(k, _)| k == "PATH")).map(|path| ("PATH".to_owned(), path));
+    for (k, v) in path.iter().chain(env) {
         if !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
             script.push_str(&format!("export {k}={}\n", quote(v)));
         }
@@ -1390,8 +1393,9 @@ fn terminal_login_command(
             vec!["/d".into(), "/v:on".into(), "/s".into(), "/c".into(), format!("\"{line}\"")],
         );
     }
+    let path = agent_path().filter(|_| !env.iter().any(|(k, _)| k == "PATH")).map(|path| ("PATH".to_owned(), path));
     let mut script: String =
-        env.iter().filter(|(k, _)| named(k)).map(|(k, v)| format!("export {k}={}\n", quote(v))).collect();
+        path.iter().chain(env).filter(|(k, _)| named(k)).map(|(k, v)| format!("export {k}={}\n", quote(v))).collect();
     script.push_str(&quote(program));
     for a in args {
         script.push(' ');
