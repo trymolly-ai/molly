@@ -1237,7 +1237,7 @@ pub mod jobs {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
     };
@@ -1249,8 +1249,8 @@ pub mod jobs {
     };
 
     use windows_sys::Win32::System::Threading::{
-        GetProcessIdOfThread, OpenProcess, OpenThread, PROCESS_QUERY_INFORMATION, PROCESS_TERMINATE, ResumeThread,
-        THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, TerminateProcess,
+        GetProcessIdOfThread, GetProcessTimes, OpenProcess, OpenThread, PROCESS_QUERY_INFORMATION, PROCESS_TERMINATE,
+        ResumeThread, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, TerminateProcess,
     };
 
     use crate::agent::{guard, open_apps};
@@ -1340,24 +1340,40 @@ pub mod jobs {
             }
         }
 
-        /// Ends one process, if it is still in the job: its number may be another program's by now.
-        fn end_member(&self, pid: u32) {
-            // SAFETY: the process handle is checked and closed, and names the same process throughout.
+        /// Ends those of its processes, the oldest first: a program would otherwise go on for a
+        /// moment as if what it had started and waits for were done.
+        fn end_members(&self, pids: impl Iterator<Item = u32>) {
+            let mut members: Vec<_> = pids.filter_map(|pid| self.member(pid)).collect();
+            members.sort_by_key(|(began, _)| *began);
+            for (_, process) in &members {
+                // SAFETY: the handle is live while borrowed, and was opened with the right to end it.
+                unsafe { TerminateProcess(process.as_raw_handle(), 1) };
+            }
+        }
+
+        /// One process and when it began, if it is still in the job: its number may be another
+        /// program's by now.
+        fn member(&self, pid: u32) -> Option<(u64, OwnedHandle)> {
+            // SAFETY: the process handle is checked and owned, and names the same process
+            // throughout. The times are plain structs.
             unsafe {
                 let process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_TERMINATE, 0, pid);
                 if process.is_null() {
-                    return;
+                    return None;
                 }
+                let process = OwnedHandle::from_raw_handle(process);
                 let mut inside = 0;
-                if IsProcessInJob(process, self.0, &mut inside) != 0 && inside != 0 {
-                    TerminateProcess(process, 1);
+                if IsProcessInJob(process.as_raw_handle(), self.0, &mut inside) == 0 || inside == 0 {
+                    return None;
                 }
-                CloseHandle(process);
+                let [mut began, mut ended, mut kernel, mut user]: [FILETIME; 4] = std::mem::zeroed();
+                GetProcessTimes(process.as_raw_handle(), &mut began, &mut ended, &mut kernel, &mut user);
+                Some((u64::from(began.dwHighDateTime) << 32 | u64::from(began.dwLowDateTime), process))
             }
         }
     }
 
-    /// The job of an agent, or of a command Molly runs for one.
+    /// The job of an agent, of a command Molly runs for one, or of a Git that is stopped.
     struct Held {
         job: Job,
         /// What stays: apps with a window. Once found they do, also when their window closes.
@@ -1377,9 +1393,7 @@ pub mod jobs {
                 // SAFETY: the handle is live as long as `self`.
                 return unsafe { TerminateJobObject(self.job.0, 1) } != 0;
             }
-            for pid in members.iter().flatten().filter(|pid| !self.kept.contains(pid)) {
-                self.job.end_member(*pid);
-            }
+            self.job.end_members(members.into_iter().flatten().filter(|pid| !self.kept.contains(pid)));
             true
         }
 
@@ -1443,7 +1457,7 @@ pub mod jobs {
         JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(pid, held);
     }
 
-    /// Starts Git in a job before it can run, so that ending the job ends everything it starts.
+    /// Starts Git in a job before it can run, so that [`end_git`] can end what it starts.
     /// `check` is asked last thing: when it refuses, Git never runs. It never runs outside
     /// either job of [`in_two_jobs`]: when one can't be set up, it's ended and that is the error.
     pub(crate) fn spawn_stoppable(
@@ -1451,6 +1465,18 @@ pub mod jobs {
         check: impl FnOnce() -> Result<(), String>,
     ) -> Result<(Child, Job), String> {
         spawn_stoppable_with(cmd, check, |child| in_two_jobs(child, allowing_breakaway), Child::kill)
+    }
+
+    /// Ends a Git that was stopped and what it started, except apps with a window, such as a browser
+    /// it opened for a sign-in. Gives that a moment to be gone.
+    pub(crate) fn end_git(job: Job) {
+        let mut held = Held { job, kept: BTreeSet::new(), _guarded: None };
+        for _ in 0..50 {
+            if held.ended() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// Puts `child` in a job that nothing can leave, and in a second one inside it that programs may

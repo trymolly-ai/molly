@@ -237,21 +237,18 @@ fn close(pid: u32) {
 
 const COMMANDS: [&str; 3] = ["command", "own-window", "hidden"];
 
-/// An app with a window stays, with what it runs. A command, a server in a console window of its
-/// own and a windowed program that shows no window end.
-fn only_an_app_with_a_window_stays(way: Way) {
-    let folder = Folder::new();
-    let mut agent = AtWork::new(
-        way,
-        &folder.0,
-        &[
-            command("command", &["cmd", "/d", "/c", "beat.cmd", "command"]),
-            command("own-window", &["cmd", "/d", "/c", "start", "cmd", "/d", "/c", "beat.cmd", "own-window"]),
-            command("hidden", &["wscript", "//nologo", "hidden.js"]),
-            command("app", &["wscript", "//nologo", "app.js"]),
-        ],
-    );
-    folder.wait_for(&COMMANDS);
+/// Those, and an app with a window.
+fn at_work() -> [Command<'static>; 4] {
+    [
+        command("command", &["cmd", "/d", "/c", "beat.cmd", "command"]),
+        command("own-window", &["cmd", "/d", "/c", "start", "cmd", "/d", "/c", "beat.cmd", "own-window"]),
+        command("hidden", &["wscript", "//nologo", "hidden.js"]),
+        command("app", &["wscript", "//nologo", "app.js"]),
+    ]
+}
+
+/// The app, once it and what it runs are there.
+fn shown_app(folder: &Folder) -> u32 {
     folder.wait_for(&["app-command"]);
     let app = folder.pid("app");
     let until = Instant::now() + Duration::from_secs(30);
@@ -259,6 +256,16 @@ fn only_an_app_with_a_window_stays(way: Way) {
         assert!(Instant::now() < until, "the app never showed its window, so nothing was tested");
         std::thread::sleep(Duration::from_millis(50));
     }
+    app
+}
+
+/// An app with a window stays, with what it runs. A command, a server in a console window of its
+/// own and a windowed program that shows no window end.
+fn only_an_app_with_a_window_stays(way: Way) {
+    let folder = Folder::new();
+    let mut agent = AtWork::new(way, &folder.0, &at_work());
+    folder.wait_for(&COMMANDS);
+    let app = shown_app(&folder);
 
     let waited = agent.end(way);
     let left = folder.running(&[&COMMANDS[..], &["app-command"]].concat());
@@ -289,6 +296,69 @@ fn quitting_leaves_an_app_with_a_window_open_and_ends_the_rest() {
 #[test]
 fn a_crash_leaves_an_app_with_a_window_open_and_ends_the_rest() {
     only_an_app_with_a_window_stays(Way::Crash);
+}
+
+/// Stops a Git that runs `commands`, through another program as Git for Windows' own `git` is.
+/// Returns how long Molly took, once `ready` says they are there.
+fn stop_git(folder: &Folder, commands: &[Command], ready: impl FnOnce()) -> Duration {
+    std::fs::write(folder.0.join("commands.json"), serde_json::to_vec(commands).unwrap()).unwrap();
+    let this = std::env::current_exe().unwrap();
+    // What comes after must not be done either.
+    let git = format!(
+        "@\"{}\" --exact agent::ending_tests::an_agent_at_work --ignored\r\n@echo on> went-on.txt\r\n",
+        this.display()
+    );
+    std::fs::write(folder.0.join("git.cmd"), git).unwrap();
+    let cancel = crate::git_process::Cancel::default();
+    std::thread::scope(|scope| {
+        let work = scope.spawn(|| {
+            let mut git = crate::desktop::command(folder.0.join("git.cmd"));
+            git.env(PART, &folder.0).current_dir(&folder.0);
+            crate::git_process::run_until(&mut git, None, Some(&cancel), Instant::now() + Duration::from_secs(140))
+        });
+        // Also when that fails, or the test would wait for Git's time limit.
+        struct Stop<'a>(&'a crate::git_process::Cancel);
+        impl Drop for Stop<'_> {
+            fn drop(&mut self) {
+                self.0.cancel();
+            }
+        }
+        let stop = Stop(&cancel);
+        ready();
+        let since = Instant::now();
+        drop(stop);
+        assert_eq!(work.join().unwrap().unwrap_err(), "Git was stopped.");
+        since.elapsed()
+    })
+}
+
+#[test]
+fn stopping_git_leaves_an_app_with_a_window_open_and_ends_the_rest() {
+    let folder = Folder::new();
+    let mut app = 0;
+    let took = stop_git(&folder, &at_work(), || {
+        folder.wait_for(&COMMANDS);
+        app = shown_app(&folder);
+    });
+    let left = folder.running(&[&COMMANDS[..], &["app-command"]].concat());
+    let open = runs(app, "wscript.exe") && open_apps::with_windows().contains(&app);
+    close(app);
+    say(&format!("after stopping Git, which took {took:?}: the app is open: {open}. Still running: {left:?}"));
+    assert!(open, "the app closed with Git");
+    assert_eq!(left, ["app-command"], "only what the app runs goes on");
+    assert!(!folder.0.join("went-on.txt").exists(), "Git went on after Stop");
+    assert!(took < Duration::from_secs(2), "Molly waited for the app");
+}
+
+#[test]
+fn stopping_git_with_no_app_open_ends_everything() {
+    let folder = Folder::new();
+    let took = stop_git(&folder, &at_work()[..3], || folder.wait_for(&COMMANDS));
+    let left = folder.running(&COMMANDS);
+    say(&format!("after stopping Git with no app open, which took {took:?}: still running: {left:?}"));
+    assert!(left.is_empty(), "{left:?}");
+    assert!(!folder.0.join("went-on.txt").exists(), "Git went on after Stop");
+    assert!(took < Duration::from_secs(2), "Stop took {took:?}");
 }
 
 /// The same with the computer's real browser, opened as agents do. It opens and ends that browser,
@@ -574,8 +644,15 @@ mod browser {
         let cancel = crate::git_process::Cancel::default();
         let stopper = cancel.clone();
         let deadline = Instant::now() + Duration::from_secs(150);
+        // As when it makes a copy of a project: while anything has this open, Git is still at it.
+        let note = folder.0.join("underway");
+        let alone_with = |note: &Path| {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::File::options().read(true).write(true).create(true).truncate(false).share_mode(0).open(note)
+        };
+        let held = alone_with(&note).unwrap();
         let running =
-            std::thread::spawn(move || crate::git_process::run_until(&mut git, None, Some(&cancel), deadline));
+            std::thread::spawn(move || crate::git_process::run_holding(&mut git, held, Some(&cancel), deadline));
 
         let until = Instant::now() + Duration::from_secs(45);
         let asked = loop {
@@ -620,6 +697,7 @@ mod browser {
         let said = running.join().unwrap();
         let took = since.elapsed();
         std::thread::sleep(Duration::from_secs(5));
+        let done = alone_with(&note).is_ok();
         let now = new_ones(&program, &before);
         let left = open.keys().filter(|pid| now.contains_key(pid)).count();
         let main =
@@ -627,13 +705,15 @@ mod browser {
         let helper = std::fs::read_to_string(folder.0.join("helper.pid")).ok().and_then(|pid| pid.parse().ok());
         let helper = helper.map(|pid: u32| if processes().contains_key(&pid) { "STILL RUNS" } else { "ended" });
         say(&format!(
-            "{what}: after {took:?} the browser is {}: {left} of {} processes left. The sign-in helper: {}. Git: {}",
+            "{what}: after {took:?} the browser is {}: {left} of {} processes left. The sign-in helper: {}. Git: {}. \
+             Molly sees that Git is done: {done}",
             if main && left > 0 { "STILL THERE" } else { "GONE" },
             open.len(),
             helper.unwrap_or("not ours"),
             said.map_or_else(|e| e, |out| out.status.to_string()),
         ));
         close_all(&program, &before);
+        assert!(done, "{what}: Molly takes Git for still at work while the browser is open");
         Some(main && left > 0)
     }
 

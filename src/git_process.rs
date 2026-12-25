@@ -146,7 +146,7 @@ fn run_collecting<T: Send + 'static>(
     let result = collect(&mut child, input, cancel, deadline, read, unread);
     if result.is_err() {
         #[cfg(windows)]
-        job.end();
+        crate::agent::conn::jobs::end_git(job);
         terminate(child);
         // A Windows process can't clean up when its job is terminated. Leave the index lock
         // alone: Git can release it before a hook ends, and another Git may already hold it.
