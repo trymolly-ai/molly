@@ -962,6 +962,8 @@ impl Molly {
     /// Opens a file from the filter's matches (relative to the folder in view).
     pub fn open_indexed_file(&mut self, rel: &str) {
         if let Some(root) = self.workspace_root() {
+            // Explorer finds nothing at a path with both kinds of slash.
+            let rel = rel.replace('/', std::path::MAIN_SEPARATOR_STR);
             let path = Path::new(&root).join(rel).to_string_lossy().into_owned();
             self.open_rail_file(&path);
         }
@@ -1045,5 +1047,19 @@ mod tests {
         assert_eq!(line_start(text, 2), 4);
         assert_eq!(line_start(text, 3), 8);
         assert_eq!(line_start(text, 9), text.len());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_found_by_its_name_has_a_path_explorer_can_read() {
+        let mut s = crate::tests::hermetic();
+        let root = std::env::temp_dir().join(format!("molly-slashes-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src").join("cart.rs"), "").unwrap();
+        s.open_project_folder(&root);
+        s.open_indexed_file("src/cart.rs");
+        let path = s.rail_preview.as_ref().expect("the file opens").path.clone();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(path, root.join("src").join("cart.rs").to_string_lossy());
     }
 }
