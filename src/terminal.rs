@@ -12,6 +12,8 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 #[cfg(unix)]
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+use alacritty_terminal::event::OnResize;
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::{Dimensions, Scroll};
@@ -24,6 +26,8 @@ use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::tty;
 pub use alacritty_terminal::vte::ansi::CursorShape;
 use alacritty_terminal::vte::ansi::{ClearMode, Color as Ansi, Handler, NamedColor, Processor, Rgb};
+#[cfg(target_os = "linux")]
+use polling::{PollMode, Poller};
 use rune::{Color, Drag, GridRow, Key, KeyEvent, LineCap, Mods, Phase, Shape, Span, TextStyle, Tx, Waker, WheelEvent};
 use skrifa::instance::LocationRef;
 use skrifa::{FontRef, MetadataProvider};
@@ -304,6 +308,78 @@ const PTY_REAP: Duration = Duration::from_millis(500);
 #[cfg(unix)]
 const PTY_POLL: Duration = Duration::from_millis(10);
 
+/// The shell's terminal, for the event loop. Linux says a program has closed it with an error, on
+/// which alacritty_terminal 0.26 drops what it has read but not yet shown. It holds that back while
+/// anything else has the screen, such as a redraw, so a program's last words could be lost. Here the
+/// output ends instead, as it does on macOS, and the event loop waits for the screen.
+#[cfg(target_os = "linux")]
+struct Pty {
+    pty: tty::Pty,
+    output: Output,
+}
+
+#[cfg(target_os = "linux")]
+struct Output(std::fs::File);
+
+#[cfg(target_os = "linux")]
+impl std::io::Read for Output {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self.0.read(buf) {
+            Err(e) if e.raw_os_error() == Some(libc::EIO) => Ok(0),
+            read => read,
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Pty {
+    fn new(pty: tty::Pty) -> std::io::Result<Self> {
+        let output = Output(pty.file().try_clone()?);
+        Ok(Self { pty, output })
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl tty::EventedReadWrite for Pty {
+    type Reader = Output;
+    type Writer = std::fs::File;
+
+    unsafe fn register(&mut self, poll: &Arc<Poller>, interest: polling::Event, mode: PollMode) -> std::io::Result<()> {
+        // SAFETY: the caller keeps `self`, and so the terminal, until it's deregistered.
+        unsafe { self.pty.register(poll, interest, mode) }
+    }
+
+    fn reregister(&mut self, poll: &Arc<Poller>, interest: polling::Event, mode: PollMode) -> std::io::Result<()> {
+        self.pty.reregister(poll, interest, mode)
+    }
+
+    fn deregister(&mut self, poll: &Arc<Poller>) -> std::io::Result<()> {
+        self.pty.deregister(poll)
+    }
+
+    fn reader(&mut self) -> &mut Output {
+        &mut self.output
+    }
+
+    fn writer(&mut self) -> &mut std::fs::File {
+        self.pty.writer()
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl tty::EventedPty for Pty {
+    fn next_child_event(&mut self) -> Option<tty::ChildEvent> {
+        self.pty.next_child_event()
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl OnResize for Pty {
+    fn on_resize(&mut self, size: WindowSize) {
+        self.pty.on_resize(size);
+    }
+}
+
 #[cfg(unix)]
 struct PtyShutdown {
     request: Sender<()>,
@@ -490,6 +566,8 @@ impl Shell {
         let session = PtySession { leader: pty.child().id() as libc::pid_t, master: pty.file().try_clone()? };
         #[cfg(unix)]
         let front = pty.file().try_clone().ok().map(|tty| (session.leader, tty));
+        #[cfg(target_os = "linux")]
+        let pty = Pty::new(pty)?;
         let (listener, term) = Shell::parts(id, fit, dark, jobs);
         let event_loop = EventLoop::new(term.clone(), listener.clone(), pty, true, false)?;
         let writer = event_loop.channel();
@@ -2577,6 +2655,45 @@ mod tests {
         }
         assert_eq!(s.shells[0].exit_code, Some(3));
         assert!(s.term_epoch > 0, "output asked for a redraw");
+    }
+
+    /// The word typed before arrives too: a program that answers and ends closes the terminal at once.
+    #[test]
+    #[cfg(unix)]
+    fn a_programs_last_words_show_when_the_screen_was_busy_as_it_ended() {
+        let s = crate::tests::hermetic();
+        let script = "printf ready; read line; echo \"got $line\"";
+        let program = Some(("/bin/sh".into(), vec!["-c".into(), script.into()]));
+        let shell = Shell::spawn(9, "/", program, &fit(), false, s.jobs.sender()).expect("a pty");
+        let shows = |what: &str| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !shell.text().contains(what) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(shell.text().contains(what), "{what:?} never showed: {}", shell.text());
+        };
+        shows("ready");
+        // Nothing more comes until it hears a word, so Molly isn't waiting for the screen already.
+        // This holds it as a redraw does, but until the program has ended and all it wrote could be read.
+        let busy = shell.term.lock();
+        shell.send(b"yo\r".to_vec());
+        let pid = shell.front.as_ref().unwrap().0;
+        let ended = || {
+            // SAFETY: only looks whether our own child has ended, and leaves collecting it to the event loop.
+            unsafe {
+                let mut info: libc::siginfo_t = std::mem::zeroed();
+                let flags = libc::WEXITED | libc::WNOWAIT | libc::WNOHANG;
+                libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, flags) != 0 || info.si_signo != 0
+            }
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !ended() {
+            assert!(Instant::now() < deadline, "the program never ended");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        drop(busy);
+        shows("got yo");
     }
 
     #[test]

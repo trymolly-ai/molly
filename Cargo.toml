@@ -44,6 +44,10 @@ ureq.workspace = true
 zstd = { version = "0.13", default-features = false }
 zip = { version = "4.6", default-features = false, features = ["deflate"] }
 
+# Passes a terminal to alacritty_terminal's event loop (`terminal.rs`); already here through it.
+[target.'cfg(target_os = "linux")'.dependencies]
+polling = "3.8"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7"
 # Fades the window's own buttons (`window_buttons.rs`); both are already here through Rune.
