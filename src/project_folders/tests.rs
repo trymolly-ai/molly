@@ -348,3 +348,73 @@ fn a_look_stuck_on_one_drive_lets_the_next_go_on_without_it() {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+/// Typing asks whether the chat's folder is there many times a letter, and a slow drive takes its
+/// time over every answer.
+#[test]
+fn a_folder_in_use_is_asked_for_once_between_looks() {
+    let at = std::env::temp_dir().join(format!("molly-known-{}", uuid::Uuid::now_v7()));
+    let [copy, other] = ["copy", "other"].map(|name| at.join(name));
+    let [dir, unused] = [&copy, &other].map(|p| p.to_string_lossy().into_owned());
+    for folder in [&copy, &other] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let mut folders = ProjectFolders::default();
+    let look = |folders: &mut ProjectFolders| {
+        let looks = folders.known.get_mut().look();
+        let asked = looks.len();
+        for look in looks {
+            look();
+        }
+        (asked, !folders.known.get_mut().land().is_empty())
+    };
+    // Nothing looks again yet, so every answer is the disk's own.
+    assert!(folders.there(&dir));
+    std::fs::remove_dir(&copy).unwrap();
+    assert!(!folders.there(&dir));
+
+    assert_eq!(look(&mut folders), (0, false));
+    assert!(!folders.there(&dir));
+    std::fs::create_dir(&copy).unwrap();
+    assert!(folders.there(&dir) && folders.there(&unused), "one made just now is seen at once");
+    std::fs::remove_dir(&copy).unwrap();
+    assert!(folders.there(&dir), "the disk isn't asked again before the next look");
+    assert_eq!(look(&mut folders), (2, true));
+    assert!(!folders.there(&dir), "the look found it gone");
+    assert_eq!(look(&mut folders), (0, false), "what nobody asks about isn't looked at");
+
+    // A drive that doesn't answer is waited for once, and away from the window.
+    std::fs::create_dir(&copy).unwrap();
+    assert!(folders.there(&dir));
+    let waiting = folders.known.get_mut().look();
+    assert!(folders.there(&dir) && folders.there(&unused));
+    assert_eq!(folders.known.get_mut().look().len(), 1, "only the other one");
+    drop(waiting);
+    std::fs::remove_dir_all(at).unwrap();
+}
+
+/// The Files, Changes and terminal tabs ask through here.
+#[test]
+fn the_tools_folder_is_asked_for_once_between_looks() {
+    let copy = std::env::temp_dir().join(format!("molly-known-copy-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(&copy).unwrap();
+    let mut s = hermetic();
+    let mut t = Thread::new(7, "Chat".into(), None);
+    (t.cwd, t.worktree_branch) = (Some(copy.to_string_lossy().into_owned()), Some("molly/copy".into()));
+    s.threads.push(t);
+    s.active_thread = Some(7);
+    s.project_folders.known.get_mut().kept = true;
+    assert!(s.workspace_root().is_some() && s.chat_folder_path(7).is_some());
+    std::fs::remove_dir(&copy).unwrap();
+    assert!(s.workspace_root().is_some() && s.chat_folder_path(7).is_some());
+    // A terminal opened there before the next look isn't given up on for good.
+    let dir = copy.to_string_lossy().into_owned();
+    s.term_started.insert(dir.clone());
+    s.term_error = Some((dir.clone(), "gone".into()));
+    for look in s.project_folders.known.get_mut().look() {
+        look();
+    }
+    assert!(s.land_known());
+    assert!(s.term_error.is_none() && !s.term_started.contains(&dir));
+    assert!(s.workspace_root().is_none() && s.chat_folder_path(7).is_none());
+}
