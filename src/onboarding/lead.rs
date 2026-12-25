@@ -34,6 +34,8 @@ enum At {
     Offered,
     /// How much of it is here, in percent, once its installer says.
     Installing(Option<u8>),
+    /// The same, and it has stood still for a while.
+    Slow(Option<u8>),
     Failed(&'static str),
 }
 
@@ -64,6 +66,7 @@ impl Molly {
                 Some(install) => match install.stage {
                     Stage::Failed(why) => At::Failed(why),
                     Stage::Looking => At::Installing(Some(100)),
+                    Stage::Running if install.slow => At::Slow(self.install_share(install)),
                     Stage::Running => At::Installing(self.install_share(install)),
                 },
             }
@@ -110,7 +113,11 @@ impl Lead {
     /// What it costs, or what went wrong, a line for each sentence. Over a chat with something written
     /// in it, what matters is when that goes.
     pub(super) fn about(&self, send: bool) -> String {
-        let free = format!("{} is free to start and needs no account.", self.name);
+        // It changes while someone looks, so it takes as many lines either way.
+        let free = match self.at {
+            At::Slow(_) => format!("{}.", installer::SLOW.join(" ")),
+            _ => format!("{} is free to start and needs no account.", self.name),
+        };
         match self.at {
             At::Failed(why) => why.replacen(". ", ".\n", 1),
             _ if send => format!("{free}\nYour message goes as soon as it’s ready."),
@@ -128,7 +135,7 @@ impl Lead {
         let (high, pad) = if setup { (NEXT_H, NEXT_PAD) } else { (KEY_H, 1.5 * GUTTER) };
         // As wide as its longest words, so it holds still when they change.
         let wide = rune::text::advance(&going, k.ty.ui_medium).ceil() + 2.0 * pad;
-        let At::Installing(share) = self.at else {
+        let (At::Installing(share) | At::Slow(share)) = self.at else {
             let label = if matches!(self.at, At::Failed(_)) { "Try again".into() } else { format!("Install {name}") };
             let key = dialogs::primary_shell(id, label, false, k, mc)
                 .label(format!("Install {name}"))
@@ -175,7 +182,7 @@ impl Lead {
     pub(super) fn other(&self, k: &Kit, mc: &MollyColors) -> El {
         let agent = self.id;
         match self.at {
-            At::Installing(_) => {
+            At::Installing(_) | At::Slow(_) => {
                 ghost("onboarding-lead-cancel", "Cancel", k, mc).on_press_tx(move |s: &mut Molly, tx| {
                     if tx.focus_within("onboarding-lead-cancel") {
                         tx.focus_when_shown("onboarding-others", true);

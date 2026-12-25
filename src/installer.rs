@@ -91,6 +91,10 @@ pub fn progress(said: &str) -> Option<u8> {
     (share <= 100).then_some(share)
 }
 
+/// What to say while an installer that hasn't ended stands still, on one line as what it takes the
+/// place of. A row has room for the second half.
+pub const SLOW: [&str; 2] = ["Taking longer than usual.", "Check your internet connection"];
+
 pub const NO_TERMINAL: &str = "Molly couldn’t open a terminal for it. Its guide has the steps.";
 
 /// The program that installs `id`, or why it can't run here. `None` where only its guide helps.

@@ -769,7 +769,7 @@ fn install(s: &Molly, p: &ProviderInfo, k: &Kit, mc: &MollyColors) -> El {
                 .pb(1.25 * GUTTER),
         );
     }
-    row_of("Installing")
+    row_of(if going.slow { installer::SLOW[1] } else { "Installing" })
         .pr(1.5 * GUTTER)
         .hover_group()
         .children(terminal)

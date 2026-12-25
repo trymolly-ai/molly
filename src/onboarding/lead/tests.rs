@@ -211,3 +211,81 @@ fn its_keys_stay_in_small_windows() {
         }
     }
 }
+
+/// The same over a chat with a message waiting, and in the list of all the agents.
+#[cfg(unix)]
+#[test]
+fn an_install_that_stands_still_moves_nothing_on_the_sheet_or_in_the_list() {
+    for list in [false, true] {
+        let mut s = hermetic();
+        if list {
+            scenes::installing(&mut s);
+        } else {
+            scenes::sheet_installing(&mut s);
+        }
+        let mut rt = window(s, (1240.0, 780.0));
+        let place = |rt: &Runtime<Molly>| {
+            let of = |e: rune::ElementInfo| (!e.exiting).then_some(e.key?).zip(Some(e.rect));
+            let keyed = rt.elements().into_iter().filter_map(of);
+            keyed.filter(|(key, _)| key.contains("agents-") || key.contains("onboarding-")).collect::<Vec<_>>()
+        };
+        let before = place(&rt);
+        assert!(before.len() > 3);
+        rt.frame(crate::onboarding::install::SLOW + 1.0);
+        settle(&mut rt);
+        assert!(reads(&rt, "Check your internet connection"));
+        assert_eq!(place(&rt), before, "in the list: {list}");
+    }
+}
+
+/// A lost connection leaves a download open with nothing more to come, for as long as anyone waits.
+#[cfg(unix)]
+#[test]
+fn an_install_that_stands_still_says_so_until_it_goes_on() {
+    let mut rt = setup((1240.0, 780.0));
+    press(&mut rt, "onboarding-next");
+    let writes = |rt: &mut Runtime<Molly>, said: &str| {
+        rt.update(|s, _| {
+            let id = s.onboarding.installs[0].terminal.unwrap();
+            let shell = s.shells.iter_mut().find(|shell| shell.id == id).unwrap();
+            let (cwd, size) = (shell.cwd.clone(), crate::terminal::Fit::new(500.0, 200.0, 1.0));
+            *shell = crate::terminal::Shell::fixture(id, &cwd, said.as_bytes(), &size, true, s.jobs.sender());
+        });
+        settle(rt);
+    };
+    let wait = |rt: &mut Runtime<Molly>, secs: f64| {
+        rt.frame(secs);
+        settle(rt);
+    };
+    let slow = |rt: &Runtime<Molly>| reads(rt, "Taking longer than usual. Check your internet connection.");
+    let place = |rt: &Runtime<Molly>| [crate::onboarding::AGENTS_TITLE, "onboarding-next"].map(|key| rect(rt, key));
+    let before = place(&rt);
+    writes(&mut rt, "■■■■･･･ 40%");
+    wait(&mut rt, crate::onboarding::install::SLOW - 5.0);
+    assert!(!slow(&rt));
+    // Its bar is drawn again as it was: that is not getting anywhere.
+    writes(&mut rt, "■■■■･･･ 40%\r■■■■･･･ 40%");
+    wait(&mut rt, 6.0);
+    assert!(slow(&rt) && reads(&rt, "Installing OpenCode"));
+    assert_eq!(place(&rt), before, "nothing moves");
+    assert_eq!(keys(&rt), ["Cancel"]);
+    // Opening its terminal wraps the same words elsewhere.
+    rt.update(|s, _| {
+        let id = s.onboarding.installs[0].terminal.unwrap();
+        let shell = s.shells.iter_mut().find(|shell| shell.id == id).unwrap();
+        shell.fit(&crate::terminal::Fit::new(40.0, 200.0, 1.0));
+    });
+    settle(&mut rt);
+    assert!(slow(&rt));
+    writes(&mut rt, "Downloading");
+    wait(&mut rt, crate::onboarding::install::SLOW + 1.0);
+    assert!(!slow(&rt), "it may well be at work, and just not say so");
+    wait(&mut rt, crate::onboarding::install::SILENT);
+    assert!(slow(&rt));
+    writes(&mut rt, "■■■■■･･ 60%");
+    assert!(!slow(&rt), "it goes on");
+    wait(&mut rt, crate::onboarding::install::SLOW + 1.0);
+    assert!(slow(&rt));
+    ends(&mut rt, false);
+    assert!(!slow(&rt) && !rt.state.onboarding.installs[0].slow, "it's over");
+}

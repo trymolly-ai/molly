@@ -646,22 +646,23 @@ impl Molly {
     /// Run on every poll. Nothing is scheduled once the picture rests.
     pub fn tick_onboarding(&mut self, t: f64, tx: &mut Tx) -> bool {
         self.hear_sign_in();
+        let slowed = self.time_installs(t, tx);
         self.move_agents(tx);
         if !self.onboarding.is_open() {
             if self.onboarding.arrival.is_some() {
-                return self.tick_arrival(t, tx);
+                return self.tick_arrival(t, tx) || slowed;
             }
             if self.backdrop_drawn.borrow().is_some() {
                 self.onboarding.ahead = None;
             }
-            return false;
+            return slowed;
         }
         // The first frame says which theme is on screen, and is what the words come in after.
         let Some(seen) = self.theme_reveal.seen.get() else {
             tx.wake_after_key(art::CLOCK, art::FRAME);
-            return false;
+            return slowed;
         };
-        let mut build = false;
+        let mut build = slowed;
         if !self.onboarding.shown {
             self.onboarding.shown = true;
             // Its line is read out as the first screen comes in: there was none to go to before.

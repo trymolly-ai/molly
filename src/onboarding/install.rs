@@ -2,15 +2,30 @@
 //! Whether that worked is for the agent to say by being there, not for the installer: `curl | bash`
 //! ends well when the download never came.
 
+use std::time::Duration;
+
+use rune::{Tx, WakeKey};
+
 use crate::agent::provider_name;
 use crate::installer;
 use crate::state::Molly;
+
+/// An installer that says how far it is, and has been no further for this long, may be waiting for a
+/// connection that is gone: its download has no end of its own.
+pub(super) const SLOW: f64 = 30.0;
+/// The same for one that says nothing while it downloads, as some do from start to end.
+pub(super) const SILENT: f64 = 180.0;
+const WAKE: WakeKey = WakeKey::new(0x5c4e_7a31);
 
 pub(crate) struct Install {
     pub agent: &'static str,
     /// Where it runs, and what it wrote is read once it has failed.
     pub terminal: Option<u64>,
     pub stage: Stage,
+    /// What its terminal showed last, and since when.
+    wrote: Option<(u64, f64)>,
+    /// That was a while ago.
+    pub slow: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,7 +69,13 @@ impl Molly {
             Ok(None) => Stage::Failed(installer::NO_TERMINAL),
             Err(why) => Stage::Failed(why),
         };
-        self.onboarding.installs.push(Install { agent: id, terminal: terminal.ok().flatten(), stage });
+        self.onboarding.installs.push(Install {
+            agent: id,
+            terminal: terminal.ok().flatten(),
+            stage,
+            wrote: None,
+            slow: false,
+        });
         self.say(match stage {
             Stage::Failed(why) => format!("Couldn’t install {}. {why}", provider_name(id)),
             _ => format!("Installing {}", provider_name(id)),
@@ -69,6 +90,44 @@ impl Molly {
         }
     }
 
+    /// Notices an installer that stands still, and one that goes on after all. Says whether either
+    /// happened, for the page to be drawn again.
+    pub(super) fn time_installs(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let (mut changed, mut slowed, mut next) = (false, None, f64::INFINITY);
+        for install in self.onboarding.installs.iter_mut().filter(|i| i.stage == Stage::Running) {
+            let Some(shell) = install.terminal.and_then(|id| self.shells.iter().find(|shell| shell.id == id)) else {
+                continue;
+            };
+            // A bar that is drawn again as it was is no news, nor are the same words in a terminal of
+            // another width.
+            let shows = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                shell.tail(60).chars().filter(|c| !c.is_whitespace()).for_each(|c| c.hash(&mut h));
+                h.finish()
+            };
+            let since = install.wrote.filter(|(before, _)| *before == shows).map_or(now, |(_, since)| since);
+            install.wrote = Some((shows, since));
+            let patience = if installer::progress(&shell.tail(2)).is_some() { SLOW } else { SILENT };
+            let left = patience - (now - since);
+            let slow = left <= 0.0;
+            if !slow {
+                next = next.min(left);
+            }
+            if std::mem::replace(&mut install.slow, slow) != slow {
+                changed = true;
+                slowed = slow.then_some(install.agent).or(slowed);
+            }
+        }
+        if next.is_finite() {
+            tx.wake_after_key(WAKE, Duration::from_secs_f64(next));
+        }
+        if let Some(id) = slowed.filter(|_| self.agents_shown()) {
+            self.say(format!("Installing {}. {}.", provider_name(id), installer::SLOW.join(" ")));
+        }
+        changed
+    }
+
     /// A terminal ended. If an installer ran there, the next look says what came of it.
     pub(super) fn finish_install(&mut self, terminal: u64) {
         let Some(install) =
@@ -76,7 +135,7 @@ impl Molly {
         else {
             return;
         };
-        install.stage = Stage::Looking;
+        (install.stage, install.slow) = (Stage::Looking, false);
         if self.may_look() {
             self.look_for_agents(true);
         } else {
