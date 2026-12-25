@@ -513,13 +513,11 @@ impl Molly {
 
     fn discard_unstarted(&mut self) {
         self.checkpoints.discards.clear();
-        self.checkpoints.discarding = false;
         self.restoring_done();
         self.notify("Molly couldn't start a background task.");
     }
 
     fn discard_done(&mut self) {
-        self.checkpoints.discarding = false;
         self.restoring_done();
         self.refresh_rail_diff();
         self.discard_next();
@@ -561,12 +559,15 @@ impl Molly {
     }
 
     /// Whether files under `dir` are being worked on: by an agent, or by a restore.
-    fn folder_busy(&self, dir: &str) -> bool {
-        self.checkpoints.restoring.is_some()
-            || self.threads.iter().any(|t| {
-                (self.agents.is_running(t.id) || t.preparing.is_some())
-                    && t.cwd.as_deref().is_some_and(|c| overlaps(c, dir))
-            })
+    pub(super) fn folder_busy(&self, dir: &str) -> bool {
+        self.checkpoints.restoring.is_some() || self.agents_in(dir)
+    }
+
+    pub(super) fn agents_in(&self, dir: &str) -> bool {
+        self.threads.iter().any(|t| {
+            (self.agents.is_running(t.id) || t.preparing.is_some())
+                && t.cwd.as_deref().is_some_and(|c| overlaps(c, dir))
+        })
     }
 }
 

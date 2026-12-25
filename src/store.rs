@@ -169,6 +169,8 @@ struct WorkspaceOut<'a> {
     half_written: crate::half_written::HalfWritten,
     #[serde(skip_serializing_if = "Option::is_none")]
     restoring: Option<&'a crate::checkpoints::cut_off::Underway>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    restoring_next: &'a [crate::checkpoints::cut_off::Underway],
     interrupted: BTreeMap<usize, (usize, &'a str)>,
     agent_sign_ins: BTreeMap<String, bool>,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
@@ -221,6 +223,8 @@ pub struct Workspace {
     pub(crate) half_written: crate::half_written::HalfWritten,
     /// A restore that is rewriting files (absent in older files, and when there's none).
     pub(crate) restoring: Option<crate::checkpoints::cut_off::Underway>,
+    /// Those of other folders that wait (absent in older files, and when there are none).
+    pub(crate) restoring_next: Vec<crate::checkpoints::cut_off::Underway>,
     pub interrupted: BTreeMap<usize, (usize, String)>,
     /// Each agent's last sign-in answer, so the next launch starts on the right landing.
     pub agent_sign_ins: BTreeMap<String, bool>,
@@ -382,6 +386,7 @@ fn workspace_out<'a>(s: &'a Molly, threads: &'a [Thread]) -> WorkspaceOut<'a> {
         unfinished: crate::board::unfinished::unfinished(s),
         half_written: crate::half_written::half_written(s),
         restoring: s.checkpoints.underway.as_ref(),
+        restoring_next: &s.checkpoints.unfinished,
         interrupted,
         version: VERSION,
         settings: &s.settings,

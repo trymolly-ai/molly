@@ -129,9 +129,13 @@ pub struct Checkpoints {
     /// The last restore, for its toast's Undo. Dropped once a turn starts in its folder.
     undo: Option<Undo>,
     /// The folder a restore or Undo is rewriting right now.
-    restoring: Option<String>,
+    pub(crate) restoring: Option<String>,
     /// The same, saved: the next launch finishes what Molly was closed under.
     pub(crate) underway: Option<cut_off::Underway>,
+    /// Those of other folders that still wait to be finished, saved too.
+    pub(crate) unfinished: Vec<cut_off::Underway>,
+    /// Git can't run right now, so they aren't tried again until the next message or launch.
+    no_git: bool,
     /// Chats whose new turn waits for that to finish.
     pub(crate) waiting: Vec<usize>,
     /// Changes to discard after the one being discarded now.
@@ -863,6 +867,8 @@ fn delete_refs(dir: &str, prefix: &str) {
     }
 }
 
+const ANOTHER_CHAT: &str = "Another chat is working in this folder. Stop it before restoring files.";
+
 /// Whether one folder holds the other (or they're the same).
 fn overlaps(a: &str, b: &str) -> bool {
     let contains = |a: &Path, b: &Path| a.starts_with(b) || b.starts_with(a);
@@ -886,7 +892,7 @@ impl Molly {
     /// Where a chat's checkpoint refs live: under this Molly's data folder's own name, so two
     /// Mollys (a dev run beside the app) sharing a repository and chat ids never touch each
     /// other's refs.
-    fn ref_prefix(&self, thread_id: usize) -> String {
+    pub(crate) fn ref_prefix(&self, thread_id: usize) -> String {
         format!("{}/{thread_id}", self.ref_store())
     }
 
@@ -939,8 +945,12 @@ impl Molly {
         let Some(dir) = self.chat_folder(thread_id) else {
             return Some(prompt);
         };
+        // A folder that was away when Molly started may be back.
+        if self.unfinished_in(&dir) {
+            self.finish_restore();
+        }
         // Files are being put back in this folder: the turn waits for that.
-        if self.checkpoints.restoring.as_deref().is_some_and(|r| overlaps(r, &dir)) {
+        if self.files_come_back(&dir) {
             if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
                 t.preparing = Some("Putting your files back".into());
                 t.held.push(prompt);
@@ -1299,7 +1309,7 @@ impl Molly {
                 return Some("Stop the agent before restoring files.");
             }
             if t.cwd.as_deref().is_some_and(|c| overlaps(c, dir)) {
-                return Some("Another chat is working in this folder. Stop it before restoring files.");
+                return Some(ANOTHER_CHAT);
             }
         }
         None
@@ -1403,16 +1413,31 @@ impl Molly {
     }
 
     /// A restore or Undo finished: turns that waited for it go out.
-    fn restoring_done(&mut self) {
-        self.checkpoints.restoring = None;
-        self.checkpoints.underway = None;
-        for id in std::mem::take(&mut self.checkpoints.waiting) {
-            if let Some(t) = self.threads.iter_mut().find(|t| t.id == id) {
-                t.preparing = None;
-            }
+    pub(crate) fn restoring_done(&mut self) {
+        let done = self.checkpoints.restoring.take();
+        // What another folder still waits for stays, and a discard finishes no restore.
+        if !std::mem::take(&mut self.checkpoints.discarding)
+            && self.checkpoints.underway.as_ref().is_some_and(|work| Some(&work.dir) == done.as_ref())
+        {
+            self.checkpoints.underway = None;
+        }
+        let waiting = std::mem::take(&mut self.checkpoints.waiting);
+        for t in self.threads.iter_mut().filter(|t| waiting.contains(&t.id)) {
+            t.preparing = None;
+        }
+        self.finish_restore();
+        for id in waiting {
             self.send_held(id);
             self.refresh_thread_status(id);
         }
+    }
+
+    /// Git can't run now: files that are to come back wait, and turns that waited for them go out.
+    fn restoring_waits(&mut self) {
+        self.checkpoints.restoring = None;
+        self.checkpoints.no_git = true;
+        self.restoring_done();
+        self.checkpoints.no_git = false;
     }
 
     /// A turn starting in the restored folder ends the restore's Undo, so Undo never reverts

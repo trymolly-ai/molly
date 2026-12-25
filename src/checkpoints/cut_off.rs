@@ -46,6 +46,17 @@ impl Underway {
         }
     }
 
+    /// Whether the folder is there with its repository. Either may be away for now.
+    fn is_there(&self) -> bool {
+        let dir = Path::new(&self.dir);
+        dir.is_dir() && (std::env::var_os("GIT_DIR").is_some() || dir.ancestors().any(|dir| dir.join(".git").exists()))
+    }
+
+    /// Whether Git may start there, too.
+    fn may_run(&self) -> bool {
+        self.is_there() && crate::trust::lets_git_run(crate::agent::git_command().current_dir(&self.dir))
+    }
+
     /// The Undo again, for what it still has to leave.
     fn to_undo(&self, notice: &Option<String>) -> Undo {
         let Undoing { before, expect } = self.undo.clone().unwrap_or_default();
@@ -77,6 +88,7 @@ fn begun(dir: &str, prefix: &str) -> Option<String> {
 /// Goes on with an Undo from where it was cut off. `None` when it hadn't begun.
 fn go_on_undoing(work: &Underway, prefix: &str) -> Result<Option<Undone>, String> {
     if begun(&work.dir, prefix).is_none() {
+        exists(&work.dir, work.undo.as_ref().map_or(&work.to, |undo| &undo.before))?;
         return Ok(None);
     }
     if let Some(Undoing { before, expect }) = &work.undo {
@@ -95,8 +107,9 @@ fn go_on_undoing(work: &Underway, prefix: &str) -> Result<Option<Undone>, String
 /// when it hadn't begun.
 fn go_on(work: &Underway, prefix: &str) -> Result<Option<Restored>, String> {
     let dir = work.dir.as_str();
-    let Some(before) = begun(dir, prefix) else { return Ok(None) };
+    // Another repository in its place has neither.
     exists(dir, &work.to)?;
+    let Some(before) = begun(dir, prefix) else { return Ok(None) };
     let (mut wanted, mut nested) = compare(dir, &before, &work.to)?;
     let top = toplevel(dir)?;
     let unseen = set_aside(&top, &mut wanted, &mut nested);
@@ -135,50 +148,92 @@ fn half_written(top: &Path, commit: &str, path: &str) -> bool {
 impl Molly {
     /// Saves what is about to happen to the files, and returns what tells when it's on disk.
     pub(super) fn restore_begins(&mut self, work: Underway) -> std::sync::mpsc::Receiver<bool> {
+        // Newer work in the same files is what counts, once it can run.
+        let waits = |old: &Underway| !overlaps(&old.dir, &work.dir) || !old.may_run();
+        self.checkpoints.unfinished.extend(self.checkpoints.underway.take());
+        self.checkpoints.unfinished.retain(waits);
         self.checkpoints.restoring = Some(work.dir.clone());
         self.checkpoints.underway = Some(work);
         self.persist_turn_intent()
     }
 
-    /// Finishes what the last run of Molly was closed under.
+    /// Whether something from an earlier launch still waits in `dir`. Only the paths are compared, so a
+    /// message somewhere else never waits for a drive.
+    pub(super) fn unfinished_in(&self, dir: &str) -> bool {
+        let c = &self.checkpoints;
+        let dir = Path::new(dir);
+        c.unfinished.iter().chain(&c.underway).any(|w| dir.starts_with(&w.dir) || Path::new(&w.dir).starts_with(dir))
+    }
+
+    /// Why files that wait for a yes can't be put back right after it, which lets Git into the folders
+    /// `may` tells: an agent works there, or in a folder around it.
+    pub(crate) fn unfinished_blocked(&self, may: impl Fn(&Path) -> bool) -> Option<&'static str> {
+        let c = &self.checkpoints;
+        let next = |w: &&Underway| w.is_there() && !w.may_run() && may(Path::new(&w.dir));
+        let mut next = c.unfinished.iter().chain(&c.underway).filter(next);
+        next.any(|w| self.agents_in(&w.dir)).then_some(ANOTHER_CHAT)
+    }
+
+    /// Whether files in `dir` are being put back, or are next.
+    pub(super) fn files_come_back(&self, dir: &str) -> bool {
+        let c = &self.checkpoints;
+        let next = c.unfinished.iter().chain(&c.underway).map(|work| work.dir.as_str());
+        c.restoring.as_deref().is_some_and(|now| std::iter::once(now).chain(next).any(|d| overlaps(d, dir)))
+    }
+
+    /// Finishes what the last run of Molly was closed under: as it starts, or once it can.
     pub(crate) fn finish_restore(&mut self) {
         // Another Molly has these chats open, and may be at it right now.
         if self.store.as_ref().is_some_and(crate::store::Store::write_protected) {
             return;
         }
-        let Some(work) = self.checkpoints.underway.clone() else { return };
-        // On a drive that isn't there, it waits for a launch that finds it.
-        if !Path::new(&work.dir).is_dir() {
+        if self.checkpoints.restoring.is_some() || self.checkpoints.no_git {
             return;
         }
+        let mut all = std::mem::take(&mut self.checkpoints.unfinished);
+        all.extend(self.checkpoints.underway.take());
+        // On a drive that isn't there, it waits for a launch that finds it, and without a yes for one.
+        // It never writes where an agent works.
+        let ready = |w: &Underway| w.may_run() && !self.folder_busy(&w.dir);
+        let next = all.iter().position(ready);
+        self.checkpoints.underway = next.map(|at| all.remove(at)).or_else(|| all.pop());
+        self.checkpoints.unfinished = all;
+        let Some(work) = self.checkpoints.underway.clone().filter(|_| next.is_some()) else { return };
         self.checkpoints.restoring = Some(work.dir.clone());
         let prefix = self.ref_prefix(work.thread);
         self.spawn_job(move || {
+            // Git can be missing for now, as while it's updated.
+            if git(&work.dir, &["--version"]).is_err() {
+                return Box::new(Molly::restoring_waits);
+            }
             let went_on: Box<dyn FnOnce(&mut Molly) + Send> = match &work.step {
                 Step::Restore(prompt) => {
                     let (done, prompt) = (go_on(&work, &prefix), prompt.clone());
                     let (thread, dir) = (work.thread, work.dir.clone());
-                    Box::new(move |s| match done {
-                        Ok(None) => {}
-                        Ok(Some(r)) => s.restored(thread, dir, &prompt, r),
-                        Err(e) => s.notify(format!("Couldn't restore the files. {e}")),
+                    Box::new(move |s| {
+                        match done {
+                            Ok(None) => {}
+                            Ok(Some(r)) => s.restored(thread, dir, &prompt, r),
+                            Err(e) => s.notify(format!("Couldn't restore the files. {e}")),
+                        }
+                        // Last, so an Undo it offers ends with the first message that waited.
+                        s.restoring_done();
                     })
                 }
                 Step::Undo(notice) => {
                     let (done, u) = (go_on_undoing(&work, &prefix), work.to_undo(notice));
                     Box::new(move |s| match done {
-                        Ok(None) => {}
+                        Ok(None) => s.restoring_done(),
                         Ok(Some(done)) => s.undo_ended(u, done),
-                        Err(e) => s.notify(format!("Couldn't undo the restore. {e}")),
+                        Err(e) => {
+                            s.notify(format!("Couldn't undo the restore. {e}"));
+                            s.restoring_done();
+                        }
                     })
                 }
             };
             let _ = git(&work.dir, &["update-ref", "-d", &mark(&prefix)]);
-            Box::new(move |s: &mut Molly| {
-                went_on(s);
-                // Last, so an Undo it offers ends with the first message that waited.
-                s.restoring_done();
-            })
+            went_on
         });
     }
 }

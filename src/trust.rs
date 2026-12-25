@@ -334,6 +334,12 @@ impl Trust {
         self.tell_git();
     }
 
+    /// What Git would go by with `folder` trusted as well.
+    fn known_with(&self, folder: &Folder) -> Known {
+        let folders = self.folders.iter().chain([folder]).cloned().collect();
+        Known { folders, ran: self.ran.clone() }
+    }
+
     /// What Git, which runs on other threads, goes by from now on.
     fn tell_git(&self) {
         #[cfg(test)]
@@ -561,9 +567,15 @@ impl Molly {
     fn trust_folder(&mut self) {
         let Some(question) = self.trust.question.as_ref().filter(|q| q.opened.elapsed() >= TOO_SOON) else { return };
         let folder = question.folder.clone();
+        let same = Folder::read(&folder.path).as_ref() == Some(&folder);
+        // A yes sends what waited, and files that come back have to be there first.
+        let known = self.trust.known_with(&folder);
+        if same && let Some(why) = self.unfinished_blocked(|dir| known.lets_git_into(dir)) {
+            return self.notify(why);
+        }
         self.trust.question = None;
         self.overlay = None;
-        if Folder::read(&folder.path).as_ref() != Some(&folder) {
+        if !same {
             // Something else is there now: that is another question.
             self.trust.waiting.values_mut().for_each(|shown| *shown = false);
             self.notify("The folder changed. Look at it again before you trust it.");
@@ -572,6 +584,8 @@ impl Molly {
         self.trust.add(folder);
         self.persist_now();
         self.refresh_outside_changes();
+        // First, so what waited goes out once the files are back.
+        self.finish_restore();
         self.go_on_trusted();
     }
 
@@ -731,6 +745,9 @@ pub fn scene(s: &mut Molly, open: bool) {
         s.overlay = Some(Overlay::TrustFolder);
     }
 }
+
+#[cfg(test)]
+mod everywhere_tests;
 
 #[cfg(all(test, unix))]
 mod tests;

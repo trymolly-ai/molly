@@ -523,3 +523,404 @@ fn pull_requests_say_what_changes_says_until_the_folder_is_trusted() {
     let says = |words: &str| rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains(words)));
     assert!(says(NO_GIT_YET) && !says("Couldn't load"));
 }
+
+/// Four files that Molly was closed over while it put them back: `back` has its turn behind it,
+/// `half` was being written, `next` and `mine` were to follow.
+struct CutOff {
+    at: Place,
+    project: String,
+    /// What the files are to say, and what they said when it began.
+    says: [&'static str; 2],
+}
+
+impl CutOff {
+    const FILES: [&'static str; 4] = ["back", "half", "next", "mine"];
+
+    fn new(name: &str, undo: bool) -> CutOff {
+        let at = Place::new(name);
+        let project = at.folder("website");
+        let says = if undo { ["work\n", "old\n"] } else { ["old\n", "work\n"] };
+        git(&project, &["init", "-q", "-b", "main"]);
+        git(&project, &["config", "core.autocrlf", "false"]);
+        let mut commits = says.map(|text| {
+            Self::FILES.iter().for_each(|file| std::fs::write(Path::new(&project).join(file), text).unwrap());
+            git(&project, &["add", "."]);
+            git(&project, &["commit", "-q", "-m", "x"]);
+            let head = crate::desktop::command("git").args(["-C", &project, "rev-parse", "HEAD"]).output().unwrap();
+            String::from_utf8(head.stdout).unwrap().trim().to_owned()
+        });
+        let c = CutOff { at, project, says };
+        c.write("back", says[0]);
+        if undo {
+            std::fs::remove_file(c.path("half")).unwrap();
+        } else {
+            c.write("half", &says[0][..2]);
+        }
+
+        let mut s = c.molly();
+        chat(&mut s, 1, "claude", &c.project);
+        git(&c.project, &["update-ref", &format!("{}-restoring", s.ref_prefix(1)), &commits[1]]);
+        let [to, from] = commits.each_mut().map(std::mem::take);
+        let work = if undo {
+            let undo = json!({ "before": to, "expect": from });
+            json!({ "thread": 1, "dir": c.project, "to": "", "paths": Self::FILES, "undo": undo, "step": { "Undo": null } })
+        } else {
+            json!({ "thread": 1, "dir": c.project, "to": to, "step": { "Restore": "hello" } })
+        };
+        s.checkpoints.underway = Some(serde_json::from_value(work).unwrap());
+        s.trust.add(Folder::read(Path::new(&c.project)).unwrap());
+        s.persist_now();
+        s.store.as_ref().unwrap().flush();
+        c
+    }
+
+    /// Molly as it's opened again, with an agent that notes what the files say when it starts.
+    fn molly(&self) -> Molly {
+        let mut s = self.at.molly("claude", &self.project);
+        std::fs::write(self.at.0.join("first"), format!("cat back half next mine > '{}/seen'\n", self.at.0.display()))
+            .unwrap();
+        let (store, loaded) = crate::store::Store::open_at(self.at.0.join("store"));
+        if !loaded.is_fresh() {
+            s.restore_workspace(store, loaded);
+        } else {
+            s.store = Some(store);
+        }
+        s
+    }
+
+    /// Another folder in its place, with the same in it: the yes was for the first one.
+    fn replaced(&self) {
+        let away = self.at.0.join("away");
+        std::fs::rename(&self.project, &away).unwrap();
+        let copied = std::process::Command::new("cp").arg("-Rp").arg(&away).arg(&self.project).status().unwrap();
+        assert!(copied.success());
+    }
+
+    fn path(&self, file: &str) -> PathBuf {
+        Path::new(&self.project).join(file)
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        std::fs::write(self.path(file), text).unwrap();
+    }
+
+    fn files(&self) -> [Option<String>; 4] {
+        Self::FILES.map(|file| std::fs::read_to_string(self.path(file)).ok())
+    }
+
+    fn heard(&self) -> bool {
+        self.at.0.join("heard").exists()
+    }
+}
+
+/// The folder isn't trusted anymore when Molly opens again. The files wait for the yes, and the
+/// message for the files. What someone wrote meanwhile stays.
+#[test]
+fn a_restore_or_undo_that_was_cut_off_goes_on_once_the_folder_is_trusted() {
+    for (undo, edited) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("undo {undo}, edited {edited}");
+        let c = CutOff::new(&format!("cut-off-{undo}-{edited}"), undo);
+        c.replaced();
+        let left = c.files();
+        // It waits for as many launches as it takes.
+        for _ in 0..2 {
+            let mut s = c.molly();
+            s.finish_restore();
+            s.drain_jobs();
+            assert!(s.checkpoints.underway.is_some() && s.checkpoints.restoring.is_none(), "{case}");
+            assert!(s.overlay.is_none() && s.toast.is_none(), "it asks and says nothing by itself: {case}");
+            assert_eq!(c.files(), left, "{case}");
+            s.persist_now();
+            s.store.as_ref().unwrap().flush();
+        }
+
+        let mut s = c.molly();
+        s.finish_restore();
+        if edited {
+            c.write("mine", "written since\n");
+        }
+        s.active_thread = Some(1);
+        message(&mut s, 1);
+        assert!(waits(&s, 1), "{case}");
+        yes(&mut s);
+        until(&mut s, &case, |s| c.heard() && !s.turn_running(1));
+        let mut want = [c.says[0]; 4];
+        if edited {
+            want[3] = "written since\n";
+        }
+        assert_eq!(c.files(), want.map(|text| Some(text.to_owned())), "{case}");
+        assert_eq!(std::fs::read_to_string(c.at.0.join("seen")).unwrap(), want.concat(), "files first: {case}");
+        assert!(s.checkpoints.underway.is_none() && s.checkpoints.restoring.is_none(), "{case}");
+    }
+}
+
+/// Files are put back in another folder while this one waits, and still are at the yes.
+#[test]
+fn a_cut_off_restore_isn_t_forgotten_for_another_folders() {
+    let c = CutOff::new("cut-off-other", false);
+    c.replaced();
+    let mut s = c.molly();
+    s.finish_restore();
+    s.active_thread = Some(1);
+    message(&mut s, 1);
+    s.checkpoints.restoring = Some(c.at.folder("other"));
+    yes(&mut s);
+    s.drain_jobs();
+    assert!(!c.heard() && s.agents.pids().is_empty() && s.checkpoints.underway.is_some(), "it has to wait");
+    s.restoring_done();
+    until(&mut s, "both go on", |s| c.heard() && !s.turn_running(1));
+    assert_eq!(std::fs::read_to_string(c.at.0.join("seen")).unwrap(), "old\n".repeat(4));
+    assert!(s.checkpoints.underway.is_none());
+}
+
+/// A restore asked for before the yes comes to nothing, and doesn't take the place of the one
+/// that's halfway.
+#[test]
+fn a_cut_off_restore_stays_when_a_new_one_can_t_run() {
+    let c = CutOff::new("cut-off-again", false);
+    c.replaced();
+    let mut s = c.molly();
+    s.finish_restore();
+    let left = c.files();
+    let halfway = s.checkpoints.underway.clone();
+    let head = "HEAD".to_owned();
+    s.threads[0].items.push(Item::User {
+        text: "later".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: Some(crate::thread::Checkpoint { dir: c.project.clone(), commit: head }),
+    });
+    s.restore_message(1, s.threads[0].items.len() - 1);
+    until(&mut s, "it ends", |s| s.checkpoints.restoring.is_none());
+    assert_eq!(c.files(), left);
+    assert_eq!(s.checkpoints.underway, halfway);
+}
+
+/// The checkpoint went with the old repository, so there is nothing to finish. Molly says so.
+#[test]
+fn a_cut_off_restore_or_undo_says_when_its_checkpoint_is_gone() {
+    for (undo, says) in [
+        (false, "Couldn't restore the files. The checkpoint is gone."),
+        (true, "Couldn't undo the restore. The checkpoint is gone."),
+    ] {
+        let c = CutOff::new(&format!("cut-off-gone-{undo}"), undo);
+        std::fs::remove_dir_all(c.path(".git")).unwrap();
+        repo(&c.project);
+        let left = c.files();
+        let mut s = c.molly();
+        s.finish_restore();
+        assert!(s.toast.is_none() && s.overlay.is_none() && s.checkpoints.underway.is_some(), "undo {undo}");
+        s.active_thread = Some(1);
+        message(&mut s, 1);
+        yes(&mut s);
+        assert_eq!(s.toast.as_ref().map(|t| t.message.as_str()), Some(says));
+        until(&mut s, says, |s| c.heard() && !s.turn_running(1));
+        assert_eq!(c.files(), left, "undo {undo}");
+        assert!(s.checkpoints.underway.is_none(), "it's said once: undo {undo}");
+    }
+}
+
+/// The repository is away as Molly opens, and there again the next time or while Molly is open.
+#[test]
+fn a_cut_off_restore_or_undo_waits_for_its_repository() {
+    for (undo, open) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("undo {undo}, still open {open}");
+        let c = CutOff::new(&format!("cut-off-away-{undo}-{open}"), undo);
+        let left = c.files();
+        let away = c.at.0.join("away");
+        std::fs::rename(c.path(".git"), &away).unwrap();
+        let mut s = c.molly();
+        s.finish_restore();
+        assert!(s.checkpoints.underway.is_some() && s.checkpoints.restoring.is_none(), "{case}");
+        assert!(s.overlay.is_none() && s.toast.is_none(), "{case}");
+        assert_eq!(c.files(), left, "{case}");
+        s.persist_now();
+        s.store.as_ref().unwrap().flush();
+        std::fs::rename(&away, c.path(".git")).unwrap();
+        if open {
+            s.active_thread = Some(1);
+            message(&mut s, 1);
+            until(&mut s, &case, |s| c.heard() && !s.turn_running(1));
+            assert_eq!(std::fs::read_to_string(c.at.0.join("seen")).unwrap(), c.says[0].repeat(4), "{case}");
+        } else {
+            drop(s);
+            s = c.molly();
+            s.finish_restore();
+        }
+        assert_eq!(c.files(), [c.says[0]; 4].map(|text| Some(text.to_owned())), "{case}");
+        assert!(s.checkpoints.underway.is_none(), "{case}");
+    }
+}
+
+/// Molly is closed again while it puts files back in another folder.
+#[test]
+fn a_cut_off_restore_or_undo_outlasts_another_that_is_cut_off() {
+    for undo in [false, true] {
+        let c = CutOff::new(&format!("cut-off-twice-{undo}"), undo);
+        c.replaced();
+        let other = c.at.folder("other");
+        std::fs::write(Path::new(&other).join("a.txt"), "a\n").unwrap();
+        repo(&other);
+        let head = crate::desktop::command("git").args(["-C", &other, "rev-parse", "HEAD"]).output().unwrap();
+        let commit = String::from_utf8(head.stdout).unwrap().trim().to_owned();
+        let mut s = c.molly();
+        s.finish_restore();
+        s.trust.add(Folder::read(Path::new(&other)).unwrap());
+        s.projects.push(Project { id: 2, name: "other".into(), path: other.clone() });
+        chat(&mut s, 2, "claude", &other);
+        s.threads[1].project = Some(2);
+        s.threads[1].items.push(Item::User {
+            text: "later".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: Some(crate::thread::Checkpoint { dir: other.clone(), commit }),
+        });
+        // The restore is saved and never gets to run.
+        s.defer_jobs();
+        s.restore_message(2, 0);
+        assert_eq!(s.checkpoints.restoring.as_ref(), Some(&other), "undo {undo}");
+        s.store.as_ref().unwrap().flush();
+        drop(s);
+
+        let mut s = c.molly();
+        s.finish_restore();
+        assert!(s.checkpoints.underway.is_some() && s.checkpoints.unfinished.is_empty(), "one is left: undo {undo}");
+        s.active_thread = Some(1);
+        message(&mut s, 1);
+        yes(&mut s);
+        until(&mut s, "it goes on", |s| c.heard() && !s.turn_running(1));
+        assert_eq!(std::fs::read_to_string(c.at.0.join("seen")).unwrap(), c.says[0].repeat(4), "undo {undo}");
+        assert!(s.checkpoints.underway.is_none(), "undo {undo}");
+    }
+}
+
+/// The folder was away as Molly opened. A change is discarded there before anything else.
+#[test]
+fn a_cut_off_restore_or_undo_goes_on_after_a_discard() {
+    for undo in [false, true] {
+        let c = CutOff::new(&format!("cut-off-discard-{undo}"), undo);
+        c.write("Another.txt", "new\n");
+        let away = c.at.0.join("away");
+        std::fs::rename(&c.project, &away).unwrap();
+        let mut s = c.molly();
+        s.finish_restore();
+        assert!(s.checkpoints.underway.is_some(), "undo {undo}");
+        std::fs::rename(&away, &c.project).unwrap();
+        s.active_project = Some(1);
+        s.active_thread = Some(1);
+        s.rail.toggle();
+        s.rail_tab = crate::state::RailTab::Changes;
+        s.refresh_rail_diff();
+        let at = s.rail_diffs.files().iter().position(|f| f.path() == "Another.txt").unwrap();
+        s.discard_change(at, None);
+        assert!(!c.path("Another.txt").exists(), "undo {undo}");
+        assert_eq!(c.files(), [c.says[0]; 4].map(|text| Some(text.to_owned())), "undo {undo}");
+        assert!(s.checkpoints.underway.is_none() && s.checkpoints.restoring.is_none(), "undo {undo}");
+    }
+}
+
+/// Another chat's agent works in a folder around the one that waits, so nothing is written there
+/// yet. The question stays open, and the same yes works once that agent is done.
+#[test]
+fn a_yes_waits_while_an_agent_works_around_files_that_come_back() {
+    for (undo, copy) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("undo {undo}, copy {copy}");
+        let mut c = CutOff::new(&format!("cut-off-around-{undo}-{copy}"), undo);
+        if copy {
+            // The files are in a chat's own copy, and the question is about its project.
+            let project = std::mem::replace(&mut c.project, c.at.0.join("copy").to_string_lossy().into_owned());
+            git(&project, &["worktree", "add", "-q", "--detach", &c.project]);
+            for file in CutOff::FILES {
+                let _ = std::fs::remove_file(c.path(file));
+                let _ = std::fs::copy(Path::new(&project).join(file), c.path(file));
+            }
+        }
+        c.replaced();
+        let mut s = c.molly();
+        if copy {
+            let question = Folder::read(&c.at.0.join("website")).unwrap();
+            let mut work = serde_json::to_value(s.checkpoints.underway.take()).unwrap();
+            work["dir"] = json!(c.project);
+            s.checkpoints.underway = serde_json::from_value(work).unwrap();
+            s.threads[0].cwd = Some(c.project.clone());
+            s.threads[0].worktree_branch = Some("molly/copy".into());
+            s.trust.folders.retain(|f| *f != question);
+            s.trust.tell_git();
+        }
+        s.finish_restore();
+        assert!(s.checkpoints.restoring.is_none() && s.checkpoints.underway.is_some(), "{case}");
+        // An agent that works until it's told to go.
+        let root = c.at.0.to_string_lossy().into_owned();
+        let first = format!(
+            "if [ \"$(pwd -P)\" = '{root}' ]; then until [ -e go ]; do sleep 0.02; done\n\
+             else cat back half next mine > '{root}/seen'; fi\n"
+        );
+        std::fs::write(c.at.0.join("first"), first).unwrap();
+        s.trust.add(Folder::read(&c.at.0).unwrap());
+        s.projects.push(Project { id: 2, name: "around".into(), path: root.clone() });
+        chat(&mut s, 2, "claude", &root);
+        s.threads[1].project = Some(2);
+        message(&mut s, 2);
+        until(&mut s, &case, |s| s.turn_running(2) && !c.at.started().is_empty());
+
+        let left = c.files();
+        s.active_thread = Some(1);
+        message(&mut s, 1);
+        let asked = s.trust.question.as_ref().map(|q| q.folder.clone());
+        yes(&mut s);
+        let says = "Another chat is working in this folder. Stop it before restoring files.";
+        assert_eq!(s.toast.as_ref().map(|t| t.message.as_str()), Some(says), "{case}");
+        assert_eq!(
+            (s.overlay, s.trust.question.as_ref().map(|q| q.folder.clone())),
+            (Some(Overlay::TrustFolder), asked)
+        );
+        assert!(s.waits_for_trust(1) && !s.turn_running(1) && c.at.started().len() == 1, "{case}");
+        assert_eq!(c.files(), left, "{case}");
+
+        std::fs::write(c.at.0.join("go"), "").unwrap();
+        until(&mut s, &case, |s| !s.turn_running(2));
+        s.trust_folder();
+        assert!(s.overlay.is_none(), "{case}");
+        until(&mut s, &case, |s| c.at.0.join("seen").exists() && !s.turn_running(1));
+        assert_eq!(std::fs::read_to_string(c.at.0.join("seen")).unwrap(), c.says[0].repeat(4), "{case}");
+        assert!(s.checkpoints.underway.is_none(), "{case}");
+    }
+}
+
+/// Git can't run as Molly opens, as when developer tools are missing. Once it can, the files come back.
+#[test]
+fn a_cut_off_restore_or_undo_waits_for_git() {
+    use std::os::unix::fs::PermissionsExt;
+    for (undo, open) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("undo {undo}, still open {open}");
+        let c = CutOff::new(&format!("cut-off-no-git-{undo}-{open}"), undo);
+        let left = c.files();
+        let bin = c.at.folder("bin");
+        let stand_in = Path::new(&bin).join("git");
+        std::fs::write(&stand_in, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut s = c.molly();
+        s.active_thread = Some(1);
+        crate::agent::with_test_paths(Some(&bin), &bin, || {
+            s.finish_restore();
+            if open {
+                message(&mut s, 1);
+            }
+        });
+        assert!(s.checkpoints.underway.is_some() && s.checkpoints.restoring.is_none(), "{case}");
+        assert!(s.toast.is_none() && !c.heard(), "{case}");
+        assert_eq!(c.files(), left, "{case}");
+        if open {
+            s.retry_checkpoint(1, 1);
+            until(&mut s, &case, |s| c.heard() && !s.turn_running(1));
+        } else {
+            s.persist_now();
+            s.store.as_ref().unwrap().flush();
+            drop(s);
+            s = c.molly();
+            s.finish_restore();
+        }
+        assert_eq!(c.files(), [c.says[0]; 4].map(|text| Some(text.to_owned())), "{case}");
+        assert!(s.checkpoints.underway.is_none(), "{case}");
+    }
+}

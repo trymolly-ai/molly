@@ -1852,6 +1852,7 @@ impl Molly {
         self.restore_drafts(ws.drafts);
         crate::half_written::restore(self, ws.half_written);
         self.checkpoints.underway = ws.restoring;
+        self.checkpoints.unfinished = ws.restoring_next;
         self.restore_panes(ui.split);
         self.restore_sign_ins(&ws.agent_sign_ins);
         // A file from outside any project isn't kept, so without a folder there is nothing to show.
