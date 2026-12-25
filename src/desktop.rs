@@ -206,30 +206,23 @@ fn reveal_freedesktop(path: &Path) {
 /// `None` when neither runs, `Some(None)` when the person cancels. Blocks, so run it off the UI
 /// thread.
 pub fn pick_folder_by_tool(title: &str) -> Option<Option<PathBuf>> {
-    let start = rune::dirs::home().unwrap_or_else(|| PathBuf::from("/")).to_string_lossy().into_owned();
-    path_by_tool([
-        ("zenity", vec!["--file-selection".into(), "--directory".into(), format!("--title={title}")]),
-        ("kdialog", vec!["--getexistingdirectory".into(), start, "--title".into(), title.into()]),
-    ])
+    let start = rune::dirs::home().unwrap_or_else(|| PathBuf::from("/"));
+    let mut zenity = command("zenity");
+    zenity.args(["--file-selection", "--directory", "--title", title, "--filename"]).arg(start.join(""));
+    let mut kdialog = command("kdialog");
+    kdialog.arg("--getexistingdirectory").arg(start).args(["--title", title]);
+    path_by_tool([zenity, kdialog])
 }
 
 /// `pick_folder_by_tool`, for where to save a file, which is called `name` until the person says
 /// otherwise. Both ask before one that's there is written over.
 pub fn save_by_tool(title: &str, name: &str) -> Option<Option<PathBuf>> {
-    let start = rune::dirs::home().unwrap_or_else(|| PathBuf::from("/")).join(name).to_string_lossy().into_owned();
-    path_by_tool([
-        (
-            "zenity",
-            vec![
-                "--file-selection".into(),
-                "--save".into(),
-                "--confirm-overwrite".into(),
-                format!("--filename={start}"),
-                format!("--title={title}"),
-            ],
-        ),
-        ("kdialog", vec!["--getsavefilename".into(), start, "--title".into(), title.into()]),
-    ])
+    let start = rune::dirs::home().unwrap_or_else(|| PathBuf::from("/")).join(name);
+    let mut zenity = command("zenity");
+    zenity.args(["--file-selection", "--save", "--confirm-overwrite", "--title", title, "--filename"]).arg(&start);
+    let mut kdialog = command("kdialog");
+    kdialog.arg("--getsavefilename").arg(start).args(["--title", title]);
+    path_by_tool([zenity, kdialog])
 }
 
 /// `path` with its `kind` at the end, by which a system knows what opens it. Where there is such a
@@ -244,43 +237,42 @@ pub fn of_kind(path: PathBuf, kind: &std::ffi::OsStr) -> PathBuf {
     Some(PathBuf::from(whole)).filter(|whole| !whole.exists()).unwrap_or(path)
 }
 
-/// The path the first of `tools` that runs answers with.
-fn path_by_tool(tools: [(&str, Vec<String>); 2]) -> Option<Option<PathBuf>> {
-    for (tool, args) in tools {
-        let Ok(out) = command(tool).args(&args).output() else { continue };
-        let path = String::from_utf8_lossy(&out.stdout).trim_end_matches(['\r', '\n']).to_owned();
-        match out.status.code() {
-            Some(0) if !path.is_empty() => return Some(Some(PathBuf::from(path))),
-            // Both exit 1 when the person cancels; anything else is the tool failing to show.
-            Some(0 | 1) => return Some(None),
-            _ => continue,
-        }
-    }
-    None
+/// The path the first of `tools` that shows answers with.
+fn path_by_tool(tools: [Command; 2]) -> Option<Option<PathBuf>> {
+    let path = String::from_utf8_lossy(&answer(tools)?).trim_end_matches(['\r', '\n']).to_owned();
+    Some(Some(PathBuf::from(path)).filter(|path| !path.as_os_str().is_empty()))
 }
 
+/// `pick_folder_by_tool`, for files to attach. None are picked when the person cancels.
 #[cfg(target_os = "linux")]
 pub fn pick_files_by_tool(title: &str) -> Option<Vec<PathBuf>> {
-    use std::os::unix::ffi::OsStrExt;
-
     let start = rune::dirs::home().unwrap_or_else(|| PathBuf::from("/"));
     let mut zenity = command("zenity");
-    zenity.args(["--file-selection", "--multiple", "--separator=\n", "--title", title]);
+    zenity
+        .args(["--file-selection", "--multiple", "--separator=\n", "--title", title, "--filename"])
+        .arg(start.join(""));
     let mut kdialog = command("kdialog");
     kdialog.arg("--getopenfilename").arg(start).args(["--multiple", "--separate-output", "--title", title]);
-    for mut tool in [zenity, kdialog] {
+    Some(lines(&answer([zenity, kdialog])?))
+}
+
+/// A path for each line. A name on Linux needn't be UTF-8.
+#[cfg(target_os = "linux")]
+fn lines(answer: &[u8]) -> Vec<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let names = answer.split(|&byte| byte == b'\n').filter(|name| !name.is_empty());
+    names.map(|name| PathBuf::from(std::ffi::OsStr::from_bytes(name))).collect()
+}
+
+/// What the first of `tools` that shows wrote, which is nothing when the person cancels. Both exit
+/// with 1 then, and so does zenity when it can't show; only then does it name the display. Its other
+/// warnings come with every answer.
+fn answer(tools: [Command; 2]) -> Option<Vec<u8>> {
+    for mut tool in tools {
         let Ok(out) = tool.output() else { continue };
         match out.status.code() {
-            Some(0) => {
-                return Some(
-                    out.stdout
-                        .split(|&byte| byte == b'\n')
-                        .filter(|part| !part.is_empty())
-                        .map(|part| PathBuf::from(std::ffi::OsStr::from_bytes(part)))
-                        .collect(),
-                );
-            }
-            Some(1) if out.stderr.is_empty() => return Some(Vec::new()),
+            Some(0) => return Some(out.stdout),
+            Some(1) if !String::from_utf8_lossy(&out.stderr).contains("open display") => return Some(Vec::new()),
             _ => {}
         }
     }
@@ -311,6 +303,31 @@ mod tests {
         std::fs::remove_dir(&target).unwrap();
         std::fs::remove_dir(&parent).unwrap();
         assert_eq!(resolved, Some(expected));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn only_a_chooser_that_cannot_show_gives_way_to_the_next() {
+        use std::os::unix::ffi::OsStrExt;
+        let tool = |script: &str| {
+            let mut sh = command("sh");
+            sh.args(["-c", script]);
+            sh
+        };
+        let next = || tool("echo /from/the/next");
+        let warned = "echo 'Gtk-Message: GtkDialog mapped without a transient parent.' >&2;";
+        let cancelled = || tool(&format!("{warned} exit 1"));
+        assert_eq!(answer([cancelled(), next()]), Some(Vec::new()), "a warning isn't a failure");
+        assert_eq!(path_by_tool([cancelled(), next()]), Some(None));
+        let from_next = Some(Some(PathBuf::from("/from/the/next")));
+        assert_eq!(path_by_tool([tool("echo 'cannot open display: :7' >&2; exit 1"), next()]), from_next);
+        assert_eq!(path_by_tool([command("no-such-chooser-anywhere"), next()]), from_next);
+        assert_eq!(path_by_tool([tool("exit 255"), tool("exit 255")]), None);
+        let odd = tool("printf '/one\\nfolder\\n'");
+        assert_eq!(path_by_tool([odd, next()]), Some(Some(PathBuf::from("/one\nfolder"))));
+        let two = tool(&format!("{warned} printf '/a b\\n/caf\\351\\n'"));
+        let names = lines(&answer([two, next()]).unwrap());
+        assert_eq!(names.iter().map(|p| p.as_os_str().as_bytes()).collect::<Vec<_>>(), [&b"/a b"[..], b"/caf\xe9"]);
     }
 
     #[test]
