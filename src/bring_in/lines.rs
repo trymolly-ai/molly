@@ -85,6 +85,21 @@ pub fn tail(path: &Path, bytes: u64) -> io::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// What a line holds. A record that was cut off can have the next one right after it: then that one.
+pub fn parse<'a, T: serde::Deserialize<'a>>(line: &'a [u8]) -> Option<T> {
+    if let Ok(whole) = serde_json::from_slice(line) {
+        return Some(whole);
+    }
+    // How the agents' records begin. Parts of one can begin the same way, but don't end the line.
+    let mut starts: Vec<usize> = [&b"{\"parentUuid\":"[..], b"{\"type\":", b"{\"timestamp\":"]
+        .iter()
+        .flat_map(|start| memchr::memmem::find_iter(line, start).take(64))
+        .filter(|&at| at > 0)
+        .collect();
+    starts.sort_unstable();
+    starts.into_iter().find_map(|at| serde_json::from_slice(&line[at..]).ok())
+}
+
 /// Puts a replacement mark in place of damaged characters, so they don't cost the record they're
 /// in: bytes that aren't UTF-8, and halves of a pair (`\ud83d` alone), which JSON can write but
 /// text can't hold.
