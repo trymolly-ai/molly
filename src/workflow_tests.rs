@@ -974,3 +974,38 @@ fn a_task_that_failed_when_asked_again_says_so() {
         assert!(told.is_err() || said.contains("fixture failure"), "{tool} hides that it failed: {said}");
     }
 }
+
+/// Another agent that takes the chat over halfway has never heard of the tasks it started.
+#[test]
+fn an_agent_that_takes_over_hears_which_tasks_are_running() {
+    let dir = scratch("takes-over");
+    let mut s = molly(&dir);
+    let other = molly_with(&dir, "antigravity", ACP_AGENT);
+    let agent = other.providers.into_iter().find(|p| p.id == "antigravity").unwrap();
+    *s.providers.iter_mut().find(|p| p.id == "antigravity").unwrap() = agent;
+    say(&mut s, "wait for go");
+    wait(&mut s, "the turn", |_| launched(&dir, "wait for go") == 1);
+    let t = s.threads.iter_mut().find(|t| t.id == 1).unwrap();
+    t.push(Item::Tool {
+        id: "d1".into(),
+        name: "mcp__molly__delegate_task".into(),
+        summary: String::new(),
+        state: crate::thread::ToolState::Running,
+        output: String::new(),
+        diffs: vec![],
+        steps: vec![],
+    });
+    let (child, _answers) = delegate(&mut s, serde_json::json!({ "prompt": "wait for child" }));
+    wait(&mut s, "the task", |_| launched(&dir, "wait for child") == 1);
+    // The agent dies.
+    // SAFETY: the process group is the stand-in this test started.
+    unsafe { libc::killpg(s.agents.pid(1).unwrap() as i32, libc::SIGKILL) };
+    wait(&mut s, "the crash", |s| !s.turn_running(1));
+    assert!(s.turn_running(child));
+    s.switch_agent(1, "antigravity", None);
+    say(&mut s, "carry on please");
+    wait(&mut s, "the new agent", |_| launched(&dir, "carry on please") == 1);
+    let prompts = std::fs::read_to_string(dir.join("prompts.log")).unwrap();
+    let sent = prompts.lines().find(|l| l.contains("carry on please")).unwrap();
+    assert!(sent.contains(&format!("taskId {child}")), "{sent}");
+}
