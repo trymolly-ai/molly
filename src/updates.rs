@@ -143,7 +143,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const RELEASES: &str = "https://github.com/trymolly-ai/molly/releases";
 const NEW_ISSUE: &str = "https://github.com/trymolly-ai/molly/issues/new";
 
-/// The system Molly runs on and its processor (`macOS 15.5 (aarch64)`), for problem reports.
+/// The system Molly runs on and its processor (`macOS 15.5 (aarch64)`, `Fedora Linux 43 (x86_64)`),
+/// for problem reports.
 pub fn os_version() -> String {
     static OS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     OS.get_or_init(|| {
@@ -155,13 +156,29 @@ pub fn os_version() -> String {
         };
         let version = std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist")
             .ok()
-            .and_then(|plist| plist_string(&plist, "ProductVersion"));
-        match version {
-            Some(v) => format!("{name} {v} ({})", std::env::consts::ARCH),
-            None => format!("{name} ({})", std::env::consts::ARCH),
-        }
+            .and_then(|plist| plist_string(&plist, "ProductVersion"))
+            .map(|v| format!("{name} {v}"));
+        // Where a Linux system says which one it is; the second is for one without the first.
+        let system = version.or_else(|| {
+            ["/etc/os-release", "/usr/lib/os-release"]
+                .iter()
+                .find_map(|file| distribution(&std::fs::read_to_string(file).ok()?))
+        });
+        format!("{} ({})", system.as_deref().unwrap_or(name), std::env::consts::ARCH)
     })
     .clone()
+}
+
+/// The name and version in a Linux system's `os-release`: `Ubuntu 24.04`.
+fn distribution(os_release: &str) -> Option<String> {
+    let value = |key: &str| {
+        let line = os_release.lines().find_map(|line| line.trim().strip_prefix(key)?.strip_prefix('='))?;
+        Some(line.trim_matches(['"', '\'']).to_owned()).filter(|v| !v.is_empty())
+    };
+    let name = value("NAME")?;
+    let name = name.trim_end_matches(" GNU/Linux");
+    // One that's always being updated, such as Arch, has no version.
+    Some(value("VERSION_ID").map_or(name.to_owned(), |version| format!("{name} {version}")))
 }
 
 /// The `<string>` after `<key>{key}</key>` in a property list.
@@ -337,6 +354,22 @@ mod tests {
         assert!(!is_newer("0.2", "0.1.0"));
         assert!(!is_newer("latest", "0.1.0"));
         assert!(!is_newer("0.2.0.1", "0.1.0"));
+    }
+
+    #[test]
+    fn a_report_names_the_linux_it_came_from() {
+        let named = |os_release: &str| distribution(os_release).unwrap_or_default();
+        assert_eq!(
+            named("PRETTY_NAME=\"Ubuntu 22.04.5 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"22.04\"\nID_LIKE=debian\n"),
+            "Ubuntu 22.04"
+        );
+        assert_eq!(named("NAME=\"Fedora Linux\"\nVERSION=\"43\"\nVERSION_ID=43\n"), "Fedora Linux 43");
+        assert_eq!(named("NAME=\"Debian GNU/Linux\"\nVERSION_ID=\"12\"\n"), "Debian 12");
+        assert_eq!(named("NAME='Arch Linux'\nPRETTY_NAME='Arch Linux'\n"), "Arch Linux");
+        assert_eq!(distribution("ID=x\nNAME=\n"), None);
+        if cfg!(target_os = "linux") && std::path::Path::new("/etc/os-release").exists() {
+            assert!(!os_version().starts_with("Linux ("), "{}", os_version());
+        }
     }
 
     #[test]
