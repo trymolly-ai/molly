@@ -7,6 +7,16 @@ use super::spans::{layer, tabbed};
 use super::*;
 
 impl View {
+    /// Molly: the ring round the line cursor, over the line numbers, which covered its start, and as
+    /// wide as the view, so both ends show however long the line is.
+    fn cursor_ring(&self, width: Option<f32>) -> El {
+        let ring = row().key("cursor").absolute(0.0, 0.0).h_full().outline(1.0, -1.0, self.look.focus).inert().a11y_hidden();
+        match width {
+            Some(w) => ring.w(w).sticky_left(0.0),
+            None => ring.w_full(),
+        }
+    }
+
     pub(super) fn unified(&self, st: &DiffState, i: usize, f: usize, c: Cell<'_>, highlights: Vec<TextHighlight>, discard: bool) -> El {
         let l = &self.look;
         let selected = st.row_selected(i, None);
@@ -57,7 +67,7 @@ impl View {
                 .children(discard.then(|| self.discard(st, i, side, c.kind, is_cursor)).flatten()),
         );
         if is_cursor {
-            line = line.outline(1.0, -1.0, l.focus);
+            line = line.child(self.cursor_ring(self.view_w(st, false)));
         }
         line
     }
@@ -110,7 +120,7 @@ impl View {
                 h = h.child(self.plus(f, at, is_cursor).absolute(BAR + l.plus_x(digits, at.line), l.plus_y()));
             }
             if is_cursor {
-                h = h.outline(1.0, -1.0, l.focus);
+                h = h.child(self.cursor_ring(None));
             }
             h
         };

@@ -248,9 +248,10 @@ impl DiffState {
         self.view_w.get()
     }
 
-    /// The virtual list's visible row range changed to `rows`: returns `(reported_file, sticky_changed)`.
+    /// The virtual list's visible row range changed to `rows`: returns the file to report, and whether
+    /// what is held at the top or the ring round the whole view changed.
     pub(crate) fn set_visible_rows(&mut self, rows: std::ops::Range<usize>) -> (Option<usize>, bool) {
-        let before_sticky = self.sticky();
+        let before = (self.sticky(), self.cursor_in_sight());
         self.visible_rows = rows;
         if let Some(&r) = self.rows.get(self.visible_rows.start) {
             self.visible = r.file();
@@ -259,7 +260,14 @@ impl DiffState {
             self.reported = Some(self.visible);
             self.visible
         });
-        (reported, self.sticky() != before_sticky)
+        (reported, (self.sticky(), self.cursor_in_sight()) != before)
+    }
+
+    /// Molly: whether the line with the cursor shows, and not only behind the head held at the top.
+    pub(crate) fn cursor_in_sight(&self) -> bool {
+        self.cursor_row().is_some_and(|r| {
+            self.visible_rows.is_empty() || (r < self.visible_rows.end && self.row_below_header().is_none_or(|top| r as u32 >= top))
+        })
     }
 
     /// The row reached by moving `y` points vertically from the top of row `from`.

@@ -45,6 +45,9 @@ const BAR: f32 = 3.0;
 /// Molly: wide enough before it for a changed line's sign.
 const CODE_PAD: (f32, f32) = (20.0, 24.0);
 
+/// Molly: the corners of the ring round the whole view, as round as the panel it fills the foot of.
+const RING_RADIUS: f32 = 14.0;
+
 type Get<S> = Rc<dyn Fn(&S) -> &DiffState>;
 type GetMut<S> = Rc<dyn Fn(&mut S) -> &mut DiffState>;
 type AnnotateFn<S> = Rc<dyn Fn(&S, &Annotation) -> El>;
@@ -150,12 +153,12 @@ impl<S: 'static> DiffBind for DiffHandlers<S> {
         let (get, row_get, vis_mut, on_file) = (self.get.clone(), self.get.clone(), self.get_mut.clone(), self.on_visible_file.clone());
         list.virtual_rows(count, view.look.line_h(), keys(get), move |s: &S, i| view.row(s, row_get(s), i))
             .on_visible_rows(move |s: &mut S, rows| {
-                let (reported, sticky_changed) = vis_mut(s).set_visible_rows(rows);
+                let (reported, view_changed) = vis_mut(s).set_visible_rows(rows);
                 if let (Some(f), Some(cb)) = (reported, &on_file) {
                     cb(s, f);
                     return true;
                 }
-                sticky_changed
+                view_changed
             })
     }
 
@@ -703,13 +706,20 @@ impl View {
         let root_key = key.clone();
         let mut root = col().key(key).dir(rune::Direction::Ltr).w_full().grow(1.0).min_h(0.0).fill(self.look.bg).child(scroll);
         if self.focusable {
-            root = self.bind.bind_root_key(root.focusable(true).focus_ring(2.0, -2.0, self.look.focus), root_key);
+            root = self.bind.bind_root_key(root.focusable(true).no_focus_ring(), root_key.clone());
         }
         if let Some(ck) = st.cursor_key() {
             root = root.active_descendant(ck);
         }
         if let Some(f) = st.sticky() {
             root = root.child(self.file_header(s, st, f, true).key("sticky").absolute(0.0, 0.0).w_full());
+        }
+        // Molly: over the rows and the head, which covered it. A line with the cursor has its own,
+        // while it's in sight.
+        if self.focusable && !st.cursor_in_sight() {
+            let ring = col().key("focus").absolute(0.0, 0.0).w_full().h_full().inert().a11y_hidden();
+            // Round, so that a card it's at the foot of doesn't cut its corners off.
+            root = root.child(ring.focus_ring_for(root_key, 2.0, -2.0, self.look.focus).focus_ring_radius(RING_RADIUS));
         }
         root
     }
