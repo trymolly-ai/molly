@@ -113,6 +113,8 @@ impl View {
             let count = if expandable {
                 let name = if rest { DiffLabel::RestOfFile } else { DiffLabel::ShowAllLines(hidden) };
                 let all = l.apply_hover_motion(row().key("all").px(6.0).h(l.glyph(24.0)).items_center().radius(6.0).hover(l.hover).cursor(Cursor::Pointer).role("button").label(self.label(name)));
+                // Molly: the one button beside a short range opens all of it already.
+                let all = if hidden > EXPAND_STEP || rest { all.focusable(true) } else { all };
                 self.bind.bind_expand(all, f, gap, Expand::All, false).child(count)
             } else {
                 row().key("all").px(6.0).child(count)
