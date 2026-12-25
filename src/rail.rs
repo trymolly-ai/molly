@@ -361,7 +361,9 @@ fn head_keys(s: &Molly, file: usize, k: &Kit, mc: &MollyColors) -> El {
     let tick = crate::reviewed::tick(s, file, k, mc);
     let side = crate::reviewed::TICK;
     if s.is_reviewed(file) {
-        return row().h(side).gap(4.0).center_y().child(row().w(0.0).h(h).child(discard.absolute(-w, 0.0))).child(tick);
+        // Inside as many rows as below: focus stays on the tick when an edit takes it away.
+        let keys = row().h(side).gap(4.0).center_y();
+        return row().child(keys.child(row().w(0.0).h(h).child(discard.absolute(-w, 0.0))).child(tick));
     }
     let keys = row()
         .h(side)
@@ -1205,6 +1207,10 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, area: (f32, f32), floating: bool, s
         .child(s.grips.rail_part(sheet_card))
         .children(if floating { crate::overlays::toast::dock(s, k, dark, 2.0 * GUTTER, None, true) } else { None })
 }
+
+#[cfg(test)]
+#[path = "rail_keys_tests.rs"]
+mod keys_tests;
 
 #[cfg(test)]
 mod tests {

@@ -96,30 +96,31 @@ impl Molly {
         (0..self.rail_diffs.files().len()).filter(|&i| self.is_reviewed(i)).count()
     }
 
-    /// Ticks a file and goes on to the next one that isn't, or takes its tick away.
-    pub(crate) fn toggle_reviewed(&mut self, file: usize, tx: &mut Tx) {
-        let Some(&print) = self.reviewed.prints.get(file) else { return };
+    /// Ticks a file and goes on to the next one that isn't, or takes its tick away. Returns the file
+    /// it went on to.
+    pub(crate) fn toggle_reviewed(&mut self, file: usize, tx: &mut Tx) -> Option<usize> {
+        let &print = self.reviewed.prints.get(file)?;
         if self.reviewed.ticked.remove(&print) {
             self.rail_diffs.set_collapsed(file, false);
-            return;
+            return None;
         }
         self.reviewed.ticked.insert(print);
         let at_cursor = self.rail_diffs.cursor().is_some_and(|c| c.file == file);
         let reading = self.rail_diffs.visible_file();
         self.rail_diffs.set_collapsed(file, true);
         let n = self.rail_diffs.files().len();
-        if let Some(next) = (file + 1..n).chain(0..file).find(|&i| !self.is_reviewed(i)) {
-            if !nobody_reads(&self.rail_diffs.files()[next]) {
-                self.rail_diffs.set_collapsed(next, false);
-            }
-            // Only the file being read takes the page along; a tick further down leaves it.
-            if at_cursor {
-                self.rail_diffs.cursor_to_file(next);
-            }
-            if at_cursor || reading >= file {
-                self.rail_diffs.scroll_to_file(next, tx);
-            }
+        let next = (file + 1..n).chain(0..file).find(|&i| !self.is_reviewed(i))?;
+        if !nobody_reads(&self.rail_diffs.files()[next]) {
+            self.rail_diffs.set_collapsed(next, false);
         }
+        // Only the file being read takes the page along; a tick further down leaves it.
+        if at_cursor {
+            self.rail_diffs.cursor_to_file(next);
+        }
+        if at_cursor || reading >= file {
+            self.rail_diffs.scroll_to_file(next, tx);
+        }
+        Some(next)
     }
 
     /// Opens a file from the list.
@@ -154,13 +155,17 @@ impl Molly {
 /// The side of a file's tick.
 pub(crate) const TICK: f32 = 28.0;
 
+fn tick_key(file: usize) -> String {
+    format!("reviewed-{file}")
+}
+
 /// The tick on a file's head. It has no box, since a box in the commit list says what goes in the
 /// commit.
 pub(crate) fn tick(s: &Molly, file: usize, k: &Kit, mc: &MollyColors) -> El {
     let on = s.is_reviewed(file);
     let name = s.rail_diffs.files().get(file).map(|f| crate::files::split_path(f.path()).0).unwrap_or_default();
     row()
-        .key("reviewed")
+        .key(tick_key(file))
         .role("checkbox")
         .checked(on)
         .label(streamer::plain(&format!("{name} reviewed")).into_owned())
@@ -175,7 +180,13 @@ pub(crate) fn tick(s: &Molly, file: usize, k: &Kit, mc: &MollyColors) -> El {
         // The file folds away and the next one takes its place, so a double click would tick both.
         .on_press_tx(move |s: &mut Molly, tx| {
             if crate::checkpoints::discard::on_its_own(&mut s.reviewed.pressed, tx.clock()) {
-                s.toggle_reviewed(file, tx)
+                let next = s.toggle_reviewed(file, tx);
+                // The keyboard goes along to the next tick, as that one comes under the pointer.
+                if tx.by_keys() {
+                    let next = next.unwrap_or(file);
+                    tx.scroll_into_view_in("changes-diff", format!("df{next}"));
+                    tx.focus_when_shown(tick_key(next), true);
+                }
             }
         })
         .child(icon(&icons::CHECK, theme::ICON_TOOL).color(if on { k.c.text_base } else { k.c.text_muted }))
@@ -426,7 +437,9 @@ mod tests {
             }
             top = rt.find("df0").unwrap().1;
             for next in 1..4 {
-                rt.update(|s, tx| s.toggle_reviewed(next - 1, tx));
+                rt.update(|s, tx| {
+                    s.toggle_reviewed(next - 1, tx);
+                });
                 // Long enough for lines that close up to be done with it.
                 for _ in 0..60 {
                     rt.frame(0.016);
@@ -501,7 +514,7 @@ mod tests {
                 seen.extend(e.key);
             }
         }
-        for key in [SUMMARY, "toggle", "discard-file", "reviewed", "All"] {
+        for key in [SUMMARY, "toggle", "discard-file", "reviewed-0", "All"] {
             assert!(seen.contains(key), "{key} isn't in {seen:?}");
         }
     }
@@ -611,7 +624,7 @@ mod tests {
         for _ in 0..60 {
             rt.frame(0.016);
         }
-        let [x, y, w, h] = crate::tests::rect_of(&rt, "reviewed");
+        let [x, y, w, h] = crate::tests::rect_of(&rt, "reviewed-0");
         let mut press = |after: usize| {
             for _ in 0..after {
                 rt.frame(0.016);

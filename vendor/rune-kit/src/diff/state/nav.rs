@@ -253,16 +253,14 @@ impl DiffState {
         }
     }
 
-    /// Scroll so row `r` is at the top: to the end first, so the reveal comes from below.
+    /// Scroll so row `r` is at the top.
     fn reveal_at_top(&self, r: u32, tx: &mut Tx) {
         let Some(key) = self.keys.get(r as usize) else { return };
         // Molly: the lines of a file folded just now would close up after this had landed, and
         // carry the row off the top with them.
         tx.instant();
-        if let Some(last) = self.keys.last() {
-            self.scroll_key_into_view(last, tx);
-        }
-        self.scroll_key_into_view(key, tx);
+        // Molly: straight there. By way of the end, focus going to the row was lost on the way.
+        tx.scroll_key_to(key.clone(), 0.0);
     }
 
     /// Scroll so row `r` sits just below the sticky header: the row a header's height above
