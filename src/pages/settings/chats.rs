@@ -22,6 +22,7 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         &mc,
     )
     .label(format!("When agents ask: {}", s.permission.label()))
+    .expanded(s.overlay == Some(Overlay::WhenAgentsAskMenu))
     .on_press(|s: &mut Molly| s.toggle_overlay(Overlay::WhenAgentsAskMenu));
     let start = choice_row(
         s,

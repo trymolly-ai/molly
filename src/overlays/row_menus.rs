@@ -371,7 +371,7 @@ pub fn snooze_menu(s: &Molly, id: usize, from_header: bool, k: &Kit, dark: bool)
             scrim("snooze-menu-scrim", |s: &mut Molly| s.overlay = None),
             popover::anchored(
                 k,
-                card("snooze-menu-card", MENU_W, theme::RADIUS_PANEL, &mc, body).focus_return(anchor),
+                card("snooze-menu-card", MENU_W, theme::RADIUS_PANEL, &mc, body).label("Snooze").focus_return(anchor),
                 anchor,
                 Placement::BottomStart,
                 6.0,

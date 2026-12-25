@@ -253,6 +253,16 @@ pub enum Choice {
 }
 
 impl Choice {
+    /// What its row and its menu are called.
+    pub fn title(self) -> &'static str {
+        match self {
+            Choice::Scope => "Show on",
+            Choice::Tint => "Tint",
+            Choice::Motion => "Motion",
+            Choice::Pointer => "Pointer",
+        }
+    }
+
     /// The row that opens its menu.
     pub fn key(self) -> &'static str {
         match self {

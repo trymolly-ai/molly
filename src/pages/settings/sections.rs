@@ -384,6 +384,7 @@ pub fn build(s: &Molly, section: SettingsSection, k: &Kit, dark: bool) -> Vec<El
                     let count = models.len();
                     // A short list starts open. `model_groups` holds the ones turned the other way.
                     let open = !query.is_empty() || (count <= SHORT_LIST) != s.model_groups.contains(id);
+                    let many = if count == 1 { "1 model".to_owned() } else { format!("{count} models") };
                     let head = row()
                         .key(format!("settings-models-{id}"))
                         .h(theme::SETTINGS_LINE)
@@ -393,15 +394,11 @@ pub fn build(s: &Molly, section: SettingsSection, k: &Kit, dark: bool) -> Vec<El
                         .center_y()
                         .child(crate::shell::provider_mark(id, theme::ICON_TOOL, mc.text, k, &mc))
                         .child(one_line(provider).font(k.ty.ui).color(mc.text).grow(1.0).min_w(0.0))
-                        .children(query.is_empty().then(|| {
-                            text(if count == 1 { "1 model".to_owned() } else { format!("{count} models") })
-                                .font(k.ty.ui)
-                                .color(mc.text_muted)
-                        }))
+                        .children(query.is_empty().then(|| text(many.clone()).font(k.ty.ui).color(mc.text_muted)))
                         .children(query.is_empty().then(|| crate::shell::disclosure(open, k, mc.text_muted)));
                     let head = if query.is_empty() {
                         head.role("button")
-                            .label(format!("{provider}, {count} models"))
+                            .label(format!("{provider}, {many}"))
                             .expanded(open)
                             .focusable(true)
                             .radius(theme::RADIUS_ROW)
@@ -486,6 +483,7 @@ pub fn build(s: &Molly, section: SettingsSection, k: &Kit, dark: bool) -> Vec<El
                         .gap(theme::SETTINGS_PAD)
                         .center_y()
                         .key(format!("archived-row-{id}"))
+                        .role("listitem")
                         // The fill reaches past the words, which stay on the page's line.
                         .min_h(theme::SETTINGS_ROW)
                         .mx(-super::ROW_INSET)

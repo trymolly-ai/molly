@@ -14,6 +14,8 @@ pub mod model_picker;
 mod pr_create;
 pub(crate) mod profile_picture;
 mod put_on_github;
+#[cfg(test)]
+mod reader_tests;
 mod row_menus;
 pub mod toast;
 mod update;
