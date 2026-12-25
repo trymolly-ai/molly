@@ -12,8 +12,6 @@ mod channel;
 #[allow(clippy::too_many_arguments)]
 mod client;
 mod contexts;
-#[cfg_attr(target_os = "macos", path = "devices_mac.rs")]
-mod devices;
 mod downloads;
 mod input;
 mod keys;

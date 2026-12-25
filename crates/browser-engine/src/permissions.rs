@@ -85,6 +85,8 @@ wrap_permission_handler! {
             bits: u32,
             callback: Option<&mut MediaAccessCallback>,
         ) -> i32 {
+            // Until this is answered, Chromium has only listed the devices. It opens one after a yes, and
+            // that's when macOS asks its own question, so Molly's always comes first.
             let Some(callback) = callback else { return 0 };
             let main = frame.is_some_and(|f| f.is_main() != 0);
             ask(self.tab, &text::given(origin), if main { asked_by_media(bits) } else { None }, Granting::Devices(callback.clone(), bits));

@@ -42,9 +42,6 @@ pub enum Ask {
 pub enum Granting {
     Devices(MediaAccessCallback, u32),
     Prompt(PermissionPromptCallback, u64),
-    /// Before Chromium asks at all.
-    #[cfg(target_os = "macos")]
-    Held(crate::devices::Held),
 }
 
 impl Granting {
@@ -53,8 +50,6 @@ impl Granting {
             Self::Devices(callback, bits) if yes => callback.cont(bits),
             Self::Devices(callback, _) => callback.cancel(),
             // Never "deny": Chromium would keep that for good.
-            #[cfg(target_os = "macos")]
-            Self::Held(held) => held.answer(yes),
             Self::Prompt(callback, _) => {
                 callback.cont(if yes { PermissionRequestResult::ACCEPT } else { PermissionRequestResult::DISMISS })
             }

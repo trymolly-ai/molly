@@ -1473,6 +1473,56 @@ fn a_page_shares_the_clipboard_with_other_programs() {
     let _ = other.wait();
 }
 
+/// macOS asks its own question when a microphone is opened, which must come after Molly's. Chromium
+/// decides when to open it in the same place on every system, so a sound server with a silent
+/// microphone shows it here. Cameras go the same way.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_microphone_is_opened_only_after_a_yes() {
+    use std::process::{Command, Stdio};
+    let folder = molly::folder();
+    let socket = folder.join("sound");
+    let server = Command::new("pulseaudio")
+        .args(["-n", "--daemonize=no", "--exit-idle-time=-1", "--use-pid-file=no", "-L", "module-null-source"])
+        .args(["-L", &format!("module-native-protocol-unix socket={}", socket.display())])
+        .envs([("XDG_RUNTIME_DIR", &folder), ("PULSE_RUNTIME_PATH", &folder), ("HOME", &folder)])
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut server) = server else { return eprintln!("not tested: there's no pulseaudio") };
+    let sound = format!("unix:{}", socket.display());
+    let opened = || {
+        let list = Command::new("pactl").args(["list", "short", "source-outputs"]).env("PULSE_SERVER", &sound).output();
+        list.ok().filter(|list| list.status.success()).map(|list| !list.stdout.is_empty())
+    };
+    for _ in 0..100 {
+        if opened().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(opened(), Some(false));
+    let started = molly::on_a_screen_with(SiteAnswers::new(), |command| _ = command.env("PULSE_SERVER", &sound));
+    if let Some(mut molly) = started {
+        let site = Server::start();
+        molly.web(1, &site.page("/", "home"));
+        for (answer, heard) in [(PermissionAnswer::Dismiss, "NotAllowedError"), (PermissionAnswer::AllowNow, "live")] {
+            molly.run(1, "window.heard = 0, navigator.mediaDevices.getUserMedia({ audio: true }).then(s => window.heard = s.getTracks()[0].readyState, e => window.heard = e.name), 1");
+            let (id, _, what) = permission(&mut molly);
+            assert_eq!(what, [Permission::Microphone]);
+            for _ in 0..20 {
+                assert_eq!(opened(), Some(false));
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            molly.say(ToEngine::AnswerPermission { tab: 1, id, answer });
+            molly.until(1, &format!("window.heard == {heard:?}"));
+            assert_eq!(opened(), Some(heard == "live"));
+        }
+    }
+    let _ = server.kill();
+    let _ = server.wait();
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 /// `ConnectionAllowlists`, where the page's own address is no pattern. The process it ended carried the
 /// requests of every tab.
 #[test]

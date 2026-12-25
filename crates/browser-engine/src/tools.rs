@@ -67,10 +67,6 @@ wrap_dev_tools_message_observer! {
             // Nothing may be asked from inside an answer.
             pump::later(move || then(answer));
         }
-
-        fn on_dev_tools_event(&self, _browser: Option<&mut Browser>, method: Option<&CefString>, params: Option<&[u8]>) {
-            crate::devices::heard(self.tab, &text::given(method), params.unwrap_or_default());
-        }
     }
 }
 
@@ -136,9 +132,6 @@ pub fn prepare(tab: &Tab, then: fn(&Tab)) {
     // ever. On Windows the system draws one itself.
     if !cfg!(windows) || tab.preview.is_some() {
         tell(tab, "WebAuthn.enable", json!({ "enableUI": false }));
-    }
-    if tab.preview.is_none() {
-        crate::devices::prepare(tab);
     }
 }
 

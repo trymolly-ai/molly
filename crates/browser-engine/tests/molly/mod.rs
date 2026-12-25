@@ -44,8 +44,13 @@ pub fn start() -> Molly {
 /// The same on a screen, which on Linux is one that nobody sees. Without any, Chromium refuses all
 /// permissions itself. None where there's no `Xvfb` to make one.
 pub fn on_a_screen(sites: SiteAnswers) -> Option<Molly> {
+    on_a_screen_with(sites, |_| {})
+}
+
+/// The same, started as `change` says.
+pub fn on_a_screen_with(sites: SiteAnswers, change: impl FnOnce(&mut Command)) -> Option<Molly> {
     if !cfg!(target_os = "linux") {
-        let mut molly = begin(&folder());
+        let mut molly = begin_with(&folder(), change);
         molly.hello(sites);
         return Some(molly);
     }
@@ -60,7 +65,9 @@ pub fn on_a_screen(sites: SiteAnswers) -> Option<Molly> {
     };
     let mut number = String::new();
     BufReader::new(screen.stdout.take().unwrap()).read_line(&mut number).unwrap();
-    let mut molly = begin_with(&folder(), |command| _ = command.env("DISPLAY", format!(":{}", number.trim())));
+    let mut molly = begin_with(&folder(), |command| {
+        change(command.env("DISPLAY", format!(":{}", number.trim())));
+    });
     molly.screen = Some((screen, format!(":{}", number.trim())));
     molly.hello(sites);
     Some(molly)
