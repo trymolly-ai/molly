@@ -1673,4 +1673,58 @@ mod key_tests {
         rest(&mut rt);
         assert!(rt.state.threads[2].archived, "the chat came back, and the page never heard the key");
     }
+
+    /// A search opens its result with the keyboard in the message box. Escape puts the search away
+    /// there, and leaves the agent at its work.
+    #[test]
+    fn escape_puts_a_search_away_before_it_stops_the_agent() {
+        let mut rt = window();
+        rt.update(|s, _| {
+            s.threads[0].push(crate::thread::Item::Assistant { text: "Then came the walrus.".into() });
+            s.threads[0].preparing = Some("Working".into());
+            s.open_palette();
+        });
+        rest(&mut rt);
+        rt.key(KeyEvent { key: Key::Text("walrus".into()), mods: Mods::default() });
+        rest(&mut rt);
+        rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        rest(&mut rt);
+        rt.update(|s, tx| {
+            // As the window's own poll does.
+            if let Some(key) = s.pending_focus.take() {
+                tx.focus(key, false);
+            }
+        });
+        rest(&mut rt);
+        assert!(rt.state.message_match().is_some() && rt.state.active_turn_running());
+        assert!(rt.state.composer.focused);
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        rest(&mut rt);
+        assert!(rt.state.active_turn_running(), "Escape stopped the agent, with the search still open");
+        assert!(rt.state.message_match().is_none(), "the search is put away");
+    }
+
+    /// The same with find in the chat open, once the keyboard is back in the message box.
+    #[test]
+    fn escape_puts_find_away_before_it_stops_the_agent() {
+        let mut rt = window();
+        rt.update(|s, _| {
+            s.threads[0].push(crate::thread::Item::Assistant { text: "Then came the walrus.".into() });
+            s.threads[0].preparing = Some("Working".into());
+        });
+        rest(&mut rt);
+        rt.update(|s, tx| {
+            s.find_in_chat(tx);
+        });
+        rest(&mut rt);
+        rt.update(|_, tx| tx.focus(crate::browser::COMPOSER_KEY, false));
+        rest(&mut rt);
+        assert!(rt.state.find.is_some() && rt.state.composer.focused);
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        rest(&mut rt);
+        assert!(rt.state.find.is_none() && rt.state.active_turn_running());
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        rest(&mut rt);
+        assert!(!rt.state.active_turn_running(), "then it stops the agent, as ever");
+    }
 }

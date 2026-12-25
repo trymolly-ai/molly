@@ -1900,6 +1900,16 @@ pub(super) fn build(s: &Molly, k: &Kit, dark: bool, width: f32, picker: Option<&
                 s.next_mode();
                 return true;
             }
+            // What was searched for is put away first, as from anywhere else in the chat.
+            if ev.key == rune::Key::Escape && plain && s.overlay.is_none() && s.renaming_thread.is_none() {
+                if s.message_match().is_some() {
+                    s.search = Default::default();
+                    return true;
+                }
+                if super::find::escape(s, tx) {
+                    return true;
+                }
+            }
             let stops = ev.key == rune::Key::Escape
                 && plain
                 && !tx.key_repeat()
