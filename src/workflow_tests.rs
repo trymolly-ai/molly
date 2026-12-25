@@ -1029,3 +1029,34 @@ fn nothing_new_starts_from_a_chat_that_is_being_stopped() {
     assert!(sent.is_err() && !s.turn_running(child), "the other chat went on: {sent:?}");
     release(&dir, "go");
 }
+
+/// A task that did its part has done it, also when its chat is deleted afterwards.
+#[test]
+fn deleting_a_finished_tasks_chat_never_pauses_the_workflow() {
+    let dir = scratch("deleted-done");
+    let mut s = molly(&dir);
+    save(&mut s, &["wait for go", "second"], false, 0);
+    s.run_step(1);
+    wait(&mut s, "the first step", |_| launched(&dir, "wait for go") == 1);
+    let (child, _answers) = delegate(&mut s, serde_json::json!({ "prompt": "Check the docs" }));
+    wait(&mut s, "its answer", |s| !s.turn_running(child));
+    s.delete_thread(child);
+    release(&dir, "go");
+    wait(&mut s, "the end", |s| matches!(workflow(s).phase, Phase::Complete | Phase::Interrupted));
+    assert_eq!(workflow(&s).phase, Phase::Complete, "{:?}", notices(&s));
+}
+
+/// One deleted before it was done hasn't, and the chat that waits for it hears so at once.
+#[test]
+fn deleting_a_task_at_work_tells_the_chat_that_waits() {
+    let dir = scratch("deleted-working");
+    let mut s = molly(&dir);
+    let (child, answers) = delegate(&mut s, serde_json::json!({ "prompt": "hold here" }));
+    let (other, _answers) = delegate(&mut s, serde_json::json!({ "prompt": "wait for other" }));
+    wait(&mut s, "both", |s| thread(s, child).tool("hold1").is_some() && launched(&dir, "wait for other") == 1);
+    s.delete_thread(child);
+    assert!(answers.try_recv().unwrap().unwrap_err().contains("deleted"));
+    release(&dir, "other");
+    wait(&mut s, "the other one", |s| !s.turn_running(other));
+    assert!(matches!(thread(&s, other).delegate_result, Some(Ok(_))));
+}

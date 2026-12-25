@@ -716,6 +716,9 @@ impl Molly {
         }
         t.touch();
         let reply = with_work(json!({"taskId":child, "text":text}), t, index);
+        for w in self.threads.iter_mut().filter_map(|t| t.workflow.as_mut()).filter(|w| w.children.contains(&child)) {
+            w.answered.push(child);
+        }
         for call in self.delegated.remove(&child).unwrap_or_default() {
             call.answer(Ok(reply.clone()));
         }

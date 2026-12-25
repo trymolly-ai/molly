@@ -31,6 +31,9 @@ pub struct Workflow {
     /// Each failed subtask with the one the agent started to replace it.
     #[serde(skip)]
     pub replaced: Vec<(usize, usize)>,
+    /// The subtasks that answered. Their chats may be deleted before the step is over.
+    #[serde(skip)]
+    pub answered: Vec<usize>,
     /// The agent's own Plan mode comes back once the step is over (`leave_plan_mode`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plan_after: bool,
@@ -637,6 +640,7 @@ impl Molly {
             w.start = t.items.len();
             w.children.clear();
             w.replaced.clear();
+            w.answered.clear();
             t.push(Item::User { text: step.clone(), attachments: vec![], context: vec![], checkpoint: None });
             (step, messages)
         };
@@ -667,9 +671,10 @@ impl Molly {
             while let Some(&(_, next)) = w.replaced.iter().find(|(failed, _)| *failed == last) {
                 last = next;
             }
-            self.threads
-                .iter()
-                .any(|t| t.id == last && t.delegated_from == Some(id) && matches!(t.delegate_result, Some(Ok(_))))
+            match self.threads.iter().find(|t| t.id == last) {
+                Some(t) => t.delegated_from == Some(id) && matches!(t.delegate_result, Some(Ok(_))),
+                None => w.answered.contains(&last),
+            }
         });
         let parent = self.threads.iter_mut().find(|t| t.id == id).unwrap();
         if !successful {
