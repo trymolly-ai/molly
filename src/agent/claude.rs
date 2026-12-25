@@ -603,6 +603,9 @@ impl Driver for Claude {
             }
             "stream_event" if top_level => {
                 let ev = &v["event"];
+                if ev["type"] == "message_start" {
+                    io.emit(AgentEvent::Begun);
+                }
                 if ev["type"] == "content_block_delta" {
                     let d = &ev["delta"];
                     match d["type"].as_str() {

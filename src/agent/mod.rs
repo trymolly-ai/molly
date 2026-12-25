@@ -314,6 +314,9 @@ pub enum AgentEvent {
     Following,
     #[serde(skip)]
     Offline(String),
+    /// The service has begun its reply, before there's anything of it to show.
+    #[serde(skip)]
+    Begun,
     Session(String),
     TextDelta(String),
     /// A finished reply block (replaces what streamed). Empty when what streamed is the block.
@@ -3893,7 +3896,8 @@ impl Molly {
         }
         if matches!(
             msg.event,
-            AgentEvent::TextDelta(_)
+            AgentEvent::Begun
+                | AgentEvent::TextDelta(_)
                 | AgentEvent::Text(_)
                 | AgentEvent::ThoughtDelta(_)
                 | AgentEvent::Thought(_)
@@ -4095,6 +4099,7 @@ impl Molly {
                     }
                 }
             }
+            AgentEvent::Begun => {}
             AgentEvent::Status(line) => {
                 crate::trouble::status(t, provider_name(&session.provider), line);
             }

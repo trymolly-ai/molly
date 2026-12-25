@@ -1754,12 +1754,113 @@ fn a_connection_that_keeps_breaking_is_left_to_its_person() {
         });
         tries += 1;
     }
-    assert_eq!(tries, 10);
+    assert_eq!(tries, 3);
     assert_eq!(
         s.threads[0].items.iter().filter(|i| matches!(i, Item::Assistant { .. })).count(),
-        11,
+        4,
         "every half is kept"
     );
+    s.agents.close(tid);
+}
+
+/// A Claude Code that answers every message with the lines in `says`.
+fn claude_that_says(dir: &Path) -> Molly {
+    let bin = script(
+        dir,
+        "claude",
+        r#"here="$(dirname "$0")"
+while read -r line; do
+  case "$line" in
+    *'"subtype":"initialize"'*)
+      echo '{"type":"control_response","response":{"subtype":"success","request_id":"molly-init","response":{"commands":[],"models":[]}}}';;
+    *'"type":"control_request"'*) ;;
+    *) echo "$line" >> "$here/asked.log"; cat "$here/says";;
+  esac
+done
+"#,
+    );
+    with_harness("claude", bin, dir)
+}
+const BEGUN: &str =
+    r#"{"type":"stream_event","event":{"type":"message_start","message":{"content":[]}},"parent_tool_use_id":null}"#;
+fn claude_fails(why: &str) -> String {
+    serde_json::json!({"type":"result","subtype":"success","is_error":true,"result":why}).to_string()
+}
+
+/// Molly sees nothing of a reply that has only just begun, or of a file while it's written. Each try
+/// that got that far can cost its person something all the same, however often the computer sleeps.
+#[test]
+fn a_reply_that_keeps_breaking_off_is_asked_for_three_more_times() {
+    let file = r#"{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t1","name":"Write","input":{}}},"parent_tool_use_id":null}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"content\":\"<html>"}},"parent_tool_use_id":null}"#;
+    let words = r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Here is"}},"parent_tool_use_id":null}"#;
+    let end = claude_fails(
+        "API Error: Connection to the API was lost (ECONNRESET). This is usually temporary \u{2014} try again.",
+    );
+    for (what, reply) in [("a file", file), ("just begun", ""), ("some words", words)] {
+        for sleeps in [false, true] {
+            let dir = scratch("offline-breaks-off");
+            std::fs::write(dir.join("says"), format!("{BEGUN}\n{reply}\n{end}\n")).unwrap();
+            let mut s = claude_that_says(&dir);
+            send(&mut s, "make a long page");
+            let tid = s.active_thread.unwrap();
+            let asked = || read(&dir, "asked.log").lines().count();
+            // The person asks again once Molly has stopped, and that counts from the start.
+            for asks in [4, 8] {
+                wait_until(&mut s, "the wait", |s| s.threads[0].reconnect.is_some() && !s.agents.is_running(tid));
+                while let Some(mut at) = s.next_reconnect() {
+                    assert!(asked() < asks, "{what}, sleeps: {sleeps}");
+                    if sleeps {
+                        at += 9 * 3600;
+                        s.reconnect_due(at, true);
+                        at = s.next_reconnect().unwrap();
+                    }
+                    assert!(s.reconnect_due(at, false));
+                    if sleeps {
+                        s.reconnect_due(at + 9 * 3600, true);
+                    }
+                    wait_until(&mut s, "that try to break off", |s| {
+                        !s.agents.is_running(tid) && s.agents.pending_threads().is_empty()
+                    });
+                }
+                assert_eq!(asked(), asks, "{what}, sleeps: {sleeps}");
+                let last = s.threads[0].items.len() - 1;
+                assert!(
+                    matches!(s.threads[0].items[last], Item::Notice { action: Some(NoticeAction::SendAgain), .. }),
+                    "its button is there"
+                );
+                assert!(!s.turn_running(tid) && s.threads[0].reconnect.is_none());
+                if asks == 4 {
+                    s.send_again(tid, last);
+                }
+            }
+            s.agents.close(tid);
+        }
+    }
+}
+
+/// A try that never got through costs nothing, so those go on, and the work with them.
+#[test]
+fn claude_code_with_no_connection_is_waited_for_and_goes_on() {
+    let dir = scratch("offline-claude");
+    let end = claude_fails("API Error: Unable to connect to API (ECONNREFUSED)");
+    std::fs::write(dir.join("says"), format!("{end}\n")).unwrap();
+    let mut s = claude_that_says(&dir);
+    send(&mut s, "make a long page");
+    let tid = s.active_thread.unwrap();
+    wait_until(&mut s, "the wait", |s| s.threads[0].reconnect.is_some() && !s.agents.is_running(tid));
+    for tries in 1..=20 {
+        if tries == 20 {
+            let said = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Here it is"}]},"parent_tool_use_id":null}
+{"type":"result","subtype":"success","is_error":false,"result":"Here it is"}"#;
+            std::fs::write(dir.join("says"), format!("{BEGUN}\n{said}\n")).unwrap();
+        }
+        let at = s.next_reconnect().expect("another try");
+        assert!(s.reconnect_due(at, false));
+        wait_until(&mut s, "that try to end", |s| !s.agents.is_running(tid) && s.agents.pending_threads().is_empty());
+    }
+    assert!(!s.turn_running(tid) && s.threads[0].reconnect.is_none());
+    assert!(matches!(s.threads[0].items.last(), Some(Item::Assistant { text }) if text == "Here it is"));
     s.agents.close(tid);
 }
 
@@ -4550,6 +4651,7 @@ while read -r line; do
     *'"subtype":"initialize"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"molly-init","response":{"commands":[],"models":[]}}}'; continue;;
   esac
   echo '{"type":"system","subtype":"init","session_id":"sess-1"}'
+  echo '{"type":"stream_event","event":{"type":"message_start","message":{"content":[]}},"parent_tool_use_id":null}'
   echo '{"type":"assistant","message":{"content":[{"type":"text","text":"The answer is 42."}]},"parent_tool_use_id":null}'
   echo '{"type":"result","subtype":"success","is_error":false,"result":"The answer is 42."}'
 done

@@ -12,8 +12,9 @@ use crate::workflow::Phase;
 const PAUSES: [i64; 5] = [5, 10, 20, 40, 60];
 /// Tries in a row that never got through, about two hours of them.
 const MAX_TRIES: u8 = 120;
-/// Tries that got through and broke off again. Each of them costs its person something.
-const MAX_CUTS: u8 = 10;
+/// Tries that got through and broke off again. Each of them can cost its person something, and Claude
+/// Code has itself asked about 12 times in each. Neither sleep nor waking starts their count again.
+const MAX_CUTS: u8 = 3;
 
 /// How a chat waits for its connection. Never saved: after a quit, the notice has a button.
 #[derive(Clone, Debug, Default)]
@@ -24,7 +25,7 @@ pub struct Wait {
     cuts: u8,
     /// Where the notice of the last failure stands.
     from: usize,
-    /// The agent has said or done something in the try under way.
+    /// The try under way got through: its reply has begun, or the agent has said or done something.
     heard: bool,
     /// What the turn was allowed to do. A try, with nobody watching, gets no more.
     access: Option<(Permission, bool)>,

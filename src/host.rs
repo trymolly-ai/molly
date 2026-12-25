@@ -366,6 +366,7 @@ impl Server {
                 | AgentEvent::Controls(_)
                 | AgentEvent::ModelSelected(_)
                 | AgentEvent::Context(_)
+                | AgentEvent::Begun
                 | AgentEvent::SignedIn => continue,
                 AgentEvent::SignIn(_) => AgentEvent::StartFailed {
                     why: format!("Sign in to {} on {}, then send again.", self.provider.name, self.id.name),
