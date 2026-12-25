@@ -236,7 +236,8 @@ fn read_without(chat: &Chat, without: &[bool]) -> Option<(Timeline, Vec<bool>)> 
     let mut hidden: HashSet<String> = HashSet::new();
     while let Some(line) = lines.next() {
         let Ok(r) = serde_json::from_slice::<Record>(line) else { continue };
-        let Some(uuid) = r.uuid.clone() else { continue };
+        // One written twice counts once.
+        let Some(uuid) = r.uuid.clone().filter(|id| !places.contains_key(id)) else { continue };
         let n = follows.len();
         follows.push(r.parent_uuid.as_ref().or(r.logical_parent_uuid.as_ref()).and_then(|p| places.get(p)).copied());
         places.insert(uuid, n);
