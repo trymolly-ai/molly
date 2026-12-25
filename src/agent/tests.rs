@@ -3735,6 +3735,18 @@ fn git_and_gh_run_with_the_login_path_and_homebrew_ahead_of_finders() {
 }
 
 #[test]
+fn apples_git_only_runs_once_its_developer_tools_are_there() {
+    let dir = scratch("apples-git");
+    let apples = PathBuf::from("/usr/bin/git");
+    let without = apples_git(apples.clone(), None);
+    assert_ne!(without, apples, "it would open a window that offers to install them");
+    assert_eq!(apples_git(apples.clone(), Some(dir.to_path_buf())), without, "tools that were taken away");
+    std::fs::create_dir_all(dir.join("usr/bin")).unwrap();
+    script(&dir.join("usr/bin"), "git", "");
+    assert_eq!(apples_git(apples.clone(), Some(dir.to_path_buf())), apples);
+}
+
+#[test]
 fn git_runs_the_first_one_on_the_path_but_never_apples_over_homebrews() {
     use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!("molly-test-pick-git-{}", std::process::id()));
