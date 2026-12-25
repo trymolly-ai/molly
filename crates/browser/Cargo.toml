@@ -1,0 +1,28 @@
+[package]
+name = "browser"
+version = "0.0.1"
+description = "Molly's browser: finds, starts and talks to its engine, keeps the tabs, draws their pages and sends them input"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+browser-shared = { path = "../browser-shared" }
+rune.workspace = true
+serde_json.workspace = true
+# Names the profile folder.
+sha2 = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std"] }
+objc2-io-surface = { version = "0.3", default-features = false, features = ["std", "IOSurfaceRef", "libc", "objc2-core-foundation"] }
+
+[target.'cfg(windows)'.dependencies]
+getrandom = "0.4"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[lints]
+workspace = true

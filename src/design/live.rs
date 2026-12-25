@@ -12,11 +12,9 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
-use browser_pane::{BrowserHost, EmbedKeyOutcome, EngineStatus, PreviewSpec};
+use ::browser::{Answer, Broke, Button, Failure, Pages, Pointer, Source, State, Took};
 use rune::{Cursor, Drag, El, Ime, Key, KeyEvent, Mods, Phase, PointerButton, PointerEvent, WheelEvent, el};
 use serde_json::{Value, json};
 
@@ -25,8 +23,6 @@ use super::{At, PageId, source};
 use crate::state::Molly;
 
 const BRIDGE: &str = include_str!("bridge.js");
-/// The one file a design has.
-const PAGE: &str = "index.html";
 /// Most pages that run for the board at once.
 const RENDERERS: usize = 4;
 /// Narrower than this on the page, in points, a design shows its picture.
@@ -283,49 +279,45 @@ impl Run {
         self.sizes.last().map_or(1.0, |s| s.1)
     }
 
-    /// Asks the bridge, which answers in `take_cdp_response`.
-    fn ask(&self, host: &mut BrowserHost, what: &str) -> Option<u64> {
-        let params = json!({ "expression": format!("window[{}]?.{what}", json!(self.key)), "awaitPromise": true, "returnByValue": true });
-        host.send_cdp(self.tab, "Runtime.evaluate", params, None).ok()
+    /// Asks the bridge something.
+    fn ask(&self, pages: &mut Pages, what: &str) -> Option<u64> {
+        pages.run(self.tab, &format!("function() {{ return window[{}]?.{what}; }}", json!(self.key)))
     }
 
     /// Asks for a picture of what shows, which comes by `shot`.
-    fn shoot(&mut self, host: &mut BrowserHost, now: Instant) {
-        self.shot = host
-            .send_cdp(self.tab, "Page.captureScreenshot", json!({ "format": "png" }), None)
-            .ok()
-            .map(|req| (req, now));
+    fn shoot(&mut self, pages: &mut Pages, now: Instant) {
+        self.shot = pages.picture(self.tab, None, self.scale().into()).map(|id| (id, now));
     }
 
     /// The answer to what `shot` asked, once it's there or was waited for long enough.
-    fn shot(&mut self, host: &mut BrowserHost, now: Instant, out: &mut Out) -> Option<Option<Result<Value, Value>>> {
-        let (req, since) = self.shot?;
-        let reply = host.take_cdp_response(req);
+    fn shot(&mut self, pages: &mut Pages, now: Instant, out: &mut Out) -> Option<Option<Result<Answer, String>>> {
+        let (id, since) = self.shot?;
+        let reply = pages.take_answer(id);
         if reply.is_none() && !out.past(now, since, SHOT) {
             return None;
         }
         if reply.is_none() {
-            host.cancel_cdp(req);
+            pages.forget(id);
         }
         self.shot = None;
         Some(reply)
     }
 
     /// The picture in an answer, when it's of the page as large as it is.
-    fn taken(&self, reply: Option<Result<Value, Value>>) -> Option<Vec<u8>> {
+    fn taken(&self, reply: Option<Result<Answer, String>>) -> Option<Vec<u8>> {
         let expected = self.size().map(|pt| (pt.round() * self.scale()).ceil());
-        base64::engine::general_purpose::STANDARD
-            .decode(reply?.ok()?["data"].as_str()?)
-            .ok()
+        reply?
+            .ok()?
+            .picture()
             .filter(|png| png_size(png).is_some_and(|px| (0..2).all(|i| (px[i] as f32 - expected[i]).abs() <= 2.0)))
     }
 
     /// Tells the bridge something, once it's there.
-    fn tell(&self, host: &mut BrowserHost, what: &str) {
+    fn tell(&self, pages: &mut Pages, what: &str) {
         if self.met
-            && let Some(req) = self.ask(host, what)
+            && let Some(id) = self.ask(pages, what)
         {
-            host.cancel_cdp(req);
+            pages.forget(id);
         }
     }
 
@@ -420,10 +412,8 @@ pub(crate) struct Live {
     troubled: HashSet<PageId>,
     /// Pages that have loaded, or were stopped, in this run of Molly.
     ran: HashSet<PageId>,
-    /// When the engine failed, and how often.
-    down: Option<(Instant, u32)>,
-    /// The person cancelled the browser's setup: no design starts it again.
-    pub(crate) held: bool,
+    /// When the engine failed, how often, and why.
+    down: Option<(Instant, u32, Failure)>,
 }
 
 impl Default for Live {
@@ -443,7 +433,6 @@ impl Default for Live {
             troubled: HashSet::new(),
             ran: HashSet::new(),
             down: None,
-            held: false,
         }
     }
 }
@@ -518,9 +507,9 @@ fn picked(v: &Value) -> Option<Picked> {
 }
 
 /// What an answer holds: the text the bridge gave, when it gave one.
-fn answered(reply: &Result<Value, Value>) -> Option<Value> {
-    let said = reply.as_ref().ok()?["result"]["value"].as_str().filter(|s| s.len() <= SAYS)?;
-    serde_json::from_str(said).ok()
+fn answered(reply: &Result<Answer, String>) -> Option<Value> {
+    let Ok(Answer::Said(Value::String(said))) = reply else { return None };
+    serde_json::from_str(said).ok().filter(|_| said.len() <= SAYS)
 }
 
 /// A screenful of a page, and how many pixels down the page it is.
@@ -570,15 +559,14 @@ impl Live {
     }
 
     /// Its newest frame, `size` large. None until there's one to show: its picture stands there.
-    pub fn draw(&self, host: &BrowserHost, at: At, size: [f32; 2]) -> Option<El> {
+    pub fn draw(&self, pages: &Pages, at: At, size: [f32; 2]) -> Option<El> {
         let run = self.front(at)?;
-        let tab = host.tab(run.tab)?;
-        let drawn = tab.drawn_px()?;
+        let drawn = pages.tab(run.tab)?.drawn()?;
         // A frame that's behind a resize keeps its own size, so nothing on it stretches.
         let of = |[w, h]: [f32; 2], k: f32| [w, h].map(|pt| (pt.round() * k).ceil());
         let near = |px: [f32; 2]| (px[0] - drawn.0 as f32).abs() <= 2.0 && (px[1] - drawn.1 as f32).abs() <= 2.0;
         let [w, h] = run.sizes.iter().rev().find(|(size, k)| near(of(*size, *k))).map_or(size, |(size, _)| *size);
-        let page = tab.draw(el().key("design-page").absolute(0.0, 0.0).size(w, h));
+        let page = pages.draw(run.tab, w, h)?;
         Some(el().key(format!("design-live-{}", at.1)).size(size[0], size[1]).clip_x().clip_y().child(page))
     }
 
@@ -597,16 +585,16 @@ impl Live {
         self.stopped.contains_key(&at)
     }
 
-    pub fn unpick(&mut self, host: &mut BrowserHost, at: At) {
+    pub fn unpick(&mut self, pages: &mut Pages, at: At) {
         let Some(run) = self.front_mut(at) else { return };
         run.picked = None;
-        run.tell(host, "unpick()");
+        run.tell(pages, "unpick()");
     }
 
     /// Picks what the picked element is in.
-    pub fn pick_around(&mut self, host: &mut BrowserHost, at: At) {
+    pub fn pick_around(&mut self, pages: &mut Pages, at: At) {
         if let Some(run) = self.front_mut(at) {
-            run.tell(host, "step('out')");
+            run.tell(pages, "step('out')");
         }
     }
 
@@ -661,26 +649,26 @@ impl Live {
     }
 
     /// Shows the page with one of its variables changed. An empty value gives back its own.
-    pub fn set_token(&mut self, host: &mut BrowserHost, at: At, name: &str, value: &str) {
+    pub fn set_token(&mut self, pages: &mut Pages, at: At, name: &str, value: &str) {
         if !name.starts_with("--") {
             return;
         }
-        self.tune(host, at, &format!("token({},{})", json!(name), json!(value)));
+        self.tune(pages, at, &format!("token({},{})", json!(name), json!(value)));
     }
 
     /// Shows the page with one property of element `n` changed, or as it was.
-    pub fn set_style(&mut self, host: &mut BrowserHost, at: At, n: usize, prop: &str, value: Option<&str>) {
-        self.tune(host, at, &format!("style({n},{},{})", json!(prop), json!(value)));
+    pub fn set_style(&mut self, pages: &mut Pages, at: At, n: usize, prop: &str, value: Option<&str>) {
+        self.tune(pages, at, &format!("style({n},{},{})", json!(prop), json!(value)));
     }
 
-    fn tune(&mut self, host: &mut BrowserHost, at: At, what: &str) {
+    fn tune(&mut self, pages: &mut Pages, at: At, what: &str) {
         let Some(run) = self.front_mut(at) else { return };
         (run.plain, run.posing) = (false, false);
-        run.tell(host, what);
+        run.tell(pages, what);
     }
 
     /// Moves everything along. Called whenever the app wakes, whether or not a board shows.
-    pub fn step(&mut self, host: &mut BrowserHost, store: &Store, on_screen: bool, ui_scale: f32) -> Out {
+    pub fn step(&mut self, pages: &mut Pages, store: &Store, on_screen: bool, ui_scale: f32) -> Out {
         let mut out = Out::default();
         // The engine never starts for a test, nor for a snapshot unless one is taken of it.
         if cfg!(test)
@@ -690,54 +678,33 @@ impl Live {
         }
         let now = Instant::now();
         let seen = if on_screen { self.shown.borrow().clone() } else { Vec::new() };
-        self.serve(host, now);
-        self.hear(host, now, &mut out);
-        self.watch(host, now, &mut out);
-        self.arrange(host, store, &seen, ui_scale, now, &mut out);
-        self.pictures(host, store, &seen, now, &mut out);
-        self.rest(host, now, &mut out);
+        self.serve(pages, now);
+        self.hear(pages, now, &mut out);
+        self.watch(pages, now, &mut out);
+        self.arrange(pages, store, &seen, ui_scale, now, &mut out);
+        self.pictures(pages, store, &seen, now, &mut out);
+        self.rest(pages, now, &mut out);
         out
     }
 
     /// Answers what the pages ask for: each has its own HTML and nothing else.
-    fn serve(&mut self, host: &mut BrowserHost, now: Instant) {
-        if !host.has_preview_fetches() {
-            return;
-        }
-        for ask in host.drain_preview_fetches() {
-            let answer = host.preview_responder();
-            let run =
-                self.runs.iter_mut().find(|r| r.tab == ask.tab_id && ask.path.ends_with(&format!("/view/{PAGE}")));
-            let Some(run) = run else {
-                answer.send_head(ask.req_id, false, 404, "text/plain".into(), None, None);
+    fn serve(&mut self, pages: &mut Pages, now: Instant) {
+        for run in &mut self.runs {
+            if !pages.wants_page(run.tab) {
                 continue;
-            };
+            }
             run.begin(now);
-            let html = run.dressed();
-            // The engine takes it in pieces, and may be slow to.
-            std::thread::spawn(move || {
-                let alive = AtomicBool::new(true);
-                let sent = answer.send_head(ask.req_id, true, 200, "text/html".into(), Some(html.len() as u64), None)
-                    && html.as_bytes().chunks(48 * 1024).all(|part| {
-                        answer.send_chunk(
-                            ask.req_id,
-                            part.len(),
-                            base64::engine::general_purpose::STANDARD.encode(part),
-                            &alive,
-                        )
-                    });
-                answer.send_end(ask.req_id, sent);
-            });
+            pages.give_page(run.tab, run.dressed());
         }
     }
 
     /// What the pages say.
-    fn hear(&mut self, host: &mut BrowserHost, now: Instant, out: &mut Out) {
+    fn hear(&mut self, pages: &mut Pages, now: Instant, out: &mut Out) {
         for run in &mut self.runs {
             if run.settled && !self.ran.contains(&run.page) {
                 self.ran.insert(run.page.clone());
             }
-            if let Some(reply) = run.hear.and_then(|req| host.take_cdp_response(req)) {
+            if let Some(reply) = run.hear.and_then(|id| pages.take_answer(id)) {
                 run.hear = None;
                 match answered(&reply) {
                     Some(Value::Array(said)) => {
@@ -756,7 +723,7 @@ impl Live {
                 continue;
             }
             if now >= run.hear_at {
-                run.hear = run.ask(host, "next()");
+                run.hear = run.ask(pages, "next()");
             }
             if run.hear.is_none() {
                 out.wake_in(AGAIN);
@@ -765,35 +732,35 @@ impl Live {
     }
 
     /// Stops pages that hang, crash, eat memory or keep starting over.
-    fn watch(&mut self, host: &mut BrowserHost, now: Instant, out: &mut Out) {
-        if let EngineStatus::Failed(_) = host.status() {
-            let times = self.down.map_or(0, |(_, n)| n + 1);
+    fn watch(&mut self, pages: &mut Pages, now: Instant, out: &mut Out) {
+        if let State::Failed(failure) = pages.state().clone() {
+            let times = self.down.as_ref().map_or(0, |(_, n, _)| n + 1);
             if !self.runs.is_empty() {
-                self.down = Some((now, times));
+                self.down = Some((now, times, failure));
             }
             // One that never got as far as being drawn may be what ended it.
             while let Some(i) = self.runs.iter().position(|r| r.met && !r.settled) {
-                self.stop(host, i, "The browser engine stopped while it loaded.", out);
+                self.stop(pages, i, "The browser engine stopped while it loaded.", out);
             }
             for run in std::mem::take(&mut self.runs) {
-                host.close_tab(run.tab);
+                pages.close(run.tab);
                 out.changed = true;
             }
         }
         let mut i = 0;
         while i < self.runs.len() {
             let run = &mut self.runs[i];
-            match run.trouble(host, now, out) {
-                Some(why) => self.stop(host, i, why, out),
+            match run.trouble(pages, now, out) {
+                Some(why) => self.stop(pages, i, why, out),
                 None => i += 1,
             }
         }
     }
 
     /// Ends a page for good, and says why.
-    fn stop(&mut self, host: &mut BrowserHost, i: usize, why: &str, out: &mut Out) {
+    fn stop(&mut self, pages: &mut Pages, i: usize, why: &str, out: &mut Out) {
         let run = self.runs.remove(i);
-        host.close_tab(run.tab);
+        pages.close(run.tab);
         out.changed = true;
         self.troubled.insert(run.page.clone());
         self.ran.insert(run.page.clone());
@@ -804,7 +771,7 @@ impl Live {
             Some(at) => {
                 self.stopped.insert(at, (run.page, run.manner.inside.is_some()));
                 for old in self.runs.extract_if(.., |r| r.at == Some(at)) {
-                    host.close_tab(old.tab);
+                    pages.close(old.tab);
                 }
             }
         }
@@ -813,7 +780,7 @@ impl Live {
     /// Who runs, how large, and what they're told.
     fn arrange(
         &mut self,
-        host: &mut BrowserHost,
+        pages: &mut Pages,
         store: &Store,
         seen: &[Shown],
         ui_scale: f32,
@@ -840,9 +807,9 @@ impl Live {
         }
         let live = self.chosen(seen);
         for s in &live {
-            self.start(host, store, s, &live, ui_scale, still, now, out);
+            self.start(pages, store, s, &live, ui_scale, still, now, out);
         }
-        self.swap(host, now, out);
+        self.swap(pages, now, out);
         for i in 0..self.runs.len() {
             let ink = self.ink.clone();
             let run = &mut self.runs[i];
@@ -859,10 +826,10 @@ impl Live {
                 out.changed = true;
                 (run.beat, run.beat_at, run.beaten) = (None, now + SOON, now);
                 if std::mem::take(&mut run.frozen) {
-                    host.freeze_tab(run.tab, false);
+                    pages.freeze(run.tab, false);
                 }
             }
-            run.fit(host, s, ui_scale, still, now);
+            run.fit(pages, s, ui_scale, still, now);
             let px = if still { (1.0 / s.zoom).clamp(0.05, 20.0) } else { run.manner.px };
             let manner = Manner { inside: s.inside, ink, px };
             if run.met && run.manner != manner {
@@ -870,10 +837,10 @@ impl Live {
                     (run.picked, run.typing) = (None, None);
                 }
                 run.manner = manner;
-                run.tell(host, &format!("set({})", run.manner.said()));
+                run.tell(pages, &format!("set({})", run.manner.said()));
             }
             if run.met && std::mem::take(&mut run.renamed) {
-                run.tell(host, "became()");
+                run.tell(pages, "became()");
                 if let Some(html) = store.html(&run.page) {
                     run.html = html;
                 }
@@ -912,7 +879,7 @@ impl Live {
     /// Opens the page `s` shows, unless it runs or loads already.
     fn start(
         &mut self,
-        host: &mut BrowserHost,
+        pages: &mut Pages,
         store: &Store,
         s: &Shown,
         live: &[Shown],
@@ -927,7 +894,7 @@ impl Live {
         let loads = |r: &Run| r.at == Some(s.at) && !r.ready && r.page == s.page && !runs;
         // What loads for a page the design no longer shows is for nobody.
         for old in self.runs.extract_if(.., |r| r.at == Some(s.at) && !r.ready && !loads(r)) {
-            host.close_tab(old.tab);
+            pages.close(old.tab);
         }
         if runs || self.runs.iter().any(loads) {
             return;
@@ -936,7 +903,7 @@ impl Live {
         if !standing && s.inside.is_none() && !(still && out.past(now, since, STILL)) {
             return;
         }
-        if !self.may_open(host, now, out) {
+        if !self.may_open(pages, now, out) {
             return;
         }
         let Some(html) = store.html(&s.page) else { return };
@@ -949,13 +916,13 @@ impl Live {
                 .filter(|(_, r)| r.at.is_some_and(|at| live.iter().all(|s| s.at != at)))
                 .min_by_key(|(_, r)| r.hidden.unwrap_or(now));
             let Some(i) = gone.map(|(i, _)| i) else { break };
-            host.close_tab(self.runs.remove(i).tab);
+            pages.close(self.runs.remove(i).tab);
         }
         let pictured = self.has_picture(store, &s.page, s.size);
         let posing = !pictured && scroll.is_empty() && s.inside.is_none();
         let scale = fitted(s.size, if posing { PICTURE } else { s.zoom * ui_scale });
         let manner = Manner { inside: s.inside, ink: self.ink.clone(), px: 1.0 / s.zoom };
-        let mut run = open(host, Some(s.at), s.page.clone(), html, s.size, scale, manner, now);
+        let mut run = open(pages, Some(s.at), s.page.clone(), html, s.size, scale, manner, now);
         (run.posing, run.quick, run.scroll) = (posing, standing || pictured, scroll);
         // What was picked stays so while it's the same.
         let kept = self
@@ -968,17 +935,24 @@ impl Live {
 
     /// Whether the engine can be asked for a page now. One that failed is left alone for a while,
     /// longer each time.
-    fn may_open(&mut self, host: &BrowserHost, now: Instant, out: &mut Out) -> bool {
-        if host.status() == EngineStatus::Ready && self.runs.iter().any(|r| r.settled) {
+    fn may_open(&mut self, pages: &Pages, now: Instant, out: &mut Out) -> bool {
+        if *pages.state() == State::Running && self.runs.iter().any(|r| r.settled) {
             self.down = None;
         }
-        !self.held
-            && host.status() != EngineStatus::Unsupported
-            && self.down.is_none_or(|(at, times)| out.past(now, at, Duration::from_secs(30) * 2_u32.pow(times.min(5))))
+        *pages.state() != State::Unsupported
+            && self
+                .down
+                .as_ref()
+                .is_none_or(|(at, times, _)| out.past(now, *at, Duration::from_secs(30) * 2_u32.pow((*times).min(5))))
+    }
+
+    /// Why no design runs for now, when the engine failed under them.
+    pub fn failed(&self) -> Option<&Failure> {
+        self.down.as_ref().filter(|_| self.runs.is_empty()).map(|(.., why)| why)
     }
 
     /// Shows pages whose frame has come, and ends the ones they take the place of.
-    fn swap(&mut self, host: &mut BrowserHost, now: Instant, out: &mut Out) {
+    fn swap(&mut self, pages: &mut Pages, now: Instant, out: &mut Out) {
         for i in 0..self.runs.len() {
             // Words being written in the page before are finished first.
             let writing = self.runs[i]
@@ -990,13 +964,13 @@ impl Live {
                 continue;
             }
             let here = run.drawn.is_some_and(|at| out.past(now, at, FRAMES))
-                && host.tab(run.tab).is_some_and(|t| t.drawn_px().is_some());
+                && pages.tab(run.tab).is_some_and(|t| t.drawn().is_some());
             if !here {
                 continue;
             }
             (run.ready, out.changed) = (true, true);
             if run.at.is_some() && self.focused == run.at {
-                host.focus_embed_tab(run.tab);
+                pages.focus(Some(run.tab));
             }
         }
         let mut i = 0;
@@ -1008,7 +982,7 @@ impl Live {
                 continue;
             };
             let old = self.runs.remove(i);
-            host.close_tab(old.tab);
+            pages.close(old.tab);
             let still = self.front(at).is_some_and(|r| r.picked.is_some());
             if old.picked.is_some() && old.manner.inside.is_some() && !still {
                 out.events.push(Event::Picked { at, picked: None });
@@ -1025,19 +999,19 @@ impl Live {
 
     /// Takes the pictures that are wanted: from the page in sight when it looks as it came, else
     /// from one that runs just for that.
-    fn pictures(&mut self, host: &mut BrowserHost, store: &Store, seen: &[Shown], now: Instant, out: &mut Out) {
+    fn pictures(&mut self, pages: &mut Pages, store: &Store, seen: &[Shown], now: Instant, out: &mut Out) {
         for i in 0..self.runs.len() {
             let (page, size) = (self.runs[i].page.clone(), self.runs[i].size());
             let has = self.runs[i].at.is_some() && self.has_picture(store, &page, size);
             if self.runs[i].at.is_none() && self.job.as_ref().is_some_and(|(want, _)| want.all) {
-                self.go_down(host, i, now, out);
+                self.go_down(pages, i, now, out);
                 continue;
             }
             let run = &mut self.runs[i];
             if run.posing && has {
                 run.posing = false;
             }
-            if let Some(reply) = run.shot(host, now, out) {
+            if let Some(reply) = run.shot(pages, now, out) {
                 run.posing = false;
                 let alone = run.at.is_none();
                 match run.taken(reply) {
@@ -1053,7 +1027,7 @@ impl Live {
                     None => {}
                 }
             } else if run.shot.is_none() && run.posing && run.settled && run.met {
-                run.shoot(host, now);
+                run.shoot(pages, now);
             }
         }
         if let Some((want, since)) = &self.job {
@@ -1067,7 +1041,7 @@ impl Live {
         // The page that ran for the last one goes when its picture is in.
         if self.job.is_none() {
             for old in self.runs.extract_if(.., |r| r.at.is_none()) {
-                host.close_tab(old.tab);
+                pages.close(old.tab);
             }
         }
         for s in seen {
@@ -1089,7 +1063,7 @@ impl Live {
             }
         }
         for want in self.wants.extract_if(.., |w| w.asked.is_some_and(|at| now >= at + w.within())) {
-            let why = if host.status() == EngineStatus::Ready {
+            let why = if *pages.state() == State::Running {
                 "Its picture took too long."
             } else {
                 "The browser engine isn't running."
@@ -1102,7 +1076,7 @@ impl Live {
         // One that's about to come from the board itself is waited for.
         let comes = |w: &Want| self.runs.iter().any(|r| r.posing && w.is(&r.page, r.size()));
         let next = if self.job.is_some() { None } else { self.wants.iter().position(|w| !comes(w)) };
-        if next.is_none() || !self.may_open(host, now, out) {
+        if next.is_none() || !self.may_open(pages, now, out) {
             return;
         }
         let Some(want) = next.map(|i| self.wants.remove(i)) else { return };
@@ -1111,17 +1085,17 @@ impl Live {
             return self.no_picture("Its page is gone from this computer.", out);
         };
         let manner = Manner { inside: None, ink: String::new(), px: 1.0 };
-        let mut run = open(host, None, want.page.clone(), html, want.size, fitted(want.size, PICTURE), manner, now);
+        let mut run = open(pages, None, want.page.clone(), html, want.size, fitted(want.size, PICTURE), manner, now);
         (run.posing, run.quick) = (true, true);
-        host.set_tab_unthrottled(run.tab, true);
+        pages.keep_awake(run.tab, true);
         self.runs.push(run);
         out.wake_in(want.within());
     }
 
     /// Takes a page a screenful at a time: it stands at one, then its picture is taken.
-    fn go_down(&mut self, host: &mut BrowserHost, i: usize, now: Instant, out: &mut Out) {
+    fn go_down(&mut self, pages: &mut Pages, i: usize, now: Instant, out: &mut Out) {
         let run = &mut self.runs[i];
-        let reply = run.shot(host, now, out);
+        let reply = run.shot(pages, now, out);
         if run.shot.is_some() || !run.settled || !run.met {
             return;
         }
@@ -1147,9 +1121,9 @@ impl Live {
             }
         }
         if run.stands.is_some() {
-            return run.shoot(host, now);
+            return run.shoot(pages, now);
         }
-        run.shot = run.ask(host, &format!("all({})", run.screens.len())).map(|req| (req, now));
+        run.shot = run.ask(pages, &format!("all({})", run.screens.len())).map(|id| (id, now));
     }
 
     /// Gives up the picture being taken out of sight, for good.
@@ -1164,49 +1138,59 @@ impl Live {
     }
 
     /// A page out of sight finishes what it's at, then stops running, and ends after a while.
-    fn rest(&mut self, host: &mut BrowserHost, now: Instant, out: &mut Out) {
+    fn rest(&mut self, pages: &mut Pages, now: Instant, out: &mut Out) {
         for run in self.runs.iter_mut().filter(|r| r.at.is_some()) {
             let busy = run.hidden.is_some() && (!run.settled || run.posing || run.shot.is_some());
-            host.set_tab_unthrottled(run.tab, busy);
+            pages.keep_awake(run.tab, busy);
             let Some(since) = run.hidden.filter(|_| !busy) else { continue };
             if !run.frozen && out.past(now, since, REST) {
-                run.frozen = host.freeze_tab(run.tab, true);
+                run.frozen = pages.freeze(run.tab, true);
             }
         }
         for old in self.runs.extract_if(.., |r| r.hidden.is_some_and(|since| out.past(now, since, END))) {
-            host.close_tab(old.tab);
+            pages.close(old.tab);
         }
     }
 
     // What someone inside does. Points are the page's own, from its corner.
 
-    pub fn pointer(&mut self, host: &mut BrowserHost, at: At, to: Pointer, [x, y]: [f32; 2], mods: Mods) {
+    pub fn pointer(&mut self, pages: &mut Pages, at: At, to: Pointer, [x, y]: [f32; 2], mods: Mods) {
         let Some(run) = self.front_mut(at).filter(|r| r.manner.inside.is_some()) else { return };
-        if run.manner.inside == Some(Inside::Try) && matches!(to, Pointer::Button { .. }) {
+        if run.manner.inside == Some(Inside::Try) && matches!(to, Pointer::Down { .. } | Pointer::Up { .. }) {
             (run.plain, run.posing) = (false, false);
         }
-        match to {
-            Pointer::Move => host.embed_mouse_move(run.tab, x, y, mods, false),
-            Pointer::Leave => host.embed_mouse_move(run.tab, -1.0, -1.0, mods, true),
-            Pointer::Button { button, up, clicks } => host.embed_mouse_button(run.tab, x, y, button, up, clicks, mods),
-        }
+        pages.pointer(run.tab, x, y, to, mods);
     }
 
     /// Whether the page takes it: not a zoom, which is the board's.
-    pub fn wheel(&mut self, host: &mut BrowserHost, at: At, e: &WheelEvent) -> bool {
+    pub fn wheel(&mut self, pages: &mut Pages, at: At, e: &WheelEvent) -> bool {
         if e.mods.cmd || e.mods.ctrl {
             return false;
         }
         let zoom = self.zoom.0;
         // The page moves with the fingers however large it's drawn.
         if let Some(run) = self.front(at) {
-            host.embed_wheel(run.tab, e.x, e.y, e.dx / zoom, e.dy / zoom, e.mods);
+            pages.pointer(
+                run.tab,
+                e.x,
+                e.y,
+                Pointer::Wheel { dx: (e.dx / zoom).into(), dy: (e.dy / zoom).into() },
+                e.mods,
+            );
         }
         true
     }
 
-    /// What the page does with a key.
-    pub fn key(&mut self, host: &mut BrowserHost, at: At, ev: &KeyEvent, down: bool) -> Taken {
+    /// What the page does with a key. `plain` is what it types on its own; `again` says it's held.
+    pub fn key(
+        &mut self,
+        pages: &mut Pages,
+        at: At,
+        ev: &KeyEvent,
+        plain: Option<char>,
+        down: bool,
+        again: bool,
+    ) -> Taken {
         let Some(run) = self.front_mut(at) else { return Taken::No };
         let (typing, trying) = (run.typing.is_some(), run.manner.inside == Some(Inside::Try));
         let place = run.typing.is_some_and(|t| t.place);
@@ -1223,7 +1207,7 @@ impl Live {
             }
             Key::Enter if !typing && !trying => {
                 if down {
-                    run.tell(host, "edit()");
+                    run.tell(pages, "edit()");
                 }
                 return Taken::Yes;
             }
@@ -1237,7 +1221,7 @@ impl Live {
                     _ => "next",
                 };
                 if down {
-                    run.tell(host, &format!("step('{way}')"));
+                    run.tell(pages, &format!("step('{way}')"));
                 }
                 return Taken::Yes;
             }
@@ -1258,45 +1242,47 @@ impl Live {
         if trying {
             (run.plain, run.posing) = (false, false);
         }
-        match host.embed_key(run.tab, ev, down) {
-            EmbedKeyOutcome::Ignored => Taken::No,
-            EmbedKeyOutcome::Handled => Taken::Yes,
-            EmbedKeyOutcome::PasteHost => Taken::Paste(run.tab),
+        match pages.key(run.tab, ev, plain, down, again) {
+            Took::No => Taken::No,
+            Took::Yes => Taken::Yes,
+            Took::Paste => Taken::Paste(run.tab),
         }
     }
 
-    pub fn ime(&mut self, host: &mut BrowserHost, at: At, ime: &Ime) -> bool {
-        self.front(at).filter(|r| r.typing.is_some()).is_some_and(|run| host.embed_ime(run.tab, ime))
+    pub fn ime(&mut self, pages: &mut Pages, at: At, ime: &Ime) -> bool {
+        self.front(at).filter(|r| r.typing.is_some()).is_some_and(|run| pages.ime(run.tab, ime))
     }
 
-    pub fn focus(&mut self, host: &mut BrowserHost, at: At) {
+    pub fn focus(&mut self, pages: &mut Pages, at: At) {
         self.focused = Some(at);
         if let Some(run) = self.front(at) {
-            host.focus_embed_tab(run.tab);
+            pages.focus(Some(run.tab));
         }
     }
 
     /// The keyboard goes elsewhere: words being written in place are kept.
-    pub fn blur(&mut self, host: &mut BrowserHost, at: At) {
+    pub fn blur(&mut self, pages: &mut Pages, at: At) {
         if self.focused == Some(at) {
             self.focused = None;
         }
-        if let Some(run) = self.front(at) {
-            run.tell(host, "leave()");
+        let Some(run) = self.front(at) else { return };
+        run.tell(pages, "leave()");
+        if pages.focused() == Some(run.tab) {
+            pages.focus(None);
         }
     }
 
     /// The page's own cursor in Try. In Edit nothing on it can be pressed, so it has none.
-    pub fn cursor(&self, host: &BrowserHost, at: At) -> Cursor {
+    pub fn cursor(&self, pages: &Pages, at: At) -> Cursor {
         let Some(run) = self.front(at) else { return Cursor::Default };
         let own = run.manner.inside == Some(Inside::Try) || run.typing.is_some();
-        host.tab(run.tab).filter(|_| own).map_or(Cursor::Default, |t| t.cursor.to_rune())
+        if own { pages.cursor(run.tab) } else { Cursor::Default }
     }
 }
 
 /// Opens `page` in a tab of its own.
 fn open(
-    host: &mut BrowserHost,
+    pages: &mut Pages,
     at: Option<At>,
     page: PageId,
     html: Arc<str>,
@@ -1306,8 +1292,7 @@ fn open(
     now: Instant,
 ) -> Run {
     let key = secret();
-    let spec = PreviewSpec::Artifact { artifact_id: format!("art_{key}"), path: PAGE.into() };
-    let tab = host.open_preview_beside(&format!("artifact://art_{key}/{PAGE}"), spec, (size[0], size[1]), scale);
+    let tab = pages.open_as(Source::Held { address: "design".into() }, "design", Some((size, scale)));
     Run {
         tab,
         at,
@@ -1420,7 +1405,7 @@ fn heard(run: &mut Run, e: &Value, now: Instant, troubled: &mut HashSet<PageId>,
 
 impl Run {
     /// Draws it as large as `s` shows it: its size at once, its sharpness when the zoom is still.
-    fn fit(&mut self, host: &mut BrowserHost, s: &Shown, ui_scale: f32, still: bool, now: Instant) {
+    fn fit(&mut self, pages: &mut Pages, s: &Shown, ui_scale: f32, still: bool, now: Instant) {
         let size = s.size;
         if whole(size) != whole(self.size()) {
             (self.posing, self.quiet) = (false, now);
@@ -1442,17 +1427,17 @@ impl Run {
         if self.sizes.len() > 8 {
             self.sizes.remove(0);
         }
-        host.embed_resize(self.tab, size[0], size[1], scale);
+        pages.resize(self.tab, size[0], size[1], scale);
     }
 
     /// Why this page has to go, when it has to.
-    fn trouble(&mut self, host: &mut BrowserHost, now: Instant, out: &mut Out) -> Option<&'static str> {
-        let Some(tab) = host.tab(self.tab) else { return Some("The browser closed it.") };
-        if tab.load_error.as_deref() == Some("page_crashed") {
+    fn trouble(&mut self, pages: &mut Pages, now: Instant, out: &mut Out) -> Option<&'static str> {
+        let Some(tab) = pages.tab(self.tab) else { return Some("The browser closed it.") };
+        if tab.broke == Some(Broke::Crashed) {
             return Some("It crashed.");
         }
         if self.served.is_empty() {
-            return tab.refusal.is_some().then_some("This version of the browser engine can't show designs.");
+            return tab.refused.then_some("This version of the browser engine can't show designs.");
         }
         if self.served.len() > 6 {
             return Some("It keeps loading itself again.");
@@ -1462,13 +1447,13 @@ impl Run {
         }
         // One that's held still has nothing to say.
         if self.frozen || self.hidden.is_some() && self.settled {
-            if let Some(req) = self.beat.take() {
-                host.cancel_cdp(req);
+            if let Some(id) = self.beat.take() {
+                pages.forget(id);
             }
             return None;
         }
-        if let Some(req) = self.beat {
-            let Some(reply) = host.take_cdp_response(req) else {
+        if let Some(id) = self.beat {
+            let Some(reply) = pages.take_answer(id) else {
                 return out.past(now, self.beat_at, ANSWER).then_some("It stopped answering, so it was stopped.");
             };
             (self.beat, self.beat_at) = (None, now + SOON / 2);
@@ -1491,21 +1476,13 @@ impl Run {
                 return Some("It never stops working, so it was stopped.");
             }
         } else if now >= self.beat_at {
-            (self.beat, self.beat_at) = (self.ask(host, "beat()"), now);
+            (self.beat, self.beat_at) = (self.ask(pages, "beat()"), now);
             out.wake_in(if self.beat.is_some() { ANSWER } else { AGAIN });
             return None;
         }
         out.wake_in(self.beat_at.saturating_duration_since(now));
         None
     }
-}
-
-/// What the pointer does in a page.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Pointer {
-    Move,
-    Leave,
-    Button { button: PointerButton, up: bool, clicks: u32 },
 }
 
 /// What can be done with an element whole.
@@ -1541,7 +1518,7 @@ pub(crate) fn focus_key(at: At) -> String {
 /// What an input method writes, for the design that has the keyboard.
 pub(crate) fn ime(s: &mut Molly, ime: &Ime) -> bool {
     let Molly { designs, browser, .. } = s;
-    designs.live.focused.is_some_and(|at| designs.live.ime(&mut browser.host, at, ime))
+    designs.live.focused.is_some_and(|at| designs.live.ime(&mut browser.pages, at, ime))
 }
 
 /// `surface` with all a page needs while someone is inside it. The board keeps its zoom, the
@@ -1551,18 +1528,18 @@ pub(crate) fn hands(s: &Molly, at: At, surface: El) -> El {
     let trying = live.front(at).is_some_and(|r| r.manner.inside == Some(Inside::Try));
     let caret = live.front(at).and_then(|r| r.typing).filter(|_| live.focused == Some(at)).map(|t| t.caret);
     fn pointer(s: &mut Molly, at: At, to: Pointer, p: [f32; 2], mods: Mods) {
-        s.designs.live.pointer(&mut s.browser.host, at, to, p, mods);
+        s.designs.live.pointer(&mut s.browser.pages, at, to, p, mods);
     }
     fn key(s: &mut Molly, at: At, ev: &KeyEvent, down: bool, tx: &mut rune::Tx) -> bool {
-        match s.designs.live.key(&mut s.browser.host, at, ev, down) {
+        match s.designs.live.key(&mut s.browser.pages, at, ev, tx.key_base(), down, tx.key_repeat()) {
             Taken::No => return false,
             Taken::Yes => tx.live_only(),
             Taken::Leave => crate::board::input::leave_design(s, at.0, tx),
             Taken::Part(what) => crate::board::design::rearrange(s, at.0, what),
             Taken::Beside => tx.focus(crate::board::design::first_key(s, at.0), true),
-            Taken::Paste(tab) => tx.read_clipboard(move |s: &mut Molly, content, _| {
-                s.browser.host.paste_host_clipboard(tab, content.text())
-            }),
+            Taken::Paste(tab) => {
+                tx.read_clipboard(move |s: &mut Molly, content, _| s.browser.pages.paste(tab, content.text()))
+            }
         }
         true
     }
@@ -1570,16 +1547,16 @@ pub(crate) fn hands(s: &Molly, at: At, surface: El) -> El {
         .key(focus_key(at))
         .focusable(true)
         .no_focus_ring()
-        .cursor(live.cursor(&s.browser.host, at))
+        .cursor(live.cursor(&s.browser.pages, at))
         // Where the window puts what an input method offers.
         .children(caret.map(|[x, y, w, h]| {
             el().key("design-caret").absolute(x, y).size(w.max(1.0), h.max(1.0)).a11y_hidden().ime_cursor()
         }))
         .on_focus_change(move |s: &mut Molly, focused, _| {
             if focused {
-                s.designs.live.focus(&mut s.browser.host, at);
+                s.designs.live.focus(&mut s.browser.pages, at);
             } else {
-                s.designs.live.blur(&mut s.browser.host, at);
+                s.designs.live.blur(&mut s.browser.pages, at);
             }
         })
         .on_pointer_move_local(move |s: &mut Molly, p: PointerEvent, tx| {
@@ -1594,17 +1571,18 @@ pub(crate) fn hands(s: &Molly, at: At, surface: El) -> El {
         })
         // Its own drag, so the board never takes the press for one of its cards.
         .on_drag(move |s: &mut Molly, d: &mut Drag, tx| {
+            let button = if tx.button() == PointerButton::Middle { Button::Middle } else { Button::Left };
+            let clicks = d.clicks.clamp(1, 3) as u8;
             let to = match d.phase {
                 Phase::Move => Pointer::Move,
-                Phase::Down | Phase::Up => {
-                    Pointer::Button { button: tx.button(), up: d.phase == Phase::Up, clicks: d.clicks }
-                }
+                Phase::Down => Pointer::Down { button, clicks },
+                Phase::Up => Pointer::Up { button, clicks },
             };
             pointer(s, at, to, [d.x, d.y], tx.mods());
             tx.live_only();
         })
         .on_wheel(move |s: &mut Molly, e: WheelEvent, tx| {
-            let taken = s.designs.live.wheel(&mut s.browser.host, at, &e);
+            let taken = s.designs.live.wheel(&mut s.browser.pages, at, &e);
             if taken {
                 tx.live_only();
             }
@@ -1616,8 +1594,9 @@ pub(crate) fn hands(s: &Molly, at: At, surface: El) -> El {
         return surface;
     }
     surface.on_secondary_press_local(move |s: &mut Molly, p: PointerEvent, tx| {
-        for up in [false, true] {
-            pointer(s, at, Pointer::Button { button: PointerButton::Secondary, up, clicks: 1 }, [p.x, p.y], tx.mods());
+        for to in [Pointer::Down { button: Button::Right, clicks: 1 }, Pointer::Up { button: Button::Right, clicks: 1 }]
+        {
+            pointer(s, at, to, [p.x, p.y], tx.mods());
         }
     })
 }

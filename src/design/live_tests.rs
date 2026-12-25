@@ -120,19 +120,19 @@ fn a_page_that_loads_again_is_told_what_was_picked() {
 
 #[test]
 fn delete_and_duplicate_are_for_what_is_picked_and_not_while_writing() {
-    let (mut live, mut host) = (Live::default(), BrowserHost::new());
-    let press = |live: &mut Live, host: &mut BrowserHost, key| {
-        live.key(host, AT, &KeyEvent { key, mods: Mods::default() }, true)
+    let (mut live, mut pages) = (Live::default(), Pages::default());
+    let press = |live: &mut Live, pages: &mut Pages, key| {
+        live.key(pages, AT, &KeyEvent { key, mods: Mods::default() }, None, true, false)
     };
     live.stand(AT, PageId::of("x"), Picked { n: Some(1), ..Default::default() });
-    assert_eq!(press(&mut live, &mut host, Key::Backspace), Taken::Part(Part::Remove));
-    assert_eq!(press(&mut live, &mut host, Key::Command('d')), Taken::Part(Part::Copy));
+    assert_eq!(press(&mut live, &mut pages, Key::Backspace), Taken::Part(Part::Remove));
+    assert_eq!(press(&mut live, &mut pages, Key::Command('d')), Taken::Part(Part::Copy));
     live.stand(AT, PageId::of("x"), Picked::default());
-    assert_eq!(press(&mut live, &mut host, Key::Backspace), Taken::Yes, "a script made it");
-    assert_eq!(press(&mut live, &mut host, Key::Command('d')), Taken::No, "the board's");
+    assert_eq!(press(&mut live, &mut pages, Key::Backspace), Taken::Yes, "a script made it");
+    assert_eq!(press(&mut live, &mut pages, Key::Command('d')), Taken::No, "the board's");
     live.stand(AT, PageId::of("x"), Picked { n: Some(1), ..Default::default() });
     live.runs[0].typing = Some(Typing { place: true, caret: [0.0; 4] });
-    assert!(!matches!(press(&mut live, &mut host, Key::Backspace), Taken::Part(_)));
+    assert!(!matches!(press(&mut live, &mut pages, Key::Backspace), Taken::Part(_)));
 }
 
 #[test]
@@ -203,29 +203,30 @@ fn a_pictures_size_is_read_from_the_picture() {
 
 #[test]
 fn the_engine_never_starts_for_a_test() {
-    let (mut live, mut host) = (Live::default(), BrowserHost::new());
+    let (mut live, mut pages) = (Live::default(), Pages::default());
     live.show(Shown { at: AT, page: PageId::of("x"), size: [390.0, 844.0], zoom: 1.0, inside: Some(Inside::Try) });
     live.picture_of(PageId::of("x"), [390.0, 844.0]);
-    let out = live.step(&mut host, &Store::default(), true, 2.0);
-    assert!(!out.changed && out.events.is_empty() && out.wake.is_none() && host.tabs().is_empty());
+    let out = live.step(&mut pages, &Store::default(), true, 2.0);
+    assert!(!out.changed && out.events.is_empty() && out.wake.is_none() && *pages.state() == State::Idle);
 }
 
 #[test]
 fn the_arrows_go_through_the_page_and_tab_goes_on_to_the_keys_beside_it() {
-    let (mut live, mut host) = (Live::default(), BrowserHost::new());
-    let press = |live: &mut Live, host: &mut BrowserHost, key, mods| live.key(host, AT, &KeyEvent { key, mods }, true);
+    let (mut live, mut pages) = (Live::default(), Pages::default());
+    let press =
+        |live: &mut Live, pages: &mut Pages, key, mods| live.key(pages, AT, &KeyEvent { key, mods }, None, true, false);
     live.stand(AT, PageId::of("x"), Picked { n: Some(1), ..Default::default() });
     for key in [Key::Down, Key::Up, Key::Left, Key::Right] {
-        assert_eq!(press(&mut live, &mut host, key, Mods::default()), Taken::Yes);
+        assert_eq!(press(&mut live, &mut pages, key, Mods::default()), Taken::Yes);
     }
-    assert_eq!(press(&mut live, &mut host, Key::Tab, Mods::default()), Taken::Beside);
+    assert_eq!(press(&mut live, &mut pages, Key::Tab, Mods::default()), Taken::Beside);
     assert_eq!(
-        press(&mut live, &mut host, Key::Tab, Mods { shift: true, ..Mods::default() }),
+        press(&mut live, &mut pages, Key::Tab, Mods { shift: true, ..Mods::default() }),
         Taken::No,
         "nobody is kept inside"
     );
     assert_eq!(
-        press(&mut live, &mut host, Key::Right, Mods { cmd: true, ..Mods::default() }),
+        press(&mut live, &mut pages, Key::Right, Mods { cmd: true, ..Mods::default() }),
         Taken::No,
         "the board's"
     );

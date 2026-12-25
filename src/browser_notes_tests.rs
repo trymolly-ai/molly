@@ -1,78 +1,112 @@
 //! Page comments against a stand-in for the engine: what a page may say, what it's told, and what
 //! happens to comments and their pictures as pages, chats and tabs come and go.
 
-use std::collections::HashMap;
+use ::browser::StandIn;
+use ::browser::message::{ToEngine, ToMolly};
 
 use super::*;
 
 const PAGE: &str = "http://localhost:5173/";
+/// The first number there is.
+const TAB: u64 = 1;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfixture";
 
 /// A page in the engine: takes the script, remembers what it's told, and keeps `next` waiting
 /// until something happens.
-#[derive(Default)]
 struct Page {
-    sent: Vec<(String, String)>,
-    replies: HashMap<u64, Result<Value, Value>>,
+    pages: Pages,
+    engine: StandIn,
+    sent: Vec<String>,
+    /// The script is in the document that's showing.
+    has: bool,
     next: Option<u64>,
     events: Vec<Value>,
-    /// Which document is showing; calls on an older one fail.
-    doc: u32,
     /// Turns every script away.
     closed: bool,
     /// Can't be drawn for a picture.
     blank: bool,
 }
 
-fn said(v: Value) -> Result<Value, Value> {
-    Ok(json!({ "result": { "value": v } }))
-}
-
-impl Devtools for Page {
-    fn discard(&mut self, req: u64) {
-        self.replies.remove(&req);
-        self.next = self.next.filter(|next| *next != req);
-    }
-
-    fn send(&mut self, _tab: u64, method: &str, params: Value) -> Result<u64, String> {
-        let call = params["functionDeclaration"].as_str().unwrap_or_default().to_owned();
-        let req = self.sent.len() as u64 + 1;
-        let old = params["objectId"].as_str().is_some_and(|id| id != format!("doc-{}", self.doc));
-        let reply = match method {
-            "DOM.getDocument" => Ok(json!({ "root": { "backendNodeId": 7 } })),
-            "DOM.resolveNode" => Ok(json!({ "object": { "objectId": format!("doc-{}", self.doc) } })),
-            "Page.captureScreenshot" if !self.blank => {
-                Ok(json!({ "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, PNG) }))
-            }
-            _ if old || self.closed || self.blank && method.starts_with("Page.") => {
-                Err(json!({ "message": "Cannot find context with specified id" }))
-            }
-            _ if call.contains("?.next()") => {
-                self.next = Some(req);
-                self.sent.push((method.to_owned(), call));
-                self.flush();
-                return Ok(req);
-            }
-            _ if call.contains("?.shoot(") => said(json!({ "clip": [0, 40, 400, 300], "dpr": 2 })),
-            _ if call.contains("?.step(") => said(json!({ "name": "Sign in", "role": "button" })),
-            _ => said(json!(true)),
-        };
-        self.replies.insert(req, reply);
-        self.sent.push((method.to_owned(), call));
-        Ok(req)
-    }
-
-    fn take(&mut self, req: u64) -> Option<Result<Value, Value>> {
-        self.replies.remove(&req)
+impl Default for Page {
+    fn default() -> Self {
+        let mut pages = Pages::default();
+        let engine = pages.stand_in();
+        assert_eq!(pages.open(PAGE), TAB);
+        engine.heard();
+        Page {
+            pages,
+            engine,
+            sent: Vec::new(),
+            has: false,
+            next: None,
+            events: Vec::new(),
+            closed: false,
+            blank: false,
+        }
     }
 }
 
 impl Page {
+    /// Answers all it was asked.
+    fn answer(&mut self) {
+        for message in self.engine.heard() {
+            match message {
+                ToEngine::Run { id, function, .. } => {
+                    let said = self.called(id, &function);
+                    self.sent.push(function);
+                    match said {
+                        Some(answer) => {
+                            self.pages.say(ToMolly::Ran { id, answer: answer.map(|v| v.to_string()) });
+                        }
+                        None => self.flush(),
+                    }
+                }
+                ToEngine::Picture { id, .. } => {
+                    self.sent.push("a picture".into());
+                    let error = self.blank.then(|| "There's no picture.".to_owned());
+                    let png = if self.blank { vec![] } else { PNG.to_vec() };
+                    self.pages.say_with(ToMolly::Pictured { id, error }, png);
+                }
+                ToEngine::Forget { id } => self.next = self.next.filter(|next| *next != id),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    /// What the page makes of a call. None: the answer comes when something happens.
+    fn called(&mut self, id: u64, call: &str) -> Option<Result<Value, String>> {
+        if self.closed {
+            return Some(Err("The page changed.".into()));
+        }
+        if !call.contains("]?.") {
+            self.has = true;
+            return Some(Ok(json!(true)));
+        }
+        if !self.has {
+            return Some(Ok(Value::Null));
+        }
+        if call.contains("?.next()") {
+            self.next = Some(id);
+            return None;
+        }
+        if call.contains("?.remove()") {
+            self.has = false;
+        }
+        Some(Ok(if call.contains("?.shoot(") {
+            json!({ "clip": [0, 40, 400, 300], "dpr": 2 })
+        } else if call.contains("?.step(") {
+            json!({ "name": "Sign in", "role": "button" })
+        } else {
+            json!(true)
+        }))
+    }
+
     fn flush(&mut self) {
         if !self.events.is_empty()
-            && let Some(next) = self.next.take()
+            && let Some(id) = self.next.take()
         {
-            self.replies.insert(next, said(Value::Array(std::mem::take(&mut self.events))));
+            let events = Value::Array(std::mem::take(&mut self.events)).to_string();
+            self.pages.say(ToMolly::Ran { id, answer: Ok(events) });
         }
     }
 
@@ -82,20 +116,20 @@ impl Page {
     }
 
     fn reload(&mut self) {
-        self.doc += 1;
-        if let Some(next) = self.next.take() {
-            self.replies.insert(next, Err(json!({ "message": "Inspected target navigated or closed" })));
+        self.has = false;
+        if let Some(id) = self.next.take() {
+            self.pages.say(ToMolly::Ran { id, answer: Err("The page changed.".into()) });
         }
     }
 
     /// The state it was last given.
     fn told(&self) -> Value {
-        let call = self.sent.iter().rev().find_map(|(_, call)| call.split_once("?.apply(")).expect("told something").1;
-        serde_json::from_str(call.strip_suffix(")); }").unwrap()).unwrap()
+        let call = self.sent.iter().rev().find_map(|call| call.split_once("?.apply(")).expect("told something").1;
+        serde_json::from_str(call.strip_suffix("); }").unwrap()).unwrap()
     }
 
     fn asked(&self, what: &str) -> usize {
-        self.sent.iter().filter(|(method, call)| method.contains(what) || call.contains(what)).count()
+        self.sent.iter().filter(|call| call.contains(what)).count()
     }
 }
 
@@ -134,11 +168,17 @@ fn with(notes: Vec<Note>) -> Notes {
     Notes { sets, last_id, ..Notes::default() }
 }
 
+fn step(n: &mut Notes, p: &mut Page, on: Option<&Shown>) -> Out {
+    let out = n.step(&mut p.pages, on);
+    p.answer();
+    out
+}
+
 /// Steps until things settle, and everything that came of it.
 fn run(n: &mut Notes, p: &mut Page, on: &Shown) -> Out {
     let mut all = Out::default();
     for _ in 0..12 {
-        let out = n.step(p, Some(on));
+        let out = step(n, p, Some(on));
         all.focus |= out.focus;
         all.pressed |= out.pressed;
         all.add |= out.add;
@@ -286,8 +326,8 @@ fn leaving_takes_everything_out_of_the_page() {
     assert!(p.next.is_some());
     set(&mut n).on = false;
     run(&mut n, &mut p, &shown());
-    assert_eq!((p.asked("?.remove()"), p.asked("Runtime.releaseObject")), (1, 1));
-    assert!(p.next.is_none() && p.replies.is_empty(), "nothing is left waiting");
+    assert_eq!(p.asked("?.remove()"), 1);
+    assert!(p.next.is_none(), "nothing is left waiting");
     assert_eq!(set(&mut n).notes.len(), 1, "the comments stay");
 
     // Another tab in front, a page that failed to load, or no page at all.
@@ -297,7 +337,7 @@ fn leaving_takes_everything_out_of_the_page() {
     {
         run(&mut n, &mut p, &shown());
         assert!(n.ready());
-        n.step(&mut p, away.as_ref());
+        step(&mut n, &mut p, away.as_ref());
         assert!(!n.ready());
         assert_eq!(p.asked("?.remove()"), i + 2);
     }
@@ -312,15 +352,11 @@ fn a_region_goes_with_its_picture() {
     write(&mut n, "Line these up");
     n.settle(Some(1), true);
     set(&mut n).adding = true;
-    assert!(!n.step(&mut p, Some(&shown())).add, "waits for the picture");
+    assert!(!step(&mut n, &mut p, Some(&shown())).add, "waits for the picture");
     assert!(run(&mut n, &mut p, &shown()).add);
     assert_eq!(set(&mut n).notes[0].picture, Some(Picture(PNG.into())));
-    let at =
-        |what: &str| p.sent.iter().position(|(method, call)| method.contains(what) || call.contains(what)).unwrap();
-    assert!(
-        at("?.shoot(1)") < at("Page.captureScreenshot") && at("Page.captureScreenshot") < at("?.unshoot()"),
-        "the pins come back after it"
-    );
+    let at = |what: &str| p.sent.iter().position(|call| call.contains(what)).unwrap();
+    assert!(at("?.shoot(1)") < at("a picture") && at("a picture") < at("?.unshoot()"), "the pins come back after it");
 }
 
 #[test]
@@ -414,7 +450,7 @@ fn a_page_that_takes_no_script_says_so_once() {
     let (mut n, mut p) = (with(vec![element(1, "Shorter")]), Page { closed: true, ..Page::default() });
     let mut toasts = 0;
     for _ in 0..60 {
-        toasts += usize::from(n.step(&mut p, Some(&shown())).toast.is_some());
+        toasts += usize::from(step(&mut n, &mut p, Some(&shown())).toast.is_some());
     }
     assert_eq!(toasts, 1);
     assert!(!set(&mut n).on, "and comment mode ends");
@@ -461,9 +497,11 @@ fn one_page_has_many_addresses() {
 
 #[test]
 fn a_picture_is_no_larger_than_it_needs_to_be() {
-    let clip = |w: f64, h: f64, dpr: f64| shot(&json!({ "clip": [0, 0, w, h], "dpr": dpr }));
-    assert_eq!(clip(400.0, 300.0, 2.0).unwrap()["clip"]["scale"], 1.0);
-    assert_eq!(clip(2000.0, 1000.0, 2.0).unwrap()["clip"]["scale"], 0.5);
-    assert!(clip(0.0, 300.0, 2.0).is_none());
-    assert!(shot(&json!({ "clip": "all" })).is_none() && shot(&Value::Null).is_none());
+    let clip = |w: f64, h: f64, dpr: f64, zoom: f64| shot(&json!({ "clip": [0, 8, w, h], "dpr": dpr }), zoom);
+    assert_eq!(clip(400.0, 300.0, 2.0, 1.0), Some((Rect { x: 0.0, y: 8.0, w: 400.0, h: 300.0 }, 2.0)));
+    assert_eq!(clip(2000.0, 1000.0, 2.0, 1.0).unwrap().1, 1.0);
+    // A page at twice its size takes twice the room, and as many pixels as it had.
+    assert_eq!(clip(400.0, 300.0, 4.0, 2.0), Some((Rect { x: 0.0, y: 16.0, w: 800.0, h: 600.0 }, 2.0)));
+    assert!(clip(0.0, 300.0, 2.0, 1.0).is_none());
+    assert!(shot(&json!({ "clip": "all" }), 1.0).is_none() && shot(&Value::Null, 1.0).is_none());
 }

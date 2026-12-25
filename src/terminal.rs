@@ -2088,13 +2088,11 @@ impl Molly {
             }
             if mode.contains(TermMode::ALT_SCREEN) {
                 if mode.contains(TermMode::ALTERNATE_SCROLL) && !shell.exited {
-                    let arrow: &[u8] = match (lines > 0, mode.contains(TermMode::APP_CURSOR)) {
-                        (true, true) => b"\x1bOA",
-                        (true, false) => b"\x1b[A",
-                        (false, true) => b"\x1bOB",
-                        (false, false) => b"\x1b[B",
-                    };
-                    shell.send(arrow.repeat(lines.unsigned_abs() as usize));
+                    // What the arrow keys themselves send, so a program can't tell the two apart.
+                    let key = if lines > 0 { Key::Up } else { Key::Down };
+                    if let Some(arrow) = encode(&KeyEvent { key, mods: Mods::default() }, mode) {
+                        shell.send(arrow.repeat(lines.unsigned_abs() as usize));
+                    }
                 }
             } else {
                 shell.scroll(Scroll::Delta(lines));
@@ -2370,6 +2368,37 @@ mod tests {
         assert_eq!(s.shells[0].id, first);
         assert!(s.visible_shell().is_none());
         assert!(s.toast.is_some());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_wheel_presses_the_arrow_keys_in_a_full_screen_program() {
+        let f = fit();
+        // `cat -v` shows what it gets. Cursor keys start as usual, then in the program's own mode.
+        for (cursor_keys, up, down) in [("l", "^[[A^[[A", "^[[B"), ("h", "^[OA^[OA", "^[OB")] {
+            let mut s = crate::tests::hermetic();
+            let program = format!("stty raw -echo; printf '\\033[?1049h\\033[?1{cursor_keys}ready'; exec cat -v");
+            let command = Some(("/bin/sh".into(), vec!["-c".into(), program]));
+            let shell =
+                Shell::spawn(1, &s.terminal_cwd().unwrap(), command, &f, false, s.jobs.sender()).expect("a pty");
+            s.shells.push(shell);
+            s.term_fit.set(Some(f));
+            let shows = |s: &Molly, text: &str| {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !s.shells[0].text().contains(text) {
+                    assert!(Instant::now() < deadline, "no {text:?} in {:?}", s.shells[0].text());
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            };
+            shows(&s, "ready");
+            let mut wheel = WheelEvent::default();
+            wheel.dy = f.cell_h * 2.0;
+            assert!(s.terminal_wheel(wheel));
+            shows(&s, &format!("ready{up}"));
+            wheel.dy = -f.cell_h;
+            assert!(s.terminal_wheel(wheel));
+            shows(&s, &format!("ready{up}{down}"));
+        }
     }
 
     #[test]

@@ -34,10 +34,9 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 alacritty_terminal = { version = "0.26", default-features = false }
 # Reads the terminal's own font for the size of its cells and what it can draw. Rune draws text with it.
 skrifa = "0.44"
-# The in-app browser: a client for the out-of-process Chromium (CEF) engine in `crates/browser-engine`,
-# vendored from opencode-rune (MIT, `crates/LICENSE-opencode-rune`).
-browser-pane = { path = "crates/browser-pane", features = ["engine"] }
-# Which servers a request believes, the same for pictures, themes, updates and the browser engine.
+# Molly's browser. Its engine is a program of its own, in `crates/browser-engine`.
+browser = { path = "crates/browser" }
+# Which servers a request believes, the same for pictures, themes and updates.
 safe-download = { path = "crates/safe-download" }
 ureq.workspace = true
 # Codex packs its older chats with it (`bring_in/`). The updater already ships it.
@@ -73,8 +72,8 @@ third-party-notices = { path = "crates/third-party-notices" }
 resolver = "3"
 members = [
     ".",
-    "crates/browser-pane",
-    "crates/browser-policy",
+    "crates/browser",
+    "crates/browser-shared",
     "crates/safe-download",
     "crates/third-party-notices",
 ]

@@ -44,8 +44,8 @@ Test both a new install and an upgrade from the last public version.
 ## Build and verify
 
 ```sh
-crates/browser-engine/scripts/install-local.sh "$PWD/out/engine-arm64"
-scripts/package-app.sh --version 0.2.1 --engine-app "$PWD/out/engine-arm64/Molly Browser Engine.app" out
+scripts/build-engine.sh out/engine-arm64
+scripts/package-app.sh --version 0.2.1 --engine-app "out/engine-arm64/Molly Browser Engine.app" out
 scripts/verify-app.sh out
 ```
 
@@ -60,16 +60,15 @@ when using Developer ID, sign with hardened runtime and notarize the final DMG.
 The verifier also checks the nested signature, architecture and notices in the ZIP and DMG.
 On the native architecture it uses Python 3 to serve a loopback-only test page, opens it
 through the bundled engine with a fresh scratch profile and checks that the engine and its
-helpers quit. The engine updates with Molly and doesn't download on first use. For special
-builds that still download a separately published engine, use `--engine-env`; for a build
-without a bundled or configured engine, use `--no-browser`.
+helpers quit. The engine updates with Molly and doesn't download on first use. For a build
+without an engine, use `--no-browser`.
 
 ## Windows and Linux
 
 | File | Built by | Checked by |
 | --- | --- | --- |
 | `Molly-X.Y.Z-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | `scripts/package-linux.sh out` on that kind of Linux machine | `scripts/verify-linux.sh <file>` |
-| `Molly-X.Y.Z-windows-x64-setup.exe` | `scripts/package-windows.sh --engine-app <folder> out` on a Mac or Linux, with the browser engine `package-windows.ps1` builds on Windows | `scripts/verify-windows.ps1 <file>` on Windows |
+| `Molly-X.Y.Z-windows-x64-setup.exe` | `scripts/package-windows.sh --engine-app <folder> out` on a Mac or Linux, with the browser engine `scripts/build-engine.sh` builds on Windows | `scripts/verify-windows.ps1 <file>` on Windows |
 
 Keep the file names: Molly looks for exactly these in the latest release, checks size and SHA-256 as on macOS, and
 installs over itself when asked. A release without one still links to its page. On Linux only a copy installed with

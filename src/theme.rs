@@ -1488,11 +1488,6 @@ fn base_kit(dark: bool, mc: MollyColors) -> Kit {
     k
 }
 
-/// The slower spring a bar takes as it fills, or none under Reduce Motion.
-pub fn settle(k: &Kit) -> Spring {
-    if k.motion.control == Spring::NONE { Spring::NONE } else { rune::tok::motion::SETTLE }
-}
-
 /// The terminal's colours as sRGB bytes: the 16 ANSI colours (tuned for AA on its ground),
 /// then its ground (the sheet), ink, cursor and selection.
 #[derive(Clone, Copy, Hash)]

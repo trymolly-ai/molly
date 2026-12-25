@@ -19,7 +19,8 @@ const KEY: &[u8] = include_bytes!("certificates/key.der");
 fn server(certificate: &'static [u8]) -> String {
     let config = rustls::ServerConfig::builder()
         .with_no_client_auth()
-        .with_single_cert(vec![CertificateDer::from(certificate)], PrivateKeyDer::Pkcs8(KEY.into())).unwrap();
+        .with_single_cert(vec![CertificateDer::from(certificate)], PrivateKeyDer::Pkcs8(KEY.into()))
+        .unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -40,7 +41,8 @@ fn answer(stream: &mut (impl Read + Write)) {
 }
 
 fn get(url: &str) -> Result<String, ureq::Error> {
-    let agent = safe_download::client(url).timeout_global(Some(Duration::from_secs(20))).proxy(None).build().new_agent();
+    let agent =
+        safe_download::client(url).timeout_global(Some(Duration::from_secs(20))).proxy(None).build().new_agent();
     agent.get(url).call()?.into_body().read_to_string()
 }
 
@@ -62,8 +64,10 @@ fn a_certificate_from_nobody_known_is_refused() {
 fn a_company_can_add_its_own_authority() {
     let out = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "its_servers_are_believed_and_only_those", "--ignored"])
-        .env("SSL_CERT_FILE", AUTHORITY).env_remove("SSL_CERT_DIR")
-        .output().unwrap();
+        .env("SSL_CERT_FILE", AUTHORITY)
+        .env_remove("SSL_CERT_DIR")
+        .output()
+        .unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&out.stderr));
 }
@@ -72,7 +76,9 @@ fn a_company_can_add_its_own_authority() {
 #[ignore = "run by the test above"]
 fn its_servers_are_believed_and_only_those() {
     assert_eq!(get(&server(GOOD)).unwrap(), "hello");
-    for certificate in [OTHER_NAME, EXPIRED, STRANGER] { is_refused(&server(certificate)); }
+    for certificate in [OTHER_NAME, EXPIRED, STRANGER] {
+        is_refused(&server(certificate));
+    }
 }
 
 #[test]

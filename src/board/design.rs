@@ -5,7 +5,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use browser_pane::EngineStatus;
 use rune::Tx;
 use rune_kit::{ColorInputState, Hsv};
 
@@ -285,7 +284,7 @@ pub(crate) fn step_out(s: &mut Molly, key: BoardKey) {
     }) else {
         return;
     };
-    s.designs.live.unpick(&mut s.browser.host, (key, id));
+    s.designs.live.unpick(&mut s.browser.pages, (key, id));
     close_element(s);
 }
 
@@ -387,7 +386,7 @@ pub(crate) fn resize(s: &mut Molly, key: BoardKey, id: CardId, [w, h]: [f32; 2],
 
 /// One of the page's own values, as it's dragged and, `done`, for good.
 pub(crate) fn tune(s: &mut Molly, key: BoardKey, id: CardId, name: &str, value: String, done: bool) {
-    s.designs.live.set_token(&mut s.browser.host, (key, id), name, &value);
+    s.designs.live.set_token(&mut s.browser.pages, (key, id), name, &value);
     let Some(ui) = s.boards.get_mut(&key) else { return };
     ui.tuning = (!done).then(|| (name.to_owned(), value.clone()));
     if !done {
@@ -401,12 +400,12 @@ pub(crate) fn tune(s: &mut Molly, key: BoardKey, id: CardId, name: &str, value: 
 /// How the picked element looks, as it's chosen and, `done`, for good.
 pub(crate) fn restyle(s: &mut Molly, key: BoardKey, prop: &str, value: String, done: bool) {
     let Some((id, n)) = picked(s, key).and_then(|(id, p)| Some((id, p.n?))) else { return };
-    s.designs.live.set_style(&mut s.browser.host, (key, id), n, prop, Some(&value));
+    s.designs.live.set_style(&mut s.browser.pages, (key, id), n, prop, Some(&value));
     if !done {
         return;
     }
     if let Err(why) = change(s, key, id, "Restyle", |html| source::set_style(html, n, prop, Some(&value))) {
-        s.designs.live.set_style(&mut s.browser.host, (key, id), n, prop, None);
+        s.designs.live.set_style(&mut s.browser.pages, (key, id), n, prop, None);
         s.notify(why);
     }
 }
@@ -489,9 +488,9 @@ pub(crate) fn rearrange(s: &mut Molly, key: BoardKey, part: Part) {
     };
     // It goes at once, not when the page has loaded.
     if part == Part::Remove {
-        s.designs.live.set_style(&mut s.browser.host, (key, id), n, "display", Some("none"));
+        s.designs.live.set_style(&mut s.browser.pages, (key, id), n, "display", Some("none"));
     }
-    s.designs.live.unpick(&mut s.browser.host, (key, id));
+    s.designs.live.unpick(&mut s.browser.pages, (key, id));
     if let Some(at) = at {
         s.designs.live.pick_next((key, id), at, &tag);
     }
@@ -512,7 +511,7 @@ pub(crate) fn rearrange(s: &mut Molly, key: BoardKey, part: Part) {
 /// Picks what the picked element is in.
 pub(crate) fn pick_around(s: &mut Molly, key: BoardKey) {
     if let Some((id, _)) = picked(s, key) {
-        s.designs.live.pick_around(&mut s.browser.host, (key, id));
+        s.designs.live.pick_around(&mut s.browser.pages, (key, id));
     }
 }
 
@@ -595,7 +594,7 @@ pub(crate) fn ask(s: &mut Molly, key: BoardKey, to_box: bool) {
     }
     s.window_text.remove(&change_key(key));
     if let Some((id, _)) = s.boards.get(&key).and_then(|ui| ui.inside) {
-        s.designs.live.unpick(&mut s.browser.host, (key, id));
+        s.designs.live.unpick(&mut s.browser.pages, (key, id));
     }
 }
 
@@ -651,7 +650,7 @@ pub(crate) fn save(s: &mut Molly, key: BoardKey, id: CardId, tx: &mut Tx) {
 
 /// Whether there can be a browser to take a page's picture with.
 pub(crate) fn can_picture(s: &Molly) -> bool {
-    !s.designs.live.held && s.browser.host.status() != EngineStatus::Unsupported
+    *s.browser.pages.state() != ::browser::State::Unsupported
 }
 
 /// Saves all of the page as a picture. It's taken while the person says where to.

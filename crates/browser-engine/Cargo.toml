@@ -1,60 +1,60 @@
 [package]
 name = "molly-browser-engine"
-version = "0.1.0"
+version = "0.0.1"
+description = "The program that holds Chromium (CEF) for Molly's browser: it draws pages and passes them what the person does"
 edition = "2024"
-license = "MIT" # Copied from opencode-rune: ../LICENSE-opencode-rune
+license = "GPL-3.0-only"
 publish = false
 
+# Its own workspace, so CEF and its lock file stay out of Molly's.
+[workspace]
+
+# On Windows CEF's own `bootstrap.exe`, under Molly's name, loads the engine as a DLL.
 [lib]
 name = "molly_browser_engine"
-path = "src/lib.rs"
-crate-type = ["rlib", "cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [[bin]]
 name = "molly-browser-engine"
-path = "src/main.rs"
+path = "src/bin/engine.rs"
 
 [[bin]]
 name = "molly-browser-engine-helper"
-path = "src/bin/molly_browser_engine_helper.rs"
+path = "src/bin/helper.rs"
 
 [dependencies]
-base64 = "0.22"
-browser-policy = { path = "../browser-policy" }
+browser-shared = { path = "../browser-shared" }
+# The crate, CEF's headers and the shipped library must be the same build, or CEF stops at the start.
 cef = { version = "=156.4.0", default-features = false, features = ["sandbox"] }
-cef-dll-sys = "=156.4.0"
-serde = { version = "1", features = ["derive"] }
+cef-dll-sys = { version = "=156.4.0", features = ["sandbox"] }
+base64 = "0.22"
+getrandom = "0.4"
 serde_json = "1"
-sha2 = "0.10"
-url = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6.3"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSEvent", "NSResponder"] }
-objc2-foundation = "0.3.2"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSImage", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSObject", "NSString"] }
 
-# Windows: the app's socket (AF_UNIX, Windows 10 1803 and later) and D3D11 shared-texture frames.
 [target.'cfg(windows)'.dependencies]
-uds_windows = "1.1"
-windows = { version = "0.62", features = [
-    "Win32_Foundation",
-    "Win32_Graphics_Direct3D",
-    "Win32_Graphics_Direct3D11",
-    "Win32_Graphics_Dxgi",
-    "Win32_Graphics_Dxgi_Common",
-    "Win32_Graphics_Gdi",
-    "Win32_Media",
-    "Win32_Security",
-    "Win32_Security_Cryptography",
-    "Win32_Storage_FileSystem",
-    "Win32_System_JobObjects",
-    "Win32_System_Threading",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_UI_WindowsAndMessaging",
-] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading", "Win32_Media", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
-# Its own workspace: CEF and its lockfile stay out of the app build.
-[workspace]
+[dev-dependencies]
+png = "0.18"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_System_Pipes"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+strip = true
+lto = "thin"
+panic = "abort"

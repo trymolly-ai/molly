@@ -41,6 +41,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { arch: arm64, os: macos-26 }
@@ -56,7 +57,7 @@ jobs:
           rustup default "$version"
       - run: |
           command -v ninja >/dev/null || brew install ninja
-          crates/browser-engine/scripts/install-local.sh "$PWD/out/engine"
+          scripts/build-engine.sh --test out/engine
           # A tar keeps the app's links and permissions, which an artifact's zip drops.
           tar -C out/engine -cf engine.tar "Molly Browser Engine.app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -212,14 +213,14 @@ jobs:
       - name: Install Rust
         shell: bash
         run: *rust
-      - shell: pwsh
+      - shell: bash
         run: |
-          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
-          crates/browser-engine/scripts/package-windows.ps1 -Arch x64 -StageOnly -Out "$PWD\engine"
+          command -v ninja >/dev/null || choco install ninja -y --no-progress
+          scripts/build-engine.sh --test out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-engine
-          path: engine/stage-x64/
+          path: out/
           if-no-files-found: error
           retention-days: 1
   windows:
