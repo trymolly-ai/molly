@@ -1389,53 +1389,339 @@ fn measure_saving_while_words_arrive() {
     }
 }
 
-/// Molly as another process, for `what_was_typed_outlives_a_kill`: it saves as the window has it do.
+/// Molly as another process, for `the_last_change_comes_back_once_after_a_kill`: it
+/// changes everything and saves nothing more.
 #[test]
-#[ignore = "started by what_was_typed_outlives_a_kill"]
+#[ignore = "started by the_last_change_comes_back_once_after_a_kill"]
 fn a_molly_to_kill() {
     let Some(root) = std::env::var_os("MOLLY_TEST_KILL") else { return };
-    let (wake, woken) = mpsc::channel();
+    let mut s = saved_once(Path::new(&root));
+    // One look, and no whole save after it: only what's kept in between can bring this back.
+    change_everything(&mut s);
+    s.persist();
+    println!("changed");
+    std::thread::sleep(Duration::from_secs(20));
+}
+
+/// Three chats, the first with its agent at work, all saved.
+fn saved_once(root: &Path) -> Molly {
     let mut s = hermetic();
-    let mut store = Store::open_at(root.into()).0;
-    store.set_waker(Arc::new(move || {
-        let _ = wake.send(());
-    }));
-    s.store = Some(store);
+    for id in 1..=3 {
+        let mut t = Thread::new(id, format!("Chat {id}"), None);
+        t.push(Item::User { text: "go".into(), attachments: vec![], context: vec![], checkpoint: None });
+        t.push(Item::Assistant { text: "Looking".into() });
+        s.threads.push(t);
+    }
+    s.next_thread_id = 4;
+    s.active_thread = Some(1);
+    s.sync_draft();
+    s.agents.fake_busy(1, "claude");
+    s.refresh_thread_status(1);
     s.composer = rune::TextEdit::new("The first words");
+    s.store = Some(Store::open_at(root.to_path_buf()).0);
     s.persist();
     assert!(s.store.as_ref().unwrap().barrier().recv().unwrap());
-    s.persist();
-    // Straight after a save is when words wait longest for the next.
+    s
+}
+
+/// Words typed, an answer and a step that arrive, a chat renamed and one deleted.
+fn change_everything(s: &mut Molly) {
     s.composer = rune::TextEdit::new("The first words and the last ones");
-    s.persist();
-    println!("typed");
-    while woken.recv_timeout(Duration::from_secs(20)).is_ok() {
-        s.persist();
+    s.threads[0].items[1] = Item::Assistant { text: "Looked".into() };
+    s.threads[0].push(Item::Assistant { text: "Found it".into() });
+    s.threads[0].streaming = "It was".into();
+    s.threads[1].title = "Renamed".into();
+    s.threads.pop();
+}
+
+fn everything_changed(s: &Molly) {
+    assert_eq!(s.composer.text, "The first words and the last ones");
+    assert_eq!(s.threads.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Chat 1", "Renamed"]);
+    let said = s.threads[0].items.iter().filter_map(|item| match item {
+        Item::Assistant { text } => Some(text.as_str()),
+        _ => None,
+    });
+    let said: Vec<_> = said.collect();
+    assert_eq!(said, ["Looked", "Found it", "It was"]);
+    assert_eq!(s.threads[1].items.len(), 2);
+}
+
+fn reopen(root: &Path) -> Molly {
+    let mut s = hermetic();
+    let (store, loaded) = Store::open_at(root.to_path_buf());
+    s.restore_workspace(store, loaded);
+    s
+}
+
+/// Waits until the writer has done all it was handed so far, without asking it to save.
+fn wait_for_latest(root: &Path) -> Vec<u8> {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Ok(bytes) = std::fs::read(root.join(latest::LATEST_FILE)) {
+            return bytes;
+        }
+        assert!(Instant::now() < until, "the last changes weren't kept");
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
-/// Starts `a_molly_to_kill` on `root` and kills it `after` its last change.
-fn kill_molly(root: &Path, after: Duration) {
+/// A folder as a kill leaves it: a save, and the changes after it in the small file.
+fn killed_after_changes() -> (PathBuf, Vec<u8>) {
+    let root = std::env::temp_dir().join(format!("molly-latest-{}", uuid::Uuid::now_v7()));
+    let mut s = saved_once(&root);
+    change_everything(&mut s);
+    s.persist();
+    let latest = wait_for_latest(&root);
+    // Quitting without the last save.
+    let copy = root.with_extension("killed");
+    std::fs::rename(&root, &copy).unwrap();
+    std::mem::forget(s.store.take());
+    (copy, latest)
+}
+
+#[test]
+fn the_last_change_comes_back_once_after_a_kill() {
     use std::io::{BufRead, BufReader};
+    let root = std::env::temp_dir().join(format!("molly-killed-{}", uuid::Uuid::now_v7()));
     let mut molly = crate::desktop::command(std::env::current_exe().unwrap())
         .args(["--exact", "store::tests::a_molly_to_kill", "--ignored", "--nocapture"])
-        .env("MOLLY_TEST_KILL", root)
+        .env("MOLLY_TEST_KILL", &root)
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     let mut lines = BufReader::new(molly.stdout.take().unwrap()).lines();
-    assert!(lines.any(|line| line.unwrap().contains("typed")), "Molly never got to the change");
-    std::thread::sleep(after);
+    assert!(lines.any(|line| line.unwrap().contains("changed")), "Molly never got to the change");
+    // However slow the machine, that's all there is: it never saves the whole again.
+    wait_for_latest(&root);
     molly.kill().unwrap();
     molly.wait().unwrap();
+    // Killed again before anything is saved, then opened as often as one likes.
+    for _ in 0..2 {
+        let mut again = hermetic();
+        again.apply_workspace(load(&root));
+        everything_changed(&again);
+    }
+    for _ in 0..3 {
+        let mut s = reopen(&root);
+        everything_changed(&s);
+        assert_eq!(s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { .. })).count(), 1);
+        s.persist_now();
+        assert!(s.store.as_mut().unwrap().saved());
+        assert!(!timeline_path(&root, 3).exists(), "the deleted chat's history goes too");
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
-fn what_was_typed_outlives_a_kill() {
-    let root = std::env::temp_dir().join(format!("molly-killed-{}", uuid::Uuid::now_v7()));
-    kill_molly(&root, Duration::from_millis(400));
+fn a_damaged_or_old_file_of_last_changes_never_replaces_a_save() {
+    let (root, good) = killed_after_changes();
+    let path = root.join(latest::LATEST_FILE);
     let mut s = hermetic();
-    s.apply_workspace(Store::open_at(root.clone()).1);
-    assert_eq!(s.composer.text, "The first words and the last ones");
+    s.apply_workspace(load(&root));
+    everything_changed(&s);
+    let first_words = || {
+        let mut s = hermetic();
+        let loaded = load(&root);
+        assert!(loaded.recovery.read_only.is_none());
+        s.apply_workspace(loaded);
+        assert_eq!((s.composer.text.as_str(), s.threads.len()), ("The first words", 3));
+        assert_eq!(s.threads[0].items[1], Item::Assistant { text: "Looking".into() });
+        assert!(!path.exists(), "what can't be used is cleared");
+    };
+    // Cut short anywhere, with a letter changed, without its insides, or from a newer Molly.
+    let mut bad: Vec<Vec<u8>> = (0..good.len()).step_by(97).map(|end| good[..end].to_vec()).collect();
+    bad.extend((0..good.len()).step_by(97).map(|at| {
+        let mut bytes = good.clone();
+        bytes[at] ^= 1;
+        bytes
+    }));
+    bad.push(vec![0; good.len()]);
+    bad.push(String::from_utf8(good.clone()).unwrap().replacen("\"version\":1", "\"version\":2", 1).into_bytes());
+    for bytes in bad {
+        std::fs::write(&path, &bytes).unwrap();
+        first_words();
+    }
+    // An older Molly doesn't know the file, and saves without it: something new, or the very same.
+    let original = std::fs::read(root.join(WORKSPACE_FILE)).unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    write_atomic(&root.join(WORKSPACE_FILE), &original).unwrap();
+    std::fs::write(&path, &good).unwrap();
+    first_words();
+    let newer = String::from_utf8(original).unwrap().replace("The first words", "Newer words");
+    write_atomic(&root.join(WORKSPACE_FILE), newer.as_bytes()).unwrap();
+    std::fs::write(&path, &good).unwrap();
+    assert_eq!(load(&root).workspace.drafts[0].text, "Newer words");
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_published_save_wins_over_the_changes_before_it() {
+    let (root, good) = killed_after_changes();
+    let mut newer: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join(WORKSPACE_FILE)).unwrap()).unwrap();
+    newer["drafts"][0]["text"] = "Newer words".into();
+    let marker = root.join("pending-save").join(WORKSPACE_FILE);
+    // First one that can't be put in place, then one that can.
+    let history = timeline_path(&root, 2);
+    let kept = std::fs::read(&history).unwrap();
+    write_atomic(&marker, &serde_json::to_vec(&newer).unwrap()).unwrap();
+    write_atomic(&timeline_path(&root.join("pending-save"), 2), &kept).unwrap();
+    std::fs::remove_file(&history).unwrap();
+    std::fs::create_dir(&history).unwrap();
+    assert_eq!(load(&root).workspace.drafts[0].text, "Newer words");
+    assert!(marker.exists());
+    std::fs::remove_dir(&history).unwrap();
+    std::fs::write(root.join(latest::LATEST_FILE), good).unwrap();
+    assert_eq!(load(&root).workspace.drafts[0].text, "Newer words");
+    assert!(!marker.exists() && !root.join(latest::LATEST_FILE).exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_second_molly_leaves_the_last_changes_of_the_first_alone() {
+    let (root, good) = killed_after_changes();
+    assert_eq!(load_shared(&root, true).workspace.drafts[0].text, "The first words");
+    assert_eq!(std::fs::read(root.join(latest::LATEST_FILE)).unwrap(), good);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn the_last_changes_are_private_and_cleared_by_the_next_save() {
+    let root = std::env::temp_dir().join(format!("molly-latest-cleared-{}", uuid::Uuid::now_v7()));
+    let path = root.join(latest::LATEST_FILE);
+    let mut s = saved_once(&root);
+    change_everything(&mut s);
+    s.persist();
+    let kept = wait_for_latest(&root);
+    assert!(String::from_utf8(kept).unwrap().contains("the last ones"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |file: &Path| file.metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&path), mode(&root.join(WORKSPACE_FILE))), (0o600, 0o600));
+    }
+    s.persist_now();
+    assert!(s.store.as_mut().unwrap().saved());
+    assert!(!path.exists() && !path.with_extension("json.tmp").exists());
+    // Typed and taken out again before the next save: nothing is left of that either.
+    let words = s.composer.text.clone();
+    s.composer.text.push_str(" a secret");
+    s.store.as_mut().unwrap().last_look = None;
+    s.persist();
+    wait_for_latest(&root);
+    s.composer.text = words;
+    std::thread::sleep(SYNC_EVERY);
+    s.persist();
+    assert!(s.store.as_mut().unwrap().saved());
+    assert!(!path.exists());
+    drop(s);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn saving_goes_on_where_the_last_changes_cannot_be_kept() {
+    let root = std::env::temp_dir().join(format!("molly-latest-blocked-{}", uuid::Uuid::now_v7()));
+    let mut s = saved_once(&root);
+    std::fs::create_dir(root.join("latest.json.tmp")).unwrap();
+    change_everything(&mut s);
+    s.persist();
+    assert!(s.store.as_ref().unwrap().barrier().recv().unwrap(), "the writer goes on");
+    assert!(!root.join(latest::LATEST_FILE).exists());
+    std::thread::sleep(SYNC_EVERY);
+    s.persist();
+    assert!(s.store.as_mut().unwrap().saved() && !s.check_storage());
+    assert!(s.store.as_ref().unwrap().alert().is_none(), "nothing is lost, so nothing is said");
+    s.store = None;
+    everything_changed(&reopen(&root));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_message_in_a_quiet_chat_waits_less_and_an_idle_molly_rests() {
+    let root = std::env::temp_dir().join(format!("molly-latest-wakes-{}", uuid::Uuid::now_v7()));
+    let mut s = saved_once(&root);
+    s.store.as_mut().unwrap().set_waker(Arc::new(|| {}));
+    let wake = |s: &Molly| *lock(&s.store.as_ref().unwrap().wake_at);
+    std::thread::sleep(LOOK_EVERY);
+    s.persist();
+    assert_eq!(wake(&s), None, "nothing changed, so nothing to come back for");
+    // Words set a later look at everything, and the message after them needs a sooner one.
+    s.composer.text.push('!');
+    let store = s.store.as_mut().unwrap();
+    // As if just saved, however long the machine takes over this.
+    (store.last_look, store.last_sync) = (None, Some(Instant::now() + Duration::from_secs(60)));
+    s.persist();
+    let words = wake(&s).unwrap();
+    s.threads[1].push(Item::User { text: "new".into(), attachments: vec![], context: vec![], checkpoint: None });
+    s.store.as_mut().unwrap().last_look = None;
+    s.persist();
+    let message = wake(&s).unwrap();
+    assert!(message < words);
+    s.store.as_mut().unwrap().last_sync = Some(Instant::now());
+    std::thread::sleep(LARGE_EVERY);
+    s.persist();
+    s.store.as_ref().unwrap().flush();
+    assert!(std::fs::read_to_string(timeline_path(&root, 2)).unwrap().contains("new"));
+    std::thread::sleep(SYNC_EVERY);
+    s.persist();
+    assert_eq!(wake(&s), None);
+    drop(s);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Every frame asks: one that comes soon after a look must cost nothing, saved lately or not.
+#[test]
+fn frames_with_nothing_new_do_not_look_at_everything() {
+    let root = std::env::temp_dir().join(format!("molly-latest-idle-{}", uuid::Uuid::now_v7()));
+    let mut s = saved_once(&root);
+    let long_ago = Instant::now() - SYNC_EVERY * 2;
+    for typed in [false, true] {
+        let store = s.store.as_mut().unwrap();
+        (store.last_look, store.last_sync) = (None, Some(if typed { Instant::now() } else { long_ago }));
+        if typed {
+            s.composer.text.push('!');
+        }
+        s.persist();
+        let store = s.store.as_mut().unwrap();
+        // As if this machine looked just now, however slow it is.
+        let looked = Instant::now() + Duration::from_secs(60);
+        store.last_look = Some(looked);
+        for _ in 0..20 {
+            s.persist();
+            assert_eq!(s.store.as_ref().unwrap().last_look, Some(looked));
+        }
+    }
+    drop(s);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn an_import_waits_until_the_last_changes_are_saved() {
+    let (root, _) = killed_after_changes();
+    let data = root.join("older");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("state.sqlite"), b"").unwrap();
+    let source = legacy::Source::at(data);
+    assert!(matches!(legacy::import(&root, &source, &load(&root)), Ok(false)));
+    let mut s = reopen(&root);
+    everything_changed(&s);
+    s.persist_now();
+    assert!(s.store.as_mut().unwrap().saved());
+    assert!(!load(&root).recovery.unsaved, "the next launch may import");
+    drop(s);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Whatever keeps no order of its own is written in one, or a Molly at rest would save again and again.
+#[test]
+fn a_workspace_that_did_not_change_reads_the_same_every_time() {
+    let mut s = hermetic();
+    for id in ["claude", "codex", "cursor", "gemini", "opencode", "antigravity"] {
+        s.agent_commands.insert(id, Vec::new());
+        s.project_commands.insert(id, (0..4).map(|n| (format!("/work/{n}"), Vec::new())).collect());
+    }
+    let first = workspace_json(&s);
+    for _ in 0..20 {
+        assert!(workspace_json(&s) == first);
+    }
 }

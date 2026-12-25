@@ -21,6 +21,11 @@ pub(super) struct Source {
 }
 
 impl Source {
+    #[cfg(test)]
+    pub(super) fn at(data: PathBuf) -> Self {
+        Self { storage: data.join("leveldb"), data }
+    }
+
     pub(super) fn discover(dirs: &rune::dirs::AppDirs) -> Option<Self> {
         // A rooted launch must never import the real user's profile into a test or preview.
         let base = if dirs.is_rooted() {
@@ -98,6 +103,11 @@ fn snapshot(source: &Source, backup: &Path, root: &Path) -> Result<()> {
 
 pub(super) fn import(root: &Path, source: &Source, loaded: &Loaded) -> Result<bool> {
     if loaded.workspace.legacy_import.is_some() || !source.data.join("state.sqlite").try_exists()? {
+        return Ok(false);
+    }
+    // The import builds on the files. What Molly kept when it was killed isn't in them until the
+    // next save, so the next launch imports.
+    if loaded.recovery.unsaved {
         return Ok(false);
     }
     if loaded.recovery.read_only.is_some()
