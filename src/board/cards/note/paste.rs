@@ -17,7 +17,7 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
     if low.contains("<table") || editor() {
         return None;
     }
-    let page = TextEdit::from_html(html);
+    let page = TextEdit::from_html(&shown(html));
     if !says(&page.text, text) {
         return None;
     }
@@ -89,6 +89,32 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
         out.push("```".into());
     }
     more.then(|| out.join("\n"))
+}
+
+/// `html` without its head, styles, scripts and comments, which a page never shows. Rune's reader
+/// can't get past a letter that isn't English in those.
+fn shown(html: &str) -> String {
+    let low = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len());
+    let mut from = 0;
+    while let Some(at) = low[from..].find('<').map(|i| from + i) {
+        let tag = &low[at + 1..];
+        let hidden =
+            [("head", "</head"), ("style", "</style"), ("script", "</script")].into_iter().find(|(name, _)| {
+                tag.strip_prefix(name).is_some_and(|rest| rest.starts_with(|c: char| c.is_whitespace() || c == '>'))
+            });
+        let Some((name, close)) = hidden.or(tag.starts_with("!--").then_some(("!--", "-->"))) else {
+            out.push_str(&html[from..=at]);
+            from = at + 1;
+            continue;
+        };
+        out.push_str(&html[from..at]);
+        let inside = at + 1 + name.len();
+        let end = low[inside..].find(close).map(|i| inside + i);
+        from = end.and_then(|end| low[end..].find('>').map(|i| end + i + 1)).unwrap_or(low.len());
+    }
+    out.push_str(&html[from..]);
+    out
 }
 
 /// Whether `page`, read out of a page's HTML, has the words of the plain `text` copied with it, a

@@ -138,3 +138,17 @@ fn a_page_keeps_its_format_however_its_plain_words_are_dressed() {
         assert_eq!(noted(html, text).as_deref(), Some(pasted), "{html}");
     }
 }
+
+#[test]
+fn a_page_with_other_languages_in_its_styles_pastes() {
+    for html in [
+        "<style>p { font-family: \"ＭＳ 明朝\"; }</style><p><b>One</b></p>",
+        "<html><head><title>é</title><style>/* é */</style></head><body><header><b>One</b></header></body></html>",
+        "<SCRIPT>let é = '<p>no</p>';</SCRIPT ><p><b>One</b></p>",
+    ] {
+        assert_eq!(noted(html, "One").as_deref(), Some("**One**"), "{html}");
+    }
+    let html = "<p><b>One</b></p><!-- é <script> goes here --><p>Two</p>";
+    assert_eq!(noted(html, "One\nTwo").as_deref(), Some("**One**\nTwo"));
+    assert_eq!(noted("<p><b>One</b></p><style>é", "One").as_deref(), Some("**One**"));
+}
