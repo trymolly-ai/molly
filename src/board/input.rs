@@ -1875,9 +1875,14 @@ pub(crate) fn paste(
         return;
     }
     if !words.trim().is_empty() {
-        let words = cards::pasted(content).trim_end().to_owned();
-        if words.chars().count() > super::model::MAX_TEXT {
-            return s.notify(cards::too_long("a note", super::model::MAX_TEXT));
+        let most = super::model::MAX_TEXT;
+        let mut words = cards::pasted(content).trim_end().to_owned();
+        // Where only the marks and addresses of a page are too much, its plain words still fit.
+        if words.chars().count() > most {
+            words = cards::tidied(content.text()).trim_end().to_owned();
+        }
+        if words.chars().count() > most {
+            return s.notify(cards::too_long("a note", most));
         }
         put(s, key, vec![Kind::note(words)], near, "Paste", tx);
         return;
