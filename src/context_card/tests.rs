@@ -371,3 +371,23 @@ fn compact_is_offered_only_when_it_would_run_and_help() {
     s.threads[0].session_id = None;
     assert!(!offered(&s), "nothing to compact yet");
 }
+
+/// One frame out of focus moves a window drawn by the processor to a slower way of drawing for good.
+#[test]
+fn it_never_blurs_where_the_processor_draws() {
+    let mut rt = chat(scenes::with_parts, false);
+    rt.set_renderer_kind(rune::RendererKind::Cpu);
+    let blurred = |rt: &Runtime<Molly>| rt.elements().into_iter().any(|e| e.blur > 0.0);
+    rest_on(&mut rt, "context-ring-1", 1);
+    for _ in 0..90 {
+        run(&mut rt, 1);
+        assert!(!blurred(&rt));
+    }
+    assert!(grown(&rt));
+    rt.pointer_move(5.0, 5.0);
+    for _ in 0..90 {
+        run(&mut rt, 1);
+        assert!(!blurred(&rt));
+    }
+    assert!(!grown(&rt));
+}

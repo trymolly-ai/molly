@@ -488,3 +488,29 @@ fn everything_a_screen_reader_can_press_has_a_name() {
         assert!(found.is_empty(), "{size:?}: {found:?}");
     }
 }
+
+#[test]
+fn folding_what_folds_draws_nothing_the_processor_cant() {
+    let mut rt = sidebar(|s| {
+        super::chats_scene(s, 12);
+        s.threads[4].snoozed_until = Some(crate::clock::now() + 7_200);
+    });
+    rt.set_renderer_kind(rune::RendererKind::Cpu);
+    rt.set_system_reduced_motion(false);
+    rt.settle_all();
+    for key in ["project-1", "project-1", "sidebar-snoozed"] {
+        click(&mut rt, key);
+        for at in 0..30 {
+            rt.frame(1.0 / 60.0);
+            let (w, h) = rt.viewport();
+            let scene = rune::render::cpu_boot::Scene::new(
+                &rt.instances,
+                &rt.text.atlas,
+                &rt.images,
+                (w as u32 * 2, h as u32 * 2),
+                rt.clear_color(),
+            );
+            assert_eq!(scene.needs_gpu(), None, "{key}, frame {at}");
+        }
+    }
+}

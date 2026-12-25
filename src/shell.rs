@@ -50,9 +50,20 @@ pub(crate) fn disclosure(open: bool, k: &Kit, ink: rune::Color) -> El {
     turned(&icons::CHEVRON_RIGHT, if open { std::f32::consts::FRAC_PI_2 } else { 0.0 }, k, ink)
 }
 
+thread_local! {
+    static BY_PROCESSOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the processor draws this window. It can't draw what is blurred or caught partway round,
+/// and one frame with either hands the window to a slower way of drawing until Molly is restarted.
+pub(crate) fn drawn_by_processor() -> bool {
+    BY_PROCESSOR.get()
+}
+
 /// An arrow that turns to its new direction, in radians.
 pub(crate) fn turned(glyph: &'static rune::Icon, to: f32, k: &Kit, ink: rune::Color) -> El {
-    let turn = if k.motion.control == Spring::NONE { Spring::NONE } else { Spring::new(0.16, 0.0) };
+    let turn =
+        if k.motion.control == Spring::NONE || drawn_by_processor() { Spring::NONE } else { Spring::new(0.16, 0.0) };
     icon(glyph, theme::ICON_DETAIL).color(ink).a11y_hidden().rotate(to).rotate_motion(turn)
 }
 
@@ -1219,6 +1230,7 @@ pub(crate) fn interface_zoom(s: &Molly, cx: &mut Cx<Molly>) -> f32 {
     let zoom = s.settings.interface_scale.map_or_else(|| cx.system_text_scale(), |n| n as f32 / 100.0).clamp(1.0, 2.0);
     cx.zoom(zoom);
     s.system_contrast.set(cx.system_increased_contrast());
+    BY_PROCESSOR.set(cx.renderer_kind().is_cpu());
     zoom
 }
 
