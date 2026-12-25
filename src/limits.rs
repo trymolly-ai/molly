@@ -200,10 +200,11 @@ fn pause_before(tries: u8) -> i64 {
 /// in 5 days 23 hours 16 minutes".
 pub(crate) fn wait_in(text: &str) -> Option<i64> {
     let t = text.to_lowercase();
-    let from = ["reset after ", "reset in ", "resets after ", "resets in ", "try again in ", "try again after "]
+    let from = ["reset after", "reset in", "resets after", "resets in", "try again in", "try again after"]
         .iter()
         .find_map(|p| t.find(p).map(|i| i + p.len()))?;
-    let mut rest = &t[from..];
+    let mut rest = t[from..].trim_start_matches([':', ' ', '~']);
+    rest = rest.strip_prefix("about ").unwrap_or(rest);
     let mut total = 0i64;
     let mut found = false;
     loop {
@@ -956,6 +957,14 @@ mod tests {
         assert!(says_limit("Claude AI usage limit reached|1796830800"));
         assert!(!says_limit("Rate limited. Retrying in 4s…"));
         assert_eq!(epoch_secs(1_796_830_800_000), 1_796_830_800);
+    }
+
+    #[test]
+    fn a_limit_that_lasts_about_so_long_is_waited_out_too() {
+        assert_eq!(wait_in("You have hit your ChatGPT usage limit. Try again in ~158 min."), Some(158 * 60));
+        assert_eq!(wait_in("Try again in about 2 hours."), Some(2 * HOUR));
+        assert_eq!(wait_in("Your limit resets in: 3h 20m"), Some(3 * HOUR + 20 * 60));
+        assert_eq!(wait_in("Your limit resets in about a while"), None);
     }
 
     #[test]
