@@ -766,33 +766,90 @@ fn finish(
 /// What going back says when it had to leave some files.
 const SOME_LEFT: &str = "Some files still differ from the checkpoint.";
 
-/// Puts back the files a restore changed, only while they are still as it left them. Those in what
-/// became a repository of its own since stay. Returns why when not all are back, and fails when
+/// The files an Undo left where they are, since they're in what became a repository of its own.
+#[derive(Debug, Default, PartialEq)]
+struct Left {
+    paths: Vec<String>,
+    /// What to say about that, if there are any.
+    said: Option<String>,
+}
+
+impl Left {
+    /// Takes those files out of `changes`.
+    fn out_of(top: &Path, changes: &mut Vec<(bool, String)>) -> Left {
+        let all = changes.clone();
+        let mut nested = Vec::new();
+        let unseen = set_aside(top, changes, &mut nested).then(|| "Couldn't restore every file.".to_owned());
+        let said: Vec<String> = unseen.into_iter().chain(left_alone(top, &nested)).collect();
+        let stay: HashSet<&String> = changes.iter().map(|(_, p)| p).collect();
+        Left {
+            paths: all.iter().map(|(_, p)| p).filter(|p| !stay.contains(p)).cloned().collect(),
+            said: (!said.is_empty()).then(|| said.join(" ")),
+        }
+    }
+}
+
+/// What an Undo did.
+#[derive(Debug, Default, PartialEq)]
+struct Undone {
+    /// It stopped partway with this error.
+    error: Option<String>,
+    left: Left,
+}
+
+/// Puts back the files a restore changed, only while they are still as it left them. Fails when
 /// nothing was touched.
-fn undo(dir: &str, prefix: &str, before: &str, expect: &str, paths: &[String]) -> Result<Option<String>, String> {
+fn undo(dir: &str, prefix: &str, before: &str, expect: &str, paths: &[String]) -> Result<Undone, String> {
+    put_back(dir, prefix, before, Some(expect), paths, false)
+}
+
+/// An Undo, or with `again` the rest of one that was cut off. A file that's neither as the restore
+/// left it (`expect`) nor back already is never written over: that stops a new Undo before it
+/// begins, and the rest of one goes on without it and says so.
+fn put_back(
+    dir: &str,
+    prefix: &str,
+    before: &str,
+    expect: Option<&str>,
+    paths: &[String],
+    again: bool,
+) -> Result<Undone, String> {
     exists(dir, before)?;
     let top = toplevel(dir)?;
-    let all = paths.len();
-    let paths: Vec<String> = paths.iter().filter(|p| own_repository(&top, p).is_none()).cloned().collect();
-    if paths.is_empty() && all > 0 {
-        return Err("Its files changed since then.".to_owned());
+    let mut here: Vec<(bool, String)> = paths.iter().map(|p| (false, p.clone())).collect();
+    let left = Left::out_of(&top, &mut here);
+    if here.is_empty() {
+        return Ok(Undone { error: None, left });
     }
-    let paths = paths.as_slice();
+    let paths: &[String] = &here.into_iter().map(|(_, p)| p).collect::<Vec<_>>();
     let now = write_tree(dir, paths, &Allow::default())?;
     let ours: HashSet<&str> = paths.iter().map(String::as_str).collect();
     let only = |list: Vec<(bool, String)>| -> Vec<(bool, String)> {
         list.into_iter().filter(|(_, p)| ours.contains(p.as_str())).collect()
     };
-    if !only(changed(dir, &now, expect)?).is_empty() {
+    let mut changes = only(changed(dir, &now, before)?);
+    let as_left: HashSet<String> = match expect {
+        Some(expect) => {
+            let moved: HashSet<String> = changed(dir, &now, expect)?.into_iter().map(|(_, p)| p).collect();
+            paths.iter().filter(|p| !moved.contains(*p)).cloned().collect()
+        }
+        None => HashSet::new(),
+    };
+    // Git takes a file away before it writes the new one, so one that's gone was cut off there.
+    let gone = |p: &str| top.join(p).symlink_metadata().is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+    let all = changes.len();
+    changes.retain(|(_, p)| as_left.contains(p) || (again && expect.is_some() && gone(p)));
+    let stayed = changes.len() < all;
+    if stayed && !again {
         return Err("Its files changed since then.".to_owned());
     }
-    let changes = only(changed(dir, &now, before)?);
     let mark = cut_off::mark(prefix);
     git(dir, &["update-ref", &mark, &commit(dir, &now)?])?;
     let done = discard::still(dir, &now, paths)
         .and_then(|still| if still { Ok(apply(dir, before, &changes, &[])) } else { Err(WRITING.to_owned()) });
     let _ = git(dir, &["update-ref", "-d", &mark]);
-    done.map(|applied| applied.err().or((paths.len() < all).then(|| SOME_LEFT.to_owned())))
+    let differ = || format!("{SOME_LEFT} The pre-restore checkpoint is {before}.");
+    done.map(|applied| Undone { error: applied.err().or_else(|| stayed.then(differ)), left })
 }
 
 /// Deletes the checkpoint refs under `prefix` in `dir`'s repository.
@@ -1291,14 +1348,8 @@ impl Molly {
         self.checkpoints.undo = None;
         let prefix = self.ref_prefix(thread_id);
         let prompt = quote(&text);
-        let step = cut_off::Step::Restore(prompt.clone());
-        let saved = self.restore_begins(cut_off::Underway {
-            thread: thread_id,
-            dir: dir.clone(),
-            to: commit.clone(),
-            paths: Vec::new(),
-            step,
-        });
+        let work = cut_off::Underway::restore(thread_id, dir.clone(), commit.clone(), prompt.clone());
+        let saved = self.restore_begins(work);
         self.spawn_job(move || {
             let _ = saved.recv_timeout(SAVE_WAIT);
             let done = restore(&dir, &prefix, &commit);
@@ -1407,41 +1458,49 @@ impl Molly {
             self.notify(why);
             return;
         }
-        let step = cut_off::Step::Undo(u.notice.clone());
-        let saved = self.restore_begins(cut_off::Underway {
-            thread: u.thread,
-            dir: u.dir.clone(),
-            to: u.before.clone(),
-            paths: u.paths.clone(),
-            step,
-        });
+        let saved = self.restore_begins(cut_off::Underway::undo(&u));
         let prefix = self.ref_prefix(u.thread);
         self.spawn_job(move || {
             let _ = saved.recv_timeout(SAVE_WAIT);
             let done = undo(&u.dir, &prefix, &u.before, &u.expect, &u.paths);
             Box::new(move |s: &mut Molly| {
-                let failed = |e: String| format!("Couldn't undo the restore. {e}");
                 match done {
-                    Ok(None) => {
-                        s.restoring_done();
-                        s.restore_undone(u.thread, u.notice);
-                    }
-                    Ok(Some(e)) => {
-                        s.restoring_done();
-                        s.notify(failed(e));
-                        s.refresh_rail_diff();
-                    }
-                    // Nothing happened, so it can be tried again, unless a turn that waited goes out.
+                    Ok(done) => s.undo_ended(u, done),
+                    // Nothing happened, so it can be tried again.
                     Err(e) => {
-                        let message = failed(e);
-                        u.message = message.clone();
-                        s.checkpoints.undo = Some(u);
-                        s.restoring_done();
-                        s.notify(message);
+                        u.message = format!("Couldn't undo the restore. {e}");
+                        s.undo_stays(u);
                     }
                 }
             })
         });
+    }
+
+    /// Says what the Undo `u` did. What it left can still be undone, once that's a plain folder again.
+    fn undo_ended(&mut self, mut u: Undo, done: Undone) {
+        match (done.error, done.left.said) {
+            (Some(e), _) => {
+                self.restoring_done();
+                self.notify(format!("Couldn't undo the restore. {e}"));
+            }
+            (None, Some(said)) => {
+                (u.paths, u.message) = (done.left.paths, said);
+                self.undo_stays(u);
+            }
+            (None, None) => {
+                self.restoring_done();
+                self.restore_undone(u.thread, u.notice);
+            }
+        }
+        self.refresh_rail_diff();
+    }
+
+    /// Shows `u`'s message with its Undo, unless a turn that waited goes out now: that ends it.
+    fn undo_stays(&mut self, u: Undo) {
+        let message = u.message.clone();
+        self.checkpoints.undo = Some(u);
+        self.restoring_done();
+        self.notify(message);
     }
 
     fn restore_undone(&mut self, thread_id: usize, notice: Option<String>) {
@@ -2223,9 +2282,12 @@ mod tests {
         let done = restore(r.d(), PREFIX, &cp).unwrap().expect("files differ");
         nest(&r, "site", true);
         let go = |paths: &[String]| undo(r.d(), PREFIX, &done.before, &done.expect, paths);
-        assert_eq!(go(&["site/index.html".to_owned()]).unwrap_err(), "Its files changed since then.");
+        let site = vec!["site/index.html".to_owned()];
+        let said = Some("site is its own Git repository, so it was left as it is.".to_owned());
+        let left = Undone { error: None, left: Left { paths: site.clone(), said } };
+        assert_eq!(go(&site).as_ref(), Ok(&left));
         assert_eq!(r.read("kept.txt").as_deref(), Some("one\ntwo\n"));
-        assert_eq!(go(&done.paths), Ok(Some(SOME_LEFT.to_owned())));
+        assert_eq!(go(&done.paths), Ok(left));
         assert_eq!(r.read("kept.txt").as_deref(), Some("changed\n"));
         assert_eq!(r.read("site/index.html").as_deref(), Some("old\n"));
     }
@@ -2260,7 +2322,7 @@ mod tests {
         let went = see();
         assert_eq!(went.1, old.1);
         assert!(went.0 == old.0 || went.0 == new.0, "{went:?}");
-        assert_eq!(undo(d, PREFIX, &done.before, &done.expect, &done.paths), Ok(None));
+        assert_eq!(undo(d, PREFIX, &done.before, &done.expect, &done.paths), Ok(Undone::default()));
         assert_eq!(see(), new);
         (went.0 == old.0, done.nested)
     }
@@ -2363,25 +2425,96 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_undo_that_did_nothing_can_be_tried_again() {
-        let r = Repo::new("undo-again");
+    /// A restore of `site/index.html`, `site/added.txt` (gone again) and `kept.txt`, its Undo on screen.
+    fn restored_in_app(name: &str) -> (Repo, Molly) {
+        let (r, mut s) = (Repo::new(name), crate::tests::hermetic());
+        restored_in(&r, &mut s);
+        (r, s)
+    }
+
+    pub(super) fn restored_in(r: &Repo, s: &mut Molly) {
         r.write("site/index.html", "old\n");
-        let cp = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
-        r.write("site/index.html", "newer\n");
-        let mut s = crate::tests::hermetic();
         s.threads.push(Thread::new(7, "Chat".into(), None));
+        let cp = snapshot(r.d(), &s.ref_prefix(7), &Allow::default()).unwrap();
+        for file in ["site/index.html", "site/added.txt", "kept.txt"] {
+            r.write(file, "work\n");
+        }
         let done = restore(r.d(), &s.ref_prefix(7), &cp).unwrap().unwrap();
         s.restored(7, r.d().to_owned(), "Tidy up", done);
+    }
+
+    /// What the restore's files say, what's on screen, and whether Undo is there.
+    pub(super) fn after_undo(r: &Repo, s: &mut Molly) -> ([Option<String>; 3], Option<String>, bool) {
+        s.undo_restore();
+        let files = ["site/index.html", "site/added.txt", "kept.txt"].map(|f| r.read(f));
+        let toast = s.toast.as_ref();
+        (files, toast.map(|t| t.message.clone()), toast.is_some_and(|t| s.restore_undo_on(t)))
+    }
+
+    pub(super) const SITE_LEFT: &str = "site is its own Git repository, so it was left as it is.";
+
+    #[test]
+    fn what_an_undo_left_can_be_undone_later() {
+        let said = |text: &str| Some(text.to_owned());
+        for newer in [false, true] {
+            let (r, mut s) = restored_in_app(&format!("undo-later-{newer}"));
+            nest(&r, "site", true);
+            // Pressed again while it's still a repository, it does nothing more.
+            for _ in 0..2 {
+                let there = [said("old\n"), None, said("work\n")];
+                assert_eq!(after_undo(&r, &mut s), (there, said(SITE_LEFT), true));
+            }
+            assert_eq!(s.threads[0].items.len(), 1, "the chat still tells of the restore");
+            std::fs::rename(r.0.join("site/.git"), r.0.join("away")).unwrap();
+            // Newer work in what came back stays, and in what was left it's never overwritten.
+            r.write("kept.txt", "newest\n");
+            if newer {
+                r.write("site/index.html", "newer\n");
+                let refused = said("Couldn't undo the restore. Its files changed since then.");
+                let there = [said("newer\n"), None, said("newest\n")];
+                assert_eq!(after_undo(&r, &mut s), (there, refused, true));
+                s.expire_undo(7);
+                assert!(s.checkpoints.undo.is_none(), "a new turn ends it");
+            } else {
+                let there = [said("work\n"), said("work\n"), said("newest\n")];
+                assert_eq!(after_undo(&r, &mut s), (there, None, false));
+                assert!(s.threads[0].items.is_empty() && s.checkpoints.undo.is_none());
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_undo_does_not_call_a_folder_it_cannot_look_into_a_repository() {
+        let (r, mut s) = restored_in_app("undo-unseen");
+        std::os::unix::fs::symlink("/nowhere", r.0.join("site/.git")).unwrap();
+        let (files, said, offered) = after_undo(&r, &mut s);
+        assert_eq!(files, [Some("old\n".to_owned()), None, Some("work\n".to_owned())]);
+        assert_eq!((said.as_deref(), offered), (Some("Couldn't restore every file."), true));
+    }
+
+    /// Molly was closed during the Undo, before it wrote anything.
+    #[test]
+    fn an_undo_that_the_next_launch_finishes_says_the_same() {
+        let (r, mut s) = restored_in_app("undo-launch");
+        let u = s.checkpoints.undo.take().unwrap();
+        s.toast = None;
+        let mark = cut_off::mark(&s.ref_prefix(7));
+        let now = commit(r.d(), &write_tree(r.d(), &u.paths, &Allow::default()).unwrap()).unwrap();
+        r.run(&["update-ref", &mark, &now]);
+        s.checkpoints.underway = Some(cut_off::Underway::undo(&u));
         nest(&r, "site", true);
-        s.undo_restore();
-        let toast = s.toast.take().unwrap();
-        assert_eq!(toast.message, "Couldn't undo the restore. Its files changed since then.");
-        assert!(s.restore_undo_on(&toast));
+        s.finish_restore();
+        let toast = s.toast.as_ref().unwrap();
+        assert_eq!((toast.message.as_str(), s.restore_undo_on(toast)), (SITE_LEFT, true));
+        assert_eq!(
+            (r.read("site/index.html").as_deref(), r.read("kept.txt").as_deref()),
+            (Some("old\n"), Some("work\n"))
+        );
         std::fs::rename(r.0.join("site/.git"), r.0.join("away")).unwrap();
-        s.undo_restore();
-        assert_eq!(r.read("site/index.html").as_deref(), Some("newer\n"));
-        assert!(s.checkpoints.undo.is_none());
+        let there = ["work\n"; 3].map(|f| Some(f.to_owned()));
+        assert_eq!(after_undo(&r, &mut s), (there, None, false));
+        assert!(s.threads[0].items.is_empty());
     }
 
     /// The reverse: files that were in a nested repository when the checkpoint was taken.
