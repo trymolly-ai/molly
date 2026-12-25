@@ -356,6 +356,37 @@ fn has_git(folder: &Path) -> bool {
     }
 }
 
+/// The repository of its own that `path` (from the repository root) is or is in right now. Git
+/// doesn't always say: files the outer repository tracks stay plain files to it. A link to a
+/// repository is only a link.
+fn own_repository<'a>(top: &Path, path: &'a str) -> Option<&'a str> {
+    in_repository(top, path, &[])
+}
+
+/// The same, where the folders above a file in `picked` don't count: the person chose that very file.
+fn in_repository<'a>(top: &Path, path: &'a str, picked: &[String]) -> Option<&'a str> {
+    let only_itself = picked.iter().any(|p| p == path);
+    let own = |f: &&Path| *f != Path::new("") && has_git(&top.join(f)) && !top.join(f).is_symlink();
+    let folders = Path::new(path).ancestors().take(if only_itself { 1 } else { usize::MAX }).filter(own);
+    folders.last().and_then(Path::to_str)
+}
+
+/// Takes what's in a repository of its own out of `changes` and adds that to `nested`. Returns
+/// whether it also took something from a folder that Molly can't look into, which may not be one.
+fn set_aside(top: &Path, changes: &mut Vec<(bool, String)>, nested: &mut Vec<String>) -> bool {
+    let mut unseen = false;
+    changes.retain(|(_, path)| {
+        let Some(repository) = own_repository(top, path) else { return true };
+        if top.join(repository).join(".git").metadata().is_err() {
+            unseen = true;
+        } else if !nested.iter().any(|n| n == repository) {
+            nested.push(repository.to_owned());
+        }
+        false
+    });
+    unseen
+}
+
 /// Records the repositories under the folder that have no commit yet, which `git add` refuses,
 /// the way it records the others (their commit stands in as an empty file's id). Returns
 /// whether there were any.
@@ -590,8 +621,7 @@ fn changed(dir: &str, from: &str, to: &str) -> Result<Vec<(bool, String)>, Strin
 
 /// What a restore says about the nested repositories it left alone.
 fn left_alone(top: &Path, nested: &[String]) -> Option<String> {
-    let (here, gone): (Vec<&str>, Vec<&str>) =
-        nested.iter().map(String::as_str).partition(|n| top.join(n).join(".git").exists());
+    let (here, gone): (Vec<&str>, Vec<&str>) = nested.iter().map(String::as_str).partition(|n| has_git(&top.join(n)));
     let say = |paths: &[&str], one: &str, many: &str| match paths {
         [] => None,
         [path] => Some(format!("{path} {one}")),
@@ -616,14 +646,23 @@ fn left_alone(top: &Path, nested: &[String]) -> Option<String> {
 }
 
 /// Makes `changes` on disk: files missing from `source` are removed, the rest written from it.
-fn apply(dir: &str, source: &str, changes: &[(bool, String)]) -> Result<(), String> {
+/// Nothing in a repository of its own is touched, whatever `changes` says, but for what's `picked`.
+fn apply(dir: &str, source: &str, changes: &[(bool, String)], picked: &[String]) -> Result<(), String> {
     let top = toplevel(dir)?;
+    let own = |path: &String| in_repository(&top, path, picked).is_some();
+    if changes.iter().any(|(_, path)| own(path)) {
+        return Err(WRITING.to_owned());
+    }
     // Compared in one form: Windows writes a canonical path as `\\?\C:\…` and git as `C:/…`.
     let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let (root, top_real) = (canon(Path::new(dir)), canon(&top));
     // Removals first, so a file can take the place of a folder that goes.
     for (_, path) in changes.iter().filter(|(gone, _)| *gone) {
         let full = top.join(path);
+        // Asked again, since the ones before it can take a while.
+        if own(path) {
+            return Err(WRITING.to_owned());
+        }
         if let Err(e) = std::fs::remove_file(&full)
             && e.kind() != io::ErrorKind::NotFound
         {
@@ -651,6 +690,9 @@ fn apply(dir: &str, source: &str, changes: &[(bool, String)]) -> Result<(), Stri
     if !wanted.is_empty() {
         let idx = TempIndex::new(None)?;
         git_with(&top, &["read-tree", source], Some(&idx.path), None)?;
+        if changes.iter().any(|(gone, path)| !gone && own(path)) {
+            return Err(WRITING.to_owned());
+        }
         git_with(&top, &["checkout-index", "-f", "-z", "--stdin"], Some(&idx.path), Some(&nul_list(&wanted)))?;
     }
     match blocked.first() {
@@ -664,15 +706,17 @@ fn apply(dir: &str, source: &str, changes: &[(bool, String)]) -> Result<(), Stri
 pub fn restore(dir: &str, prefix: &str, target: &str) -> Result<Option<Restored>, String> {
     exists(dir, target)?;
     let now = write_tree(dir, &tree_paths(dir, target)?, &Allow::default())?;
-    let (changes, nested) = compare(dir, &now, target)?;
-    let nested = left_alone(&toplevel(dir)?, &nested);
+    let (mut changes, mut nested) = compare(dir, &now, target)?;
+    let top = toplevel(dir)?;
+    let unseen = set_aside(&top, &mut changes, &mut nested).then(|| SOME_LEFT.to_owned());
+    let nested = left_alone(&top, &nested);
     if changes.is_empty() {
-        return Ok(nested.map(|n| Restored {
+        return Ok((nested.is_some() || unseen.is_some()).then(|| Restored {
             before: String::new(),
             expect: String::new(),
             paths: Vec::new(),
-            nested: Some(n),
-            error: None,
+            nested,
+            error: unseen,
         }));
     }
     let before = save(dir, prefix, &now)?;
@@ -683,7 +727,7 @@ pub fn restore(dir: &str, prefix: &str, target: &str) -> Result<Option<Restored>
     git(dir, &["update-ref", &cut_off::mark(prefix), &before])?;
     let done = finish(dir, &before, target, &changes, paths, nested);
     let _ = git(dir, &["update-ref", "-d", &cut_off::mark(prefix)]);
-    done.map(Some)
+    done.map(|done| Some(Restored { error: done.error.or(unseen), ..done }))
 }
 
 /// What going back says when something else writes the files in the same moment.
@@ -698,7 +742,7 @@ fn finish(
     paths: Vec<String>,
     nested: Option<String>,
 ) -> Result<Restored, String> {
-    let mut error = apply(dir, target, changes).err();
+    let mut error = apply(dir, target, changes, &[]).err();
     let recorded = |e| {
         let why = error.as_deref().unwrap_or("Couldn’t verify the restore.");
         format!("{why} Couldn’t record the resulting files for Undo: {e} The pre-restore checkpoint is {before}.")
@@ -714,14 +758,26 @@ fn finish(
         .filter(|p| intended.contains(p.as_str()))
         .collect();
     if mismatch {
-        error = Some("Some files still differ from the checkpoint.".to_owned());
+        error = Some(SOME_LEFT.to_owned());
     }
     Ok(Restored { before: before.to_owned(), expect, paths, nested, error })
 }
 
-/// Puts back the files a restore changed, only while they are still as it left them.
-fn undo(dir: &str, prefix: &str, before: &str, expect: &str, paths: &[String]) -> Result<(), String> {
+/// What going back says when it had to leave some files.
+const SOME_LEFT: &str = "Some files still differ from the checkpoint.";
+
+/// Puts back the files a restore changed, only while they are still as it left them. Those in what
+/// became a repository of its own since stay. Returns why when not all are back, and fails when
+/// nothing was touched.
+fn undo(dir: &str, prefix: &str, before: &str, expect: &str, paths: &[String]) -> Result<Option<String>, String> {
     exists(dir, before)?;
+    let top = toplevel(dir)?;
+    let all = paths.len();
+    let paths: Vec<String> = paths.iter().filter(|p| own_repository(&top, p).is_none()).cloned().collect();
+    if paths.is_empty() && all > 0 {
+        return Err("Its files changed since then.".to_owned());
+    }
+    let paths = paths.as_slice();
     let now = write_tree(dir, paths, &Allow::default())?;
     let ours: HashSet<&str> = paths.iter().map(String::as_str).collect();
     let only = |list: Vec<(bool, String)>| -> Vec<(bool, String)> {
@@ -734,9 +790,9 @@ fn undo(dir: &str, prefix: &str, before: &str, expect: &str, paths: &[String]) -
     let mark = cut_off::mark(prefix);
     git(dir, &["update-ref", &mark, &commit(dir, &now)?])?;
     let done = discard::still(dir, &now, paths)
-        .and_then(|still| if still { apply(dir, before, &changes) } else { Err(WRITING.to_owned()) });
+        .and_then(|still| if still { Ok(apply(dir, before, &changes, &[])) } else { Err(WRITING.to_owned()) });
     let _ = git(dir, &["update-ref", "-d", &mark]);
-    done
+    done.map(|applied| applied.err().or((paths.len() < all).then(|| SOME_LEFT.to_owned())))
 }
 
 /// Deletes the checkpoint refs under `prefix` in `dir`'s repository.
@@ -1344,7 +1400,7 @@ impl Molly {
     /// Puts back the files a restore changed, and takes its notice out of the chat.
     pub fn undo_restore(&mut self) {
         self.toast = None;
-        let Some(u) = self.checkpoints.undo.take() else {
+        let Some(mut u) = self.checkpoints.undo.take() else {
             return;
         };
         if let Some(why) = self.restore_blocked(u.thread, &u.dir) {
@@ -1364,10 +1420,25 @@ impl Molly {
             let _ = saved.recv_timeout(SAVE_WAIT);
             let done = undo(&u.dir, &prefix, &u.before, &u.expect, &u.paths);
             Box::new(move |s: &mut Molly| {
-                s.restoring_done();
+                let failed = |e: String| format!("Couldn't undo the restore. {e}");
                 match done {
-                    Ok(()) => s.restore_undone(u.thread, u.notice),
-                    Err(e) => s.notify(format!("Couldn't undo the restore. {e}")),
+                    Ok(None) => {
+                        s.restoring_done();
+                        s.restore_undone(u.thread, u.notice);
+                    }
+                    Ok(Some(e)) => {
+                        s.restoring_done();
+                        s.notify(failed(e));
+                        s.refresh_rail_diff();
+                    }
+                    // Nothing happened, so it can be tried again, unless a turn that waited goes out.
+                    Err(e) => {
+                        let message = failed(e);
+                        u.message = message.clone();
+                        s.checkpoints.undo = Some(u);
+                        s.restoring_done();
+                        s.notify(message);
+                    }
                 }
             })
         });
@@ -2084,6 +2155,233 @@ mod tests {
             assert_eq!(r.read("site/index.html").as_deref(), Some("newer\n"));
             assert_eq!(r.read("kept.txt").as_deref(), Some("one\ntwo\n"));
         }
+    }
+
+    /// Git lists the files of such a folder as plain ones when the outer repository tracks them, and
+    /// while it can't read the folder's `.git`.
+    #[test]
+    fn a_nested_repository_that_git_takes_for_a_plain_folder_is_left_alone() {
+        for tracked in [true, false] {
+            let r = Repo::new(&format!("plain-nested-{tracked}"));
+            r.write("site/index.html", "old\n");
+            r.write("site/gone.txt", "old\n");
+            if tracked {
+                r.run(&["add", "site"]);
+                r.run(&["commit", "-qm", "track it"]);
+            }
+            let cp = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
+            nest(&r, "site", true);
+            if !tracked {
+                std::fs::rename(r.0.join("site/.git/HEAD"), r.0.join("site/.git/HEAD.away")).unwrap();
+            }
+            r.write("site/index.html", "newer\n");
+            r.write("site/new.txt", "new\n");
+            std::fs::remove_file(r.0.join("site/gone.txt")).unwrap();
+            let same = |r: &Repo| {
+                assert_eq!(r.read("site/index.html").as_deref(), Some("newer\n"));
+                assert_eq!(r.read("site/new.txt").as_deref(), Some("new\n"));
+                assert_eq!(r.read("site/gone.txt"), None);
+            };
+            let now = write_tree(r.d(), &[], &Allow::default()).unwrap();
+            let listed = changed(r.d(), &now, &cp).unwrap();
+            assert_eq!(listed.len(), 3, "Git says nothing of a repository: {listed:?}");
+            assert!(apply(r.d(), &cp, &listed, &[]).is_err());
+            same(&r);
+
+            r.write("kept.txt", "changed\n");
+            let done = restore(r.d(), PREFIX, &cp).unwrap().expect("files differ");
+            assert_eq!((done.error, done.paths), (None, vec!["kept.txt".to_owned()]));
+            assert_eq!(done.nested.as_deref(), Some("site is its own Git repository, so it was left as it is."));
+            assert_eq!(r.read("kept.txt").as_deref(), Some("one\ntwo\n"));
+            same(&r);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_repository_is_restored_like_any_file() {
+        let (r, other) = (Repo::new("nested-link"), Repo::new("nested-link-other"));
+        std::os::unix::fs::symlink(&other.0, r.0.join("link")).unwrap();
+        let cp = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
+        std::fs::remove_file(r.0.join("link")).unwrap();
+        r.write("link/a.txt", "in its place\n");
+        let done = restore(r.d(), PREFIX, &cp).unwrap().expect("files differ");
+        assert_eq!((done.error, done.nested), (None, None));
+        assert_eq!(std::fs::read_link(r.0.join("link")).unwrap(), other.0);
+        undo(r.d(), PREFIX, &done.before, &done.expect, &done.paths).unwrap();
+        assert_eq!(r.read("link/a.txt").as_deref(), Some("in its place\n"));
+    }
+
+    /// One of the folders a restore wrote in became a repository before its Undo.
+    #[test]
+    fn undo_leaves_a_nested_repository_and_puts_the_rest_back() {
+        let r = Repo::new("undo-nested");
+        r.write("site/index.html", "old\n");
+        let cp = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
+        r.write("site/index.html", "newer\n");
+        r.write("kept.txt", "changed\n");
+        let done = restore(r.d(), PREFIX, &cp).unwrap().expect("files differ");
+        nest(&r, "site", true);
+        let go = |paths: &[String]| undo(r.d(), PREFIX, &done.before, &done.expect, paths);
+        assert_eq!(go(&["site/index.html".to_owned()]).unwrap_err(), "Its files changed since then.");
+        assert_eq!(r.read("kept.txt").as_deref(), Some("one\ntwo\n"));
+        assert_eq!(go(&done.paths), Ok(Some(SOME_LEFT.to_owned())));
+        assert_eq!(r.read("kept.txt").as_deref(), Some("changed\n"));
+        assert_eq!(r.read("site/index.html").as_deref(), Some("old\n"));
+    }
+
+    /// Changes one file, deletes one and adds one in `sub`, and changes one beside it. Then restores
+    /// and undoes that. Returns whether the files in `sub` went along; the one beside always does.
+    #[cfg(unix)]
+    fn there_and_back(dir: &Path, sub: &str, between: impl FnOnce()) -> (bool, Option<String>) {
+        let write = |path: &str, said: &str| {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, said).unwrap();
+        };
+        let see = || {
+            let read = |p: String| std::fs::read_to_string(dir.join(p)).ok();
+            (["a", "b", "c"].map(|f| read(format!("{sub}/{f}.txt"))), read("beside.txt".into()))
+        };
+        for file in ["a", "b"] {
+            write(&format!("{sub}/{file}.txt"), "old");
+        }
+        write("beside.txt", "old");
+        between();
+        let d = dir.to_str().unwrap();
+        let (cp, old) = (snapshot(d, PREFIX, &Allow::default()).unwrap(), see());
+        write(&format!("{sub}/a.txt"), "new");
+        write(&format!("{sub}/c.txt"), "new");
+        std::fs::remove_file(dir.join(sub).join("b.txt")).unwrap();
+        write("beside.txt", "new");
+        let new = see();
+        let done = restore(d, PREFIX, &cp).unwrap().unwrap();
+        assert_eq!(done.error, None, "{dir:?}");
+        let went = see();
+        assert_eq!(went.1, old.1);
+        assert!(went.0 == old.0 || went.0 == new.0, "{went:?}");
+        assert_eq!(undo(d, PREFIX, &done.before, &done.expect, &done.paths), Ok(None));
+        assert_eq!(see(), new);
+        (went.0 == old.0, done.nested)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_git_that_is_or_may_be_a_repository_keeps_a_folder_from_being_restored() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: PathBuf, mode| std::fs::set_permissions(path, PermissionsExt::from_mode(mode));
+        let init = |r: &Repo| nest(r, "s", true);
+        let kinds: [(&str, bool, &dyn Fn(&Repo)); 9] = [
+            ("empty folder", true, &|r| std::fs::create_dir(r.0.join("s/.git")).unwrap()),
+            ("folder with a note", true, &|r| r.write("s/.git/readme", "x")),
+            ("empty file", true, &|r| r.write("s/.git", "")),
+            ("other text", true, &|r| r.write("s/.git", "hello")),
+            ("worktree that's away", false, &|r| r.write("s/.git", "gitdir: /nowhere/.git/worktrees/x\n")),
+            ("git init, only HEAD yet", false, &|r| r.write("s/.git/HEAD", "ref: refs/heads/main\n")),
+            ("git init, only objects yet", false, &|r| std::fs::create_dir_all(r.0.join("s/.git/objects")).unwrap()),
+            ("unreadable folder", false, &|r| {
+                init(r);
+                mode(r.0.join("s/.git"), 0).unwrap();
+            }),
+            ("repository", false, &init),
+        ];
+        for tracked in [false, true] {
+            for (n, (name, goes, make)) in kinds.iter().enumerate() {
+                let r = Repo::new(&format!("git-kinds-{tracked}-{n}"));
+                let (went, nested) = there_and_back(&r.0, "s", || {
+                    if tracked {
+                        r.run(&["add", "."]);
+                        r.run(&["commit", "-qm", "track it"]);
+                    }
+                    make(&r);
+                });
+                let _ = mode(r.0.join("s/.git"), 0o755);
+                assert_eq!(went, *goes, "{name}, tracked: {tracked}");
+                // Git itself has one entry for the last kind, which didn't change.
+                let listed = !goes && (tracked || *name != "repository");
+                let said = listed.then_some("s is its own Git repository, so it was left as it is.");
+                assert_eq!(nested.as_deref(), said, "{name}, tracked: {tracked}");
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn projects_of_every_kind_are_restored_and_undone() {
+        use std::os::unix::fs::symlink;
+        let (r, out) = (Repo::new("kinds"), Repo::empty("kinds-out"));
+        let all = |dir: &Path| assert_eq!(there_and_back(dir, "s", || {}), (true, None), "{dir:?}");
+        all(&r.0);
+        let (beside, inside) = (out.0.join("worktree"), r.0.join("copies/one"));
+        for (branch, dir) in [("x", &beside), ("y", &inside)] {
+            r.run(&["worktree", "add", "-q", dir.to_str().unwrap(), "-b", branch]);
+            all(dir);
+        }
+        all(&r.0);
+        let lib = Repo::new("kinds-lib");
+        r.run(&["-c", "protocol.file.allow=always", "submodule", "add", "-q", lib.d(), "lib"]);
+        all(&r.0.join("lib"));
+        all(&r.0);
+        all(&r.0.join("deep/project"));
+        symlink(r.0.join("deep"), out.0.join("deep")).unwrap();
+        symlink(&r.0, out.0.join("root")).unwrap();
+        all(&out.0.join("deep/project"));
+        all(&out.0.join("root"));
+        r.write("code/one/f.txt", "x\n");
+        nest(&r, "code/one", true);
+        all(&r.0.join("code/one"));
+        all(&r.0);
+    }
+
+    /// What Molly can't look into may be a repository: a folder it can't open, and a `.git` that
+    /// leads to a drive that's away. It doesn't say that it is one, and restores the rest.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_looked_into_does_not_stop_the_rest() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        for (closed, beside) in [(true, true), (true, false), (false, true), (false, false)] {
+            let r = Repo::new(&format!("unseen-{closed}-{beside}"));
+            r.write("s/a.txt", "old\n");
+            let cp = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
+            r.write("s/a.txt", "new\n");
+            if beside {
+                r.write("kept.txt", "changed\n");
+            }
+            let mode = |mode| std::fs::set_permissions(r.0.join("s"), PermissionsExt::from_mode(mode)).unwrap();
+            if closed {
+                mode(0);
+            } else {
+                symlink("/nowhere", r.0.join("s/.git")).unwrap();
+            }
+            let done = restore(r.d(), PREFIX, &cp);
+            mode(0o755);
+            let done = done.unwrap().unwrap();
+            assert_eq!((done.nested, done.error.as_deref()), (None, Some(SOME_LEFT)));
+            assert_eq!(done.paths.len(), usize::from(beside));
+            assert_eq!(r.read("s/a.txt").as_deref(), Some("new\n"));
+            assert_eq!(r.read("kept.txt").as_deref(), Some("one\ntwo\n"));
+        }
+    }
+
+    #[test]
+    fn an_undo_that_did_nothing_can_be_tried_again() {
+        let r = Repo::new("undo-again");
+        r.write("site/index.html", "old\n");
+        let cp = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
+        r.write("site/index.html", "newer\n");
+        let mut s = crate::tests::hermetic();
+        s.threads.push(Thread::new(7, "Chat".into(), None));
+        let done = restore(r.d(), &s.ref_prefix(7), &cp).unwrap().unwrap();
+        s.restored(7, r.d().to_owned(), "Tidy up", done);
+        nest(&r, "site", true);
+        s.undo_restore();
+        let toast = s.toast.take().unwrap();
+        assert_eq!(toast.message, "Couldn't undo the restore. Its files changed since then.");
+        assert!(s.restore_undo_on(&toast));
+        std::fs::rename(r.0.join("site/.git"), r.0.join("away")).unwrap();
+        s.undo_restore();
+        assert_eq!(r.read("site/index.html").as_deref(), Some("newer\n"));
+        assert!(s.checkpoints.undo.is_none());
     }
 
     /// The reverse: files that were in a nested repository when the checkpoint was taken.
