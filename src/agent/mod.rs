@@ -3864,6 +3864,8 @@ impl Molly {
         // Models an ACP session reported; also kept for the provider, so new chats list them.
         let mut models_news: Option<(&'static str, Vec<models::ModelOption>)> = None;
         let mut commands_news = None;
+        // The agent ended by itself, and the commands Molly ran for it may not have yet.
+        let mut ending = None;
         // A retry line lasts until the agent gets going again or the turn ends.
         if matches!(
             msg.event,
@@ -4351,7 +4353,7 @@ impl Molly {
             }
             AgentEvent::Exited { code, stderr } => {
                 let queue = t.queue_access.take();
-                session.conn = None;
+                ending = session.conn.take().map(|c| c.exited());
                 // They went with it, and the chat says so. Kept, one could be told of twice.
                 t.queued.clear();
                 session.signing_in = None;
@@ -4387,6 +4389,9 @@ impl Molly {
                     }
                 }
             }
+        }
+        if let Some(ending) = ending {
+            self.agents.is_ending(msg.thread_id, ending);
         }
         // Skipped for the chat on screen; never replaces an Archive toast's Undo. A child chat
         // whose parent waits on its answer, or is still at work, says nothing: the parent brings it back.
