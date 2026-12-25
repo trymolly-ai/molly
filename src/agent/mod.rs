@@ -3128,7 +3128,13 @@ impl Molly {
         // The first message after a switch carries the conversation so far (handoff.rs).
         // After a reply that broke off, it carries that. A command has to come first, so it goes alone.
         let handoff = match t.handoff_from.as_deref() {
-            Some(from) => Some(crate::handoff::seed(t, from, t.session_id.is_some())),
+            Some(from) => {
+                let mut seed = crate::handoff::seed(t, from, t.session_id.is_some());
+                if let Some(tasks) = self.left_tasks(t) {
+                    seed.push_str(&format!("\n\n{tasks}"));
+                }
+                Some(seed)
+            }
             None if prompt.text.starts_with('/') => None,
             None => {
                 let told: Vec<String> = crate::handoff::unfinished(t).into_iter().chain(self.left_tasks(t)).collect();
