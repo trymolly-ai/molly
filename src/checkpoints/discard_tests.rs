@@ -525,7 +525,9 @@ fn while_written<R>(r: &Repo, path: &str, f: impl FnOnce() -> R) -> R {
 #[cfg(unix)]
 fn written_before<R>(r: &Repo, path: &str, said: &str, step: &str, f: impl FnOnce() -> R) -> R {
     use std::os::unix::fs::PermissionsExt;
-    let tools = Repo::empty("discard-tools");
+    // Named after the test's own repository, since tests run at the same time.
+    let name = Path::new(r.d()).file_name().unwrap().to_string_lossy();
+    let tools = Repo::empty(&format!("{name}-tools"));
     let paths = std::env::var("PATH").unwrap();
     tools.write(
         "git",
