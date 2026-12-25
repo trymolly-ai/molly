@@ -248,6 +248,8 @@ pub fn on_limit(
     zone: &impl Zone,
 ) {
     t.flush_streams();
+    // An agent can still report its limit after Stop was pressed.
+    let auto = auto && !t.stopping;
     let at = resets_at
         .and_then(|a| i64::try_from(epoch_secs(a)).ok())
         .or_else(|| said.and_then(wait_in).map(|wait| now.saturating_add(wait)))
@@ -1104,5 +1106,17 @@ mod tests {
         assert_eq!(s.threads[0].resume_at, None);
         assert!(matches!(&s.threads[0].items[0], Item::Notice { action: None, .. }));
         assert_eq!(s.next_resume_due(), None);
+    }
+
+    /// Codex can report the limit after Stop was pressed.
+    #[test]
+    fn a_turn_being_stopped_is_not_resumed() {
+        let mut t = Thread::new(1, "Port settings".into(), None);
+        t.push(user("Split the settings page"));
+        t.stopping = true;
+        let now = clock::now();
+        on_limit(&mut t, Some((now + 3600) as u64), None, true, now, false, &Local);
+        assert_eq!(t.resume_at, None);
+        assert!(matches!(t.items.last(), Some(Item::Notice { action: Some(NoticeAction::ResumeAtReset { .. }), .. })));
     }
 }
