@@ -447,10 +447,27 @@ impl Molly {
         }
         // A clock set back doesn't hold it for longer.
         *hold = (*hold).min(now + SETTLE);
-        if now < *hold {
-            return false;
+        let held = now < *hold;
+        let sooner = self.keep_guesses_near(now, zone);
+        !held && self.resume_due(now, zone) || sooner
+    }
+
+    /// The next try at a time Molly picked is never more than an hour off, or a clock set back
+    /// would make it wait that much longer. A reset an agent named stays as it is.
+    fn keep_guesses_near(&mut self, now: i64, zone: &impl Zone) -> bool {
+        let use_24h = self.settings.use_24h_time;
+        let mut moved = false;
+        for t in &mut self.threads {
+            if !t.limit_wait.guess || t.resume_at.is_none_or(|at| at <= now + HOUR) {
+                continue;
+            }
+            let waits = |i: &Item| matches!(i, Item::Notice { action: Some(NoticeAction::CancelResume { .. }), .. });
+            if let Some(notice) = t.items.iter().rposition(waits) {
+                wait(t, notice, now + HOUR, true, now, use_24h, zone);
+                moved = true;
+            }
         }
-        self.resume_due(now, zone)
+        moved
     }
 
     /// Resumes every waiting chat whose reset (plus a margin) has passed by `now`.
@@ -1150,5 +1167,22 @@ mod tests {
         s.resume_now(1);
         refused(&mut s, now + HOUR, now);
         assert_eq!(s.threads[0].resume_at, None);
+    }
+
+    #[test]
+    fn a_wait_molly_picked_never_grows_when_the_clock_is_set_back() {
+        let (mut s, now) = stopped(None);
+        s.resume_tick(now, &Local);
+        // The clock was a day ahead, and is put right.
+        let right = now - DAY;
+        s.resume_tick(right, &Local);
+        assert_eq!(s.threads[0].resume_at, Some(right + HOUR));
+        assert!(
+            matches!(&s.threads[0].items[1], Item::Notice { action: Some(NoticeAction::CancelResume { at }), .. } if *at == right + HOUR)
+        );
+        // A reset its agent named stays as it is.
+        let (mut s, now) = stopped(Some(5 * DAY));
+        s.resume_tick(now - DAY, &Local);
+        assert_eq!(s.threads[0].resume_at, Some(now + 5 * DAY));
     }
 }
