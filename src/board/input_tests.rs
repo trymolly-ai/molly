@@ -1582,6 +1582,22 @@ fn paste_makes_a_card_of_whatever_it_is() {
 }
 
 #[test]
+fn a_page_whose_links_make_it_too_long_is_pasted_as_its_plain_words() {
+    let mut rt = notes(&[[0.0, 0.0]]);
+    focus_board(&mut rt);
+    let words: Vec<String> = (0..200).map(|n| format!("Thing {n}")).collect();
+    let page = |word: &str| format!("<li><a href=\"https://example.com/{}\">{word}</a></li>", "a".repeat(60));
+    let html = format!("<ul>{}</ul>", words.iter().map(|word| page(word)).collect::<String>());
+    paste_in(&mut rt, ClipboardContent::new(words.join("\n")).with_html(html));
+    assert_eq!(said(&rt, 2), words.join("\n"));
+    assert!(rt.state.toast.is_none());
+    // Whose words alone are too many stays out.
+    let long = "word ".repeat(2_000);
+    paste_in(&mut rt, ClipboardContent::new(&long).with_html(format!("<h1>Words</h1><p>{long}</p>")));
+    assert!(ids(&rt).len() == 2 && rt.state.toast.take().unwrap().message.contains("8,000 characters"));
+}
+
+#[test]
 fn paste_goes_to_the_chat_box_when_that_has_the_keyboard() {
     let mut rt = notes(&[[0.0, 0.0]]);
     rt.update(|s, _| s.focus_composer());
