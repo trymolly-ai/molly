@@ -2774,3 +2774,28 @@ fn a_side_pulled_on_something_large_goes_on_from_where_it_is() {
     assert_eq!(board(&rt).get(1).unwrap().rect(), [0.0, 0.0, 3_240.0, 440.0]);
     assert_eq!(board(&rt).held_by(1), [2]);
 }
+
+#[test]
+fn a_held_arrow_key_is_one_step_with_an_arrow_drawn_to_what_moves() {
+    let mut rt = notes(&[[0.0, 0.0], [300.0, 200.0]]);
+    rt.update(|s, _| {
+        s.edit_board(Some(1), Author::You, "Add arrow", |b| {
+            let kind =
+                Kind::Arrow { from: End::Card(1), to: End::Card(2), text: String::new(), heads: Default::default() };
+            b.add(kind, [0.0; 4], Author::You)
+        });
+    });
+    settle(&mut rt);
+    let one = at(&rt, 100.0, 20.0);
+    click(&mut rt, one);
+    press(&mut rt, Key::Down, Mods::default());
+    // As long as it takes to cross a page: more steps than Undo remembers.
+    for _ in 0..70 {
+        rt.repeat_key(KeyEvent { key: Key::Down, mods: Mods::default() });
+        rt.frame(1.0 / 30.0);
+    }
+    assert_eq!(place_of(&rt, 1), [0.0, 71.0 * GRID]);
+    assert_eq!(steps(&rt), ["Add arrow", "Move"]);
+    command(&mut rt, 'z');
+    assert_eq!(place_of(&rt, 1), [0.0, 0.0]);
+}
