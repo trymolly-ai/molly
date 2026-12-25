@@ -161,16 +161,26 @@ pub(super) fn change(piece: &Piece, place: &str, k: &Kit, mc: &MollyColors) -> E
 
 /// A whole diff. A line too long to fit is reached by scrolling sideways.
 pub(super) fn changes(path: &str, patch: &str, k: &Kit, mc: &MollyColors) -> El {
-    let lines = col().children(pieces(path, patch, usize::MAX).iter().map(|piece| change(piece, path, k, mc)));
-    col().w_full().child(lines).scroll_x()
+    kept(("changes", path, patch), k, || {
+        let lines = col().children(pieces(path, patch, usize::MAX).iter().map(|piece| change(piece, path, k, mc)));
+        col().w_full().child(lines).scroll_x()
+    })
+}
+
+/// What `draw` makes of `what`, kept while neither it nor the look of things changes. A question
+/// about a change stands over the chat box, so each letter written there draws it again.
+fn kept(what: impl std::hash::Hash, k: &Kit, draw: impl FnOnce() -> El) -> El {
+    rune::memo::cached(rune::memo::digest(&(what, k.dark, theme::stamp(), streamer::stamp())), draw)
 }
 
 /// What a change writes, for a question about it: a file that's new is only its words, since every
 /// line of it is added.
 pub(super) fn written(change: &crate::thread::FileDiff, place: &str, k: &Kit, mc: &MollyColors) -> El {
-    let lines: Option<Vec<&str>> = change.patch.lines().map(|l| l.strip_prefix('+')).collect();
-    let Some(lines) = lines.filter(|l| !l.is_empty()) else { return changes(&change.path, &change.patch, k, mc) };
-    col().w_full().child(code(&lines.join("\n"), lang_for_path(&change.path), mc.text, place, k)).scroll_x()
+    kept(("written", &change.path, &change.patch, place), k, || {
+        let lines: Option<Vec<&str>> = change.patch.lines().map(|l| l.strip_prefix('+')).collect();
+        let Some(lines) = lines.filter(|l| !l.is_empty()) else { return changes(&change.path, &change.patch, k, mc) };
+        col().w_full().child(code(&lines.join("\n"), lang_for_path(&change.path), mc.text, place, k)).scroll_x()
+    })
 }
 
 #[cfg(test)]
