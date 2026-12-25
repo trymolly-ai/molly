@@ -8,6 +8,7 @@
 #   scripts/dev.sh scenes [text]               the scenes there are, or those whose name has `text`
 #   scripts/dev.sh test [text ...]             Molly's tests, or those whose path has any `text`
 #   scripts/dev.sh speed [text]                times what people do most in a release build, or the steps with `text`
+#   scripts/dev.sh lint                        the formatting, and what Clippy finds in the code
 #   scripts/dev.sh full                        every test in the workspace, and no warnings
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -98,6 +99,13 @@ full() {
   as_user cargo test --workspace --no-fail-fast
 }
 
+# The crates for the browser and its downloads aren't held to this yet.
+lint() {
+  local crates=(-p molly -p third-party-notices)
+  cargo fmt --check "${crates[@]}" || { say "Run: cargo fmt ${crates[*]}"; return 1; }
+  cargo clippy "${crates[@]}" --all-targets --no-deps -- -D warnings
+}
+
 command=${1:-}
 [ $# -eq 0 ] || shift
 case $command in
@@ -106,6 +114,7 @@ case $command in
   scenes) build; "$molly" --list-scenes | grep -F -- "${1:-}" ;;
   test) as_user cargo test -- "$@" ;;
   speed) MOLLY_SPEED="${1:-}" cargo test --release --bin molly -- --ignored --exact speed_tests::timings --nocapture --test-threads=1 ;;
+  lint) lint ;;
   full) full ;;
   *) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p;}' "$0" >&2; exit 2 ;;
 esac

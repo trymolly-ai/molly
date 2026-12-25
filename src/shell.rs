@@ -513,7 +513,11 @@ fn shortcut(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     // Some layouts need ⇧ for a full stop: French has it over ;.
     let stop = ev.is_command('.') && !ev.mods.alt && !extra_ctrl(ev);
-    if stop && (!ev.mods.shift || tx.key_base().is_some_and(|c| c != '.')) && !tx.key_repeat() && s.active_turn_running() {
+    if stop
+        && (!ev.mods.shift || tx.key_base().is_some_and(|c| c != '.'))
+        && !tx.key_repeat()
+        && s.active_turn_running()
+    {
         s.stop_active_turn();
         return true;
     }

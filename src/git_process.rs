@@ -223,8 +223,12 @@ fn collect<T: Send + 'static>(
             stdout = stdout.or_else(|| unread.take());
             (stderr, input_done) = (Some(()), true);
         }
-        if input_done && status.is_some() && stdout.is_some() && stderr.is_some() {
-            return Ok((status.unwrap(), stdout.unwrap(), complaint.take()));
+        if input_done
+            && stderr.is_some()
+            && let Some(status) = status
+            && let Some(said) = stdout.take()
+        {
+            return Ok((status, said, complaint.take()));
         }
         thread::sleep(POLL.min(deadline.saturating_duration_since(Instant::now())));
     }

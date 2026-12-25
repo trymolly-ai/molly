@@ -22,7 +22,9 @@ Thank you for helping. Small, focused changes are the easiest to say yes to.
 4. Before you open the pull request, run every test once:
 
    ```sh
-   scripts/dev.sh full
+   cargo fmt -p molly             # tidies the code
+   scripts/dev.sh lint            # the formatting, and what Clippy finds
+   scripts/dev.sh full            # every test
    ```
 
 [docs/design.md](docs/design.md) says what Molly should feel like, and has the rules for anything people see. [docs/execution.md](docs/execution.md) explains how chats, agents and accounts work together.
@@ -42,7 +44,7 @@ Every file in `src` opens with a line on what it does.
 
 - Molly has to work on macOS, Windows and Linux. Start other programs with `crate::desktop::command`, open files and links through `src/desktop.rs`, and write shortcut names through `src/keys.rs`.
 - Colors, shadows and corner sizes live in `src/theme.rs`, movement in `src/motion.rs`, tooltips in `src/tips.rs` and icons in `src/icons.rs`. Use what's there before adding more.
-- The build has no warnings. Please keep it that way.
+- Neither the build nor Clippy has any warnings. Please keep it that way.
 - When a test fails, find out whether Molly or the test is wrong, and fix that one.
 - To draw a new screen with `scripts/dev.sh look`, add a scene in `src/main.rs`.
 

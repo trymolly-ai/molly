@@ -57,7 +57,7 @@ jobs:
           TARGET: ${{ matrix.system.target }}
         run: |
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
-          rustup toolchain install "$version" --profile minimal --no-self-update
+          rustup toolchain install "$version" --profile minimal -c clippy -c rustfmt --no-self-update
           rustup default "$version"
           if [ -n "$TARGET" ]; then
             rustup target add "$TARGET"
@@ -77,6 +77,10 @@ jobs:
         run: scripts/test-summary.sh "$RUNNER_TEMP/tests.log" "$NAME" >> "$GITHUB_STEP_SUMMARY"
         env:
           NAME: ${{ matrix.system.name }}
+      # The same everywhere, so one machine is enough.
+      - name: Formatting and Clippy
+        if: ${{ !cancelled() && matrix.system.os == 'ubuntu-24.04' }}
+        run: scripts/dev.sh lint
       - name: Draw a few screens
         if: ${{ !cancelled() }}
         run: scripts/dev.sh look onboarding timeline board settings-mcp
