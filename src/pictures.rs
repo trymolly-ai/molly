@@ -185,6 +185,10 @@ impl Molly {
     /// is let go a poll later, once the view that draws it holds it itself.
     pub fn sync_pictures(&mut self) -> bool {
         let p = &mut self.pictures;
+        // Pictures from the web are held for the chat that shows them, and go with it.
+        if !p.external.is_empty() {
+            p.external.retain(|(chat, _), _| self.threads.iter().any(|t| t.id == *chat));
+        }
         p.held.retain(|(.., landed)| !landed);
         for (path, size, version) in p.wanted.take() {
             if !p.held.iter().any(|(hp, hs, hv, ..)| *hp == path && *hs == size && *hv == version) {
@@ -251,6 +255,21 @@ mod tests {
         assert!(image.is_ready() && image.error().is_none(), "a large picture opens, scaled to its room");
         assert!(image.intrinsic_size().is_some_and(|[w, h]| w > h && h > 0.0), "drawn in proportion");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Each is drawn from its own pixels, up to a few megabytes, for as long as it's held.
+    #[test]
+    fn pictures_from_the_web_go_with_the_chat_that_showed_them() {
+        let mut s = crate::tests::hermetic();
+        for id in 1..=2 {
+            s.threads.push(crate::thread::Thread::new(id, "Pictures".into(), None));
+            let image = s.images.rgba(720, 540, vec![200; 720 * 540 * 4]);
+            s.pictures.external.insert((id, "https://example.com/a.png".into()), Some(image));
+        }
+        s.delete_thread(1);
+        s.sync_pictures();
+        let held: Vec<usize> = s.pictures.external.keys().map(|(id, _)| *id).collect();
+        assert_eq!(held, [2], "a deleted chat's pictures are still held");
     }
 
     /// A picture that was deleted, or was still being written, as the view is built over and over.
