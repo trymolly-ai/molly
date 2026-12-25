@@ -606,8 +606,13 @@ fn waiting_agent(s: &Molly, p: &ProviderInfo, k: &Kit, mc: &MollyColors) -> El {
     let named = |suffix: &str| format!("onboarding-{id}-{suffix}");
     let act = |suffix: &str, label: &'static str, name: String| act(named(suffix), label, name, k, mc);
     if let Some(login) = s.onboarding.login.as_ref().filter(|login| login.agent == id) {
+        let next = match (login.late, s.onboarding.terminal == Some(login.terminal)) {
+            (false, _) => "Finish in your browser",
+            (true, false) => super::NO_PAGE,
+            (true, true) => super::OPEN_PAGE,
+        };
         return line(named("row"))
-            .children(agent_name(p, "Finish in your browser", k, mc))
+            .children(agent_name(p, next, k, mc))
             .child(Spinner::new().size(theme::ICON_ROW).color(mc.text_muted).build(k))
             .child(row().gap(2.0).mr(-0.5 * GUTTER).child(terminal_key(s, id, login.terminal, mc)).child(
                 small(named("cancel"), &icons::CLOSE, "Cancel sign-in", mc).on_press_tx(move |s: &mut Molly, tx| {

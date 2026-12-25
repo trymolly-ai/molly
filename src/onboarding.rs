@@ -69,7 +69,20 @@ pub fn saved<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Step>, D::Error> 
 struct Login {
     agent: &'static str,
     terminal: u64,
+    /// When it began, by the clock of the frames.
+    since: Option<f64>,
+    /// It has gone on for a while, so its page may never have opened.
+    late: bool,
 }
+
+/// How long a sign-in has before its row says where else its page is, in seconds.
+const LATE: f64 = 20.0;
+const LATE_WAKE: rune::WakeKey = rune::WakeKey::new(0x5c4e_7a32);
+/// What the row says then, before and after its terminal is opened. No longer than it has room for,
+/// so nothing moves.
+const NO_PAGE: &str = "No page? Its address is in the terminal";
+const OPEN_PAGE: &str =
+    if cfg!(target_os = "macos") { "⌘-click the address to open it" } else { "Ctrl-click the address to open it" };
 
 #[derive(Default)]
 pub struct Onboarding {
@@ -410,7 +423,7 @@ impl Molly {
         let program = crate::accounts::login_command(&[], &set, &bin, login, cfg!(windows));
         match self.open_home_terminal(program) {
             Some(terminal) => {
-                self.onboarding.login = Some(Login { agent: id, terminal });
+                self.onboarding.login = Some(Login { agent: id, terminal, since: None, late: false });
                 self.say(format!("Finish signing in to {} in your browser", crate::agent::provider_name(id)));
             }
             None => self.onboarding.unfinished = Some(id),
@@ -450,6 +463,29 @@ impl Molly {
         }
         self.onboarding.unfinished = Some(id);
         self.say(words);
+    }
+
+    /// Molly can't tell whether a browser opened. After a while the row says where the page is, if the
+    /// agent wrote its address. Says whether that has just happened.
+    fn time_sign_in(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let Some(login) = self.onboarding.login.as_mut().filter(|login| !login.late) else { return false };
+        let left = LATE - (now - *login.since.get_or_insert(now));
+        if left > 0.0 {
+            tx.wake_after_key(LATE_WAKE, std::time::Duration::from_secs_f64(left));
+            return false;
+        }
+        let wrote = self.shells.iter().any(|shell| shell.id == login.terminal && shell.tail(60).contains("https://"));
+        if !wrote {
+            login.since = Some(now);
+            tx.wake_after_key(LATE_WAKE, std::time::Duration::from_secs_f64(LATE));
+            return false;
+        }
+        login.late = true;
+        let words = format!("{}: {NO_PAGE}", crate::agent::provider_name(login.agent));
+        if self.agents_shown() {
+            self.say(words);
+        }
+        true
     }
 
     /// Says how a sign-in went once the agent itself has said so.
@@ -646,7 +682,7 @@ impl Molly {
     /// Run on every poll. Nothing is scheduled once the picture rests.
     pub fn tick_onboarding(&mut self, t: f64, tx: &mut Tx) -> bool {
         self.hear_sign_in();
-        let slowed = self.time_installs(t, tx);
+        let slowed = self.time_installs(t, tx) | self.time_sign_in(t, tx);
         self.move_agents(tx);
         if !self.onboarding.is_open() {
             if self.onboarding.arrival.is_some() {

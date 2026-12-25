@@ -725,3 +725,33 @@ fn chats_stay_where_they_are_unless_their_folder_was_kept() {
     assert!(titles(&rt).is_empty() && rt.state.projects.len() == 1);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// No browser came up, or its page was closed. The agent writes the address where nobody looks.
+#[test]
+fn a_sign_in_that_goes_on_says_where_its_page_is_and_moves_nothing() {
+    for address in [true, false] {
+        let mut s = hermetic();
+        scenes::signing_in(&mut s);
+        let id = 7;
+        let said = if address { "If the browser didn't open, visit: https://a.example/x" } else { "Opening browser" };
+        let size = crate::terminal::Fit::new(500.0, 200.0, 1.0);
+        let shell = crate::terminal::Shell::fixture(id, "/", said.as_bytes(), &size, true, s.jobs.sender());
+        s.shells.push(shell);
+        s.onboarding.login.as_mut().unwrap().terminal = id;
+        let mut rt = window(s, (1240.0, 780.0));
+        rt.poll = Some(crate::poll);
+        settle(&mut rt);
+        let place = |rt: &Runtime<Molly>| {
+            let keyed = rt.elements().into_iter().filter_map(|e| Some((e.key?, e.rect)));
+            keyed.filter(|(key, _)| key.contains("onboarding-")).collect::<Vec<_>>()
+        };
+        let before = place(&rt);
+        assert!(words(&rt, "onboarding-claude-row").contains("Finish in your browser"));
+        rt.frame(super::LATE + 1.0);
+        settle(&mut rt);
+        assert_eq!(words(&rt, "onboarding-claude-row").contains(super::NO_PAGE), address);
+        assert_eq!(place(&rt), before);
+        press(&mut rt, "onboarding-claude-terminal");
+        assert_eq!(words(&rt, "onboarding-claude-row").contains(super::OPEN_PAGE), address);
+    }
+}
