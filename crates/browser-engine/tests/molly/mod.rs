@@ -124,6 +124,11 @@ pub fn begin_with(profile: &Path, change: impl FnOnce(&mut Command)) -> Molly {
     Molly { engine, channel: Some(ours), said, kept: VecDeque::new(), last: 0, screen: None, profile: profile.into() }
 }
 
+/// What a picture is of.
+fn pictured(message: &ToMolly) -> Option<(Tab, Layer)> {
+    if let ToMolly::Frame { tab, layer, .. } = message { Some((*tab, *layer)) } else { None }
+}
+
 impl Drop for Molly {
     fn drop(&mut self) {
         drop(self.channel.take());
@@ -178,7 +183,6 @@ impl Molly {
         self.last
     }
 
-    /// The first message, of those that came or will, that `pick` takes something from.
     /// The number and `status` of the engine's process that has a thread of this name. Most are copies of one
     /// that Chromium made first, and all keep its arguments.
     #[cfg(target_os = "linux")]
@@ -197,6 +201,7 @@ impl Molly {
         })
     }
 
+    /// The first message, of those that came or will, that `pick` takes something from.
     pub fn wait<T>(&mut self, what: &str, pick: impl FnMut(&ToMolly, &[u8]) -> Option<T>) -> T {
         self.look(PATIENCE, pick).unwrap_or_else(|| {
             let kept: Vec<_> =
@@ -214,14 +219,15 @@ impl Molly {
                     self.kept.remove(at);
                     return Some(picked);
                 }
-                // An old picture is worth nothing.
-                if matches!(message, ToMolly::Frame { .. }) {
-                    self.kept.remove(at);
-                } else {
-                    at += 1;
-                }
+                at += 1;
             }
-            self.kept.push_back(self.said.recv_timeout(until.saturating_duration_since(Instant::now())).ok()?);
+            let new = self.said.recv_timeout(until.saturating_duration_since(Instant::now())).ok()?;
+            // A page that stands still is drawn once, maybe before anyone asks. Only a newer picture replaces it.
+            if let Some(of) = pictured(&new.0) {
+                self.kept.retain(|(m, _)| pictured(m) != Some(of));
+                at = self.kept.len();
+            }
+            self.kept.push_back(new);
         }
     }
 

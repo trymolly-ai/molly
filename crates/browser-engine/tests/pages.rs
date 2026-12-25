@@ -819,6 +819,9 @@ fn a_files_page_has_its_own_folder_and_nothing_else() {
     molly.open(1, Source::File { folder: page.clone(), name: "a b.html".into() });
     let shown = format!("{}/a%20b.html", molly::address(&page));
     molly.loaded(1, &shown);
+    // What's in a folder beside it came too: this tells a file that was refused from a page that wasn't drawn.
+    let parts = "[document.styleSheets[0].cssRules.length, window.ran, (await fetch('in/look.css')).status]";
+    assert_eq!(molly.run(1, parts), serde_json::json!([1, 1, 200]));
     molly.sees(1, Layer::Page, (5, 5), BLUE);
     assert_eq!(
         molly.run(1, "[window.ran, await (await fetch('sound.txt')).text()]"),
