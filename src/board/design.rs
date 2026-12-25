@@ -229,6 +229,9 @@ fn own_file(folder: &Path, url: &str, may: &impl Fn(&Path) -> bool) -> Option<Ve
         return None;
     }
     let name = url.trim_start_matches('/').replace("%20", " ");
+    if crate::other_computers::outside(&folder.join(&name), Some(folder)) {
+        return None;
+    }
     let folder = folder.canonicalize().ok()?;
     let file = folder
         .join(name)

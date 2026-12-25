@@ -55,7 +55,11 @@ fn seen_writes(call: &Value, cwd: &str) -> Vec<SeenWrite> {
         .flatten()
         .filter(|c| c["type"] == "diff")
         .filter_map(|c| {
-            let path = callback_path(&Path::new(cwd).join(c["path"].as_str()?), true).ok()?;
+            let path = Path::new(cwd).join(c["path"].as_str()?);
+            if crate::other_computers::outside(&path, Some(cwd.as_ref())) {
+                return None;
+            }
+            let path = callback_path(&path, true).ok()?;
             let (old, new) = (c["oldText"].as_str().unwrap_or(""), c["newText"].as_str()?);
             let now = text_at(&path)?;
             let text = if now.trim_end() == old.trim_end() {
@@ -962,6 +966,15 @@ impl Acp {
                 return;
             };
             let path = root.join(raw);
+            if !self.waives_approval() && crate::other_computers::outside(&path, Some(self.cwd.as_ref())) {
+                Self::reply_error(
+                    io,
+                    id,
+                    -32002,
+                    "Callback path is on another computer, outside the session's folder.",
+                );
+                return;
+            }
             let Ok(path) = callback_path(&path, method == "fs/write_text_file") else {
                 Self::reply_error(io, id, -32002, "Callback path could not be resolved.");
                 return;

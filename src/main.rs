@@ -83,6 +83,7 @@ mod motion;
 mod motion_tests;
 mod navigation;
 mod onboarding;
+mod other_computers;
 mod overlays;
 mod pages;
 mod panes;

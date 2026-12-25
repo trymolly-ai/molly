@@ -575,6 +575,9 @@ pub fn resolve_link(href: &str, folder: Option<&Path>, home: Option<&Path>) -> L
     LinkTarget::File { path: tidy(&full), line, col }
 }
 
+/// Said of a link to a file that isn't there, or isn't Molly's to look for.
+const NOT_HERE: &str = "That file isn't in this chat's folder";
+
 /// The byte where 1-based `line` starts in `text` (its end when it has fewer lines).
 fn line_start(text: &str, line: usize) -> usize {
     if line <= 1 {
@@ -915,13 +918,15 @@ impl Molly {
     /// open.
     pub fn open_reply_link(&mut self, thread_id: usize, href: &str, tx: &mut rune::Tx) {
         let folder = self.chat_folder(thread_id).or_else(|| self.chat_folder_path(thread_id));
-        let message = match resolve_link(href, folder.as_deref().map(Path::new), rune::dirs::home().as_deref()) {
+        let folder = folder.as_deref().map(Path::new);
+        let message = match resolve_link(href, folder, rune::dirs::home().as_deref()) {
             LinkTarget::External(url) => return self.open_link(&url, tx),
+            LinkTarget::File { path, .. } if crate::other_computers::outside(&path, folder) => NOT_HERE,
             LinkTarget::File { path, line: None, .. } if self.made_page(thread_id, &path) => {
                 return self.open_file(&path.to_string_lossy(), tx);
             }
             LinkTarget::File { path, line, .. } if path.is_file() => return self.show_in_files(&path, line, false, tx),
-            LinkTarget::File { .. } => "That file isn't in this chat's folder",
+            LinkTarget::File { .. } => NOT_HERE,
             // A link within the reply (`#usage`) has nowhere to go.
             LinkTarget::Unresolved if href.trim().is_empty() || href.trim_start().starts_with('#') => return,
             LinkTarget::Unresolved => "This chat has no folder to find that file in",

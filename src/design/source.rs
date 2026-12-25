@@ -960,10 +960,13 @@ pub(crate) fn outside(html: &str) -> Vec<String> {
 
 /// The files next to the page that it loads, which a design can't either: like `outside`.
 pub(crate) fn beside(html: &str) -> Vec<String> {
-    missing(html, |url| {
+    let mut names = missing(html, |url| {
         let scheme = url.split(['/', '?', '#']).next().is_some_and(|start| start.contains(':'));
         (!scheme && !url.starts_with("//") && !url.starts_with('#')).then_some(url)
-    })
+    });
+    // A browser takes `\\` for the `//` before a site's name.
+    names.retain(|name| !name.replace('\\', "/").starts_with("//"));
+    names
 }
 
 fn missing(html: &str, which: impl Fn(&str) -> Option<&str>) -> Vec<String> {
@@ -2815,6 +2818,7 @@ html { --speed: 200ms }
         let page = r##"<link rel=stylesheet href="css/a.css"><script src="./b.js"></script><img src="data:image/png;base64,AA"><img src="https://x.dev/c.png"><svg><use href="#d"/></svg><style>p{background:url(e.png)}</style>"##;
         assert_eq!(beside(page), ["css/a.css", "./b.js", "e.png"]);
         assert_eq!(outside(page), ["x.dev/c.png"]);
+        assert_eq!(beside(r#"<img src="//x.dev/a.png"><img src="\\x.dev\b.png"><img src="c.png">"#), ["c.png"]);
     }
 
     #[test]

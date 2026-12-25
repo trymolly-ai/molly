@@ -77,6 +77,10 @@ pub(crate) fn local_reply_image(src: &str, cwd: Option<&str>) -> Option<String> 
     };
     let path = crate::percent::decode(&path);
     let path = Path::new(&path);
+    let folder = cwd.map(Path::new);
+    if crate::other_computers::outside(&folder.unwrap_or(Path::new("")).join(path), folder) {
+        return None;
+    }
     let workspace = cwd.and_then(|dir| Path::new(dir).canonicalize().ok());
     let full = if path.is_absolute() { path.to_owned() } else { workspace.as_ref()?.join(path) };
     let full = full.canonicalize().ok()?;

@@ -523,7 +523,9 @@ pub fn changes_text(dir: &str) -> Result<String, String> {
 
 /// One file's diff against HEAD (a new file's start), without git's header lines, cut to size.
 pub fn diff_text(dir: &str, path: &str) -> Result<String, String> {
-    if path.contains("..") || path.starts_with('/') {
+    let folder = Path::new(dir);
+    if path.contains("..") || path.starts_with('/') || crate::other_computers::outside(&folder.join(path), Some(folder))
+    {
         return Err("Give a path inside the folder.".into());
     }
     let diff =

@@ -206,7 +206,18 @@ pub fn favicon_href(html: &str, base: &str) -> Option<String> {
 }
 
 /// A path as the agent wrote it: `~/` is the home folder, a relative one sits in the chat's folder.
+/// One on another computer that isn't in that folder is taken for a name inside it, so it's safe to
+/// look for what comes back.
 pub fn resolve(path: &str, cwd: Option<&str>) -> PathBuf {
+    let full = written(path, cwd);
+    if !crate::other_computers::outside(&full, cwd.map(Path::new)) {
+        return full;
+    }
+    let names = path.split(['/', '\\']).filter(|name| !matches!(*name, "" | "~" | "." | "..") && !name.contains(':'));
+    names.fold(cwd.map(PathBuf::from).unwrap_or_default(), |at, name| at.join(name))
+}
+
+fn written(path: &str, cwd: Option<&str>) -> PathBuf {
     let path = path.trim();
     if let Some(rest) = path.strip_prefix("~/")
         && let Some(home) = rune::dirs::home()
@@ -250,6 +261,9 @@ fn picture(bytes: Vec<u8>, name: String) -> Result<Prepared, String> {
 }
 
 fn local(path: &str, cwd: Option<&str>) -> Result<Prepared, String> {
+    if crate::other_computers::outside(&written(path, cwd), cwd.map(Path::new)) {
+        return Err(format!("{path} is on another computer, outside this chat's folder."));
+    }
     let p = resolve(path, cwd);
     let meta = std::fs::metadata(&p).map_err(|_| format!("There's no file or folder at {}.", p.display()))?;
     let name = p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned());
@@ -464,6 +478,23 @@ mod tests {
         assert_eq!(sniff(b"just some notes"), None);
         assert_eq!(dimensions(&png(0, 5), "png"), None, "an empty size is no size");
         assert_eq!(dimensions(&[0x89, b'P'], "png"), None, "a cut-off header is not a size");
+    }
+
+    #[test]
+    fn a_path_leads_to_this_computer_or_into_the_folder() {
+        let folder = std::env::temp_dir().join("shop");
+        let cwd = folder.to_str();
+        assert_eq!(resolve("a.txt", cwd), folder.join("a.txt"));
+        assert_eq!(resolve(" src/a.rs ", cwd), folder.join("src/a.rs"));
+        assert_eq!(resolve(folder.join("a.txt").to_str().unwrap(), None), folder.join("a.txt"));
+        #[cfg(windows)]
+        {
+            assert_eq!(resolve(r"\\nas\work\a.txt", cwd), folder.join(r"nas\work\a.txt"));
+            assert!(local(r"\\nas\work\a.txt", cwd).is_err_and(|why| why.contains("another computer")));
+            let shared = Some(r"\\nas\work\shop");
+            assert_eq!(resolve("a.txt", shared), Path::new(r"\\nas\work\shop\a.txt"));
+            assert_eq!(resolve(r"\\nas\work\shop\a.txt", shared), Path::new(r"\\nas\work\shop\a.txt"));
+        }
     }
 
     #[test]
