@@ -144,14 +144,24 @@ fn bytes(s: &Molly, path: &str) -> Option<u64> {
     *s.tiles.sizes.borrow_mut().entry(path.to_owned()).or_insert_with(|| std::fs::metadata(path).ok().map(|m| m.len()))
 }
 
+/// A file's name as people read it. A line break in it would take a line of its own, and a mark that
+/// turns the reading order around can make a program's name end like a picture's.
+fn readable(name: &str) -> String {
+    name.chars()
+        .filter(|c| !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
 fn file_tile(s: &Molly, f: &Attachment, k: &Kit) -> Tile {
     file_or_missing(s, f, s.missing_attachments.contains(&f.path), k)
 }
 
 fn file_or_missing(s: &Molly, f: &Attachment, missing: bool, k: &Kit) -> Tile {
+    let whole = readable(&f.name);
     if f.is_folder() {
-        let (name, rest) = label_lines(s, &streamer::plain(&f.name), k);
-        let full = format!("{} · {}", f.name, if missing { "Folder can’t be found" } else { "Folder" });
+        let (name, rest) = label_lines(s, &streamer::plain(&whole), k);
+        let full = format!("{whole} · {}", if missing { "Folder can’t be found" } else { "Folder" });
         let face = if missing { Face::Missing { quiet: false } } else { Face::Mark(&icons::FOLDER, Mark::Blue) };
         return Tile { face, name, second: rest.map(|rest| (rest, false)), full };
     }
@@ -161,16 +171,16 @@ fn file_or_missing(s: &Molly, f: &Attachment, missing: bool, k: &Kit) -> Tile {
     let (glyph, mark) = file_mark(&f.name);
     let what = kind.label(&f.name);
     let full = if missing {
-        format!("{} · {what} · File can’t be found", f.name)
+        format!("{whole} · {what} · File can’t be found")
     } else {
-        [Some(f.name.clone()), Some(what), bytes(s, &f.path).map(size_label)]
+        [Some(whole.clone()), Some(what), bytes(s, &f.path).map(size_label)]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
             .join(" · ")
     };
     // An address cut over two lines can't be covered, so it's said.
-    let (name, rest) = label_lines(s, &streamer::plain(&f.name), k);
+    let (name, rest) = label_lines(s, &streamer::plain(&whole), k);
     Tile {
         face: if missing {
             Face::Missing { quiet: false }
@@ -813,5 +823,30 @@ mod tests {
         let tile = context_tile(&s, &page, &k);
         assert_eq!(tile.second.unwrap().0, "Make this wider");
         assert!(tile.full.contains("acme.com") && tile.full.ends_with("Make this wider"));
+    }
+
+    #[test]
+    fn an_odd_name_keeps_to_its_two_lines_and_reads_in_its_own_order() {
+        let s = crate::tests::hermetic();
+        let k = theme::kit(true, true);
+        let shown = |name: &str, end: &str| {
+            let file = Attachment { path: format!("/w/file{end}"), name: name.into(), image: None };
+            let tile = file_or_missing(&s, &file, false, &k);
+            (tile.name, tile.second.map(|(rest, _)| rest), tile.full)
+        };
+        for (end, what) in [("", "Text"), ("/", "Folder")] {
+            let (first, second, full) = shown("line\nbreak", end);
+            assert_eq!((&*first, second), ("line break", None));
+            assert!(full.starts_with(&format!("line break · {what}")), "{full}");
+            let (first, second, full) = shown("\u{202e}gnp.exe.txt", end);
+            assert_eq!((&*first, second), ("gnp.exe.txt", None), "it ends as the file does");
+            assert!(full.starts_with("gnp.exe.txt · "), "{full}");
+        }
+        for name in ["דוח שנתי 2026.pdf", "تقرير.txt", "\u{200f}דוח (סופי).pdf", "cafe\u{301} \u{1f600}.txt"]
+        {
+            let (first, second, full) = shown(name, "");
+            assert_eq!((first, second), name_lines(name, NAME_W, k.ty.small), "as it's written");
+            assert!(full.starts_with(name));
+        }
     }
 }
