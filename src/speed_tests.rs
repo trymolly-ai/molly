@@ -636,6 +636,35 @@ fn at_work(steps: usize) -> Molly {
     s
 }
 
+/// An agent waiting to be allowed a change of `lines`.
+fn asking(lines: usize) -> Molly {
+    let mut s = workspace(4, 2);
+    let t = &mut s.threads[0];
+    t.items.push(Item::User {
+        text: "Write it.".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
+    let changed = (0..lines).map(|n| format!("{}    let value_{n} = compute(input, {n});\n", ["+", "-", " "][n % 3]));
+    t.items.push(Item::Approval {
+        request_id: "ask".into(),
+        tool: "Edit".into(),
+        summary: "src/part.rs".into(),
+        detail: String::new(),
+        diffs: vec![crate::thread::FileDiff {
+            path: "src/part.rs".into(),
+            patch: format!("@@ -1,{lines} +1,{lines} @@\n{}", changed.collect::<String>()),
+        }],
+        options: Vec::new(),
+        state: crate::thread::ApprovalState::Pending,
+        choice: None,
+    });
+    t.status = ThreadStatus::Waiting;
+    t.touch();
+    s
+}
+
 /// Finding words in the chat, a letter at a time.
 fn finding(s: Molly, words: &str) -> Cost {
     let mut rt = open(s);
@@ -901,6 +930,8 @@ fn timings() {
         show(&format!("thinking, after {rows} parts"), &|| thinking(rows));
         show(&format!("rest at work, {rows} steps"), &|| resting(at_work(rows)));
         show(&format!("type at work, {rows} steps"), &|| typing(at_work(rows)));
+        show(&format!("rest while asked about {rows} lines"), &|| resting(asking(rows)));
+        show(&format!("type while asked about {rows} lines"), &|| typing(asking(rows)));
         show(&format!("answer with formulas, after {rows} parts"), &|| reckoning(rows));
     }
     show("answer arriving, already enormous", &|| arriving(workspace(10, 10), 600));
@@ -983,6 +1014,12 @@ fn a_step_that_was_taken_costs_next_to_nothing_as_the_agent_works_on() {
         let each = many.saturating_sub(few) / 380;
         assert!(each <= 16, "{what} asks for memory {each} times a frame for each step the agent already took");
     }
+}
+
+#[test]
+fn a_question_about_a_large_change_costs_no_more_than_about_a_small_one() {
+    stays("Waiting", resting(asking(60)), resting(asking(1_200)));
+    stays("Typing", typing(asking(60)), typing(asking(1_200)));
 }
 
 #[test]
