@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 use crate::browser_agent::Call;
 use crate::state::Molly;
-use crate::thread::{Attachment, Item, Prompt, ShownKind, Thread, ThreadStatus, title_from_prompt};
+use crate::thread::{Attachment, Item, NoticeAction, Prompt, ShownKind, Thread, ThreadStatus, title_from_prompt};
 
 /// Files one message carries, and the most text `chat_send` takes.
 const MAX_FILES: usize = 8;
@@ -62,10 +62,49 @@ fn last_answer(items: &[Item]) -> Option<(usize, &str)> {
     Some((at, text))
 }
 
+/// What a task came to when it was last asked to go on, after its answer at `first`.
+enum Later<'a> {
+    Said(usize, &'a str),
+    /// It broke off, and why.
+    CutShort(&'a str),
+    Nothing,
+}
+
+/// `None` when nobody asked it anything since its first answer.
+fn later(items: &[Item], first: usize) -> Option<Later<'_>> {
+    let asked = items.iter().rposition(|i| matches!(i, Item::User { .. })).filter(|at| *at > first)?;
+    for (at, item) in items.iter().enumerate().skip(asked + 1).rev() {
+        match item {
+            Item::Notice { text, error, action }
+                if *error
+                    || text == "Stopped"
+                    || matches!(action, Some(NoticeAction::SendAgain | NoticeAction::CancelResume { .. })) =>
+            {
+                return Some(Later::CutShort(text));
+            }
+            Item::SignIn { done: false, .. } => return Some(Later::CutShort("The user has to sign in to its agent.")),
+            Item::Assistant { text } if !text.trim().is_empty() => return Some(Later::Said(at, text)),
+            _ => {}
+        }
+    }
+    Some(Later::Nothing)
+}
+
+/// Why a task that had answered didn't finish what it was asked afterwards.
+fn cut_short(t: &Thread) -> Option<&str> {
+    let Some(Ok(first)) = t.delegate_result else { return None };
+    match later(&t.items, first)? {
+        Later::CutShort(why) => Some(why),
+        _ => None,
+    }
+}
+
 /// Child chats one chat may have running at once.
 const MAX_CHILDREN: usize = 4;
 /// Why a task someone stopped has no answer, in the words `agent` gives `cancel_delegate`.
 pub(crate) const STOPPED: &str = "The subagent was stopped.";
+/// Why a task has no answer when its turn ended well.
+const NO_ANSWER: &str = "The subagent finished without an answer.";
 /// Models listed per agent before "and N more".
 const MODELS_SHOWN: usize = 12;
 
@@ -564,8 +603,21 @@ impl Molly {
             let result = match (&t.delegate_result, last) {
                 (Some(Ok(first)), last) => match answer(*first) {
                     Some(mut said) => {
-                        if let Some((at, later)) = last.filter(|(at, _)| at > first) {
-                            said["later"] = with_work(json!({ "text": later }), t, at);
+                        match later(&t.items, *first) {
+                            Some(Later::Said(at, text)) => {
+                                said["later"] = with_work(json!({ "text": text }), t, at);
+                            }
+                            Some(Later::CutShort(why)) => {
+                                said["later"] = json!({ "status": "failed", "reason": self.failure(id, why) });
+                            }
+                            Some(Later::Nothing) => {
+                                said["later"] = json!({ "status": "finished", "reason": NO_ANSWER });
+                            }
+                            None => {
+                                if let Some((at, text)) = last.filter(|(at, _)| at > first) {
+                                    said["later"] = with_work(json!({ "text": text }), t, at);
+                                }
+                            }
                         }
                         Ok(said)
                     }
@@ -615,7 +667,9 @@ impl Molly {
                 "running"
             } else if c.cwd.is_none() {
                 "never started, so start it again"
-            } else if last_answer(&c.items).is_some() || matches!(c.delegate_result, Some(Ok(_))) {
+            } else if cut_short(c).is_none()
+                && (last_answer(&c.items).is_some() || matches!(c.delegate_result, Some(Ok(_))))
+            {
                 "completed"
             } else {
                 "cut short"
@@ -636,12 +690,15 @@ impl Molly {
         let Some(t) = self.threads.iter_mut().find(|t| t.id == child) else {
             return self.cancel_delegate(child, "The subagent chat was deleted.");
         };
-        let answer = t.items.iter().enumerate().rev().find_map(|(i, item)| match item {
+        // One that was asked again never answers with what it said before.
+        let asked = t.items.iter().rposition(|i| matches!(i, Item::User { .. }));
+        let from = asked.filter(|_| t.delegate_result.is_some()).unwrap_or(0);
+        let answer = t.items.iter().enumerate().skip(from).rev().find_map(|(i, item)| match item {
             Item::Assistant { text } if !text.trim().is_empty() => Some((i, text.clone())),
             _ => None,
         });
         let Some((index, text)) = answer else {
-            return self.cancel_delegate(child, "The subagent finished without an answer.");
+            return self.cancel_delegate(child, NO_ANSWER);
         };
         let parent = t.delegated_from;
         // What it was asked first keeps its answer. One to a later message only goes to who waits.
