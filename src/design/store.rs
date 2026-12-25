@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 pub(crate) const MAX_PAGE: usize = 2_000_000;
 /// How long a picture is kept.
 const KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// How long a page whose file was gone goes without another look. A card asks on every frame.
+const AGAIN: Duration = Duration::from_secs(1);
 
 /// One page, by what's in it: 32 hex digits. Anything else read from a file is no page.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -39,7 +41,9 @@ impl PageId {
 pub(crate) struct Store {
     dir: Option<PathBuf>,
     /// Pages read or written in this run.
-    read: RefCell<HashMap<PageId, Option<Arc<str>>>>,
+    read: RefCell<HashMap<PageId, Arc<str>>>,
+    /// When the file of each other page was last looked for.
+    gone: RefCell<HashMap<PageId, Instant>>,
     /// The sizes each page has a picture of, the latest last. Read from the folder once.
     pictures: RefCell<Option<HashMap<PageId, Vec<[u32; 2]>>>>,
 }
@@ -51,7 +55,7 @@ fn whole(size: [f32; 2]) -> [u32; 2] {
 
 impl Default for Store {
     fn default() -> Self {
-        Store { dir: dir(), read: RefCell::default(), pictures: RefCell::default() }
+        Store { dir: dir(), read: RefCell::default(), gone: RefCell::default(), pictures: RefCell::default() }
     }
 }
 
@@ -112,17 +116,23 @@ impl Store {
         if std::fs::read(&path).ok().as_deref() != Some(html.as_bytes()) {
             write_page(&path, html).map_err(|e| format!("it couldn't be saved: {e}."))?;
         }
-        self.read.borrow_mut().insert(id.clone(), Some(html.into()));
+        self.read.borrow_mut().insert(id.clone(), html.into());
         Ok(id)
     }
 
-    /// The page's HTML; `None` when its file is gone.
+    /// The page's HTML; `None` while its file is gone. It can come back, as from a backup.
     pub fn html(&self, id: &PageId) -> Option<Arc<str>> {
         if let Some(kept) = self.read.borrow().get(id) {
-            return kept.clone();
+            return Some(kept.clone());
+        }
+        if self.gone.borrow().get(id).is_some_and(|at| at.elapsed() < AGAIN) {
+            return None;
         }
         let html: Option<Arc<str>> = self.file(id).and_then(|path| std::fs::read_to_string(path).ok()).map(Into::into);
-        self.read.borrow_mut().insert(id.clone(), html.clone());
+        match &html {
+            Some(html) => drop(self.read.borrow_mut().insert(id.clone(), html.clone())),
+            None => drop(self.gone.borrow_mut().insert(id.clone(), Instant::now())),
+        }
         html
     }
 
@@ -219,4 +229,26 @@ fn pictured_in(name: &str) -> Option<(PageId, [u32; 2])> {
     let id = PageId(id.to_owned());
     let size = [w.parse().ok()?, h.parse().ok()?];
     id.is_sound().then_some((id, size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_design_is_back_once_its_file_is() {
+        let dir = std::env::temp_dir().join(format!("molly-design-back-{}", uuid::Uuid::now_v7()));
+        let id = Store::at(dir.clone()).keep("<h1>Tides</h1>").unwrap();
+        let store = Store::at(dir.clone());
+        let (file, away) = (store.file(&id).unwrap(), dir.join("away"));
+        std::fs::rename(&file, &away).unwrap();
+        assert_eq!(store.html(&id), None);
+        std::fs::rename(&away, &file).unwrap();
+        assert_eq!(store.html(&id), None, "it isn't looked for on every frame");
+        std::thread::sleep(AGAIN);
+        assert_eq!(store.html(&id).as_deref(), Some("<h1>Tides</h1>"));
+        // Once read, it no longer needs the file.
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(store.html(&id).is_some());
+    }
 }
