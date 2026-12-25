@@ -2283,6 +2283,24 @@ fn a_signed_out_claude_offers_its_own_login_and_goes_on_after_it() {
     }
 }
 
+/// Molly opened from the Dock or an app menu: `node` is only on the person's own `PATH`, as nvm
+/// leaves it, and an agent from npm starts with `#!/usr/bin/env node`.
+#[test]
+fn a_sign_in_in_a_terminal_finds_what_the_agent_runs_on() {
+    let dir = scratch("sign-in-path");
+    let login = dir.join("login-bin");
+    std::fs::create_dir_all(&login).unwrap();
+    script(&login, "molly-test-node", "exit 0");
+    let agent = script(&dir, "codex", "");
+    std::fs::write(&agent, "#!/usr/bin/env molly-test-node\n").unwrap();
+    let status = dir.join("login.status");
+    with_test_paths(Some(login.to_str().unwrap()), "/usr/bin:/bin", || {
+        let (program, args) = terminal_login_command(&agent.to_string_lossy(), &["login".into()], &[], &status, false);
+        std::process::Command::new(program).args(args).env("PATH", "/usr/bin:/bin").status().unwrap();
+    });
+    assert_eq!(read(&dir, "login.status").trim(), "0", "127 is `env: molly-test-node: No such file or directory`");
+}
+
 #[test]
 fn a_codex_that_starts_signed_out_offers_its_own_login() {
     let dir = scratch("codex-signed-out");
