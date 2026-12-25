@@ -447,6 +447,7 @@ mod browser {
             say("SKIPPED: it opens and ends the computer's own browser, so it only runs on GitHub's machines");
             return;
         }
+        let _alone = alone();
         let programs = std::env::var_os("ProgramFiles").map_or_else(|| r"C:\Program Files".into(), PathBuf::from);
         let bash = Some(programs.join(r"Git\bin\bash.exe")).filter(|bash| bash.is_file());
         if bash.is_none() {
@@ -464,5 +465,202 @@ mod browser {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Set, to the folder it works in, where this program plays Git's sign-in helper.
+    const HELPER: &str = "MOLLY_TEST_SIGN_IN";
+    const PAGE: &str = "MOLLY_TEST_SIGN_IN_PAGE";
+
+    /// That helper's part: opens the page as Git Credential Manager does, by asking Windows to, and
+    /// waits for the person. Not a test by itself.
+    #[test]
+    #[ignore = "started by Git, in the test below"]
+    fn a_sign_in_helper() {
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn ShellExecuteW(
+                window: isize,
+                verb: *const u16,
+                file: *const u16,
+                given: *const u16,
+                dir: *const u16,
+                show: i32,
+            ) -> isize;
+        }
+        let Some(dir) = std::env::var_os(HELPER).map(PathBuf::from) else { return };
+        // Git asks it to forget what didn't work, too.
+        if dir.join("helper.pid").exists() {
+            return;
+        }
+        std::fs::write(dir.join("helper.pid"), std::process::id().to_string()).unwrap();
+        let page: Vec<u16> = std::env::var(PAGE).unwrap().encode_utf16().chain([0]).collect();
+        let none = std::ptr::null();
+        // SAFETY: the address ends in a zero and outlives the call; the rest may be null.
+        unsafe { ShellExecuteW(0, none, page.as_ptr(), none, none, 1) };
+        let until = Instant::now() + Duration::from_secs(120);
+        while !dir.join("signed-in").exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// A server that asks Git to sign in, and has the page for that. Says who asked for the page.
+    fn sign_in_server(listener: TcpListener) -> std::sync::mpsc::Receiver<(Option<u32>, String)> {
+        let (tell, heard) = std::sync::mpsc::channel();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let tell = tell.clone();
+                std::thread::spawn(move || {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    let mut request = [0; 4096];
+                    let Ok(read @ 1..) = stream.read(&mut request) else { return };
+                    let request = String::from_utf8_lossy(&request[..read]).into_owned();
+                    let answer = if request.contains("/info/refs") {
+                        "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    } else {
+                        if request.contains("/page") {
+                            let name = request.lines().find_map(|line| line.strip_prefix("User-Agent: "));
+                            let who = stream.peer_addr().ok().and_then(|from| owner(from.port(), port));
+                            let _ = tell.send((who, name.unwrap_or("no name").to_owned()));
+                        }
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 17\r\nConnection: close\r\n\r\n<h1>A page.</h1>\n"
+                    };
+                    let _ = stream.write_all(answer.as_bytes());
+                });
+            }
+        });
+        heard
+    }
+
+    /// Has Git sign in, as Molly runs Git, and stops it (or lets it end). `None` when no page was
+    /// opened, so nothing was tested. Else whether the browser stayed.
+    fn stays_with_git(what: &str, real: bool, stop: bool) -> Option<bool> {
+        let folder = Folder::new();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", listener.local_addr().unwrap());
+        let heard = sign_in_server(listener);
+        let before = processes();
+        let mut settings = vec!["credential.helper=".to_owned()];
+        if real {
+            let of = |name: &str, value: &str| format!("credential.{at}.{name}={value}");
+            settings.extend([
+                "credential.helper=manager".into(),
+                "credential.allowUnsafeRemotes=true".into(),
+                of("provider", "generic"),
+                of("oauthClientId", "molly-test"),
+                of("oauthRedirectUri", "http://127.0.0.1"),
+                of("oauthAuthorizeEndpoint", "/page"),
+                of("oauthTokenEndpoint", "/token"),
+            ]);
+        } else {
+            let this = std::env::current_exe().unwrap().to_string_lossy().replace('\\', "/");
+            settings.push(format!(
+                "credential.helper=!'{this}' --exact agent::ending_tests::browser::a_sign_in_helper --ignored"
+            ));
+        }
+        let mut git = crate::agent::git_command();
+        for setting in &settings {
+            git.args(["-c", setting]);
+        }
+        git.args(["ls-remote", &format!("{at}/project.git")])
+            .current_dir(&folder.0)
+            .env(HELPER, &folder.0)
+            .env(PAGE, format!("{at}/page"));
+        if real {
+            // GitHub's machines tell it never to ask, which a person's computer doesn't.
+            git.env("GCM_INTERACTIVE", "auto");
+        }
+        let cancel = crate::git_process::Cancel::default();
+        let stopper = cancel.clone();
+        let deadline = Instant::now() + Duration::from_secs(150);
+        let running =
+            std::thread::spawn(move || crate::git_process::run_until(&mut git, None, Some(&cancel), deadline));
+
+        let until = Instant::now() + Duration::from_secs(45);
+        let asked = loop {
+            match heard.recv_timeout(Duration::from_millis(200)) {
+                Ok(asked) => break Some(asked),
+                Err(_) if running.is_finished() || Instant::now() >= until => break None,
+                Err(_) => {}
+            }
+        };
+        let started = |before: &Processes| -> std::collections::BTreeSet<String> {
+            let new = processes().into_iter().filter(|(pid, _)| !before.contains_key(pid));
+            new.map(|(_, (_, name))| name).collect()
+        };
+        let program = asked.as_ref().and_then(|(pid, _)| processes().get(&(*pid)?).map(|(_, name)| name.clone()));
+        let Some(program) = program.filter(|program| !before.values().any(|(_, name)| name == program)) else {
+            let new = started(&before);
+            stopper.cancel();
+            let said = running.join().unwrap().map(|out| String::from_utf8_lossy(&out.stderr).into_owned());
+            say(&format!(
+                "{what}: SKIPPED, nothing was tested. Who asked for the page: {asked:?}. New programs: {new:?}. \
+                 Git: {said:?}"
+            ));
+            return None;
+        };
+        // Until it has its window and all its processes.
+        std::thread::sleep(Duration::from_secs(8));
+        let open = new_ones(&program, &before);
+        let seen = open_apps::with_windows();
+        say(&format!(
+            "{what}: opened {program} ({}): {} processes, {} with a window. New programs: {:?}",
+            asked.map(|(_, name)| name).unwrap_or_default(),
+            open.len(),
+            open.keys().filter(|pid| seen.contains(pid)).count(),
+            started(&before),
+        ));
+        let since = Instant::now();
+        if stop {
+            stopper.cancel();
+        } else {
+            std::fs::write(folder.0.join("signed-in"), "").unwrap();
+        }
+        let said = running.join().unwrap();
+        let took = since.elapsed();
+        std::thread::sleep(Duration::from_secs(5));
+        let now = new_ones(&program, &before);
+        let left = open.keys().filter(|pid| now.contains_key(pid)).count();
+        let main =
+            open.iter().filter(|(_, (parent, _))| !open.contains_key(parent)).all(|(pid, _)| now.contains_key(pid));
+        let helper = std::fs::read_to_string(folder.0.join("helper.pid")).ok().and_then(|pid| pid.parse().ok());
+        let helper = helper.map(|pid: u32| if processes().contains_key(&pid) { "STILL RUNS" } else { "ended" });
+        say(&format!(
+            "{what}: after {took:?} the browser is {}: {left} of {} processes left. The sign-in helper: {}. Git: {}",
+            if main && left > 0 { "STILL THERE" } else { "GONE" },
+            open.len(),
+            helper.unwrap_or("not ours"),
+            said.map_or_else(|e| e, |out| out.status.to_string()),
+        ));
+        close_all(&program, &before);
+        Some(main && left > 0)
+    }
+
+    #[test]
+    fn a_browser_git_opened_for_a_sign_in_stays_when_git_is_stopped() {
+        let asked_for = std::env::var_os("MOLLY_TEST_BROWSER").is_some();
+        if !asked_for && std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+            say("SKIPPED: it opens and ends the computer's own browser, so it only runs on GitHub's machines");
+            return;
+        }
+        let _alone = alone();
+        let mut closed = Vec::new();
+        for (what, real, stop) in [
+            ("[Git, stand-in helper; Stop]", false, true),
+            ("[Git, stand-in helper; signed in, Git ends by itself]", false, false),
+            ("[Git Credential Manager; Stop]", true, true),
+        ] {
+            if stays_with_git(what, real, stop) == Some(false) {
+                closed.push(what);
+            }
+        }
+        assert!(closed.is_empty(), "the browser closed with Git: {closed:?}");
+    }
+
+    /// The tests that open the browser take turns: each needs it closed.
+    fn alone() -> std::sync::MutexGuard<'static, ()> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONE.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
