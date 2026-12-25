@@ -209,6 +209,7 @@ pub(super) fn choice_row(s: &Molly, choice: Choice, about: impl Into<String>, k:
     let value = choice.in_use(s);
     press_row(choice.key(), title, about, picks(choice.key(), value, k, &mc), k, &mc)
         .label(format!("{title}: {value}"))
+        .expanded(s.overlay == Some(Overlay::SettingMenu(choice)))
         .on_press(move |s: &mut Molly| s.toggle_overlay(Overlay::SettingMenu(choice)))
 }
 
@@ -226,7 +227,9 @@ pub fn menu(s: &Molly, choice: Choice, k: &Kit, dark: bool) -> Vec<El> {
         scrim("setting-scrim", |s: &mut Molly| s.overlay = None),
         popover::anchored(
             k,
-            card("setting-menu", 192.0, theme::RADIUS_PANEL, &mc, body).focus_return(choice.key()),
+            card("setting-menu", 192.0, theme::RADIUS_PANEL, &mc, body)
+                .label(choice.title())
+                .focus_return(choice.key()),
             &menu_anchor(choice.key()),
             Placement::BottomEnd,
             4.0,

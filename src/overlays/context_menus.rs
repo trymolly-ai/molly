@@ -191,7 +191,9 @@ pub fn pr_actions(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         close,
         popover::anchored(
             k,
-            card("pr-actions-menu", 216.0, theme::RADIUS_PANEL, &mc, body).focus_return("pr-actions"),
+            card("pr-actions-menu", 216.0, theme::RADIUS_PANEL, &mc, body)
+                .label("Pull request actions")
+                .focus_return("pr-actions"),
             "pr-actions",
             Placement::BottomEnd,
             6.0,
@@ -209,7 +211,9 @@ pub fn thread_menu(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         scrim("thread-menu-scrim", |s: &mut Molly| s.overlay = None),
         popover::anchored(
             k,
-            card("thread-menu-card", 216.0, theme::RADIUS_PANEL, &mc, body).focus_return("thread-menu-trigger"),
+            card("thread-menu-card", 216.0, theme::RADIUS_PANEL, &mc, body)
+                .label("Chat actions")
+                .focus_return("thread-menu-trigger"),
             "thread-menu-trigger",
             Placement::BottomStart,
             6.0,
@@ -262,6 +266,7 @@ pub fn answers(s: &Molly, at: crate::pages::choices::At, k: &Kit, dark: bool) ->
         popover::anchored(
             k,
             card("answers-menu", 288.0, theme::RADIUS_PANEL, &mc, col().w_full().children(rows))
+                .label("Other answers")
                 .max_h(tallest)
                 .focus_return(at.key()),
             at.key(),
@@ -344,7 +349,9 @@ pub fn file_menu(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         scrim("file-menu-scrim", |s: &mut Molly| s.overlay = None),
         popover::anchored(
             k,
-            card("file-menu-card", 208.0, theme::RADIUS_PANEL, &mc, body).focus_return("file-menu-trigger"),
+            card("file-menu-card", 208.0, theme::RADIUS_PANEL, &mc, body)
+                .label("File actions")
+                .focus_return("file-menu-trigger"),
             "file-menu-trigger",
             Placement::BottomStart,
             6.0,
@@ -380,7 +387,9 @@ pub fn merge_method(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         scrim("pr-method-scrim", |s: &mut Molly| s.overlay = None),
         popover::anchored(
             k,
-            card("pr-method-menu", 288.0, theme::RADIUS_PANEL, &mc, body).focus_return("pr-merge-method"),
+            card("pr-method-menu", 288.0, theme::RADIUS_PANEL, &mc, body)
+                .label("How to merge")
+                .focus_return("pr-merge-method"),
             "pr-merge-method",
             Placement::BottomStart,
             4.0,
@@ -419,7 +428,9 @@ pub fn changes_scope(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         scrim("changes-scope-scrim", |s: &mut Molly| s.overlay = None),
         popover::anchored(
             k,
-            card("changes-scope-menu", 208.0, theme::RADIUS_PANEL, &mc, body).focus_return("changes-scope"),
+            card("changes-scope-menu", 208.0, theme::RADIUS_PANEL, &mc, body)
+                .label("Changes to show")
+                .focus_return("changes-scope"),
             "changes-scope",
             Placement::BottomStart,
             4.0,
@@ -443,7 +454,9 @@ pub(super) fn backdrop_choice(s: &Molly, choice: crate::backdrop::Choice, k: &Ki
         scrim("backdrop-choice-scrim", |s: &mut Molly| s.overlay = None),
         popover::anchored(
             k,
-            card("backdrop-choice-menu", 176.0, theme::RADIUS_PANEL, &mc, body).focus_return(anchor),
+            card("backdrop-choice-menu", 176.0, theme::RADIUS_PANEL, &mc, body)
+                .label(choice.title())
+                .focus_return(anchor),
             anchor,
             Placement::BottomEnd,
             4.0,
@@ -456,39 +469,51 @@ pub fn sidebar_sort_menu(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
     let body = col()
         .w_full()
         .gap(0.0)
-        .child(menu_row(
-            "sort-recent",
-            &icons::CLOCK,
-            ChatSort::RecentlyActive.label(),
-            None,
-            s.chat_sort == ChatSort::RecentlyActive,
-            false,
-            k,
-            &mc,
-            |s| {
-                s.chat_sort = ChatSort::RecentlyActive;
-                s.overlay = None;
-            },
-        ))
-        .child(menu_row(
-            "sort-newest",
-            &icons::SORT_FILTER,
-            ChatSort::NewestFirst.label(),
-            None,
-            s.chat_sort == ChatSort::NewestFirst,
-            false,
-            k,
-            &mc,
-            |s| {
-                s.chat_sort = ChatSort::NewestFirst;
-                s.overlay = None;
-            },
-        ))
+        .child(
+            menu_row(
+                "sort-recent",
+                &icons::CLOCK,
+                ChatSort::RecentlyActive.label(),
+                None,
+                s.chat_sort == ChatSort::RecentlyActive,
+                false,
+                k,
+                &mc,
+                |s| {
+                    s.chat_sort = ChatSort::RecentlyActive;
+                    s.overlay = None;
+                },
+            )
+            .role("menuitemradio")
+            .checked(s.chat_sort == ChatSort::RecentlyActive),
+        )
+        .child(
+            menu_row(
+                "sort-newest",
+                &icons::SORT_FILTER,
+                ChatSort::NewestFirst.label(),
+                None,
+                s.chat_sort == ChatSort::NewestFirst,
+                false,
+                k,
+                &mc,
+                |s| {
+                    s.chat_sort = ChatSort::NewestFirst;
+                    s.overlay = None;
+                },
+            )
+            .role("menuitemradio")
+            .checked(s.chat_sort == ChatSort::NewestFirst),
+        )
         .child(divider(&mc))
-        .child(menu_row("filter-pinned", &icons::PIN, "Pinned only", None, s.chat_pinned_only, false, k, &mc, |s| {
-            s.chat_pinned_only = !s.chat_pinned_only;
-            s.overlay = None;
-        }))
+        .child(
+            menu_row("filter-pinned", &icons::PIN, "Pinned only", None, s.chat_pinned_only, false, k, &mc, |s| {
+                s.chat_pinned_only = !s.chat_pinned_only;
+                s.overlay = None;
+            })
+            .role("menuitemcheckbox")
+            .checked(s.chat_pinned_only),
+        )
         .child(menu_row("filter-archived", &icons::ARCHIVE, "Archived chats", None, false, false, k, &mc, |s| {
             s.open_settings(SettingsSection::Archived)
         }));
@@ -497,7 +522,9 @@ pub fn sidebar_sort_menu(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         scrim("sort-menu-scrim", |s: &mut Molly| s.overlay = None),
         popover::anchored(
             k,
-            card("sort-menu-card", 196.0, theme::RADIUS_PANEL, &mc, body).focus_return("sidebar-chats-sort"),
+            card("sort-menu-card", 196.0, theme::RADIUS_PANEL, &mc, body)
+                .label("Sort and filter chats")
+                .focus_return("sidebar-chats-sort"),
             "sidebar-chats-sort",
             Placement::BottomStart,
             6.0,
@@ -528,7 +555,7 @@ pub fn add_project_menu(anchor: &'static str, k: &Kit, dark: bool) -> Vec<El> {
         scrim("add-project-scrim", |s: &mut Molly| s.overlay = None),
         popover::anchored(
             k,
-            card("add-project-menu", 196.0, theme::RADIUS_PANEL, &mc, body).focus_return(anchor),
+            card("add-project-menu", 196.0, theme::RADIUS_PANEL, &mc, body).label("Add project").focus_return(anchor),
             anchor,
             Placement::BottomStart,
             6.0,
@@ -564,7 +591,7 @@ pub fn help_menu(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         scrim("help-menu-scrim", |s: &mut Molly| s.overlay = None),
         popover::anchored(
             k,
-            card("help-menu-card", 232.0, theme::RADIUS_PANEL, &mc, body).focus_return("sidebar-help"),
+            card("help-menu-card", 232.0, theme::RADIUS_PANEL, &mc, body).label("Help").focus_return("sidebar-help"),
             "sidebar-help",
             Placement::TopEnd,
             6.0,

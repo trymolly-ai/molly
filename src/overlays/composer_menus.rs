@@ -297,7 +297,7 @@ fn build_chat_environment(t: &Thread, k: &Kit, mc: &theme::MollyColors) -> El {
             |s| s.start_new_chat(),
         )),
     );
-    surface("popover-env", 276.0, mc, body)
+    surface("popover-env", 276.0, mc, body).label("Where this chat works")
 }
 
 /// How far a focus ring reaches past its row.
@@ -430,7 +430,7 @@ fn build_environment_picker(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
     } else {
         body
     };
-    surface("popover-env", 276.0, mc, body)
+    surface("popover-env", 276.0, mc, body).label("Where this chat works")
 }
 
 /// Behind the plus: files, what can be switched on for the next message (each then shows as a pill
@@ -723,6 +723,7 @@ pub(super) fn when_agents_ask(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
         popover::anchored(
             k,
             surface("when-agents-ask-menu", 320.0, &mc, scrolling(body))
+                .label("When agents ask")
                 .modal(true, crate::second_press::dismiss)
                 .on_any_press(crate::second_press::note_in_menu)
                 .modal_secondary_repost(false)
@@ -756,34 +757,39 @@ fn build_permission_picker(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
             Permission::Auto => "perm-auto",
             Permission::FullAccess => "perm-full-access",
         };
-        body = body.child(menu_row(
-            key,
-            Some(permission_glyph(perm)),
-            if read_only { "Read only" } else { perm.label() },
-            Some(if plan {
-                "Pi can only read files in Plan mode."
-            } else if read_only {
-                "Read and search files. Shell, edits and extensions stay off."
-            } else {
-                match perm {
-                    // Codex runs what its sandbox allows and asks for the rest.
-                    Permission::Supervised if codex => {
-                        "Reads files and runs read-only commands, asks for anything more"
+        let chosen = current == perm || (read_only && (plan || current == Permission::AcceptEdits));
+        body = body.child(
+            menu_row(
+                key,
+                Some(permission_glyph(perm)),
+                if read_only { "Read only" } else { perm.label() },
+                Some(if plan {
+                    "Pi can only read files in Plan mode."
+                } else if read_only {
+                    "Read and search files. Shell, edits and extensions stay off."
+                } else {
+                    match perm {
+                        // Codex runs what its sandbox allows and asks for the rest.
+                        Permission::Supervised if codex => {
+                            "Reads files and runs read-only commands, asks for anything more"
+                        }
+                        Permission::AcceptEdits if codex => {
+                            "Edits and runs commands in the project, asks for anything outside it"
+                        }
+                        _ => perm.description(),
                     }
-                    Permission::AcceptEdits if codex => {
-                        "Edits and runs commands in the project, asks for anything outside it"
-                    }
-                    _ => perm.description(),
-                }
-            }),
-            current == perm || (read_only && (plan || current == Permission::AcceptEdits)),
-            k,
-            mc,
-            move |s| {
-                s.set_asks(s.active_thread, perm);
-                s.close_composer_menu();
-            },
-        ));
+                }),
+                chosen,
+                k,
+                mc,
+                move |s| {
+                    s.set_asks(s.active_thread, perm);
+                    s.close_composer_menu();
+                },
+            )
+            .role("menuitemradio")
+            .checked(chosen),
+        );
     }
     if most.is_some_and(|most| most < Permission::FullAccess) {
         body = body.child(
@@ -797,7 +803,7 @@ fn build_permission_picker(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
             ),
         );
     }
-    surface("popover-permission", 320.0, mc, scrolling(body))
+    surface("popover-permission", 320.0, mc, scrolling(body)).label("When agents ask")
 }
 
 /// What a piece of page context is, in words for the person rather than the text the agent

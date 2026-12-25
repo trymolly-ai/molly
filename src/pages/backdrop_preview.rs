@@ -249,12 +249,14 @@ fn line(title: &'static str, k: &Kit, mc: &theme::MollyColors) -> El {
 const ROW_H: f32 = 28.0;
 
 /// A setting with a few named values: the whole row opens its menu.
-fn choice(choice: Choice, title: &'static str, s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
+fn choice(choice: Choice, s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
     let now = choice.options(&s.settings.backdrop).into_iter().find(|(_, on, _)| *on).map_or("", |(label, ..)| label);
+    let title = choice.title();
     line(title, k, mc)
         .key(choice.key())
         .role("button")
         .label(format!("{title}: {now}"))
+        .expanded(s.overlay == Some(Overlay::BackdropMenu(choice)))
         .focusable(true)
         .hover(mc.hover)
         .press(mc.press)
@@ -438,7 +440,7 @@ pub fn panel(s: &Molly, k: &Kit, dark: bool) -> El {
     let more = if open { more } else { more.help("Tint, motion and grain") };
     let mut extra = col().key("preview-extra").w_full();
     if open {
-        extra = extra.child(choice(Choice::Tint, "Tint", s, k, &mc));
+        extra = extra.child(choice(Choice::Tint, s, k, &mc));
         // With Reduce motion on the picture holds still whatever's chosen, so it says so in
         // place of choices that would do nothing.
         extra = if still {
@@ -451,8 +453,8 @@ pub fn panel(s: &Molly, k: &Kit, dark: bool) -> El {
             )
         } else {
             extra
-                .child(choice(Choice::Motion, "Motion", s, k, &mc))
-                .child(choice(Choice::Pointer, "Pointer", s, k, &mc).help("What the picture does under the pointer"))
+                .child(choice(Choice::Motion, s, k, &mc))
+                .child(choice(Choice::Pointer, s, k, &mc).help("What the picture does under the pointer"))
                 .child(
                     line("Ripple", k, &mc)
                         .pr(theme::GUTTER)
@@ -486,7 +488,7 @@ pub fn panel(s: &Molly, k: &Kit, dark: bool) -> El {
                 .w_full()
                 .child(visibility)
                 .child(slider("preview-blur", "Blur", b.blur, percent(b.prepared_blur()), |b, v| b.blur = v, k, &mc))
-                .child(choice(Choice::Scope, "Show on", s, k, &mc)),
+                .child(choice(Choice::Scope, s, k, &mc)),
         )
         .child(col().w_full().child(more).child(extra));
 
