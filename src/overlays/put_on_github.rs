@@ -74,7 +74,7 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
             s.put_on_github()
         }
     });
-    let send = if ready { send } else { send.busy(p.busy).aria_disabled(true).opacity(0.5) };
+    let send = if ready { send } else { send.busy(p.busy).aria_disabled(true).opacity(if p.busy { 1.0 } else { 0.5 }) };
     modal_card(
         "put-github",
         "Put this project on GitHub".into(),

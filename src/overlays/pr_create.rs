@@ -131,7 +131,11 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
                     }
                 })
                 .help(crate::keys::label("⌘↩"));
-            let send = if ready { send } else { send.busy(c.busy).aria_disabled(true).opacity(0.5) };
+            let send = if ready {
+                send
+            } else {
+                send.busy(c.busy).aria_disabled(true).opacity(if c.busy { 1.0 } else { 0.5 })
+            };
             // The two read as one page to write on, and the fields' own inset makes up the card's.
             let name = if c.draft { "Create draft pull request" } else { "Create pull request" };
             modal_card(
