@@ -83,7 +83,7 @@ impl DiffState {
     /// The virtual row key of the line the caret is on while a file is edited (`"df{file}.edit"`).
     /// The key stays constant across line moves and hunk-kind changes so the field keeps focus.
     pub fn edit_key(&self) -> Option<String> {
-        self.edit.as_ref().map(|e| edit_row_key(e.file))
+        self.edit.as_ref().map(|e| edit_row_key(self.ids[e.file].2))
     }
 
     /// Fallible mutable access to the active inline edit field, for [`rune::El::on_edit_opt`].
@@ -205,6 +205,6 @@ impl DiffState {
 
 /// The key of the row the caret is on, the same whichever line that is, so the field keeps its
 /// focus as the caret moves and the line's kind changes under it.
-pub(super) fn edit_row_key(file: usize) -> String {
+pub(super) fn edit_row_key(file: u32) -> String {
     format!("df{file}.edit")
 }

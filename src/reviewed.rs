@@ -155,8 +155,9 @@ impl Molly {
 /// The side of a file's tick.
 pub(crate) const TICK: f32 = 28.0;
 
-fn tick_key(file: usize) -> String {
-    format!("reviewed-{file}")
+/// The tick's own key, which stays with its file as others come and go.
+fn tick_key(s: &Molly, file: usize) -> String {
+    format!("reviewed-{}", s.rail_diffs.file_key(file).unwrap_or_default().trim_start_matches("df"))
 }
 
 /// The tick on a file's head. It has no box, since a box in the commit list says what goes in the
@@ -165,7 +166,7 @@ pub(crate) fn tick(s: &Molly, file: usize, k: &Kit, mc: &MollyColors) -> El {
     let on = s.is_reviewed(file);
     let name = s.rail_diffs.files().get(file).map(|f| crate::files::split_path(f.path()).0).unwrap_or_default();
     row()
-        .key(tick_key(file))
+        .key(tick_key(s, file))
         .role("checkbox")
         .checked(on)
         .label(streamer::plain(&format!("{name} reviewed")).into_owned())
@@ -186,8 +187,10 @@ pub(crate) fn tick(s: &Molly, file: usize, k: &Kit, mc: &MollyColors) -> El {
                 // The keyboard goes along to the next tick, as that one comes under the pointer.
                 if tx.by_keys() {
                     let next = next.unwrap_or(file);
-                    tx.scroll_into_view_in("changes-diff", format!("df{next}"));
-                    tx.focus_when_shown(tick_key(next), true);
+                    if let Some(row) = s.rail_diffs.file_key(next) {
+                        tx.scroll_into_view_in("changes-diff", row);
+                    }
+                    tx.focus_when_shown(tick_key(s, next), true);
                 }
             }
         })
@@ -437,7 +440,8 @@ mod tests {
             for _ in 0..60 {
                 rt.frame(0.016);
             }
-            top = rt.find("df0").unwrap().1;
+            let head = |rt: &rune::Runtime<Molly>, file| rt.find(&rt.state.rail_diffs.file_key(file).unwrap());
+            top = head(&rt, 0).unwrap().1;
             for next in 1..4 {
                 rt.update(|s, tx| {
                     s.toggle_reviewed(next - 1, tx);
@@ -446,7 +450,7 @@ mod tests {
                 for _ in 0..60 {
                     rt.frame(0.016);
                 }
-                let at = rt.find(&format!("df{next}")).map(|at| at.1);
+                let at = head(&rt, next).map(|at| at.1);
                 // Near the end there's nothing left to scroll, so the head stays lower down.
                 if at.is_none_or(|at| at < top - 0.5) || (lines == 60 && at != Some(top)) {
                     off.push((lines, next, at));
@@ -626,7 +630,7 @@ mod tests {
         for _ in 0..60 {
             rt.frame(0.016);
         }
-        let [x, y, w, h] = crate::tests::rect_of(&rt, "reviewed-0");
+        let [x, y, w, h] = crate::tests::rect_of(&rt, &tick_key(&rt.state, 0));
         let mut press = |after: usize| {
             for _ in 0..after {
                 rt.frame(0.016);

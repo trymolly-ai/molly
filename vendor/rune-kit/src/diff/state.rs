@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use super::copy::CopySide;
 use super::edit::Editing;
-use super::{DiffMode, FileDiff, LineRef, Side};
+use super::{DiffMode, FileDiff, FileStatus, LineRef, Side};
 use crate::line_selection::{Column, LineEvent, LinePoint, LineSelection, Lines};
 use crate::syntax::Highlighter;
 
@@ -162,6 +162,9 @@ pub(crate) struct Gap {
 pub struct DiffState {
     text_scale: std::cell::Cell<f32>,
     files: Vec<FileDiff>,
+    /// Molly: each file's path and status, and the number its rows are keyed by. A file read again keeps its
+    /// number wherever it comes now, so focus on one of its buttons never passes to another file's.
+    ids: Vec<(String, FileStatus, u32)>,
     ui: Vec<FileUi>,
     mode: DiffMode,
     wrap: bool,
@@ -255,6 +258,7 @@ impl DiffState {
     pub fn new(files: Vec<FileDiff>) -> DiffState {
         let mut s = DiffState {
             files: Vec::new(),
+            ids: Vec::new(),
             ui: Vec::new(),
             mode: DiffMode::Unified,
             wrap: false,
@@ -333,6 +337,7 @@ impl DiffState {
         self.gaps = files.iter().zip(&self.whole).map(|(f, w)| whole::gaps(f, w)).collect();
         self.digits = files.iter().zip(&self.whole).map(|(f, w)| digits(f).max(w.lines().len().max(1).ilog10() + 1)).collect();
         *self.file_widths.borrow_mut() = None;
+        self.ids = numbered(&self.ids, &files);
         self.files = files;
         if let Some(e) = &edit {
             self.reveal_all(e.file);
@@ -636,6 +641,29 @@ impl DiffState {
     pub(crate) fn split_scroll_x(&self) -> &rune::Live<[f32; 2]> {
         &self.split_scroll_x
     }
+}
+
+/// A number for each of `files`: the one it has in `was`, or else one nothing there has. Git can
+/// list a path twice, as deleted and as added, so its status counts before its path alone.
+fn numbered(was: &[(String, FileStatus, u32)], files: &[FileDiff]) -> Vec<(String, FileStatus, u32)> {
+    let mut old: HashMap<&str, Vec<(FileStatus, u32)>> = HashMap::new();
+    for (path, status, id) in was {
+        old.entry(path).or_default().push((*status, *id));
+    }
+    let mut take = |f: &FileDiff, same: bool| {
+        let left = old.get_mut(f.path())?;
+        let at = left.iter().position(|(status, _)| !same || *status == f.status)?;
+        Some(left.remove(at).1)
+    };
+    let same: Vec<Option<u32>> = files.iter().map(|f| take(f, true)).collect();
+    let kept: Vec<Option<u32>> = files.iter().zip(same).map(|(f, id)| id.or_else(|| take(f, false))).collect();
+    let mut used: std::collections::HashSet<u32> = was.iter().map(|(.., id)| *id).collect();
+    let mut next = 0;
+    let mut unused = || {
+        while !used.insert(next) { next += 1; }
+        next
+    };
+    files.iter().zip(kept).map(|(f, id)| (f.path().to_owned(), f.status, id.unwrap_or_else(&mut unused))).collect()
 }
 
 /// How many lines a file adds and removes.

@@ -210,14 +210,14 @@ impl DiffState {
                 let slot = self.key_slot(r);
                 let count = seen.entry(slot).or_insert(0);
                 *count += 1;
-                let base = key_from_slot(slot);
+                let base = key_from_slot((self.ids[slot.0 as usize].2, slot.1, slot.2));
                 if *count == 1 { base } else { format!("{base}#{}", *count - 1) }
             })
             .collect();
         if let Some(e) = &self.edit
             && let Some(&r) = self.row_of.get(&(e.file as u32, Side::New, e.line))
         {
-            keys[r as usize] = super::edit::edit_row_key(e.file);
+            keys[r as usize] = super::edit::edit_row_key(self.ids[e.file].2);
         }
         if !self.visible_rows.is_empty() {
             if let Some(top) = self.keys.get(self.visible_rows.start)
