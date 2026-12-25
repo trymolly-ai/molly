@@ -546,6 +546,31 @@ fn naming(parts: usize) -> Cost {
     growing(s, already, &["It ", "also reads ", "`named_7.rs` ", "again.\n\n"])
 }
 
+/// Prose and code of `parts`, in which Rust, TypeScript and a pattern write what in Markdown would
+/// be a picture, a link's address and a footnote.
+fn like_markdown(parts: usize) -> String {
+    let part = |n: usize| {
+        format!(
+            "Part {n} keeps `value_{n}`:\n\n```rust\nlet all = vec![{n}];\n```\n\n\
+             ```ts\ntype All = {{\n  [key: string]: number;\n}};\nconst no = /[^a-z{n}]/;\n```\n\n"
+        )
+    };
+    (0..parts).map(part).collect()
+}
+
+/// That answer, still going.
+fn growing_like_markdown(parts: usize) -> Cost {
+    growing(workspace(4, 2), like_markdown(parts), &["It ", "also ", "keeps `b` ", "too.\n\n"])
+}
+
+/// Typing under that answer once it's done.
+fn typing_under_like_markdown(parts: usize) -> Cost {
+    let mut s = workspace(4, 2);
+    s.threads[0].items.push(Item::Assistant { text: like_markdown(parts) });
+    s.threads[0].touch();
+    typing(s)
+}
+
 /// An answer of `parts`, still going, about prices and formulas.
 fn reckoning(parts: usize) -> Cost {
     let already = (0..parts)
@@ -837,6 +862,8 @@ fn timings() {
         show(&format!("table arriving after {rows} rows"), &|| tabling(rows));
         show(&format!("change arriving after {rows} lines"), &|| patching(rows));
         show(&format!("answer naming files, after {rows} parts"), &|| naming(rows));
+        show(&format!("code like Markdown, after {rows} parts"), &|| growing_like_markdown(rows));
+        show(&format!("type under code like Markdown, {rows} parts"), &|| typing_under_like_markdown(rows));
         show(&format!("thinking, after {rows} parts"), &|| thinking(rows));
         show(&format!("answer with formulas, after {rows} parts"), &|| reckoning(rows));
     }
@@ -902,6 +929,18 @@ fn finding_a_longer_word_reads_no_answer_again() {
 }
 
 #[test]
+fn code_that_looks_like_markdown_costs_what_other_code_does() {
+    for (what, answer) in [
+        ("arriving", growing_like_markdown as fn(usize) -> Cost),
+        ("above the chat box", typing_under_like_markdown as fn(usize) -> Cost),
+    ] {
+        let [few, many] = [40, 240].map(|parts| answer(parts).allocs);
+        let each = many.saturating_sub(few) / 200;
+        assert!(each <= 4, "an answer {what} asks for memory {each} times a frame for each part of it");
+    }
+}
+
+#[test]
 fn a_page_of_formulas_is_searched_for_room_once() {
     let mut s = workspace(2, 2);
     let formulas = (0..2_000).map(|n| format!("Part {n} is $y_{{{n}}} + {n}$.\n\n")).collect();
@@ -958,11 +997,12 @@ fn an_answer_looks_the_same_as_it_arrives_and_at_once() {
         .map(|n| {
             format!(
                 "Part {n} reads `src/part_{}/1.rs`, not `other_{n}.rs`: [notes](https://example.com/{n}), $x_{n}$ :bug:.\n\n\
+                 ```ts\n[key: string]: `/[^a-z]/`, vec![{n}]\n```\n\n\
                  - `part_0/2.rs` and [one](https://example.com)\n\n",
                 n % 3
             )
         })
-        .chain(["| a | `part_1/0.rs` |\n| - | - |\n| b | ==c== |\n\n```rust\nlet a = 1;\n```\n\nThe end.\n".into()])
+        .chain(["![pic](https://example.com/a.png) and [ref][x]\n\n| a | `part_1/0.rs` |\n| - | - |\n| b | ==c== |\n\n```rust\nlet a = 1;\n```\n\nThe end.\n\n[x]:\nhttps://example.com/x\n\nIt is [x].\n".into()])
         .collect();
     let words: Vec<_> = all.split_inclusive(' ').collect();
     let words = words.chunks(3).map(|some| some.concat()).collect();

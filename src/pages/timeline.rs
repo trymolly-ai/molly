@@ -262,6 +262,11 @@ fn copy_key(
         .child(glyph)
 }
 
+/// Where the pictures an answer shows are.
+fn pictured(src: &str) -> Vec<String> {
+    if src.contains("![") { crate::reply_links::images(&crate::md_prep::prepare(src)) } else { Vec::new() }
+}
+
 /// A reply in chat `thread_id`: links to files open them in the Files tab, and each code block
 /// carries a Copy key at its top-right, shown while the block is hovered or the key has focus.
 /// `key` prefixes the copy keys (`{key}-code-{n}-copy`).
@@ -332,24 +337,22 @@ pub(super) fn reply(
                 .child(code_corner().children(emails).child(copy))
         })
         .code_frame_key(frame_key);
-    if let Some(s) = images.filter(|_| src.contains("![")) {
-        use pulldown_cmark::{Event, Parser, Tag};
+    // One still arriving may show a picture before its link is whole.
+    let found = pictured(src);
+    if let Some(s) = images.filter(|_| !found.is_empty() || streaming && src.contains("![")) {
         let mut states = std::collections::HashMap::new();
-        for event in Parser::new_ext(&crate::md_prep::prepare(src), crate::activity::PLAIN_MARKDOWN_OPTIONS) {
-            if let Event::Start(Tag::Image { dest_url, .. }) = event {
-                states.entry(dest_url.to_string()).or_insert_with(|| {
-                    if crate::pictures::external_reply_image(&dest_url) {
-                        match s.pictures.external.get(&(thread_id, dest_url.to_string())) {
-                            None => ReplyImage::External,
-                            Some(image) => ReplyImage::Picture(image.clone(), None),
-                        }
-                    } else if let Some(path) = crate::pictures::local_reply_image(&dest_url, cwd) {
-                        ReplyImage::Picture(Some(s.picture(&path, SHOWN_MAX.0)), Some(path))
-                    } else {
-                        ReplyImage::Unavailable
-                    }
-                });
-            }
+        for dest_url in found {
+            let state = if crate::pictures::external_reply_image(&dest_url) {
+                match s.pictures.external.get(&(thread_id, dest_url.clone())) {
+                    None => ReplyImage::External,
+                    Some(image) => ReplyImage::Picture(image.clone(), None),
+                }
+            } else if let Some(path) = crate::pictures::local_reply_image(&dest_url, cwd) {
+                ReplyImage::Picture(Some(s.picture(&path, SHOWN_MAX.0)), Some(path))
+            } else {
+                ReplyImage::Unavailable
+            };
+            states.insert(dest_url, state);
         }
         // Rune calls image_frame only for a ready image. A transparent pixel lets the
         // same Markdown block render the preview, placeholder or error in place.
@@ -1335,7 +1338,7 @@ pub fn build(s: &Molly, t: &Thread, k: &Kit, dark: bool, width: f32) -> El {
                     }
                     _ => false,
                 };
-                let el = if matches!(item, Item::Assistant { text } if text.contains("![")) {
+                let el = if matches!(item, Item::Assistant { text } if !pictured(text).is_empty()) {
                     col().key(key).w_full().child(render_item())
                 } else if math {
                     memo(

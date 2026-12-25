@@ -20,8 +20,9 @@ pub fn prepare(src: &str) -> String {
         if let Some(hit) = recent.iter().find(|r| r.src == src) {
             return hit.drawn.clone();
         }
-        // A footnote is numbered by the ones before it and written at the end.
-        let grows = !src.contains("[^");
+        // A footnote is numbered by the ones before it and written at the end. Without the line
+        // that says what one is, `[^a-z]` is only a pattern in some code.
+        let grows = !src.starts_with("[^") && !src.contains("\n[^");
         let from = recent
             .iter()
             .enumerate()
