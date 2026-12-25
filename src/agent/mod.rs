@@ -1117,11 +1117,12 @@ pub(crate) const MAX_ATTACHMENTS: usize = 20;
 const LONG_PASTE_LINES: usize = 60;
 const LONG_PASTE_CHARS: usize = 4000;
 
-/// An attached picture as (type, base64), when it is small enough to send inline.
+/// An attached picture as (type, base64), when it is small enough to send inline. Its type is what's
+/// in the file now: its name can say another, and it may have been written anew since.
 pub fn image_base64(a: &Attachment) -> Option<(String, String)> {
     use base64::Engine;
     use std::io::Read;
-    let mime = a.image.clone()?;
+    a.image.as_ref()?;
     let meta = std::fs::metadata(&a.path).ok()?;
     if !meta.is_file() || meta.len() > INLINE_IMAGE_BYTES {
         return None;
@@ -1142,7 +1143,8 @@ pub fn image_base64(a: &Attachment) -> Option<(String, String)> {
     if bytes.len() as u64 > INLINE_IMAGE_BYTES {
         return None;
     }
-    Some((mime, base64::engine::general_purpose::STANDARD.encode(bytes)))
+    let format = crate::attachment_image::kind(&bytes)?;
+    Some((format.to_mime_type().to_owned(), base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 /// The prompt's words with the attached files and folders the agent should open listed by path

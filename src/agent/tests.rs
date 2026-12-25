@@ -6796,3 +6796,17 @@ fn moody_run(seed: u64) {
     s.shutdown();
     drop(dir);
 }
+
+#[test]
+fn a_picture_goes_out_as_what_it_is_whatever_its_name_says() {
+    use std::io::Cursor;
+    let dir = scratch("inline-kind");
+    let file = dir.join("chart.jpg");
+    let mut png = Cursor::new(Vec::new());
+    image::RgbImage::new(4, 4).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    std::fs::write(&file, png.into_inner()).unwrap();
+    let chart = Attachment::from_path(&file).unwrap();
+    assert_eq!(image_base64(&chart).unwrap().0, "image/png", "a PNG an agent named .jpg");
+    std::fs::write(&file, "not a picture any more").unwrap();
+    assert!(image_base64(&chart).is_none(), "this one goes by its path, for the agent to open");
+}

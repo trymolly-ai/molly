@@ -59,7 +59,7 @@ const UNREADABLE: &str = "Molly couldn't read this image.";
 
 /// The kind of picture this is, if agents can look at it. A name can say another, as when a page
 /// saves a WebP as `photo.jpg`, and an agent's service turns down a picture sent as the wrong kind.
-fn kind(bytes: &[u8]) -> Option<ImageFormat> {
+pub(crate) fn kind(bytes: &[u8]) -> Option<ImageFormat> {
     let agents_see = [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Gif, ImageFormat::WebP];
     image::guess_format(bytes).ok().filter(|format| agents_see.contains(format))
 }
