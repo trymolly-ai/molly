@@ -1009,3 +1009,23 @@ fn an_agent_that_takes_over_hears_which_tasks_are_running() {
     let sent = prompts.lines().find(|l| l.contains("carry on please")).unwrap();
     assert!(sent.contains(&format!("taskId {child}")), "{sent}");
 }
+
+/// An agent has a moment to end its turn after Stop. What it still asks for never starts.
+#[test]
+fn nothing_new_starts_from_a_chat_that_is_being_stopped() {
+    let dir = scratch("stopping");
+    let mut s = molly(&dir);
+    say(&mut s, "wait for go");
+    wait(&mut s, "the turn", |_| launched(&dir, "wait for go") == 1);
+    let (child, _answers) = delegate(&mut s, serde_json::json!({ "prompt": "Check the docs" }));
+    wait(&mut s, "its answer", |s| !s.turn_running(child));
+    s.stop_chat(1);
+    assert!(s.turn_running(1), "it hasn't ended its turn yet");
+    let args = serde_json::json!({ "mode": "async", "prompt": "wait for more" });
+    let (call, answers) = crate::browser_agent::Call::new(1, "delegate_task", args);
+    s.start_delegate(call);
+    assert!(answers.try_recv().unwrap().is_err(), "a new chat started");
+    let sent = s.deliver_chat_message(1, child, "Now fix them, wait for more".into(), Vec::new());
+    assert!(sent.is_err() && !s.turn_running(child), "the other chat went on: {sent:?}");
+    release(&dir, "go");
+}

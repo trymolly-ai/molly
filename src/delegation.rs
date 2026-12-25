@@ -103,6 +103,8 @@ fn cut_short(t: &Thread) -> Option<&str> {
 const MAX_CHILDREN: usize = 4;
 /// Why a task someone stopped has no answer, in the words `agent` gives `cancel_delegate`.
 pub(crate) const STOPPED: &str = "The subagent was stopped.";
+/// What an agent hears that asks another chat for work after Stop.
+const STOPPING: &str = "The user stopped this chat, so nothing more is started from it.";
 /// Why a task has no answer when its turn ended well.
 const NO_ANSWER: &str = "The subagent finished without an answer.";
 /// Models listed per agent before "and N more".
@@ -300,7 +302,11 @@ impl Molly {
         text: String,
         files: Vec<Attachment>,
     ) -> Result<String, String> {
-        let from_title = self.threads.iter().find(|t| t.id == from).map(|t| t.title.clone()).unwrap_or_default();
+        let sender = self.threads.iter().find(|t| t.id == from);
+        if sender.is_some_and(|t| t.stopping) {
+            return Err(STOPPING.into());
+        }
+        let from_title = sender.map(|t| t.title.clone()).unwrap_or_default();
         let Some(target) = self.threads.iter().find(|t| t.id == to && !t.archived) else {
             return Err("That chat is gone.".into());
         };
@@ -431,6 +437,9 @@ impl Molly {
         let Some(parent) = self.threads.iter().find(|t| t.id == call.thread && !t.archived) else {
             return call.answer(Err("The calling chat is no longer available.".into()));
         };
+        if parent.stopping {
+            return call.answer(Err(STOPPING.into()));
+        }
         if parent.delegated_from.is_some() {
             return call.answer(Err(
                 "This chat was started by another chat, so it can't start chats of its own. Do the work here.".into(),
