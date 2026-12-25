@@ -553,11 +553,7 @@ impl ProbeChild {
         if !registry.accepting {
             return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "Molly is quitting"));
         }
-        #[cfg(unix)]
-        cmd.process_group(0);
-        let child = cmd.spawn()?;
-        #[cfg(windows)]
-        jobs::hold(&child);
+        let child = spawn_group(cmd)?;
         registry.active.push(child.id());
         Ok(Self(child, groups))
     }
@@ -788,12 +784,7 @@ fn what_a_command_starts_late_is_waited_for_too() {
 impl Conn {
     pub fn spawn(mut cmd: Command, driver: Box<dyn Driver>, wiring: Wiring) -> std::io::Result<Conn> {
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::piped());
-        // Its own process group (a job on Windows), so stopping it stops what it started.
-        #[cfg(unix)]
-        cmd.process_group(0);
-        let mut child = cmd.spawn()?;
-        #[cfg(windows)]
-        jobs::hold(&child);
+        let mut child = spawn_group(&mut cmd)?;
         let pid = child.id();
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
@@ -1057,6 +1048,20 @@ fn signal_number(signal: &str) -> Option<libc::c_int> {
 #[cfg(all(test, unix))]
 pub(super) static KILLED_LATE: Mutex<Vec<(u32, Duration)>> = Mutex::new(Vec::new());
 
+/// Starts `cmd` in a process group of its own (a job on Windows), so ending it ends what it started.
+pub(super) fn spawn_group(cmd: &mut Command) -> std::io::Result<Child> {
+    #[cfg(windows)]
+    {
+        jobs::spawn(cmd)
+    }
+    #[cfg(not(windows))]
+    {
+        #[cfg(unix)]
+        cmd.process_group(0);
+        cmd.spawn()
+    }
+}
+
 /// Signals a whole process group (`-TERM`, `-KILL`, …). Returns whether it was delivered.
 #[cfg(unix)]
 pub fn kill_group(pid: u32, signal: &str) -> bool {
@@ -1220,7 +1225,7 @@ mod stream_tests {
 
 /// Windows' counterpart of a process group: a job object per agent or agent terminal, which
 /// everything it starts joins. Ending the job ends them all, and a job let go (or Molly
-/// quitting) ends what's left in it. A program that asks to leave, as a daemon does, may.
+/// quitting) ends what's left in it. For a program that asks to leave, see `jobs::ENDS_WHAT_LEAVES`.
 #[cfg(windows)]
 pub mod jobs {
     use std::collections::HashMap;
@@ -1289,11 +1294,31 @@ pub mod jobs {
     /// Jobs made to end, until nothing in them runs. Locked before `JOBS`.
     static ENDING: Mutex<Vec<(u32, Job)>> = Mutex::new(Vec::new());
 
-    /// Puts `child` (and so everything it goes on to start) in a job of its own.
-    pub fn hold(child: &std::process::Child) {
-        if let Ok(job) = around(child, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK) {
+    /// Whether ending an agent, or a command Molly runs for one, also ends programs that asked to
+    /// leave its job. Git for Windows' shell asks for everything it starts, so without this nothing
+    /// run through Git Bash ends. With it, that ends as what `cmd` runs does, servers left in the
+    /// background included, and so does a program that leaves on purpose, as a daemon may.
+    const ENDS_WHAT_LEAVES: bool = true;
+
+    /// Starts `cmd` in a job that ends with Molly, before it can start anything itself.
+    pub(super) fn spawn(cmd: &mut Command) -> io::Result<Child> {
+        let mut child = crate::desktop::spawn_suspended(cmd)?;
+        let job = if ENDS_WHAT_LEAVES {
+            in_two_jobs(&child, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, allowing_breakaway)
+        } else {
+            around(&child, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK)
+        };
+        // An agent that can't be put in one still works.
+        if let Ok(job) = job {
             JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(child.id(), job);
         }
+        if let Err(error) = primary_thread(child.id()).and_then(|thread| resume(&thread)) {
+            forget(child.id());
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        Ok(child)
     }
 
     /// Starts Git in a job before it can run, so that ending the job ends everything it starts.
@@ -1303,15 +1328,16 @@ pub mod jobs {
         cmd: &mut Command,
         check: impl FnOnce() -> Result<(), String>,
     ) -> Result<(Child, Job), String> {
-        spawn_stoppable_with(cmd, check, |child| in_two_jobs(child, allowing_breakaway), Child::kill)
+        spawn_stoppable_with(cmd, check, |child| in_two_jobs(child, 0, allowing_breakaway), Child::kill)
     }
 
     /// Puts `child` in a job that nothing can leave, and in a second one inside it that programs may
     /// leave. One that asks to break away then starts, and is still in the outer job, which Stop
     /// ends. With one job, either such a program couldn't start or Stop would miss it, and miss what
     /// ordinary hooks start too: Git for Windows' own shell breaks away whenever it may.
-    fn in_two_jobs(child: &Child, inner: impl FnOnce(&Child) -> io::Result<Job>) -> io::Result<Job> {
-        let outer = around(child, 0)?;
+    /// `limits` are the outer one's.
+    fn in_two_jobs(child: &Child, limits: u32, inner: impl FnOnce(&Child) -> io::Result<Job>) -> io::Result<Job> {
+        let outer = around(child, limits)?;
         // It lasts as long as what's in it; only the outer one is needed to end that.
         inner(child)?;
         Ok(outer)
@@ -1561,7 +1587,7 @@ pub mod jobs {
             let (error, process) = wrapper.refused(
                 || check_deadline(Some(&cancel), later),
                 |child| {
-                    let job = in_two_jobs(child, allowing_breakaway);
+                    let job = in_two_jobs(child, 0, allowing_breakaway);
                     cancel.cancel();
                     job
                 },
@@ -1578,7 +1604,7 @@ pub mod jobs {
             let soon = Instant::now() + Duration::from_secs(1);
             let (error, process) = wrapper.refused(
                 || check_deadline(None, soon),
-                |child| in_two_jobs(child, allowing_breakaway),
+                |child| in_two_jobs(child, 0, allowing_breakaway),
                 Child::kill,
             );
             assert_eq!(error, TOO_LONG);
@@ -1599,7 +1625,7 @@ pub mod jobs {
             let wrapper = Wrapper::new();
             let (error, process) = wrapper.refused(
                 || Ok(()),
-                |child| in_two_jobs(child, |_| Err(io::Error::other("no second job for this test"))),
+                |child| in_two_jobs(child, 0, |_| Err(io::Error::other("no second job for this test"))),
                 Child::kill,
             );
             assert_eq!(error, NOT_READY);
