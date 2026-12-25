@@ -590,12 +590,11 @@ impl Look<'_> {
             self.anim(Spring::new(0.13, 0.0), 0.0)
         };
         let gone = if self.card.shown { 0.0 } else { 1.0 };
-        e.opacity(1.0 - gone)
-            .opacity_motion(anim)
-            .blur(5.0 * gone)
-            .blur_motion(anim)
-            .transition(Transition::blur(5.0).combined(Transition::opacity()))
-            .enter_delay(0.016 * step as f32)
+        let e = e.opacity(1.0 - gone).opacity_motion(anim).enter_delay(0.016 * step as f32);
+        if crate::shell::drawn_by_processor() {
+            return e.transition(Transition::opacity());
+        }
+        e.blur(5.0 * gone).blur_motion(anim).transition(Transition::blur(5.0).combined(Transition::opacity()))
     }
 
     fn body(&self, width: f32, window_h: f32) -> El {
