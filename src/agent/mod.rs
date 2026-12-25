@@ -562,6 +562,8 @@ pub struct Hub {
     waker: Option<Waker>,
     sessions: HashMap<usize, Session>,
     processes: Vec<std::sync::Arc<Process>>,
+    /// Agents Molly ended, by chat, until they are gone.
+    endings: Vec<(usize, conn::Ending)>,
     /// The agent, account and model a chat goes on with once its turn ends.
     next_agents: HashMap<usize, (&'static str, Option<String>, Option<String>)>,
     next_controls: HashMap<usize, Vec<(String, String)>>,
@@ -591,6 +593,7 @@ impl Default for Hub {
             waker: None,
             sessions: HashMap::new(),
             processes: Vec::new(),
+            endings: Vec::new(),
             next_agents: HashMap::new(),
             next_controls: HashMap::new(),
             next_generation: 1,
@@ -663,7 +666,19 @@ impl Hub {
         // The others have no word for it.
         let hears =
             spec(&s.provider).is_none_or(|p| !matches!(p.protocol, Protocol::ClaudeStream | Protocol::CodexAppServer));
-        c.end(c.send(Cmd::Close) && hears);
+        let ending = c.end(c.send(Cmd::Close) && hears);
+        self.is_ending(thread_id, ending);
+    }
+
+    fn is_ending(&mut self, thread_id: usize, ending: conn::Ending) {
+        self.endings.retain(|(_, ending)| !ending.over());
+        self.endings.push((thread_id, ending));
+    }
+
+    /// The agents of this chat that were ended and may still be at work in its folder.
+    pub(crate) fn take_endings(&mut self, thread_id: usize) -> Vec<conn::Ending> {
+        let mine = |(id, _): &mut (usize, conn::Ending)| *id == thread_id;
+        self.endings.extract_if(.., mine).map(|(_, ending)| ending).collect()
     }
 
     pub(crate) fn pending_threads(&self) -> Vec<usize> {
@@ -2778,8 +2793,10 @@ impl Molly {
             return Ok(());
         }
         if let Some(c) = session.conn.take() {
-            c.terminate();
+            let ending = c.terminate();
+            self.agents.is_ending(thread_id, ending);
         }
+        let session = self.agents.sessions.get_mut(&thread_id).expect("session");
         // A chat continued with another agent runs that agent now.
         session.provider = provider.id.to_owned();
         let vars = self.account_vars(provider.id, account.as_ref());
@@ -3242,12 +3259,13 @@ impl Molly {
         let Some(session) = self.agents.sessions.get_mut(&thread_id) else {
             return;
         };
-        if let Some(c) = session.conn.take() {
-            c.kill();
-        }
+        let ending = session.conn.take().map(|c| c.kill());
         session.generation = generation;
         session.rest();
         let name = provider_name(&session.provider);
+        if let Some(ending) = ending {
+            self.agents.is_ending(thread_id, ending);
+        }
         let active = self.chat_on_screen(thread_id);
         if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
             forms::release(t, &mut self.form_drafts, false);
@@ -3296,13 +3314,14 @@ impl Molly {
         let Some(session) = self.agents.sessions.get_mut(&thread_id) else {
             return;
         };
-        if let Some(c) = session.conn.take() {
-            c.terminate();
-        }
+        let ending = session.conn.take().map(|c| c.terminate());
         session.generation = generation;
         let was_busy = session.busy;
         session.rest();
         let name = provider_name(&session.provider);
+        if let Some(ending) = ending {
+            self.agents.is_ending(thread_id, ending);
+        }
         let mut signed_out = false;
         let active = self.chat_on_screen(thread_id);
         let mut waits = false;
@@ -3367,13 +3386,14 @@ impl Molly {
         for tid in due {
             let generation = self.agents.fresh_generation();
             if let Some(s) = self.agents.sessions.get_mut(&tid) {
-                if let Some(c) = s.conn.take() {
-                    c.terminate();
-                }
+                let ending = s.conn.take().map(|c| c.terminate());
                 // Its exit is expected: the process's last events are stale.
                 s.generation = generation;
                 s.signing_in = None;
                 s.rest();
+                if let Some(ending) = ending {
+                    self.agents.is_ending(tid, ending);
+                }
             }
             if let Some(t) = self.threads.iter_mut().find(|t| t.id == tid) {
                 t.controls.clear();

@@ -15,6 +15,7 @@ use rune::{El, col, icon, row};
 use rune_kit::Kit;
 use serde::{Deserialize, Serialize};
 
+use crate::agent::conn::Ending;
 use crate::git_process::{self, Cancel};
 use crate::jobs::Apply;
 use crate::overlays::dialogs;
@@ -710,7 +711,10 @@ impl Molly {
         let started: Vec<usize> = waiting.iter().map(|(id, _)| *id).collect();
         self.worktrees.removing.extend(started.iter().copied());
         let used = self.folders_in_use();
+        let endings: Vec<_> = started.iter().flat_map(|id| self.agents.take_endings(*id)).collect();
         if !self.try_spawn_job(move || {
+            // What an agent still writes counts too.
+            endings.into_iter().for_each(Ending::wait);
             let parked: Vec<(usize, Option<String>, Option<Parked>, bool)> = waiting
                 .into_iter()
                 .map(|(id, path)| {
@@ -862,7 +866,10 @@ impl Molly {
         if !self.worktrees.removing.insert(id) {
             return;
         }
+        let endings = self.agents.take_endings(id);
         self.spawn_job(move || {
+            // What its agent still writes counts too.
+            endings.into_iter().for_each(Ending::wait);
             let branch = current_branch(&path).unwrap_or(branch);
             let missing = not_in_project(&path, &branch);
             let parked = park(&path);
@@ -1170,7 +1177,9 @@ impl Molly {
         // The chat's agent works in that folder: it ends first (it starts again when needed),
         // since Windows won't delete a folder a process is using.
         self.agents.close(id);
+        let endings = self.agents.take_endings(id);
         self.spawn_job(move || {
+            endings.into_iter().for_each(Ending::wait);
             let status = read_status(&path);
             let branch = current_branch(&path);
             let removed: Option<Result<(), String>> = match confirmed {
@@ -2501,5 +2510,56 @@ mod tests {
         let t = rt.state.threads.iter().find(|t| t.id == 7).unwrap();
         assert_eq!(t.cwd.as_deref(), Some(wt.to_str().unwrap()));
         assert_eq!(t.worktree_branch.as_deref(), Some("molly/wt"));
+    }
+
+    /// Asked to end, an agent still writes what it was at. That is work in the copy like any other.
+    #[test]
+    #[cfg(unix)]
+    fn what_an_agent_writes_as_it_ends_stays_in_its_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let ways: [(&str, fn(&mut Molly)); 3] = [
+            ("deleted", |s| s.delete_thread(7)),
+            ("archived", |s| s.archive_chats(&[7])),
+            ("removed", |s| s.remove_worktree(7)),
+        ];
+        for (how, end) in ways {
+            let (g, repo, wt) = repo(&format!("last-words-{how}"));
+            let bin = g.0.join("claude");
+            std::fs::write(
+                &bin,
+                r#"#!/bin/bash
+trap 'sleep 0.3; echo done > last.txt; exit' TERM
+while read -r line; do
+  case "$line" in
+    *'"subtype":"initialize"'*)
+      echo '{"type":"control_response","response":{"subtype":"success","request_id":"molly-init","response":{"commands":[],"models":[]}}}';;
+    *'"type":"user"'*)
+      echo '{"type":"system","subtype":"init","session_id":"s"}'
+      echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}';;
+  esac
+done
+"#,
+            )
+            .unwrap();
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let mut rt = runtime(&repo, &wt, false);
+            let s = &mut rt.state;
+            let claude = s.providers.iter_mut().find(|p| p.id == "claude").unwrap();
+            (claude.path, claude.installed, claude.enabled) = (Some(bin), true, true);
+            s.threads.iter_mut().find(|t| t.id == 7).unwrap().provider = "claude".into();
+            s.open_chat(7);
+            s.send_to_chat(7, "hello".into(), Vec::new(), Vec::new());
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !s.agents.has_conn(7) || s.turn_running(7) {
+                assert!(std::time::Instant::now() < deadline, "the agent never answered");
+                s.drain_agent_events();
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+
+            end(s);
+
+            assert!(wt.join("last.txt").is_file(), "{how}: what the agent wrote last is gone");
+            assert!(s.worktrees.removing.is_empty());
+        }
     }
 }
