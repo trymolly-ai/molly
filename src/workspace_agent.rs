@@ -158,7 +158,8 @@ fn short(path: &str) -> String {
 pub(crate) fn branch_of(dir: &str) -> Option<String> {
     let mut git = Path::new(dir).join(".git");
     if git.is_file() {
-        git = Path::new(dir).join(std::fs::read_to_string(&git).ok()?.trim().strip_prefix("gitdir: ")?);
+        let place = Path::new(dir).join(std::fs::read_to_string(&git).ok()?.trim().strip_prefix("gitdir: ")?);
+        git = crate::trust::led(place, Path::new(dir), None)?;
     }
     let head = std::fs::read_to_string(git.join("HEAD")).ok()?;
     head.trim().strip_prefix("ref: refs/heads/").map(str::to_owned)

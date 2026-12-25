@@ -246,7 +246,28 @@ pub(crate) fn lets_git_run(cmd: &std::process::Command) -> bool {
     std::iter::once(at.clone()).chain(named).chain(inline).all(|dir| known.lets_git_into(&dir))
 }
 
+/// `place`, which Git's own files in `folder` name, if Molly may look there.
+pub(crate) fn led(place: PathBuf, folder: &Path, project: Option<&Path>) -> Option<PathBuf> {
+    #[cfg(test)]
+    let known = KNOWN.with_borrow(Clone::clone).unwrap_or_default();
+    #[cfg(not(test))]
+    let known = KNOWN.read().unwrap_or_else(|e| e.into_inner()).clone();
+    known.led(place, folder, project)
+}
+
 impl Known {
+    /// `place`, which Git's own files in `folder` name, if Molly may look there: on this computer, in
+    /// that folder, in the `project` it's a copy of, or in a trusted one. Once `folder` has a yes, Git
+    /// itself goes wherever they lead.
+    fn led(&self, place: PathBuf, folder: &Path, project: Option<&Path>) -> Option<PathBuf> {
+        let own = |dir| !crate::other_computers::outside(&place, Some(dir));
+        let trusted = || {
+            let mut trusted = self.folders.iter().map(|f| &f.path).chain(&self.ran);
+            trusted.any(|dir| crate::other_computers::inside(&place, dir)) || covered(&self.folders, &self.ran, folder)
+        };
+        (own(folder) || project.is_some_and(own) || trusted()).then_some(place)
+    }
+
     fn lets_git_into(&self, dir: &Path) -> bool {
         // Git can't start where there's nothing.
         let Some(dir) = real(dir) else { return true };
@@ -270,16 +291,24 @@ impl Known {
             return true;
         }
         let git = root.join(".git");
-        let record = record_in(&git).and_then(|path| path.canonicalize().ok());
-        let common = record.as_ref().and_then(|_| copied_repository(root));
+        let named = named_in(&git);
+        let record = named.clone().and_then(|place| self.led(place, root, None));
+        // Where Molly doesn't look, it can't tell whose this is.
+        if named.is_some() && record.is_none() {
+            return false;
+        }
+        let record = record.and_then(|path| path.canonicalize().ok());
+        let common = record.as_ref().and_then(|_| self.copied_repository(root, None));
         // The one that holds the record comes first: another may be on a drive that doesn't answer.
         let mut near: Vec<&PathBuf> = self.folders.iter().map(|f| &f.path).chain(&self.ran).collect();
         near.sort_by_key(|f| !record.as_ref().is_some_and(|record| record.starts_with(f)));
-        near.into_iter().filter(|f| covered(&self.folders, &self.ran, f)).filter_map(|f| repository(f)).any(|repo| {
-            common.as_ref() == Some(&repo)
-                || (record.is_none() && bare(root) && root == repo)
-                || record.as_ref().is_some_and(|record| registered_submodule(root, record, &repo))
-        })
+        near.into_iter().filter(|f| covered(&self.folders, &self.ran, f)).filter_map(|f| self.repository(f)).any(
+            |repo| {
+                common.as_ref() == Some(&repo)
+                    || (record.is_none() && bare(root) && root == repo)
+                    || record.as_ref().is_some_and(|record| registered_submodule(root, record, &repo))
+            },
+        )
     }
 }
 
@@ -331,6 +360,10 @@ impl Trust {
         self.tell_git();
     }
 
+    fn known(&self) -> Known {
+        Known { folders: self.folders.clone(), ran: self.ran.clone() }
+    }
+
     /// What Git would go by with `folder` trusted as well.
     fn known_with(&self, folder: &Folder) -> Known {
         let folders = self.folders.iter().chain([folder]).cloned().collect();
@@ -343,7 +376,7 @@ impl Trust {
         if self.everything {
             return;
         }
-        let known = Known { folders: self.folders.clone(), ran: self.ran.clone() };
+        let known = self.known();
         #[cfg(test)]
         KNOWN.set(Some(known));
         #[cfg(not(test))]
@@ -353,41 +386,45 @@ impl Trust {
     }
 }
 
-/// The repository `dir` is in, by its files alone, without running Git.
-fn repository(dir: &Path) -> Option<PathBuf> {
-    let git = git_of(dir)?;
-    if git.is_dir() {
-        return git.canonicalize().ok();
-    }
-    // A submodule's, or one kept in another place, is whole by itself.
-    copied_repository(dir).or_else(|| {
-        record_in(&git)?.canonicalize().ok().filter(|place| {
-            place.join("HEAD").exists() && place.join("objects").is_dir() && !place.join("commondir").exists()
+impl Known {
+    /// The repository `dir` is in, by its files alone, without running Git.
+    fn repository(&self, dir: &Path) -> Option<PathBuf> {
+        let git = git_of(dir)?;
+        if git.is_dir() {
+            return git.canonicalize().ok();
+        }
+        // A submodule's, or one kept in another place, is whole by itself.
+        self.copied_repository(dir, None).or_else(|| {
+            self.led(named_in(&git)?, git.parent()?, None)?.canonicalize().ok().filter(|place| {
+                place.join("HEAD").exists() && place.join("objects").is_dir() && !place.join("commondir").exists()
+            })
         })
-    })
-}
-
-/// The repository that `dir` is a copy of, as Git makes them.
-fn copied_repository(dir: &Path) -> Option<PathBuf> {
-    let git = git_of(dir)?;
-    let record = record_in(&git)?.canonicalize().ok()?;
-    let common = std::fs::read_to_string(record.join("commondir")).ok()?;
-    let common = record.join(common.trim_end_matches(['\r', '\n'])).canonicalize().ok()?;
-    if record.parent()? != common.join("worktrees") {
-        return None;
     }
-    let backlink = std::fs::read_to_string(record.join("gitdir")).ok()?;
-    let backlink = record.join(backlink.trim_end_matches(['\r', '\n']));
-    // Git keeps a link each way.
-    (backlink.file_name()? == ".git" && backlink.parent()?.canonicalize().ok()? == git.parent()?).then_some(common)
+
+    /// The repository that `dir` is a copy of, as Git makes them. `project` is the one Molly copied.
+    fn copied_repository(&self, dir: &Path, project: Option<&Path>) -> Option<PathBuf> {
+        let git = git_of(dir)?;
+        let folder = git.parent()?;
+        let led = |place| self.led(place, folder, project);
+        let record = led(named_in(&git)?)?.canonicalize().ok()?;
+        let common = std::fs::read_to_string(record.join("commondir")).ok()?;
+        let common = led(record.join(common.trim_end_matches(['\r', '\n'])))?.canonicalize().ok()?;
+        if record.parent()? != common.join("worktrees") {
+            return None;
+        }
+        let backlink = std::fs::read_to_string(record.join("gitdir")).ok()?;
+        let backlink = led(record.join(backlink.trim_end_matches(['\r', '\n'])))?;
+        // Git keeps a link each way.
+        (backlink.file_name()? == ".git" && backlink.parent()?.canonicalize().ok()? == folder).then_some(common)
+    }
 }
 
 fn git_of(dir: &Path) -> Option<PathBuf> {
     dir.canonicalize().ok()?.ancestors().map(|d| d.join(".git")).find(|git| git.exists())
 }
 
-/// Where a `.git` that is a file leads.
-fn record_in(git: &Path) -> Option<PathBuf> {
+/// Where a `.git` that is a file says it leads.
+fn named_in(git: &Path) -> Option<PathBuf> {
     let link = std::fs::read_to_string(git).ok()?;
     Some(git.parent()?.join(link.trim_end().strip_prefix("gitdir: ")?))
 }
@@ -411,9 +448,12 @@ impl Molly {
         }
         if t.worktree_branch.is_some()
             && let (Some(project), Some(cwd)) = (&project, &cwd)
-            && (!cwd.exists() || copied_repository(cwd).is_some_and(|repo| Some(repo) == repository(project)))
         {
-            return Some(project.clone());
+            let known = self.trust.known();
+            let copied = || known.copied_repository(cwd, Some(project));
+            if !cwd.exists() || copied().is_some_and(|repo| Some(repo) == known.repository(project)) {
+                return Some(project.clone());
+            }
         }
         cwd.or(project)
     }

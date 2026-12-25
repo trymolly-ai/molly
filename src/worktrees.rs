@@ -1365,8 +1365,8 @@ impl Molly {
 }
 
 /// The worktree in `copy` belongs to the repository in `repo`, which was somewhere else when the
-/// two were linked. Git loses the way from the worktree, not the one to it.
-fn lost_its_repo_to(copy: &Path, repo: &Path) -> bool {
+/// two were linked, in `was`. Git loses the way from the worktree, not the one to it.
+fn lost_its_repo_to(copy: &Path, repo: &Path, was: &Path) -> bool {
     let read = |path: &Path| std::fs::read_to_string(path).ok();
     let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let link = copy.join(".git");
@@ -1375,11 +1375,13 @@ fn lost_its_repo_to(copy: &Path, repo: &Path) -> bool {
         return false;
     };
     let Some(name) = record.file_name() else { return false };
-    let missing = |path: &Path| matches!(copy.join(path).try_exists(), Ok(false));
+    let led = |place: std::path::PathBuf| crate::trust::led(place, copy, Some(was));
+    let missing = |path: &Path| led(copy.join(path)).is_some_and(|path| matches!(path.try_exists(), Ok(false)));
     let known = repo.join(".git/worktrees").join(name);
     missing(record)
         && read(&known.join("gitdir"))
-            .is_some_and(|at| real(&known.join(crate::agent::git_path_line(&at))) == real(&link))
+            .and_then(|at| led(known.join(crate::agent::git_path_line(&at))))
+            .is_some_and(|at| real(&at) == real(&link))
 }
 
 impl Molly {
@@ -1393,7 +1395,10 @@ impl Molly {
                 .position(|p| Some(p.id) == id && matches!(Path::new(&p.path).try_exists(), Ok(false)))
         };
         let at = self.threads.iter().filter(|t| t.worktree_branch.is_some() && t.host.is_none()).find_map(|t| {
-            gone(t.project).filter(|_| t.cwd.as_ref().is_some_and(|copy| lost_its_repo_to(Path::new(copy), repo)))
+            gone(t.project).filter(|&at| {
+                let was = Path::new(&self.removed_projects[at].path);
+                t.cwd.as_ref().is_some_and(|copy| lost_its_repo_to(Path::new(copy), repo, was))
+            })
         })?;
         let mut project = self.removed_projects.remove(at);
         let folder = |path: &str| Path::new(path).file_name().and_then(|name| name.to_str()).map(str::to_owned);

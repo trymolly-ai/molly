@@ -20,6 +20,11 @@ pub fn outside(path: &Path, folder: Option<&Path>) -> bool {
     !folder && !kept.into_iter().flatten().any(|dir| own(&dir))
 }
 
+/// Whether both are on the same other computer and `path` is in `folder`, by their text alone.
+pub fn inside(path: &Path, folder: &Path) -> bool {
+    cfg!(windows) && shared(&path.to_string_lossy()).is_some_and(|path| within(&path, &folder.to_string_lossy()))
+}
+
 /// The names in `path` when it's on another computer: the computer, its shared folder, and the way
 /// from there. `None` for one on this computer. Empty for one Molly can't tell about, which is
 /// never within a folder.

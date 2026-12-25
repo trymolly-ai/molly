@@ -399,7 +399,7 @@ fn a_copy_goes_by_its_projects_yes() {
         assert!(crate::git_actions::read_status(&copy).is_some(), "{project}");
         assert_eq!(crate::worktrees::park(&copy), crate::worktrees::Parked::Removed, "{project}");
         // Another folder is asked about by itself.
-        let git = repository(Path::new(&project)).unwrap();
+        let git = Known::default().repository(Path::new(&project)).unwrap();
         std::fs::write(Path::new(&other).join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
         assert!(s.cleared(1, &other).is_none(), "{project}");
     }
@@ -453,7 +453,7 @@ fn git_starts_with_a_yes_and_works_in_what_belongs_to_the_repository() {
 
     for (index, dir) in [&copy, &sub, &apart, &apart_copy].into_iter().enumerate() {
         let other = at.folder(&format!("mismatched-{index}"));
-        let record = record_in(&Path::new(dir).join(".git")).unwrap().canonicalize().unwrap();
+        let record = named_in(&Path::new(dir).join(".git")).unwrap().canonicalize().unwrap();
         std::fs::write(Path::new(&other).join(".git"), format!("gitdir: {}\n", record.display())).unwrap();
         assert!(!runs(&other) && status(&other).is_none(), "{dir}");
         let err = crate::pull_requests::run_gh(&at.agent(), &["pr", "list"], &other).unwrap_err();

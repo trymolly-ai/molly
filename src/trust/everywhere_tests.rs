@@ -221,3 +221,43 @@ fn a_folder_whose_name_isnt_text_doesnt_stop_saving() {
     s.trust.add(folder);
     assert!(serde_json::to_string(&s.trust.to_save().unwrap()).is_ok());
 }
+
+#[test]
+fn a_copy_is_followed_to_the_project_it_was_made_from() {
+    let place = Place::new("led");
+    let (project, copy) = (place.folder("shop"), place.0.join("copy"));
+    repo(&project);
+    git(&project, &["worktree", "add", "-q", copy.to_str().unwrap()]);
+    let known = Known::default();
+    let found = known.copied_repository(&copy, Some(Path::new(&project)));
+    assert!(found.is_some() && found == known.repository(Path::new(&project)));
+    let here = copy.join("a");
+    assert_eq!(known.led(here.clone(), &copy, None), Some(here));
+}
+
+/// By the paths alone: there's no such computer.
+#[cfg(windows)]
+#[test]
+fn a_copy_of_a_shared_project_is_followed_once_the_project_is_known() {
+    let place = Place::new("led-shared");
+    let copy = place.folder("copy");
+    let record = Path::new("//nas/work/shop/.git/worktrees/copy");
+    std::fs::write(Path::new(&copy).join(".git"), format!("gitdir: {}\n", record.display())).unwrap();
+    let copy = Path::new(&copy);
+    assert_eq!(named_in(&copy.join(".git")).as_deref(), Some(record));
+    let shop = Path::new(r"\\nas\work\shop");
+    let trusted =
+        |path: &str| Known { folders: vec![Folder { path: path.into(), mark: None, repo: None }], ..Known::default() };
+    let follows = |known: &Known, project| known.led(record.into(), copy, project).is_some();
+    assert!(follows(&trusted(r"\\?\UNC\nas\work\shop"), None));
+    assert!(follows(&Known { ran: [shop.into()].into(), ..Known::default() }, None));
+    assert!(follows(&Known::default(), Some(shop)));
+    assert!(follows(&Known { ran: [copy.into()].into(), ..Known::default() }, None), "the copy has a yes itself");
+    // Anything else waits for the question.
+    for known in [Known::default(), trusted(r"\\?\UNC\nas\work\shop2"), trusted(r"\\?\C:\shop")] {
+        assert!(!follows(&known, None) && !follows(&known, Some(Path::new(r"C:\shop"))));
+        assert!(!known.lets_git_into(copy));
+        assert_eq!(known.copied_repository(copy, None), None);
+        assert!(!covered(&known.folders, &known.ran, copy));
+    }
+}
