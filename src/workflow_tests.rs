@@ -1060,3 +1060,24 @@ fn deleting_a_task_at_work_tells_the_chat_that_waits() {
     wait(&mut s, "the other one", |s| !s.turn_running(other));
     assert!(matches!(thread(&s, other).delegate_result, Some(Ok(_))));
 }
+
+/// The chat's turn is over, so it won't bring the answer back. The person has to hear of it.
+#[test]
+fn a_task_that_outlives_the_turn_that_waited_for_it_says_when_its_done() {
+    let dir = scratch("outlives");
+    let mut s = molly(&dir);
+    say(&mut s, "wait for go");
+    wait(&mut s, "the turn", |_| launched(&dir, "wait for go") == 1);
+    let (child, _answers) = delegate(&mut s, serde_json::json!({ "prompt": "wait for child" }));
+    wait(&mut s, "the task", |_| launched(&dir, "wait for child") == 1);
+    s.active_thread = None;
+    // Its agent gave up waiting: it crashed, or was told to ask again and ended its turn.
+    release(&dir, "go");
+    wait(&mut s, "the end of the turn", |s| !s.turn_running(1));
+    s.toast = None;
+    release(&dir, "child");
+    wait(&mut s, "the task's answer", |s| !s.turn_running(child));
+    let told = s.toast.as_ref().map(|t| t.message.clone());
+    assert!(thread(&s, child).unread, "it's marked as read, and nobody has seen it");
+    assert!(told.is_some_and(|m| m.contains("is ready")), "nobody was told");
+}

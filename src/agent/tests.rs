@@ -5500,7 +5500,8 @@ fn a_child_the_parent_waits_on_stays_quiet_and_one_nobody_waits_on_says_it_is_re
         s.start_delegate(call);
         rx
     };
-    // The parent is blocked on this one: it brings the answer back, so there's no toast.
+    // The parent's turn is blocked on this one: it brings the answer back, so there's no toast.
+    s.threads[0].status = ThreadStatus::Working;
     let waited = start(&mut s, json!({"prompt":"look at this"}));
     wait_until(&mut s, "the awaited child", |s| !s.delegated.contains_key(&100));
     assert_eq!(waited.try_recv().unwrap().unwrap()["text"], "seen");
@@ -5508,7 +5509,6 @@ fn a_child_the_parent_waits_on_stays_quiet_and_one_nobody_waits_on_says_it_is_re
     let unread = |s: &Molly, id: usize| s.threads.iter().find(|t| t.id == id).unwrap().unread;
     assert!(!unread(&s, 100), "the parent brings its answer, so there's nothing left to read");
     // The parent doesn't wait on this one yet, but its turn goes on.
-    s.threads.iter_mut().find(|t| t.id == 99).unwrap().status = ThreadStatus::Working;
     start(&mut s, json!({"mode":"async","prompt":"look at this"})).try_recv().unwrap().unwrap();
     wait_until(&mut s, "the child of a chat at work", |s| !s.delegated.contains_key(&101));
     assert!(s.toast.is_none(), "{:?}", s.toast.as_ref().map(|t| &t.message));
