@@ -26,17 +26,24 @@ fn installed_at(local: &Path, exe: &Path) -> Option<PathBuf> {
         .then_some(folder)
 }
 
-/// Starts the checked installer, which waits for this Molly to quit before it changes anything.
-pub(super) fn install(
-    asset: &Installer,
-    setup: &Path,
-    launch: impl FnOnce(&Path) -> io::Result<()>,
-) -> Result<(), &'static str> {
+/// The checked installer, open from the check until it starts, so nothing can change it in between.
+pub(super) struct Prepared {
+    setup: PathBuf,
+    _open: File,
+}
+
+pub(super) fn prepare(asset: &Installer, setup: &Path) -> Result<Prepared, &'static str> {
     const INVALID: &str = "The download was damaged, so nothing was installed. Download the update again.";
-    // Open while it's checked and started, so nothing can change it in between.
     let file = open_unchangeable(setup).map_err(|_| INVALID)?;
     asset.verify(&file, io::sink(), &AtomicU64::new(0)).map_err(|_| INVALID)?;
-    launch(setup).map_err(|_| "Windows didn’t start the update. Open the downloaded file to install it.")
+    Ok(Prepared { setup: setup.to_owned(), _open: file })
+}
+
+impl Prepared {
+    /// Starts the installer, which waits for this Molly to quit before it changes anything.
+    pub(super) fn start(self, launch: impl FnOnce(&Path) -> io::Result<()>) -> Result<(), &'static str> {
+        launch(&self.setup).map_err(|_| "Windows didn’t start the update. Open the downloaded file to install it.")
+    }
 }
 
 fn open_unchangeable(path: &Path) -> io::Result<File> {
@@ -73,6 +80,14 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
     use std::fs;
+
+    fn install(
+        asset: &Installer,
+        setup: &Path,
+        launch: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> Result<(), &'static str> {
+        prepare(asset, setup)?.start(launch)
+    }
 
     #[test]
     fn only_the_checked_installer_starts() {

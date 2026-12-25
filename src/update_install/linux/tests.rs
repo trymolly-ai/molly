@@ -1,6 +1,15 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
+fn install(
+    asset: &Installer,
+    archive: &Path,
+    current: &Path,
+    launch: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<(), &'static str> {
+    prepare(asset, archive, current)?.swap(launch)
+}
+
 fn asset_json(name: &str, bytes: &[u8]) -> serde_json::Value {
     serde_json::json!({"assets": [{
         "name": name,
@@ -91,6 +100,31 @@ fn an_update_to(new: &str) -> (PathBuf, PathBuf, PathBuf, Installer) {
     (root, current, archive, asset)
 }
 
+#[test]
+fn an_update_that_cant_start_leaves_the_molly_there_was() {
+    // What the system does with a program that needs a library or a glibc this computer lacks.
+    let (root, current, archive, asset) = an_update_to("#!/bin/sh\nexit 127\n");
+    let result = install(&asset, &archive, &current, |exe| crate::desktop::command(exe).spawn().map(drop));
+    let left = crate::desktop::command(current.join("molly")).output().unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(left.stdout, b"old", "the copy that worked is still the one installed");
+    assert!(result.is_err(), "and the person is told");
+}
+
+#[test]
+fn a_new_copy_has_to_run_and_finish_to_count_as_working() {
+    let (root, current, ..) = an_update_to("#!/bin/sh\n");
+    let exe = current.join("molly");
+    let runs = |script: &str| {
+        fs::write(&exe, script).unwrap();
+        starts(&exe, Duration::from_millis(300))
+    };
+    let found = [runs("#!/bin/sh\nkill -SEGV $$\n"), runs("not a program"), runs("#!/bin/sh\nexec sleep 60\n")];
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(found, [false, false, false]);
+    assert!(starts(Path::new("/bin/true"), Duration::from_secs(10)));
+}
+
 /// How much of `file` is only in memory, so a power cut loses it. `None` where the system can't
 /// say (Linux before 6.5) or keeps the whole folder in memory.
 fn not_on_disk_yet(file: &Path) -> Option<u64> {
@@ -147,29 +181,4 @@ fn an_update_clears_what_a_cut_off_one_left_and_nothing_else() {
     fs::remove_dir_all(root).unwrap();
     assert_eq!(found, [false, true, true, true]);
     assert!(!later, "that one goes once its Molly is gone too");
-}
-
-#[test]
-fn an_update_that_cant_start_leaves_the_molly_there_was() {
-    // What the system does with a program that needs a library or a glibc this computer lacks.
-    let (root, current, archive, asset) = an_update_to("#!/bin/sh\nexit 127\n");
-    let result = install(&asset, &archive, &current, |exe| crate::desktop::command(exe).spawn().map(drop));
-    let left = crate::desktop::command(current.join("molly")).output().unwrap();
-    fs::remove_dir_all(root).unwrap();
-    assert_eq!(left.stdout, b"old", "the copy that worked is still the one installed");
-    assert!(result.is_err(), "and the person is told");
-}
-
-#[test]
-fn a_new_copy_has_to_run_and_finish_to_count_as_working() {
-    let (root, current, ..) = an_update_to("#!/bin/sh\n");
-    let exe = current.join("molly");
-    let runs = |script: &str| {
-        fs::write(&exe, script).unwrap();
-        starts(&exe, Duration::from_millis(300))
-    };
-    let found = [runs("#!/bin/sh\nkill -SEGV $$\n"), runs("not a program"), runs("#!/bin/sh\nexec sleep 60\n")];
-    fs::remove_dir_all(root).unwrap();
-    assert_eq!(found, [false, false, false]);
-    assert!(starts(Path::new("/bin/true"), Duration::from_secs(10)));
 }
