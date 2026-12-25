@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use rune::{Block, Mark, TextEdit};
 
-use super::Note;
 use super::keys::STEP;
+use super::{MAX_TEXT, Note};
 
 /// `html` as a note says it, when that's more than the plain `text` copied with it does.
 pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
@@ -18,6 +18,9 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
         return None;
     }
     let page = TextEdit::from_html(html);
+    if !says(&page.text, text) {
+        return None;
+    }
     let mut gaps = Gaps::of(text);
     let (mut out, mut more): (Vec<String>, bool) = (Vec::new(), false);
     // The kind of the last line, whether an empty one came after it, and how far lists have counted.
@@ -86,6 +89,26 @@ pub(crate) fn noted(html: &str, text: &str) -> Option<String> {
         out.push("```".into());
     }
     more.then(|| out.join("\n"))
+}
+
+/// Whether `page`, read out of a page's HTML, has the words of the plain `text` copied with it, a
+/// line for a line. What stood on a line of its own only by the page's looks runs into its
+/// neighbour there: `Port` over `8080` would read `Port8080`.
+fn says(page: &str, text: &str) -> bool {
+    // Some apps copy no plain words, and more than a note holds never goes in one.
+    if text.trim().is_empty() || text.len() > 4 * MAX_TEXT {
+        return true;
+    }
+    // A page can show its words in capitals that its HTML doesn't have.
+    let flat = |text: &str| super::lines(text).split('\n').map(words).collect::<Vec<_>>().join("\n").to_lowercase();
+    let (page, text) = (flat(page), flat(text));
+    let run = words(&text);
+    // Some apps put a link's address against its words, before what ends the sentence.
+    let bare = |word: &str| text.contains(word.trim_matches(|c: char| !c.is_alphanumeric()));
+    // An emoji can be a picture on the page. The marks of its lists are never in what's read.
+    let sign = |c: &char| !c.is_ascii() && !c.is_alphanumeric() && !c.is_whitespace() && !"•◦▪‣⁃·○●□■☐☑☒".contains(*c);
+    text.chars().filter(sign).all(|c| page.contains(c))
+        && page.split('\n').all(|line| text.contains(line) || !run.contains(line) && line.split(' ').all(bare))
 }
 
 /// Plain `text` with the bullets and boxes other apps copy as the ones a note has.

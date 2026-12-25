@@ -87,3 +87,54 @@ fn bullets_and_boxes_copied_as_letters_become_marks() {
         "Plan\n- One\n\t- Two\n- [ ] Three\n- [x] Four\n•no"
     );
 }
+
+/// The words of `text` a line at a time, without marks or the space around them.
+fn plain_lines(text: &str) -> Vec<String> {
+    let shown = Note::new(text);
+    let lines = shown.parts.iter().flat_map(|p| p.said.text.lines());
+    lines.map(words).filter(|line| !line.is_empty()).collect()
+}
+
+#[test]
+fn a_page_never_changes_what_it_said() {
+    for (html, text) in [
+        ("<section>One</section><section>Two</section><p><b>End</b></p>", "One\nTwo\n\nEnd"),
+        ("<dl><dt>Port</dt><dd>8080</dd></dl><p><b>End</b></p>", "Port\n8080\n\nEnd"),
+        ("<div style=\"white-space: pre-wrap;\">ls\ncd src\nmake</div><p><b>End</b></p>", "ls\ncd src\nmake\n\nEnd"),
+        (
+            "<span style=\"white-space: pre-wrap;\">Hi </span><b>Ana</b><span style=\"white-space: pre-wrap;\">\nSee you\n\nBye</span>",
+            "Hi Ana\nSee you\n\nBye",
+        ),
+        ("<p><a href=\"https://a.dev\" title=\"a > b\">Link</a></p>", "Link"),
+        ("<p><b>Done</b> <img alt=\"🎉\" src=\"https://a.dev/1f389.png\"></p>", "Done 🎉"),
+        ("<p><b>Done</b> <img alt=\"✅\" src=\"x\"> ok</p>", "Done ✅ ok"),
+        ("<p>I <img alt=\"❤️\" src=\"x\"> <b>it</b></p>", "I ❤️ it"),
+    ] {
+        let pasted = noted(html, text).unwrap_or_else(|| tidied(text));
+        assert_eq!(plain_lines(&pasted), plain_lines(text), "{html}");
+    }
+}
+
+#[test]
+fn a_page_keeps_its_format_however_its_plain_words_are_dressed() {
+    for (html, text, pasted) in [
+        // Marks of a list, capitals the page's looks made, and addresses beside their words.
+        ("<ul><li><b>One</b></li><li>Two</li></ul>", "  • One\n  • Two", "- **One**\n- Two"),
+        (
+            "<p>A <b>map</b></p><img alt=\"Map of Oslo\" src=\"x\"><p>End</p>",
+            "A map\nMap of Oslo\nEnd",
+            "A **map**\nEnd",
+        ),
+        ("<h2>Next steps</h2><p>Go</p>", "NEXT STEPS\nGo", "## Next steps\nGo"),
+        (
+            "<p>See <a href=\"https://a.dev/x\">the plan</a>.</p>",
+            "See the plan<https://a.dev/x>.",
+            "See [the plan](https://a.dev/x).",
+        ),
+        ("<p>One\n   two&nbsp;<i>three</i></p>", "One two\u{a0}three", "One two *three*"),
+        ("<pre>a  b\n\tc</pre>", "a  b\n\tc", "```\na  b\n\tc\n```"),
+        ("<p><b>One</b><br>Two</p>", "One\r\nTwo", "**One**\nTwo"),
+    ] {
+        assert_eq!(noted(html, text).as_deref(), Some(pasted), "{html}");
+    }
+}
