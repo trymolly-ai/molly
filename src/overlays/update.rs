@@ -145,26 +145,24 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
                     .child(text("Installing").font(k.ty.ui).color(mc.text)),
             );
         }
-        Download::Failed { why, image } => {
+        Download::Failed { why, image, again } => {
             body = body.child(text(*why).key("update-failed").font(k.ty.ui).color(mc.text).wrap());
-            if image.is_some() {
-                footer = footer.child(primary_btn(
-                    "update-reveal",
-                    crate::desktop::REVEAL,
-                    false,
-                    k,
-                    &mc,
-                    crate::state::Molly::reveal_update,
-                ));
+            let (show, reveal) = ("update-reveal", crate::state::Molly::reveal_update);
+            if *again {
+                if image.is_some() {
+                    // In place of the release notes: three don't fit side by side.
+                    footer = row().gap(theme::GUTTER).center_y().child(quiet_labeled(
+                        show,
+                        crate::desktop::REVEAL,
+                        k,
+                        &mc,
+                        reveal,
+                    ));
+                }
+                let retry = crate::state::Molly::retry_update;
+                footer = footer.child(primary_btn("update-retry", "Try again", false, k, &mc, retry));
             } else {
-                footer = footer.child(primary_btn(
-                    "update-retry",
-                    "Try again",
-                    false,
-                    k,
-                    &mc,
-                    crate::state::Molly::download_update,
-                ));
+                footer = footer.child(primary_btn(show, crate::desktop::REVEAL, false, k, &mc, reveal));
             }
         }
     }

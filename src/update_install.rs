@@ -54,6 +54,8 @@ pub enum Download {
     Failed {
         why: &'static str,
         image: Option<PathBuf>,
+        /// Whether trying again can help, once the person has seen to what's wrong.
+        again: bool,
     },
 }
 
@@ -195,6 +197,31 @@ pub(crate) fn clear_downloads() {
     #[cfg(target_os = "linux")]
     if let Some(current) = linux::running_install() {
         linux::clear_cut_off(&current);
+    }
+}
+
+/// How many bytes still fit on the disk `folder` is on, where the system says.
+fn room(folder: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let folder = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
+        // SAFETY: a zeroed statvfs is valid, and the path is NUL-terminated and lives during the call.
+        let mut disk: libc::statvfs = unsafe { std::mem::zeroed() };
+        (unsafe { libc::statvfs(folder.as_ptr(), &mut disk) } == 0).then(|| disk.f_bavail as u64 * disk.f_frsize as u64)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = folder;
+        None
+    }
+}
+
+fn why_no_download(room: Option<u64>, bytes: u64) -> &'static str {
+    if room.is_some_and(|room| room < bytes) {
+        "There isn’t enough room on the disk for the update. Make some room, then try again."
+    } else {
+        "Couldn’t download or verify the update. Check your connection."
     }
 }
 
@@ -370,7 +397,9 @@ impl Molly {
         let progress = Arc::new(AtomicU64::new(0));
         self.update_download = Download::Fetching(progress.clone());
         self.spawn_job(move || {
-            let result = asset.stage(&progress);
+            let result = asset
+                .stage(&progress)
+                .map_err(|()| why_no_download(downloads().and_then(|d| d.ancestors().find_map(room)), asset.bytes));
             Box::new(move |s: &mut Molly| {
                 if s.update.as_ref().and_then(|u| u.installer.as_ref()) != Some(&asset) {
                     return;
@@ -389,13 +418,19 @@ impl Molly {
                         }
                         Download::Ready(path)
                     }
-                    Err(()) => Download::Failed {
-                        why: "Couldn’t download or verify the update. Check your connection.",
-                        image: None,
-                    },
+                    Err(why) => Download::Failed { why, image: None, again: true },
                 };
             })
         });
+    }
+
+    /// Try again, after a download or an install that failed. What's downloaded is checked once more
+    /// and used if it's whole.
+    pub fn retry_update(&mut self) {
+        if matches!(self.update_download, Download::Failed { again: true, .. }) {
+            self.update_download = Download::Idle;
+            self.download_update();
+        }
     }
 
     /// Chats still working, which a restart would stop.
@@ -410,7 +445,7 @@ impl Molly {
         let image = image.clone();
         if !image.is_file() {
             self.update_download =
-                Download::Failed { why: "The downloaded update is gone. Download it again.", image: None };
+                Download::Failed { why: "The downloaded update is gone. Download it again.", image: None, again: true };
             return;
         }
         if self.chats_working() > 0 && !anyway {
@@ -423,8 +458,11 @@ impl Molly {
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
-            self.update_download =
-                Download::Failed { why: "Molly can’t replace itself on this system.", image: Some(image) };
+            self.update_download = Download::Failed {
+                why: "Molly can’t replace itself on this system.",
+                image: Some(image),
+                again: false,
+            };
         }
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         self.install_native_update(image, anyway);
@@ -436,8 +474,11 @@ impl Molly {
         let (Some(current), Some(asset)) =
             (linux::running_install(), self.update.as_ref().and_then(|u| u.installer.clone()))
         else {
-            self.update_download =
-                Download::Failed { why: "Molly can update only a copy installed with install.sh.", image: Some(image) };
+            self.update_download = Download::Failed {
+                why: "Molly can update only a copy installed with install.sh.",
+                image: Some(image),
+                again: false,
+            };
             return;
         };
         #[cfg(windows)]
@@ -447,6 +488,7 @@ impl Molly {
             self.update_download = Download::Failed {
                 why: "This copy of Molly wasn’t installed, so it can’t replace itself. Open the downloaded file to install Molly.",
                 image: Some(image),
+                again: false,
             };
             return;
         };
@@ -455,6 +497,7 @@ impl Molly {
             self.update_download = Download::Failed {
                 why: "This copy of Molly runs from source, so it can’t replace itself. Open the disk image to install.",
                 image: Some(image),
+                again: false,
             };
             return;
         };
@@ -474,7 +517,7 @@ impl Molly {
                 prepare(&image, &current, &version).map(|new| -> Swap { Box::new(move || swap(&new, &current)) });
             Box::new(move |s: &mut Molly| match ready {
                 Ok(swap) => s.finish_update(swap, image, anyway),
-                Err(why) => s.update_download = Download::Failed { why, image: Some(image) },
+                Err(why) => s.update_download = Download::Failed { why, image: Some(image), again: true },
             })
         });
     }
@@ -498,7 +541,7 @@ impl Molly {
             let done = swap();
             Box::new(move |s: &mut Molly| match done {
                 Ok(()) => s.update_relaunch = true,
-                Err(why) => s.update_download = Download::Failed { why, image: Some(image) },
+                Err(why) => s.update_download = Download::Failed { why, image: Some(image), again: true },
             })
         });
     }
@@ -754,5 +797,45 @@ pub(crate) mod tests {
         // Restart anyway, pressed before the unpacking, still means it.
         s.finish_update(Box::new(|| Ok(())), image, true);
         assert!(s.update_relaunch);
+    }
+
+    #[test]
+    fn a_failed_install_can_be_tried_again() {
+        use crate::updates::Update;
+        use rune::{Env, Runtime};
+        // Both leave the download in place: a damaged one, and a folder or disk that's since been put right.
+        for why in [
+            "The download was damaged, so nothing was installed. Download the update again.",
+            "Molly can’t replace itself in this folder. Check its permissions.",
+        ] {
+            let mut s = crate::tests::hermetic();
+            s.update = Some(Update {
+                version: "0.3.0".into(),
+                url: format!("{RELEASES}/tag/v0.3.0"),
+                installer: Some(fixture(3)),
+            });
+            s.update_download = Download::Failed { why, image: Some("Molly-0.3.0.dmg".into()), again: true };
+            s.overlay = Some(Overlay::Update);
+            let mut rt = Runtime::new(s, crate::shell::view, (1240.0, 780.0), Env::new(false, 1.0));
+            rt.set_system_reduced_motion(true);
+            rt.frame(0.0);
+            assert!(rt.find("update-failed").is_some());
+            let (x, y) = rt.find("update-retry").unwrap_or_else(|| panic!("only restarting Molly gets past: {why}"));
+            assert!(rt.find("update-reveal").is_some());
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.0);
+            assert!(matches!(rt.state.update_download, Download::Idle), "tests never reach the network");
+        }
+    }
+
+    #[test]
+    fn a_full_disk_is_named_when_a_download_fails() {
+        assert!(why_no_download(Some(99), 100).contains("room"));
+        for enough in [Some(100), None] {
+            assert!(why_no_download(enough, 100).contains("connection"));
+        }
+        #[cfg(unix)]
+        assert!(room(&std::env::temp_dir()).is_some_and(|room| room > 0));
     }
 }
