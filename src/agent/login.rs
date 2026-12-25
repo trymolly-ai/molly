@@ -131,13 +131,16 @@ pub(super) fn read_login_path_from(mut cmd: std::process::Command, timeout: std:
     let deadline = Instant::now() + timeout;
     let mut child =
         super::conn::ProbeChild::spawn(cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())).ok()?;
-    let mut stdout = child.0.stdout.take()?;
+    let mut stdout = std::io::BufReader::new(child.0.stdout.take()?);
     let (send, recv) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .spawn(move || {
-            let mut out = String::new();
-            let result = std::io::Read::read_to_string(&mut stdout, &mut out).map(|_| out);
-            let _ = send.send(result);
+            // Up to the second mark and no further: what a profile leaves running keeps the output open.
+            let (mut out, mut marks) = (Vec::new(), 0);
+            while marks < 2 && std::io::BufRead::read_until(&mut stdout, b'_', &mut out).is_ok_and(|read| read > 0) {
+                marks += usize::from(out.ends_with(b"__MOLLY_PATH__"));
+            }
+            let _ = send.send(String::from_utf8(out));
         })
         .ok()?;
     let out = recv.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()?.ok()?;
@@ -195,6 +198,15 @@ fn registry_path(root: windows_sys::Win32::System::Registry::HKEY, key: &str) ->
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profile_that_leaves_something_running_still_gives_its_path() {
+        // As `some-helper &` in ~/.zshrc does: it holds on to the shell's output after the shell ends.
+        let mut cmd = crate::desktop::command("/bin/sh");
+        cmd.args(["-c", "sleep 3 & printf '__MOLLY_PATH__/login/bin__MOLLY_PATH__'"]);
+        let path = read_login_path_from(cmd, std::time::Duration::from_secs(1));
+        assert_eq!(path.as_deref(), Some("/login/bin"));
+    }
 
     #[test]
     fn a_profile_that_rewrites_itself_is_read_once_for_each_change() {
