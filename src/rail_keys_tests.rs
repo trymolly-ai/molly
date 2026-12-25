@@ -175,6 +175,29 @@ fn opening_folded_lines_with_the_keyboard_goes_on_to_them() {
     assert_eq!(rt.state.rail_diffs.cursor(), at(0, Side::New, first), "the first line that opened");
 }
 
+/// Only the rows near what shows are built, and Tab left the panel after the last of them.
+#[test]
+fn tab_reaches_every_file_of_a_long_change() {
+    let mut rt = runtime(all_open);
+    tab_to(&mut rt, "/changes-diff");
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..600 {
+        press(&mut rt, Key::Tab, Mods::default());
+        rt.frame(0.1);
+        let (path, [_, y, _, h]) = focused(&rt);
+        let Some((_, rest)) = path.split_once("/rows/df") else {
+            if path.contains("changes-diff/sticky") {
+                continue;
+            }
+            break;
+        };
+        assert!(y >= 100.0 && y + h <= 772.0, "{path} at {y}");
+        seen.insert(rest.split(['/', '.']).next().unwrap().parse::<usize>().unwrap());
+    }
+    assert_eq!(seen.into_iter().collect::<Vec<_>>(), (0..60).collect::<Vec<_>>());
+    assert!(!focused(&rt).0.contains("changes-diff"), "and then leaves");
+}
+
 #[test]
 fn folding_a_file_from_the_head_held_at_the_top_keeps_the_keyboard_on_it() {
     let mut rt = runtime(all_open);
@@ -191,4 +214,17 @@ fn folding_a_file_from_the_head_held_at_the_top_keeps_the_keyboard_on_it() {
         assert_eq!(rt.state.rail_diffs.collapsed(file), folded);
         assert!(focused(&rt).0.ends_with(&format!("/df{file}/inner/toggle")), "{:?}", focused(&rt));
     }
+}
+
+#[test]
+fn focus_can_leave_changes_immediately_after_tab_lands_inside() {
+    let mut rt = runtime(all_open);
+    tab_to(&mut rt, "/reviewed-1");
+    press(&mut rt, Key::Tab, Mods::default());
+    assert!(focused(&rt).0.contains("/rows/"));
+    // Something else takes focus, with no key or press for it.
+    rt.update(|_, tx| tx.focus("changes-summary", true));
+    rt.frame(0.0);
+    crate::tests::snap_window(&mut rt, "tab-focus-leaves");
+    assert!(focused(&rt).0.ends_with("/changes-summary"), "{:?}", focused(&rt));
 }
