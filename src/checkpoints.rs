@@ -419,20 +419,30 @@ pub fn snapshot(dir: &str, prefix: &str, allow: &Allow) -> Result<String, String
 }
 
 fn capture_checkpoint(dir: &str, prefix: &str, allow: &Allow) -> Result<Option<String>, String> {
+    let folder = Path::new(dir);
+    // Without Git nobody says that a folder isn't a repository.
+    let no_git = || std::env::var_os("GIT_DIR").is_none() && git(dir, &["--version"]).is_err();
+    let plain = |e: &str| {
+        let said = e.starts_with("fatal: not a git repository (or any of the parent directories): .git");
+        (said || no_git())
+            && real_folder(folder, folder.canonicalize(), said).is_some_and(|dir| {
+                dir.ancestors()
+                    .all(|p| matches!(p.join(".git").symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound))
+            })
+    };
     match snapshot(dir, prefix, allow) {
         Ok(commit) => Ok(Some(commit)),
-        Err(e)
-            if e.starts_with("fatal: not a git repository (or any of the parent directories): .git")
-                && Path::new(dir).ancestors().all(|p| {
-                    matches!(
-                        p.join(".git").symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound
-                    )
-                }) =>
-        {
-            Ok(None)
-        }
+        Err(e) if plain(&e) => Ok(None),
         Err(e) => Err(e),
     }
+}
+
+/// Where `dir` is with every link followed, which is what the system `said`. Some virtual drives on
+/// Windows can't say: then it's `dir` as written, unless a link on the way could lead to a
+/// repository that Git hasn't `looked` for.
+fn real_folder(dir: &Path, said: io::Result<PathBuf>, looked: bool) -> Option<PathBuf> {
+    let linked = || dir.ancestors().any(Path::is_symlink);
+    said.ok().or_else(|| (dir.is_dir() && (looked || !linked())).then(|| dir.to_owned()))
 }
 
 fn exists(dir: &str, commit: &str) -> Result<(), String> {
@@ -1467,6 +1477,99 @@ mod tests {
     }
 
     const PREFIX: &str = "refs/molly/checkpoints/local/7";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_its_drive_cant_resolve_is_taken_as_written_unless_a_link_could_hide_a_repository() {
+        let r = Repo::empty("unresolved");
+        // A Mac's temporary folder is itself behind a link: /var leads to /private/var.
+        let root = r.0.canonicalize().unwrap();
+        let (plain, link) = (root.join("plain"), root.join("link"));
+        std::fs::create_dir_all(plain.join("in")).unwrap();
+        std::os::unix::fs::symlink(&plain, &link).unwrap();
+        let cant = || Err(io::Error::other("this drive can't say"));
+        for looked in [true, false] {
+            assert_eq!(real_folder(&plain, cant(), looked), Some(plain.clone()));
+            assert_eq!(real_folder(&link, Ok(plain.clone()), looked), Some(plain.clone()));
+            assert_eq!(real_folder(&root.join("gone"), cant(), looked), None);
+        }
+        assert_eq!(real_folder(&link.join("in"), cant(), true), Some(link.join("in")), "Git has looked there");
+        assert_eq!(real_folder(&link.join("in"), cant(), false), None);
+    }
+
+    /// `capture_checkpoint` where `git` is `script`, ahead of the computer's own.
+    #[cfg(unix)]
+    fn captured_with(script: &str, dir: &Path) -> Result<Option<String>, String> {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = Repo::empty(&format!("git-{}", uuid::Uuid::now_v7()));
+        bin.write("git", script);
+        std::fs::set_permissions(bin.0.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Another test that starts a program just now holds on to the new file for a moment.
+        while std::process::Command::new(bin.0.join("git"))
+            .arg("--version")
+            .output()
+            .is_err_and(|e| e.kind() == io::ErrorKind::ExecutableFileBusy)
+        {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        crate::agent::with_test_paths(Some(bin.d()), "/usr/bin:/bin", || {
+            capture_checkpoint(dir.to_str().unwrap(), PREFIX, &Allow::default())
+        })
+    }
+
+    /// Git that isn't there, and what a Mac without Apple's developer tools has in its place.
+    #[cfg(unix)]
+    const NO_GIT: [&str; 2] = [
+        "#!/nonexistent/git\n",
+        "#!/bin/sh\necho 'xcode-select: note: No developer tools were found, requesting install.' >&2\nexit 1\n",
+    ];
+
+    #[cfg(unix)]
+    #[test]
+    fn a_plain_folder_needs_no_git_to_send_a_message() {
+        let plain = Repo::empty("plain");
+        plain.write("in/menu.txt", "tea\n");
+        let link = Repo::empty("plain-link");
+        std::os::unix::fs::symlink(&plain.0, link.0.join("to")).unwrap();
+        for git in NO_GIT {
+            assert_eq!(captured_with(git, &plain.0), Ok(None));
+            assert_eq!(captured_with(git, &link.0.join("to/in")), Ok(None), "a link on the way, as /var is on a Mac");
+            assert!(captured_with(git, &plain.0.join("gone")).is_err(), "a folder that isn't there");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_repository_is_never_taken_for_a_plain_folder() {
+        let r = Repo::new("captured");
+        r.write("deep/er/a.txt", "a\n");
+        r.run(&["worktree", "add", "-q", "copy"]);
+        assert!(r.0.join("copy/.git").is_file());
+        let linked = Repo::empty("linked");
+        std::os::unix::fs::symlink(r.0.join("deep/er"), linked.0.join("to")).unwrap();
+        for dir in [r.0.clone(), r.0.join("deep/er"), r.0.join("copy"), linked.0.join("to")] {
+            let saved = capture_checkpoint(dir.to_str().unwrap(), PREFIX, &Allow::default());
+            assert!(matches!(saved, Ok(Some(_))), "{}: {saved:?}", dir.display());
+            for git in NO_GIT {
+                assert!(captured_with(git, &dir).is_err(), "{} has something to save", dir.display());
+            }
+        }
+
+        let bare = Repo::empty("bare");
+        bare.run(&["init", "-q", "--bare"]);
+        let said = capture_checkpoint(bare.d(), PREFIX, &Allow::default()).unwrap_err();
+        assert!(said.contains("must be run in a work tree"), "{said}");
+
+        // As Git sees a folder whose repository `GIT_DIR` says is elsewhere.
+        let away = Repo::empty("away");
+        away.write("a.txt", "a\n");
+        let elsewhere = format!(
+            "#!/bin/sh\nPATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin GIT_DIR='{}/.git' exec git \"$@\"\n",
+            r.d()
+        );
+        let saved = captured_with(&elsewhere, &away.0);
+        assert!(matches!(saved, Ok(Some(_))), "{saved:?}");
+    }
 
     #[test]
     fn snapshot_rechecks_racy_index_entries() {
