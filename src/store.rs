@@ -4,18 +4,21 @@
 //!
 //! Each UI snapshot is one message. The writer merges the snapshots that wait for it, serializes
 //! transcripts and publishes them with their workspace in a recoverable batch.
+//! What changes in between waits in `latest.json` ([`latest`]), so it outlives Molly too.
 
 mod commit;
+mod latest;
 mod legacy;
 mod salvage;
 use commit::Batch;
+use latest::Latest;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -27,12 +30,14 @@ pub const APP_ID: &str = "com.chloevpin.molly";
 const WORKSPACE_FILE: &str = "workspace.json";
 const WORKSPACE_BACKUP: &str = "workspace.json.bak";
 const VERSION: u32 = 1;
-/// The UI thread checks for changes to save at most this often.
-const SYNC_EVERY: Duration = Duration::from_millis(150);
-/// And this often where a check is slow, or a chat's whole history was just written.
-const SLOW_SYNC_EVERY: Duration = Duration::from_millis(500);
-/// How many times longer than a check took to leave before the next one.
-const SYNC_REST: u32 = 100;
+/// Everything is saved at most this often.
+const SYNC_EVERY: Duration = Duration::from_millis(500);
+/// How often a chat's history may be saved sooner than that.
+const LARGE_EVERY: Duration = Duration::from_millis(150);
+/// The UI thread looks for what changed at most this often, and less often where a look is slow.
+const LOOK_EVERY: Duration = Duration::from_millis(50);
+/// How many times longer than a look took to leave before the next one.
+const LOOK_REST: u32 = 100;
 /// How long to wait for a Molly that is quitting to let go of its files.
 const CLAIM_WAIT: Duration = Duration::from_secs(3);
 /// How long quitting waits for a slow disk.
@@ -80,10 +85,9 @@ pub struct UiPrefs {
     pub agent_models: Vec<crate::agent::models::ModelOption>,
     /// What each agent accepts after `/` in the neutral probe folder.
     #[serde(default, rename = "neutral_agent_commands")]
-    pub agent_commands: std::collections::HashMap<String, Vec<crate::thread::SlashCommand>>,
+    pub agent_commands: BTreeMap<String, Vec<crate::thread::SlashCommand>>,
     #[serde(default)]
-    pub project_commands:
-        std::collections::HashMap<String, std::collections::HashMap<String, Vec<crate::thread::SlashCommand>>>,
+    pub project_commands: BTreeMap<String, std::collections::HashMap<String, Vec<crate::thread::SlashCommand>>>,
 }
 
 impl Default for UiPrefs {
@@ -339,6 +343,11 @@ pub fn ui_prefs(s: &Molly) -> UiPrefs {
 }
 
 fn workspace_json(s: &Molly) -> String {
+    serde_json::to_string_pretty(&workspace_out(s, &s.threads)).expect("workspace contains only JSON values")
+}
+
+/// The workspace as it's saved, listing `threads`.
+fn workspace_out<'a>(s: &'a Molly, threads: &'a [Thread]) -> WorkspaceOut<'a> {
     let mut form_edits = BTreeMap::new();
     let mut window_drafts = BTreeMap::new();
     let mut interrupted = BTreeMap::new();
@@ -359,7 +368,7 @@ fn workspace_json(s: &Molly) -> String {
             interrupted.insert(t.id, (t.items.len(), t.streaming.as_str()));
         }
     }
-    let out = WorkspaceOut {
+    WorkspaceOut {
         legacy_import: &s.legacy_import,
         form_edits,
         window_drafts,
@@ -377,7 +386,7 @@ fn workspace_json(s: &Molly) -> String {
         project_drives: &s.project_folders.drives,
         active_project: s.active_project,
         next_project_id: s.next_project_id,
-        threads: &s.threads,
+        threads,
         pending_delivery: s.agents.pending_delivery(),
         active_thread: s.active_thread,
         next_thread_id: s.next_thread_id,
@@ -392,12 +401,13 @@ fn workspace_json(s: &Molly) -> String {
         new_board: &s.new_board,
         agent_sign_ins: s.saved_sign_ins(),
         leftover_worktrees: &s.worktrees.leftovers,
-    };
-    serde_json::to_string_pretty(&out).expect("workspace contains only JSON values")
+    }
 }
 
 enum Job {
     Save(Batch),
+    /// What changed since the last `Save`.
+    Latest(Latest),
     Flush(Sender<bool>),
     #[cfg(all(test, unix))]
     Pause(Receiver<()>),
@@ -413,11 +423,18 @@ pub struct Store {
     last_workspace: String,
     saved_revs: HashMap<usize, u64>,
     last_sync: Option<Instant>,
-    sync_every: Duration,
+    watch: latest::Watch,
+    last_look: Option<Instant>,
+    look_every: Duration,
+    /// How long after the last save the next one is due, once something changed.
+    save_after: Option<Duration>,
+    /// Everything was handed to the writer once, so what changes since has a save to follow.
+    handed_all: bool,
     /// What was last handed to the writer for each chat that's at work.
     handed: HashMap<usize, Vec<Arc<Item>>>,
     waker: Arc<std::sync::OnceLock<rune::Waker>>,
-    wake_pending: Arc<std::sync::atomic::AtomicBool>,
+    /// When the app is woken next to look again.
+    wake_at: Arc<Mutex<Option<Instant>>>,
     /// Held for as long as this Molly may save here.
     claim: Option<std::fs::File>,
 }
@@ -466,6 +483,11 @@ pub(crate) struct LoadRecovery {
     mended: HashSet<usize>,
     unreadable_timelines: HashSet<usize>,
     unindexed: HashSet<usize>,
+    /// Chats whose history is newer than its file, and those deleted since the last save.
+    brought: HashSet<usize>,
+    gone_chats: HashSet<usize>,
+    /// What changed after the last save was kept, and isn't saved with the rest yet.
+    unsaved: bool,
     /// Nothing was ever saved here: the first launch.
     fresh: bool,
 }
@@ -518,7 +540,8 @@ impl Store {
                 .spawn(move || writer(&folder, rx, report, &wake))
                 .expect("spawn store writer");
         }
-        let saved_revs = loaded.workspace.threads.iter().map(|t| (t.id, 0)).collect();
+        let gone = loaded.recovery.gone_chats.iter().copied();
+        let saved_revs = loaded.workspace.threads.iter().map(|t| t.id).chain(gone).map(|id| (id, 0)).collect();
         let mut loaded = loaded;
         let (unreadable_timelines, mended, fresh) =
             (loaded.recovery.unreadable_timelines.clone(), loaded.recovery.mended.clone(), loaded.recovery.fresh);
@@ -532,10 +555,14 @@ impl Store {
             last_workspace: String::new(),
             saved_revs,
             last_sync: None,
-            sync_every: SYNC_EVERY,
+            watch: Default::default(),
+            last_look: None,
+            look_every: LOOK_EVERY,
+            save_after: None,
+            handed_all: false,
             handed: HashMap::new(),
             waker,
-            wake_pending: Default::default(),
+            wake_at: Default::default(),
             claim: None,
         };
         loaded.recovery = LoadRecovery { unreadable_timelines, mended, fresh, ..Default::default() };
@@ -650,36 +677,61 @@ impl Store {
         let _ = self.waker.set(waker);
     }
 
-    /// `sync`, at most every `sync_every`: streaming replies change a thread many times a
-    /// second, and serializing it each frame would cost more than the frame. A skipped
-    /// check wakes the app once the window passes, so the last change still lands.
+    /// `sync`, at most every `SYNC_EVERY`: streaming replies change a thread many times a
+    /// second, and saving everything each frame would cost more than the frame. What changes in
+    /// between is kept in a small file. A skipped check wakes the app once the window passes, so
+    /// the last change still lands.
     pub fn sync_soon(&mut self, s: &Molly) {
         if self.write_protected() {
             return;
         }
-        if let Some(since) = self.last_sync.map(|at| at.elapsed()).filter(|&d| d < self.sync_every) {
-            self.wake_after(self.sync_every - since);
-            return;
+        let since = self.last_sync.map_or(SYNC_EVERY, |at| at.elapsed());
+        // There's no save to follow yet, or a disk that won't take one, and so not this either.
+        if !self.handed_all || self.failed {
+            self.save_after = Some(if self.failed { SYNC_EVERY } else { LARGE_EVERY });
+        } else if self.save_after.is_none_or(|every| since < every) {
+            if let Some(looked) = self.last_look.map(|at| at.elapsed()).filter(|&d| d < self.look_every) {
+                return self.wake_after(self.look_every - looked);
+            }
+            let started = Instant::now();
+            let change = self.watch.change(s, &self.handed, &self.recovery.unreadable_timelines);
+            self.look_every = (started.elapsed() * LOOK_REST).clamp(LOOK_EVERY, SYNC_EVERY);
+            self.last_look = Some(Instant::now());
+            match change {
+                latest::Change::None => {}
+                latest::Change::Small(latest) => {
+                    let _ = self.jobs.send(Job::Latest(latest));
+                    self.save_after.get_or_insert(SYNC_EVERY);
+                }
+                latest::Change::Large => self.save_after = Some(LARGE_EVERY),
+            }
         }
-        self.sync(s);
+        match self.save_after {
+            Some(every) if since < every => self.wake_after(every - since),
+            Some(_) => self.sync(s),
+            None => {}
+        }
     }
 
     fn wake_after(&self, delay: Duration) {
-        use std::sync::atomic::Ordering;
         let Some(waker) = self.waker.get().cloned() else {
             return;
         };
-        if self.wake_pending.swap(true, Ordering::AcqRel) {
+        let at = Instant::now() + delay;
+        let mut next = lock(&self.wake_at);
+        if next.is_some_and(|next| next <= at) {
             return;
         }
-        let pending = self.wake_pending.clone();
+        let wake_at = self.wake_at.clone();
         let spawned = std::thread::Builder::new().name("molly-store-wake".into()).spawn(move || {
             std::thread::sleep(delay);
-            pending.store(false, Ordering::Release);
-            waker();
+            // One that comes sooner has taken this one's place.
+            if lock(&wake_at).take_if(|next| *next == at).is_some() {
+                waker();
+            }
         });
-        if spawned.is_err() {
-            self.wake_pending.store(false, Ordering::Release);
+        if spawned.is_ok() {
+            *next = Some(at);
         }
     }
 
@@ -688,8 +740,8 @@ impl Store {
         if self.write_protected() {
             return;
         }
-        let started = Instant::now();
-        let mut rest = SYNC_EVERY;
+        self.last_sync = Some(Instant::now());
+        let due = self.save_after.take().is_some();
         let mut batch = Batch::default();
         for t in &s.threads {
             if self.saved_revs.get(&t.id) != Some(&t.rev) {
@@ -719,17 +771,15 @@ impl Store {
             });
         }
         batch.workspace = workspace_json(s);
-        if !batch.changes.is_empty() {
-            rest = SLOW_SYNC_EVERY;
-        }
-        if !batch.changes.is_empty() || batch.workspace != self.last_workspace {
+        // Also when what changed was changed back: a save clears what was kept of it.
+        if !batch.changes.is_empty() || batch.workspace != self.last_workspace || due {
+            self.watch.saved(s);
+            self.handed_all = true;
             self.last_workspace.clone_from(&batch.workspace);
             if self.jobs.send(Job::Save(batch)).is_err() {
                 self.failed = true;
             }
         }
-        self.sync_every = (started.elapsed() * SYNC_REST).clamp(rest, SLOW_SYNC_EVERY);
-        self.last_sync = Some(Instant::now());
     }
 
     pub fn check_health(&mut self) -> bool {
@@ -747,7 +797,7 @@ impl Store {
             self.saved_revs.insert(t.id, t.rev);
         }
         // A recovered partial reply still needs its first timeline write.
-        for t in s.threads.iter().filter(|t| t.rev > 1) {
+        for t in s.threads.iter().filter(|t| t.rev > 1 || self.recovery.brought.contains(&t.id)) {
             self.saved_revs.remove(&t.id);
         }
         self.last_workspace = if backfilled { String::new() } else { workspace_json(s) };
@@ -782,6 +832,10 @@ impl Store {
         }
         rx
     }
+}
+
+fn lock(at: &Mutex<Option<Instant>>) -> std::sync::MutexGuard<'_, Option<Instant>> {
+    at.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl Drop for Store {
@@ -1039,6 +1093,25 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
             }
         }
     }
+    let mut latest_items = BTreeMap::new();
+    if primary_readable
+        && !primary_damaged
+        && !overlay
+        && recovery.read_only.is_none()
+        && !recovery.restored_backup
+        && let (Ok(Some(saved)), Some(workspace)) = (&original, &mut primary)
+    {
+        // A save that was finished just now is a newer one, so this no longer follows it.
+        let mut found = latest::read(root, saved);
+        if let Some(gone) = found.as_mut().and_then(|found| found.bring(workspace)) {
+            recovery.gone_chats = gone;
+            recovery.unsaved = true;
+            latest_items = found.map(|found| found.items).unwrap_or_default();
+            needs_save = true;
+        } else {
+            latest::clear(root);
+        }
+    }
     recovery.fresh = primary.is_none() && recovery.read_only.is_none();
     let mut workspace = primary.unwrap_or_default();
     if recovery.read_only.is_some() {
@@ -1050,6 +1123,7 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
             for chat in &workspace.threads {
                 ids.remove(&chat.id);
             }
+            ids.retain(|id| !recovery.gone_chats.contains(id));
             recovery.unindexed = ids;
         }
         Err(_) => {
@@ -1116,6 +1190,12 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
             }
         }
     }
+    for (id, items) in latest_items {
+        let whole = !recovery.mended.contains(&id) && !recovery.unreadable_timelines.contains(&id);
+        if whole && items.bring(timelines.entry(id).or_default()) {
+            recovery.brought.insert(id);
+        }
+    }
     // A migrated chat is written back so the next launch doesn't move it again.
     let backfilled = migrate_gemini(&mut workspace, &mut timelines)
         || !workspace.interrupted.is_empty()
@@ -1134,6 +1214,8 @@ fn writer(root: &Path, rx: Receiver<Job>, report: Sender<bool>, wake: &std::sync
     let mut batch = Batch::default();
     let mut healthy = true;
     let mut retry = root.join("pending-save").join(WORKSPACE_FILE).exists();
+    // The last save, for what changes since to follow. None while it isn't known to be on disk.
+    let mut last: Option<latest::Save> = None;
     loop {
         let mut job = if retry {
             match rx.recv_timeout(Duration::from_secs(2)) {
@@ -1147,11 +1229,22 @@ fn writer(root: &Path, rx: Receiver<Job>, report: Sender<bool>, wake: &std::sync
         };
         // Whatever queued up during the last save goes in one.
         let mut barrier = None;
+        let mut save = job.is_none();
+        let mut latest: Option<Latest> = None;
         while let Some(next) = job {
             match next {
-                Job::Save(newer) => batch.merge(newer),
+                Job::Save(newer) => {
+                    // A save takes a while: what was changed before it is kept until it's done.
+                    if let (Some(latest), Some(last)) = (latest.take(), last.as_ref().filter(|_| !save)) {
+                        let _ = latest.write(root, last);
+                    }
+                    batch.merge(newer);
+                    save = true;
+                }
+                Job::Latest(newer) => latest = Some(newer),
                 Job::Flush(done) => {
                     barrier = Some(done);
+                    save = true;
                     break;
                 }
                 #[cfg(all(test, unix))]
@@ -1161,33 +1254,48 @@ fn writer(root: &Path, rx: Receiver<Job>, report: Sender<bool>, wake: &std::sync
             }
             job = rx.try_recv().ok();
         }
-        let saved = batch.save(root).is_ok();
-        retry = !saved;
-        if saved {
-            batch = Batch::default();
+        if save {
+            let saved = batch.save(root).is_ok();
+            retry = !saved;
+            if !saved {
+                last = None;
+            } else if !batch.workspace.is_empty() {
+                latest::clear(root);
+                last = latest::Save::of(root, batch.workspace.as_bytes());
+                batch = Batch::default();
+            }
+            let notify = saved != healthy || barrier.is_some();
+            if notify {
+                healthy = saved;
+                let _ = report.send(saved);
+            }
+            if let Some(done) = barrier {
+                let _ = done.send(saved);
+            }
+            if notify && let Some(wake) = wake.get() {
+                wake();
+            }
         }
-        let notify = saved != healthy || barrier.is_some();
-        if notify {
-            healthy = saved;
-            let _ = report.send(saved);
-        }
-        if let Some(done) = barrier {
-            let _ = done.send(saved);
-        }
-        if notify && let Some(wake) = wake.get() {
-            wake();
+        // Failing at this loses nothing that a save doesn't still bring.
+        if let (Some(latest), Some(last)) = (latest, &last) {
+            let _ = latest.write(root, last);
         }
     }
 }
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    place(path, bytes, true)
+}
+
+/// Puts `bytes` at `path` whole or not at all. `durable` waits until they'd outlive a power cut too.
+fn place(path: &Path, bytes: &[u8], durable: bool) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
     let written = private_write_options().create(true).truncate(true).open(&tmp).and_then(|mut file| {
         std::io::Write::write_all(&mut file, bytes)?;
-        file.sync_all()
+        if durable { file.sync_all() } else { Ok(()) }
     });
     // Half a file only takes room on a disk that has none.
     if written.is_err() {
