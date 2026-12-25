@@ -1,4 +1,4 @@
-use crate::board::model::{self, ARROW_GAP, MAX_CARDS};
+use crate::board::model::{self, ARROW_GAP, MAX_CARDS, MAX_H};
 use rune::{ClipboardContent, ClipboardImage, Env, PhysicalInput, Runtime};
 
 use super::*;
@@ -2749,4 +2749,28 @@ fn writing_starts_where_the_words_were_pressed() {
         tap(&mut rt, Key::Escape, Mods::default());
         assert_eq!(rt.state.threads[0].board.get(1).and_then(|c| c.kind.text()).map(String::as_str), Some(after));
     }
+}
+
+#[test]
+fn a_side_pulled_on_something_large_goes_on_from_where_it_is() {
+    let card = |kind, w, h| Card { id: 1, x: 0.0, y: 0.0, w, h, by: Author::You, tone: Default::default(), kind };
+    let wide = card(Kind::Group { title: "Plan".into() }, 3_200.0, 5_600.0);
+    assert_eq!(pulled(&wide, [1, 0], [16.0, 0.0], false), [0.0, 0.0, 3_216.0, 5_600.0]);
+    assert_eq!(pulled(&wide, [0, 1], [0.0, -16.0], false), [0.0, 0.0, 3_200.0, 5_584.0]);
+    assert_eq!(pulled(&wide, [-1, -1], [16.0, 16.0], false), [16.0, 16.0, 3_184.0, 5_584.0]);
+    let design = card(Kind::Design { page: None, title: String::new(), was: Vec::new() }, 1_920.0, 1_080.0);
+    assert_eq!(pulled(&design, [1, 0], [16.0, 0.0], false), [0.0, 0.0, 1_936.0, 1_080.0]);
+    assert_eq!(widened(&design, 1, 1_920.0), [0.0, 0.0, 1_920.0, 1_080.0]);
+
+    // All of it, with the pointer: what the group holds stays in it.
+    let mut rt = with(vec![group([0.0, 0.0, 3_200.0, 400.0]), note([2_800.0, 100.0])]);
+    let foot = at(&rt, 400.0, 400.0);
+    drag_by(&mut rt, foot, [0.0, 40.0]);
+    assert_eq!(board(&rt).get(1).unwrap().rect(), [0.0, 0.0, 3_200.0, 440.0]);
+    rt.update(|s, tx| s.boards.get_mut(&Some(1)).unwrap().look(View { scale: 1.0, x: 3_000.0, y: 300.0 }, tx));
+    settle(&mut rt);
+    let side = at(&rt, 3_200.0, 200.0);
+    drag_by(&mut rt, side, [40.0, 0.0]);
+    assert_eq!(board(&rt).get(1).unwrap().rect(), [0.0, 0.0, 3_240.0, 440.0]);
+    assert_eq!(board(&rt).held_by(1), [2]);
 }
