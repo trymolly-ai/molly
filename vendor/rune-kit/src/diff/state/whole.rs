@@ -56,8 +56,10 @@ fn is_new_side(f: &FileDiff, lines: &[String]) -> bool {
 impl DiffState {
     /// Show `files` as [`DiffState::set_files_with_folds`] does, and offer the unchanged lines of
     /// those that are patches where `offer` says the app has the text. A file whose patch is the
-    /// same as before keeps the ranges opened in it.
+    /// same as before keeps the ranges opened in it. The line cursor and the selection stay on their
+    /// lines ([`DiffState::put_back`]).
     pub fn set_patches(&mut self, files: Vec<FileDiff>, collapsed: impl Fn(&FileDiff) -> bool, offer: impl Fn(&FileDiff) -> bool) {
+        let place = self.place();
         let mut kept = std::collections::HashMap::new();
         for (i, f) in std::mem::take(&mut self.files).into_iter().enumerate() {
             let whole = std::mem::take(&mut self.whole[i]);
@@ -68,6 +70,7 @@ impl DiffState {
         self.offers = files.iter().map(|f| !f.expandable() && !f.hunks.is_empty() && f.sole_side().is_none() && offer(f)).collect();
         self.kept = kept;
         self.set_files_with_folds(files, collapsed);
+        self.put_back(place);
     }
 
     /// What there is of each of `files`, and what was open in it.

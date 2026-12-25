@@ -321,6 +321,82 @@ fn discard_and_undo_in_the_app() {
     assert!(s.toast.as_ref().unwrap().message.starts_with("Wait for the agent"));
 }
 
+/// Changes for the repository, with the keyboard on it.
+fn by_keys(r: &Repo) -> rune::Runtime<Molly> {
+    let mut s = crate::tests::hermetic();
+    s.projects.push(crate::state::Project { id: 1, name: "fixture".into(), path: r.d().to_owned() });
+    s.active_project = Some(1);
+    s.rail.toggle();
+    s.rail_tab = crate::state::RailTab::Changes;
+    s.refresh_rail_diff();
+    let mut rt = rune::Runtime::new(s, crate::shell::view, (1240.0, 780.0), rune::Env::new(false, 1.0));
+    rt.on_key = Some(crate::shell::on_key);
+    rt.set_system_reduced_motion(true);
+    rt.frame(0.1);
+    rt.update(|_, tx| tx.focus("changes-diff", true));
+    rt.frame(0.1);
+    rt
+}
+
+#[test]
+fn backspace_discards_the_part_with_the_line_cursor_and_keeps_the_place() {
+    use rune_kit::diff::{DiffLine, LineRef, Side};
+    let r = Repo::new("discard-keys");
+    r.write("a.txt", &numbered(&[]));
+    r.run(&["add", "."]);
+    r.run(&["commit", "-qm", "lines"]);
+    r.write("a.txt", &numbered(&[(5, "five\n"), (20, "twenty\n")]));
+    let mut rt = by_keys(&r);
+    let on = |line| Some(DiffLine { file: 0, at: LineRef::new(Side::New, line) });
+    rt.update(move |s, _| s.rail_diffs.set_cursor(on(20)));
+    rt.frame(0.1);
+    // Once more right after is the rest of the same press, and on an unchanged line it's nothing.
+    for wait in [0.1, 1.0] {
+        crate::tests::press(&mut rt, rune::Key::Backspace, rune::Mods::default());
+        rt.frame(wait);
+        assert_eq!(r.read("a.txt").unwrap(), numbered(&[(5, "five\n")]));
+        rt.update(|_, tx| assert_eq!(tx.focused(), Some("changes-diff")));
+        assert!(rt.state.rail_diffs.cursor().is_some(), "arrows go on from here");
+    }
+}
+
+/// The cursor went on to another change by itself, and Backspace again discarded that one.
+#[test]
+fn backspace_again_never_discards_a_change_nobody_chose() {
+    use rune_kit::diff::{DiffLine, LineRef, Side};
+    let r = Repo::new("discard-again");
+    let block = "alpha\nbeta\ngamma\n";
+    for file in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        r.write(file, &numbered(&[]));
+    }
+    r.run(&["add", "."]);
+    r.run(&["commit", "-qm", "lines"]);
+    // One change, then a file that starts with one; two the same; and nothing but changes left.
+    r.write("a.txt", &numbered(&[(5, "five\n")]));
+    r.write("b.txt", &numbered(&[(1, "one\n")]));
+    r.write("c.txt", &numbered(&[(5, &format!("line 5\n{block}")), (20, &format!("line 20\n{block}"))]));
+    r.write("d.txt", &numbered(&[(8, "same\n"), (10, "same\n")]));
+    for (file, line) in [("a.txt", 5), ("c.txt", 7), ("d.txt", 8)] {
+        for gone in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+            assert!(r.read(gone).is_some());
+        }
+        let mut rt = by_keys(&r);
+        let at = rt.state.rail_diffs.file_index(file).unwrap();
+        rt.update(move |s, _| {
+            s.rail_diffs.set_cursor(Some(DiffLine { file: at, at: LineRef::new(Side::New, line) }));
+        });
+        rt.frame(0.1);
+        let was = r.read(file).unwrap();
+        crate::tests::press(&mut rt, rune::Key::Backspace, rune::Mods::default());
+        rt.frame(1.0);
+        let once = ["a.txt", "b.txt", "c.txt", "d.txt"].map(|f| r.read(f));
+        assert_ne!(r.read(file).unwrap(), was, "{file}: what was chosen goes");
+        crate::tests::press(&mut rt, rune::Key::Backspace, rune::Mods::default());
+        rt.frame(1.0);
+        assert_eq!(["a.txt", "b.txt", "c.txt", "d.txt"].map(|f| r.read(f)), once, "{file}: and nothing else");
+    }
+}
+
 #[test]
 fn a_double_click_discards_one_file() {
     let r = Repo::new("discard-twice");

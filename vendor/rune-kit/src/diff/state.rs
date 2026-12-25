@@ -21,7 +21,7 @@ mod whole;
 
 pub use change::change_lines;
 pub(crate) use change::change_size;
-pub use cursor::DiffAction;
+pub use cursor::{DiffAction, Place};
 
 use chunks::ChunkCache;
 use layout::gaps;

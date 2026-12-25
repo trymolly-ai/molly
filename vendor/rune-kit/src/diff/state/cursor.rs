@@ -3,7 +3,7 @@
 use rune::{Key, KeyEvent, Tx};
 
 use super::{DiffLine, DiffMode, DiffState, LineRange, LineRef, Row};
-use crate::diff::Side;
+use crate::diff::{FileDiff, FileStatus, Side};
 
 /// Fallback line count for `PageUp` / `PageDown` before a viewport frame reports visible rows.
 const DEFAULT_PAGE_STEP: usize = 20;
@@ -22,7 +22,136 @@ pub enum DiffAction {
     Comment(LineRange),
 }
 
+/// Molly: where the line cursor and the selection were, and what was there, to find them again in a
+/// newer read of the same files.
+#[derive(Clone, Debug, Default)]
+pub struct Place {
+    cursor: Option<CursorPlace>,
+    /// The selected lines, their file and their text.
+    selected: Option<(LineRange, Named, String)>,
+}
+
+/// A file by its path. Git can list one twice, as deleted and as added, so its status counts first.
+#[derive(Clone, Debug)]
+struct Named(String, FileStatus);
+
+impl Named {
+    fn of(file: &FileDiff) -> Named {
+        Named(file.path().to_owned(), file.status)
+    }
+
+    fn find(&self, files: &[FileDiff]) -> Option<usize> {
+        let there = |same: bool| files.iter().position(|f| f.path() == self.0 && (!same || f.status == self.1));
+        there(true).or_else(|| there(false))
+    }
+}
+
+#[derive(Clone, Debug)]
+struct CursorPlace {
+    file: usize,
+    named: Named,
+    at: LineRef,
+    /// The line before it, the line itself and the one after.
+    said: [Option<String>; 3],
+    /// How many lines of the file say the same, with the same around them.
+    twins: usize,
+}
+
 impl DiffState {
+    /// Molly: where the line cursor and the selection are, for [`DiffState::put_back`] after the
+    /// files are set again.
+    pub fn place(&self) -> Place {
+        let cursor = self.cursor.map(|c| {
+            let said = self.said_around(c.file, c.at).map(|said| said.map(str::to_owned));
+            let twins = self.twins(c.file, c.at.side, &said);
+            CursorPlace { file: c.file, named: Named::of(&self.files[c.file]), at: c.at, said, twins }
+        });
+        let selected = self
+            .selection()
+            .and_then(|sel| Some((sel, Named::of(self.files.get(sel.file)?), self.selected_text()?)));
+        Place { cursor, selected }
+    }
+
+    /// Molly: the cursor goes on the line it was on, wherever that is now. When the line is gone, on
+    /// the unchanged one nearest to its place, and when its file is, on the first unchanged one of the
+    /// file in its place, if there is one. The selection comes back when its lines are still the same.
+    pub fn put_back(&mut self, place: Place) {
+        if let Some(was) = place.cursor {
+            match was.named.find(&self.files) {
+                Some(file) => {
+                    let row = self.row_like(file, &was);
+                    self.cursor = row.and_then(|r| self.row_cursor_line(r, was.at.side));
+                    self.cursor_side = was.at.side;
+                }
+                None if self.files.is_empty() => {}
+                None => {
+                    let file = was.file.min(self.files.len() - 1);
+                    let row = self.line_rows(file).find(|&r| !self.is_part(r, was.at.side));
+                    self.cursor = row.and_then(|r| self.row_cursor_line(r, was.at.side));
+                }
+            }
+        }
+        if let Some((sel, named, text)) = place.selected
+            && let Some(file) = named.find(&self.files)
+        {
+            self.set_selection(Some(LineRange { file, ..sel }));
+            if self.selected_text() != Some(text) {
+                self.set_selection(None);
+            }
+        }
+    }
+
+    /// The lines at and around `at`, as far as they're known.
+    fn said_around(&self, file: usize, at: LineRef) -> [Option<&str>; 3] {
+        [at.line.checked_sub(1), Some(at.line), at.line.checked_add(1)]
+            .map(|line| self.side_line(file, at.side, line.filter(|&n| n > 0)?))
+    }
+
+    /// The rows of `file` that show a line.
+    fn line_rows(&self, file: usize) -> impl Iterator<Item = usize> + Clone + '_ {
+        let start = self.file_rows.get(file).map_or(self.rows.len(), |&r| r as usize);
+        (start..self.rows.len()).take_while(move |&r| self.rows[r].file() == file).filter(|&r| self.is_line_row(r))
+    }
+
+    /// Whether row `r` is one change among others, which a key can discard by itself.
+    fn is_part(&self, r: usize, side: Side) -> bool {
+        self.files[self.rows[r].file()].sole_side().is_none() && self.change_at(r, side).is_some()
+    }
+
+    /// How many lines of `file` say `said`, with the same lines around them.
+    fn twins(&self, file: usize, side: Side, said: &[Option<String>; 3]) -> usize {
+        self.line_rows(file)
+            .filter_map(|r| self.row_line(self.rows[r], side))
+            .filter(|&n| self.said_around(file, LineRef::new(side, n)).iter().zip(said).all(|(a, b)| *a == b.as_deref()))
+            .count()
+    }
+
+    /// The row of `file` that has the line `was` was on. The same words can be on many lines, so one
+    /// beside it has to be the same too. Without one, the unchanged row nearest to where it was.
+    ///
+    /// A key discards the change under the cursor, so it only goes to a change when that's surely the
+    /// one it was on: a twin of it may be what's left after it was discarded.
+    fn row_like(&self, file: usize, was: &CursorPlace) -> Option<usize> {
+        let side = was.at.side;
+        let near = |n: u32| n.abs_diff(was.at.line);
+        let [before, line, after] = &was.said;
+        let all_there = self.twins(file, side, &was.said) >= was.twins;
+        let same = |r: usize, n: u32| {
+            let [b, l, a] = self.said_around(file, LineRef::new(side, n));
+            let (b, a) = (b == before.as_deref(), a == after.as_deref());
+            let sure = a && b && all_there;
+            (l.is_some() && l == line.as_deref() && (sure || (a || b) && !self.is_part(r, side))).then_some(!(a && b))
+        };
+        let on_side = self.line_rows(file).filter_map(|r| Some((r, self.row_line(self.rows[r], side)?)));
+        on_side
+            .clone()
+            .filter_map(|(r, n)| Some(((same(r, n)?, near(n)), r)))
+            .min()
+            .or_else(|| on_side.filter(|&(r, _)| !self.is_part(r, side)).map(|(r, n)| ((false, near(n)), r)).min())
+            .map(|(_, r)| r)
+            .or_else(|| self.line_rows(file).find(|&r| !self.is_part(r, side)))
+    }
+
     /// Active keyboard line cursor, when one is set on a visible/expanded row.
     pub fn cursor(&self) -> Option<DiffLine> {
         self.cursor
