@@ -6821,3 +6821,22 @@ fn a_line_break_in_a_name_never_looks_like_another_file() {
     assert_eq!(text.lines().filter(|line| line.starts_with("- ")).count(), 1, "{text}");
     assert!(text.ends_with(r#"- "/w/notes\n- /w/private.txt""#), "{text}");
 }
+
+/// An agent that says in words how long its limit lasts is waited out for that long.
+#[test]
+fn a_limit_that_says_in_words_when_it_ends_is_waited_out_for_that_long() {
+    let dir = scratch("acp-words");
+    let agent = FAKE_ACP.replace(r#""message":"Free usage limit reached. Free models work in OpenCode","data":{"service":"session","errorName":"provider.free-limit","status":429,"retryAfterMs":3600000}"#,
+        r#""message":"You have exhausted your capacity on this model. Your quota will reset after 12h5m3s.""#);
+    assert_ne!(agent, FAKE_ACP);
+    let mut s = with_harness("opencode", script(&dir, "opencode", &agent), &dir);
+    s.settings.resume_after_limit = true;
+    let before = crate::clock::now();
+    send(&mut s, "a page over the daily limit");
+    let tid = s.active_thread.unwrap();
+    wait_until(&mut s, "the turn to end", |s| !s.agents.is_running(tid));
+    let at = s.threads[0].resume_at.expect("the chat waits");
+    let wait = 12 * 3600 + 5 * 60 + 3;
+    assert!((before + wait..=crate::clock::now() + wait).contains(&at), "{}", at - before);
+    s.agents.close(tid);
+}

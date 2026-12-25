@@ -198,7 +198,7 @@ fn pause_before(tries: u8) -> i64 {
 
 /// How long an agent's own words say to wait: "Your quota will reset after 12h5m3s", "Try again
 /// in 5 days 23 hours 16 minutes".
-fn wait_in(text: &str) -> Option<i64> {
+pub(crate) fn wait_in(text: &str) -> Option<i64> {
     let t = text.to_lowercase();
     let from = ["reset after ", "reset in ", "resets after ", "resets in ", "try again in ", "try again after "]
         .iter()
