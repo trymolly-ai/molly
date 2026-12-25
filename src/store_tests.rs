@@ -1828,6 +1828,40 @@ fn saving_goes_on_where_the_last_changes_cannot_be_kept() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// `flush` and quitting wait for that answer, and may let go of the folder right after it.
+#[test]
+#[cfg(unix)]
+fn the_writer_answers_only_once_the_last_changes_are_written_too() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = std::env::temp_dir().join(format!("molly-latest-answer-{}", uuid::Uuid::now_v7()));
+    let mut s = saved_once(&root);
+    // A pipe where the small file is written, which holds the writer there until it's read. There
+    // are more words than fit in a pipe.
+    let pipe = root.join("latest.json.tmp");
+    let path = std::ffi::CString::new(pipe.as_os_str().as_bytes()).unwrap();
+    // SAFETY: the path is a C string that outlives the call.
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    s.composer = rune::TextEdit::new("words ".repeat(200_000));
+    // The writer finds both at once: the changes with no save after them, and the question.
+    let writer = s.store.as_ref().unwrap().pause_writer();
+    // As if just saved, however slow this machine is.
+    s.store.as_mut().unwrap().last_sync = Some(Instant::now() + Duration::from_secs(60));
+    s.persist();
+    let answer = s.store.as_ref().unwrap().barrier();
+    drop(writer);
+    let (tx, opened) = mpsc::channel();
+    std::thread::spawn(move || tx.send(std::fs::File::open(pipe)));
+    let mut written = opened.recv_timeout(Duration::from_secs(10)).expect("the changes are written").unwrap();
+    assert!(answer.try_recv().is_err(), "it answered while still writing");
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut written, &mut bytes).unwrap();
+    assert!(bytes.len() > 1_000_000);
+    assert_eq!(answer.recv_timeout(Duration::from_secs(10)), Ok(true));
+    assert!(root.join(latest::LATEST_FILE).exists() && !root.join("latest.json.tmp").exists());
+    drop(s);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_message_in_a_quiet_chat_waits_less_and_an_idle_molly_rests() {
     let root = std::env::temp_dir().join(format!("molly-latest-wakes-{}", uuid::Uuid::now_v7()));

@@ -1319,7 +1319,7 @@ fn writer(
             }
             job = rx.try_recv().ok();
         }
-        if save {
+        let done = save.then(|| {
             let saved = batch.save(root).is_ok();
             retry = !saved;
             if !saved {
@@ -1329,24 +1329,27 @@ fn writer(
                 last = latest::Save::of(root, batch.workspace.as_bytes());
                 batch = Batch::default();
             }
-            let landed = saved && written.swap(revision, Ordering::AcqRel) != revision;
+            (saved, saved && written.swap(revision, Ordering::AcqRel) != revision)
+        });
+        // Failing at this loses nothing that a save doesn't still bring.
+        if let (Some(latest), Some(last)) = (latest, &last) {
+            let _ = latest.write(root, last);
+        }
+        // Only now, so whoever waits for the answer finds nothing still being written.
+        if let Some((saved, landed)) = done {
             let notify = saved != healthy || barrier.is_some();
             if notify {
                 healthy = saved;
                 let _ = report.send(saved);
             }
-            if let Some(done) = barrier {
-                let _ = done.send(saved);
+            if let Some(barrier) = barrier {
+                let _ = barrier.send(saved);
             }
             if (notify || landed)
                 && let Some(wake) = wake.get()
             {
                 wake();
             }
-        }
-        // Failing at this loses nothing that a save doesn't still bring.
-        if let (Some(latest), Some(last)) = (latest, &last) {
-            let _ = latest.write(root, last);
         }
     }
 }
