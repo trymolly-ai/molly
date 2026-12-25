@@ -120,6 +120,58 @@ fn a_claude_code_chat_reads_as_it_was_on_screen() {
     assert!(matches!(&t.items[4], Item::Tool { diffs, .. } if diffs[0].patch == "+tick"));
 }
 
+/// What came after the last question alone is more than a chat may bring with it.
+#[test]
+fn a_chat_whose_last_answer_is_very_long_still_comes_in() {
+    let f = Folder::new("long-answer");
+    let cwd = f.project();
+    let step = |n: usize| {
+        [
+            rec(
+                &cwd,
+                &format!("a{n}"),
+                Some(&if n == 0 { "u".to_owned() } else { format!("r{}", n - 1) }),
+                "assistant",
+                json!([
+                    { "type": "text", "text": format!("Step {n}. {}", "Now the next file. ".repeat(10)) },
+                    { "type": "tool_use", "id": format!("t{n}"), "name": "Bash", "input": { "command": "ls" } }
+                ]),
+            ),
+            rec(
+                &cwd,
+                &format!("r{n}"),
+                Some(&format!("a{n}")),
+                "user",
+                json!([{ "type": "tool_result", "tool_use_id": format!("t{n}"), "content": "ok" }]),
+            ),
+        ]
+    };
+    let mut lines = vec![rec(&cwd, "u", None, "user", json!("Work through the night"))];
+    lines.extend((0..1_500).flat_map(step));
+    f.write("claude/projects/-p/s.jsonl", &lines);
+    let items = told(&read(&f.only()).expect("the chat can be read").items);
+    assert!(items.contains(&"user: Work through the night".to_owned()), "the question stays with its answer");
+    assert!(items.iter().any(|i| i.starts_with("agent: Step 1499.")), "and so does the newest step");
+}
+
+#[test]
+fn a_chat_that_ends_in_a_huge_paste_still_comes_in() {
+    let f = Folder::new("huge-paste");
+    let cwd = f.project();
+    f.write(
+        "claude/projects/-p/s.jsonl",
+        &[
+            rec(&cwd, "a", None, "user", json!("hello")),
+            rec(&cwd, "b", Some("a"), "assistant", json!("hi")),
+            rec(&cwd, "c", Some("b"), "user", json!("a line of the log\n".repeat(30_000))),
+            rec(&cwd, "d", Some("c"), "assistant", json!("It is the disk.")),
+        ],
+    );
+    let items = told(&read(&f.only()).expect("the chat can be read").items);
+    assert!(items.iter().any(|i| i.starts_with("user: a line of the log")));
+    assert_eq!(items.last().unwrap(), "agent: It is the disk.");
+}
+
 #[test]
 fn going_back_in_claude_code_leaves_the_other_answer_behind() {
     let f = Folder::new("rewind");

@@ -19,6 +19,8 @@ pub struct Timeline {
     /// Tools by the agent's id for them.
     tools: HashMap<String, usize>,
     size: usize,
+    /// What was left after the last trim.
+    kept: usize,
     /// When it began and was last used (seconds since the epoch).
     pub began: Option<i64>,
     pub last: Option<i64>,
@@ -49,7 +51,7 @@ impl Timeline {
         self.items.push(item);
         self.from.push(record);
         // A chat can run to gigabytes: never hold much more than will be kept.
-        if self.size > 8 * WHOLE {
+        if self.size > self.kept + 8 * WHOLE {
             self.trim();
         }
     }
@@ -202,11 +204,20 @@ impl Timeline {
         }
         if keep_from > 0 {
             // Start at a message, so no answer is without its question. The newest item always stays.
-            let start = self.items[keep_from..]
+            let asked = |i: &Item| matches!(i, Item::User { .. });
+            let mut start = self.items[keep_from..]
                 .iter()
-                .position(|i| matches!(i, Item::User { .. }))
+                .position(asked)
                 .map_or(keep_from, |n| keep_from + n)
                 .min(self.items.len() - 1);
+            // The newest answer alone fills it: its question comes along, however long.
+            if !asked(&self.items[start])
+                && let Some(question) = self.items[..start].iter().rposition(asked)
+            {
+                start -= 1;
+                self.items.swap(question, start);
+                self.from.swap(question, start);
+            }
             self.cut |= start > 0;
             self.items.drain(..start);
             self.from.drain(..start);
@@ -216,6 +227,7 @@ impl Timeline {
         self.from = self.items.iter().filter_map(|i| from.next().filter(|_| !emptied(i))).collect();
         self.items.retain(|i| !emptied(i));
         self.reindex();
+        self.kept = self.size;
     }
 
     /// The chat at rest: nothing is running, and it's the size it will stay.
@@ -277,6 +289,8 @@ mod tests {
         let mut t = Timeline::default();
         t.user(0, "hi".into());
         t.assistant(1, &"x".repeat(WHOLE * 9));
-        assert_eq!(t.finish().items.len(), 1);
+        let t = t.finish();
+        assert!(matches!(&t.items[0], Item::User { text, .. } if text == "hi"), "with its question");
+        assert!(matches!(&t.items[1..], [Item::Assistant { text }] if text.len() == WHOLE * 9));
     }
 }
