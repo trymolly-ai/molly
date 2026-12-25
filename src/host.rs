@@ -441,7 +441,7 @@ pub fn serve(address: &Path, code: &str, provider: Option<&str>) -> Result<(), S
     if address.is_file() && !cfg!(windows) {
         return Err("Choose an unused socket path.".into());
     }
-    let listener = local_link::Listener::bind(address).map_err(|e| e.to_string())?;
+    let listener = local_link::Listener::bind_host(address).map_err(|e| e.to_string())?;
     eprintln!("{} in {} · {}", server.provider.name, server.folder, address.display());
     loop {
         server.accept(&listener)?;
