@@ -238,6 +238,12 @@ wrap_app! {
             // Rune owns the window. CEF paints offscreen even when no display server is running.
             #[cfg(target_os = "linux")]
             crate::linux_gpu::configure(cmd);
+            // A virtual Mac can have no graphics at all, and Chromium stops when it finds none. Every
+            // real Mac has some, so only the scripts that check a Molly ask for this.
+            #[cfg(target_os = "macos")]
+            if std::env::var("MOLLY_BROWSER_GPU").as_deref() == Ok("off") {
+                cmd.append_switch(Some(&"disable-gpu".into()));
+            }
             // No extension runs here, from any loader Chrome has: Molly offers none. Chromium's own PDF
             // viewer still works, because it's part of the browser.
             cmd.append_switch(Some(&"disable-component-extensions-with-background-pages".into()));

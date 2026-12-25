@@ -209,7 +209,13 @@ PY
 
   local port pid code=0
   read -r port <"$portfile"
-  RUNE_DIRS_ROOT="$dirs" env -u MOLLY_BROWSER_PROFILE "$app/Contents/MacOS/molly" --verify-bundled-browser "$port" >"$log" 2>&1 &
+  # GitHub's Intel Macs are virtual ones without graphics, where Chromium can only draw without them.
+  local gpu=on
+  if ! system_profiler SPDisplaysDataType 2>/dev/null | grep -q Metal; then
+    gpu=off
+    echo "  note: this Mac has no Metal graphics, so the browser is tried without"
+  fi
+  RUNE_DIRS_ROOT="$dirs" MOLLY_BROWSER_GPU="$gpu" env -u MOLLY_BROWSER_PROFILE "$app/Contents/MacOS/molly" --verify-bundled-browser "$port" >"$log" 2>&1 &
   pid=$!
   launched="$pid"
   wait "$pid" || code=$?
