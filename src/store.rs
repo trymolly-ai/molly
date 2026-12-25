@@ -686,10 +686,14 @@ impl Store {
             return;
         }
         let since = self.last_sync.map_or(SYNC_EVERY, |at| at.elapsed());
-        // There's no save to follow yet, or a disk that won't take one, and so not this either.
+        // There's no save to follow yet, or a disk that won't take one, and so not this either. Only
+        // what changed is handed over: the writer tries again by itself what didn't get through.
         if !self.handed_all || self.failed {
-            self.save_after = Some(if self.failed { SYNC_EVERY } else { LARGE_EVERY });
-        } else if self.save_after.is_none_or(|every| since < every) {
+            self.save_after = None;
+            let every = if self.failed { SYNC_EVERY } else { LARGE_EVERY };
+            return if since < every { self.wake_after(every - since) } else { self.sync(s) };
+        }
+        if self.save_after.is_none_or(|every| since < every) {
             if let Some(looked) = self.last_look.map(|at| at.elapsed()).filter(|&d| d < self.look_every) {
                 return self.wake_after(self.look_every - looked);
             }
