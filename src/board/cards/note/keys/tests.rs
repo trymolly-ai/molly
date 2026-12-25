@@ -510,3 +510,54 @@ fn keys_are_sound_anywhere() {
         }
     }
 }
+
+#[test]
+fn return_beside_marks_goes_past_them() {
+    check(
+        &bare(Key::Enter),
+        &[
+            ("**bold words*|*", Some("**bold words**\n|")),
+            ("- **bold words*|*", Some("- **bold words**\n- |")),
+            ("**bold words*|* and more", Some("**bold words**\n| and more")),
+            ("~~old words~|~", Some("~~old words~~\n|")),
+            (r"\``code`|", None),
+            (r"say \``code|`", Some("say \\``code`\n|")),
+            ("***both**|*", Some("***both***\n|")),
+            ("~~**both*|*~~", Some("~~**both**~~\n|")),
+            // Marks left empty are taken out, from inside others too.
+            ("- a **|**", Some("- a \n- |")),
+            ("~~old **|** words~~", Some("~~old~~\n~~|words~~")),
+        ],
+    );
+    // Leaving the note there keeps the words bold.
+    for (text, at) in [("**bold words**", 13), ("**bold words**", 1), ("~~old~~", 6), ("**bold****", 8)] {
+        assert_eq!(without_empty_marks(text, at), None, "{text:?} at {at}");
+    }
+}
+
+#[test]
+fn keys_are_sound_in_any_mix_of_marks() {
+    let bits =
+        ["a", "é ", "*", "**", "~~", "`", "[", "](u)", "\n- ", "\\", "**b**", "*c*", "~~d~~", "`e`", "[**f**](u)"];
+    let keys = [
+        bare(Key::Enter),
+        bare(Key::Backspace),
+        bare(Key::Delete),
+        chord('b', false),
+        chord('e', false),
+        chord('k', false),
+    ];
+    let letters = |text: &str| text.chars().filter(|c| c.is_alphabetic() && *c != 'u').collect::<String>();
+    let n = bits.len();
+    for mix in 0..n.pow(3) {
+        let text = [bits[mix / n / n], bits[mix / n % n], bits[mix % n]].concat();
+        for at in (0..=text.len()).filter(|at| text.is_char_boundary(*at)) {
+            for ev in &keys {
+                let mut edit = TextEdit::new(text.as_str());
+                edit.set_selection(at, at);
+                key(&mut edit, ev);
+                assert_eq!(letters(&edit.text), letters(&text), "{ev:?} at {at} in {text:?}");
+            }
+        }
+    }
+}

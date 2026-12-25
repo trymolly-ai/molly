@@ -50,7 +50,9 @@ impl Wrap {
                     let ticks = |s: &str| s.len() - s.trim_end_matches('`').len();
                     let room =
                         usize::from(src[..r.start].ends_with(' ') && ticks(src[..r.start].trim_end_matches(' ')) > 0);
-                    let n = room + ticks(&src[..r.start - room]);
+                    // One with a `\` before it is a letter beside the code, and closes nothing.
+                    let after = src.get(r.end + room..).map_or(0, |s| s.len() - s.trim_start_matches('`').len());
+                    let n = room + ticks(&src[..r.start - room]).min(after);
                     (r.start - n..r.end + n, r.clone())
                 })
                 .collect(),
@@ -318,6 +320,8 @@ fn next_line(text: &str, at: Range<usize>) -> Option<Done> {
         }
         None => (text, at),
     };
+    // Where the other marks are now that the empty ones are gone.
+    let source = if plain.is_some() { Source::read(text) } else { source };
     let (at, close, open) = if at.is_empty() { apart(&source, at.start) } else { (at, String::new(), String::new()) };
     let line = line_at(text, at.start);
     let said = &text[line.clone()];
@@ -787,12 +791,16 @@ pub(crate) fn without_empty_marks(text: &str, at: usize) -> Option<String> {
 
 fn without_empty_wraps(text: &str, at: usize) -> Option<String> {
     let (before, after) = text.split_at_checked(at)?;
-    ["***", "**", "*", "~~", "`"].into_iter().find_map(|mark| {
+    let mark = ["***", "**", "*", "~~", "`"].into_iter().find(|mark| {
         let tick = &mark[..1];
         let runs =
             [before.len() - before.trim_end_matches(tick).len(), after.len() - after.trim_start_matches(tick).len()];
-        (runs == [mark.len(); 2]).then(|| format!("{}{}", &before[..at - mark.len()], &after[mark.len()..]))
-    })
+        runs == [mark.len(); 2]
+    })?;
+    // One that ends or begins the words beside it isn't empty.
+    let empty = at - mark.len()..at + mark.len();
+    let theirs = Source::read(text).hidden.iter().any(|h| h.at.start < empty.end && empty.start < h.at.end);
+    (!theirs).then(|| format!("{}{}", &text[..empty.start], &text[empty.end..]))
 }
 
 // ── Links ──
