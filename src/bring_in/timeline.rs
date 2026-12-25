@@ -1,6 +1,7 @@
 //! A chat on its way in: what was said and done, as Molly shows it, kept to a size that opens fast.
 
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
 use super::lines::clip;
 use crate::thread::{FileDiff, Item, PlanEntry, ToolState};
@@ -21,6 +22,13 @@ pub struct Timeline {
     size: usize,
     /// What was left after the last trim.
     kept: usize,
+    /// Items were dropped before the end was known, so what was gone back from may have cost others
+    /// their place.
+    pub trimmed: bool,
+    /// The records of the person's messages, whether or not they're still here.
+    asked: Vec<usize>,
+    /// The records that `go_back` took away.
+    pub gone: Vec<RangeInclusive<usize>>,
     /// When it began and was last used (seconds since the epoch).
     pub began: Option<i64>,
     pub last: Option<i64>,
@@ -52,11 +60,13 @@ impl Timeline {
         self.from.push(record);
         // A chat can run to gigabytes: never hold much more than will be kept.
         if self.size > self.kept + 8 * WHOLE {
+            self.trimmed = true;
             self.trim();
         }
     }
 
     pub fn user(&mut self, record: usize, text: String) {
+        self.asked.push(record);
         self.push(record, Item::User { text, attachments: Vec::new(), context: Vec::new(), checkpoint: None });
     }
 
@@ -146,13 +156,16 @@ impl Timeline {
         self.last = self.last.max(when);
     }
 
-    /// Takes away the last `turns` messages and everything after them: the person went back.
-    pub fn go_back(&mut self, turns: usize) {
-        for _ in 0..turns {
-            let Some(at) = self.items.iter().rposition(|i| matches!(i, Item::User { .. })) else { break };
-            self.items.truncate(at);
-            self.from.truncate(at);
-        }
+    /// Takes away the last `turns` messages and everything after them: at `record`, the person went
+    /// back.
+    pub fn go_back(&mut self, record: usize, turns: usize) {
+        let left = self.asked.len().saturating_sub(turns);
+        let Some(&first) = self.asked.get(left) else { return };
+        self.asked.truncate(left);
+        self.gone.push(first..=record);
+        let at = self.from.partition_point(|&r| r < first);
+        self.items.truncate(at);
+        self.from.truncate(at);
         self.reindex();
     }
 

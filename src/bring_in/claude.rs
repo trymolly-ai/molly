@@ -213,6 +213,19 @@ pub fn glance(path: &Path) -> Glance {
 
 /// The whole chat, as Molly shows one.
 pub fn read(chat: &Chat) -> Option<Timeline> {
+    let (mut t, mut gone) = read_without(chat, &[])?;
+    if gone.contains(&true) {
+        if t.trimmed {
+            // What the person went back from took room that belongs to the rest.
+            (t, gone) = read_without(chat, &gone)?;
+        }
+        t.retain(|record| !gone[record]);
+    }
+    Some(t.finish())
+}
+
+/// The chat but for the records `without` marks, and which ones the person went back from.
+fn read_without(chat: &Chat, without: &[bool]) -> Option<(Timeline, Vec<bool>)> {
     let mut lines = Lines::open(&chat.file).ok()?;
     let mut t = Timeline::default();
     // Which record each one follows, by their place in the file.
@@ -232,6 +245,12 @@ pub fn read(chat: &Chat) -> Option<Timeline> {
         }
         if matches!(r.kind.as_str(), "user" | "assistant") {
             end = Some(n);
+        }
+        if without.get(n) == Some(&true) {
+            if r.asked().is_some() {
+                asked.push(n);
+            }
+            continue;
         }
         if let Some(text) = r.asked() {
             t.at(r.at());
@@ -286,10 +305,7 @@ pub fn read(chat: &Chat) -> Option<Timeline> {
         }
     }
     let gone = left_behind(&follows, &asked, end);
-    if gone.iter().any(|g| *g) {
-        t.retain(|record| !gone[record]);
-    }
-    Some(t.finish())
+    Some((t, gone))
 }
 
 /// The records of messages the person went back from: they aren't on the way to the chat's end.

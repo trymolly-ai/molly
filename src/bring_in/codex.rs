@@ -4,6 +4,7 @@
 //! the first of those that a file has is the one to believe.
 
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -208,6 +209,12 @@ pub fn glance(path: &Path, names: &HashMap<String, String>) -> Glance {
 }
 
 pub fn read(chat: &Chat) -> Option<Timeline> {
+    let t = read_without(chat, &[])?;
+    // A long chat may have made room for what the person then went back from.
+    if t.trimmed && !t.gone.is_empty() { read_without(chat, &t.gone) } else { Some(t) }
+}
+
+fn read_without(chat: &Chat, gone: &[RangeInclusive<usize>]) -> Option<Timeline> {
     let mut t = Timeline::default();
     let mut n = 0;
     // A chat continued from another can hold only what came after, and say where the rest is.
@@ -241,6 +248,9 @@ pub fn read(chat: &Chat) -> Option<Timeline> {
             let told = told.is_some_and(|from| line_no >= from);
             read = true;
             n += 1;
+            if gone.iter().any(|records| records.contains(&n)) {
+                continue;
+            }
             match kind.as_str() {
                 "event_msg" => event(&mut t, n, &payload, at, &chat.cwd),
                 "response_item" => response(&mut t, n, &payload, at, told, &chat.cwd),
@@ -406,7 +416,7 @@ fn event(t: &mut Timeline, n: usize, p: &Value, at: Option<i64>, cwd: &str) {
             t.tool_done(id, !failed, Some(text_of(&result["content"])).filter(|s| !s.is_empty()));
         }
         // The person went back and asked something else.
-        "thread_rolled_back" => t.go_back(p["num_turns"].as_u64().unwrap_or(0) as usize),
+        "thread_rolled_back" => t.go_back(n, p["num_turns"].as_u64().unwrap_or(0) as usize),
         "turn_aborted" => t.push(n, Item::Notice { text: "Stopped".into(), error: false, action: None }),
         _ => {}
     }

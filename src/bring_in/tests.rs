@@ -198,6 +198,44 @@ fn going_back_in_claude_code_leaves_the_other_answer_behind() {
     );
 }
 
+#[test]
+fn going_back_from_a_very_long_answer_keeps_what_came_before() {
+    let f = Folder::new("long-rewind");
+    let cwd = f.project();
+    let long = "wrong ".repeat(4_000);
+    let mut claude = vec![
+        rec(&cwd, "a", None, "user", json!("Keep me")),
+        rec(&cwd, "b", Some("a"), "assistant", json!("Kept answer")),
+        rec(&cwd, "w0", Some("b"), "user", json!("Wrong turn")),
+    ];
+    let mut codex = vec![
+        meta("x1", &cwd, json!({})),
+        message("user", "Keep me"),
+        message("assistant", "Kept answer"),
+        message("user", "Wrong turn"),
+    ];
+    for n in 1..=150 {
+        claude.push(rec(&cwd, &format!("w{n}"), Some(&format!("w{}", n - 1)), "assistant", json!(long)));
+        codex.push(message("assistant", &long));
+    }
+    claude.push(rec(&cwd, "c", Some("b"), "user", json!("Right turn")));
+    claude.push(rec(&cwd, "d", Some("c"), "assistant", json!("Right answer")));
+    codex.push(ev(json!({ "type": "thread_rolled_back", "num_turns": 1 })));
+    codex.push(message("user", "Right turn"));
+    codex.push(message("assistant", "Right answer"));
+    f.write("claude/projects/-p/s.jsonl", &claude);
+    f.write("codex/sessions/2026/12/20/rollout-a-x1.jsonl", &codex);
+    let mut wrong = Vec::new();
+    for chat in f.look().places.iter().flat_map(|p| &p.chats) {
+        let items: Vec<String> =
+            told(&read(chat).unwrap().items).iter().map(|i| i.chars().take(24).collect()).collect();
+        if items != ["user: Keep me", "agent: Kept answer", "user: Right turn", "agent: Right answer"] {
+            wrong.push(format!("{}: {} items, first {:?}", chat.agent, items.len(), &items[..items.len().min(3)]));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 fn meta(id: &str, cwd: &str, extra: Value) -> Value {
     with(
         json!({ "timestamp": stamp(1), "type": "session_meta", "payload": {} }),
