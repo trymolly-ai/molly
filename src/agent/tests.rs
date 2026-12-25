@@ -2921,6 +2921,23 @@ fn a_crashed_agent_leaves_a_readable_error() {
     );
 }
 
+/// Claude Code and Codex name a file on Windows from its drive.
+#[test]
+fn a_file_on_windows_reads_relative_to_the_workspace_too() {
+    let cwd = r"C:\Users\me\shop";
+    let input =
+        serde_json::json!({ "file_path": r"C:\Users\me\shop\src\cart.rs", "old_string": "a", "new_string": "b" });
+    assert_eq!(summarize_tool("Edit", &input, cwd).0, "src/cart.rs");
+    assert_eq!(claude::edit_diffs("Edit", &input, cwd)[0].path, "src/cart.rs");
+    assert_eq!(relative(r"c:/users/me/shop/a.rs", cwd), "a.rs", "capitals and slashes don't matter there");
+    assert_eq!(relative(r"\\nas\code\shop\a.rs", r"\\nas\code\shop"), "a.rs");
+    assert_eq!(relative(r"D:\a.rs", r"D:\"), "a.rs");
+    for other in [r"C:\Users\me\shopping\x.rs", cwd, r"src\cart.rs", "é"] {
+        assert_eq!(relative(other, cwd), other);
+    }
+    assert_eq!(relative(r"/home/a\b/x.rs", r"/home/a\b"), "x.rs", "a name elsewhere can have one in it");
+}
+
 #[test]
 fn tool_summaries_read_relative_to_the_workspace() {
     let input = serde_json::json!({ "file_path": "/repo/src/main.rs", "old_string": "a", "new_string": "b" });

@@ -1298,6 +1298,17 @@ pub fn arguments(input: &Value) -> String {
 
 /// `p` relative to the workspace when it's inside it.
 pub fn relative(p: &str, cwd: &str) -> String {
+    // A folder on Windows: `C:\shop`, or one on the network. What's in it is written as Git does.
+    if matches!(cwd.as_bytes(), [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\' | b'/', ..] | [b'\\', b'\\', ..]) {
+        let (path, folder) = (p.replace('\\', "/"), cwd.replace('\\', "/"));
+        let folder = folder.trim_end_matches('/');
+        return match path.split_at_checked(folder.len()) {
+            Some((head, rest)) if head.eq_ignore_ascii_case(folder) && rest.len() > 1 && rest.starts_with('/') => {
+                rest.trim_start_matches('/').to_owned()
+            }
+            _ => p.to_owned(),
+        };
+    }
     p.strip_prefix(cwd)
         .filter(|r| r.starts_with('/'))
         .map(|r| r.trim_start_matches('/'))
