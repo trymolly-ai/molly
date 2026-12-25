@@ -35,7 +35,25 @@ pub struct Pictures {
     held: Vec<(String, f32, u8, rune::Image, bool)>,
     /// Those that couldn't be drawn.
     failed: RefCell<Vec<Failed>>,
+    /// What each file drawn was when last looked at.
+    files: RefCell<HashMap<String, Seen>>,
+    /// Files due for another look since the last poll.
+    due: RefCell<Vec<String>>,
     pub(crate) external: HashMap<(usize, String), Option<rune::Image>>,
+}
+
+struct Seen {
+    file: Option<(u64, std::time::SystemTime)>,
+    /// When it was first drawn. Written after that and before the first look, it may be drawn as it was.
+    drawn: std::time::SystemTime,
+    looked: Instant,
+    /// A look that isn't back yet. On a drive that doesn't answer it may never be, and one is enough.
+    looking: bool,
+    /// Goes up each time the file has changed.
+    version: u8,
+    /// Of a file that has changed, the picture last ready at each size. A row that was drawn before
+    /// keeps the old one, so nothing else may hold this, and it would be decoded over and over.
+    kept: Vec<(f32, rune::Image)>,
 }
 
 struct Failed {
@@ -48,7 +66,7 @@ struct Failed {
     looked: Instant,
 }
 
-/// How long a file that couldn't be drawn goes without another look.
+/// How long a file goes without another look.
 const LOOK: Duration = Duration::from_secs(1);
 
 /// The file that couldn't be drawn. One written this moment may be whole by now, so it isn't
@@ -99,6 +117,42 @@ pub(crate) fn external_reply_image(src: &str) -> bool {
 }
 
 impl Pictures {
+    /// Which version of the file at `path` to draw. The file is looked at again after the view is
+    /// built, away from the thread that draws.
+    fn version(&self, path: &str) -> u8 {
+        let mut files = self.files.borrow_mut();
+        let Some(seen) = files.get_mut(path) else {
+            files.insert(
+                path.to_owned(),
+                Seen {
+                    file: None,
+                    drawn: std::time::SystemTime::now(),
+                    looked: Instant::now(),
+                    looking: true,
+                    version: 0,
+                    kept: Vec::new(),
+                },
+            );
+            self.due.borrow_mut().push(path.to_owned());
+            return 0;
+        };
+        if !seen.looking && seen.looked.elapsed() >= LOOK {
+            (seen.looked, seen.looking) = (Instant::now(), true);
+            self.due.borrow_mut().push(path.to_owned());
+        }
+        seen.version
+    }
+
+    /// Takes what a look found. A file that's gone keeps the picture it had.
+    fn saw(&mut self, path: &str, file: Option<(u64, std::time::SystemTime)>) {
+        let Some(seen) = self.files.get_mut().get_mut(path) else { return };
+        seen.looking = false;
+        let Some(file) = file else { return };
+        if seen.file.replace(file).map_or(file.1 > seen.drawn, |before| before != file) {
+            seen.version = seen.version.wrapping_add(1);
+        }
+    }
+
     /// The picture that couldn't be drawn, until its file has changed.
     fn still_failed(&self, path: &str, size: f32, version: u8) -> Option<rune::Image> {
         let mut failed = self.failed.borrow_mut();
@@ -146,10 +200,30 @@ impl Molly {
         }
     }
 
-    /// The picture at `path`, decoded to fit `size` points: held until it lands when it's
-    /// still loading.
+    /// The picture at `path` as its file is now, decoded to fit `size` points: held until it lands
+    /// when it's still loading.
     pub fn picture(&self, path: &str, size: f32) -> rune::Image {
-        self.picture_version(path, size, 0)
+        let version = self.pictures.version(path);
+        let image = self.picture_version(path, size, version);
+        if version == 0 {
+            return image;
+        }
+        let mut files = self.pictures.files.borrow_mut();
+        let Some(seen) = files.get_mut(path) else { return image };
+        let kept = seen.kept.iter_mut().find(|(at, _)| *at == size);
+        if image.is_ready() {
+            match kept {
+                Some((_, kept)) => *kept = image.clone(),
+                None => seen.kept.push((size, image.clone())),
+            }
+            return image;
+        }
+        // The one before stays while the new one loads, so its place never blinks.
+        let before = kept.map_or_else(
+            || self.images.file_scaled_with_limits(path, size, self.ui_scale, limits(version - 1)),
+            |(_, kept)| kept.clone(),
+        );
+        if before.is_ready() && before.error().is_none() { before } else { image }
     }
 
     /// `picture`, for a file that can change while it's shown: each `version` decodes anew.
@@ -184,6 +258,16 @@ impl Molly {
     /// Holds the pictures views asked for, and rebuilds the view when one lands. A landed one
     /// is let go a poll later, once the view that draws it holds it itself.
     pub fn sync_pictures(&mut self) -> bool {
+        // Each on its own: a drive that doesn't answer holds up none of the others.
+        for path in self.pictures.due.take() {
+            let again = path.clone();
+            if !self.try_spawn_job(move || {
+                let file = stamp(&path);
+                Box::new(move |s| s.pictures.saw(&path, file))
+            }) {
+                self.pictures.due.get_mut().push(again);
+            }
+        }
         let p = &mut self.pictures;
         // Pictures from the web are held for the chat that shows them, and go with it.
         if !p.external.is_empty() {
@@ -312,5 +396,78 @@ mod tests {
         assert!(image.is_ready() && image.error().is_none(), "once the file is there, it's drawn");
         assert!(s.pictures.failed.get_mut().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A screenshot saved again under the same name while it's attached.
+    #[test]
+    fn a_picture_shows_as_its_file_is_now() {
+        let dir = std::env::temp_dir().join(format!("molly-pictures-again-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("shot.png");
+        let path = file.to_string_lossy().into_owned();
+        let save = |w: u32| {
+            let rgba = vec![200u8; (w * 100 * 4) as usize].into();
+            let png = rune::FramePixels { width: w, height: 100, scale: 1.0, rgba }.to_png().unwrap();
+            std::fs::write(&file, png).unwrap();
+        };
+        let mut s = Molly::default();
+        let shape = |image: &rune::Image| image.intrinsic_size().map(|[w, h]| w / h);
+        // As a tile does: built over and over, holding the picture it drew last.
+        let becomes = |s: &mut Molly, mut shown: Option<rune::Image>, wanted: f32| {
+            let asked = std::time::Instant::now();
+            while asked.elapsed().as_secs() < 30 {
+                let image = s.picture(&path, 160.0);
+                assert!(shown.is_none() || image.is_ready(), "its place never blinks");
+                if image.is_ready() && shape(&image) == Some(wanted) {
+                    return Some(image);
+                }
+                shown = shown.is_some().then_some(image);
+                s.sync_pictures();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            None
+        };
+        save(100);
+        let shown = becomes(&mut s, None, 1.0);
+        assert!(shown.is_some());
+        s.sync_pictures();
+        save(50);
+        for seen in s.pictures.files.get_mut().values_mut() {
+            seen.looked -= super::LOOK;
+        }
+        let shown = becomes(&mut s, shown, 0.5);
+        assert!(shown.is_some(), "the agent would get the new one");
+        // A row drawn before keeps the old one, so nothing on screen may hold the new one.
+        drop(shown);
+        for _ in 0..3 {
+            s.sync_pictures();
+        }
+        for _ in 0..20 {
+            assert!(shape(&s.picture(&path, 160.0)) == Some(0.5) && !s.sync_pictures(), "it isn't decoded again");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A picture on a drive that doesn't answer, while Molly goes on drawing.
+    #[test]
+    fn a_file_is_looked_at_again_only_once_the_last_look_is_back() {
+        let path = std::env::temp_dir().join(format!("molly-pictures-look-{}.png", std::process::id()));
+        let shown = path.to_string_lossy().into_owned();
+        let mut s = Molly::default();
+        s.defer_jobs();
+        let draws = |s: &mut Molly| {
+            for seen in s.pictures.files.get_mut().values_mut() {
+                seen.looked -= super::LOOK;
+            }
+            s.picture(&shown, 64.0);
+            let due = s.pictures.due.get_mut().len();
+            s.sync_pictures();
+            due
+        };
+        assert_eq!((0..50).map(|_| draws(&mut s)).sum::<usize>(), 1, "one look is out, however long it takes");
+        // The file isn't there, which is an answer too.
+        s.finish_jobs();
+        s.defer_jobs();
+        assert_eq!((0..50).map(|_| draws(&mut s)).sum::<usize>(), 1, "and once it's back, there's another");
     }
 }
