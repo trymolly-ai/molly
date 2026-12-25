@@ -2,8 +2,11 @@
 //! the chat's own agent and model - or by the model picked for titles in Settings › Models.
 //! Without an agent to ask, the first line of the first message stands in.
 
+use std::io::Read;
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Command, Output, Stdio};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use crate::state::Molly;
 use crate::thread::{ControlKind, Item, TITLE_CHARS, Thread, start_of, title_from_prompt};
@@ -123,13 +126,48 @@ pub fn ask(provider: &str, bin: &Path, model: Option<&str>, prompt: &str) -> Res
         other => return Err(format!("{} can't name chats", crate::agent::provider_name(other))),
     }
     let empty = crate::agent::conn::ProbeDir::new("ask").map_err(|e| e.to_string())?;
-    let out = cmd.current_dir(empty.path()).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    cmd.current_dir(empty.path()).stdin(Stdio::null());
+    let out = output_within(PATIENCE, &mut cmd, provider)?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let name = crate::agent::provider_name(provider);
         return Err(err.lines().find(|l| !l.trim().is_empty()).unwrap_or(name).to_owned());
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// How long an agent has to write a few words. One that's offline or waits for a sign-in may never.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+/// All `cmd` writes until it ends, which it has `limit` to do. Quitting Molly ends it too.
+fn output_within(limit: Duration, cmd: &mut Command, provider: &str) -> Result<Output, String> {
+    let mut child = crate::agent::conn::ProbeChild::spawn(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()))
+        .map_err(|e| e.to_string())?;
+    // Read as it writes: a full pipe would hold it up for good.
+    let (stdout, stderr) = (child.0.stdout.take().map(all_of), child.0.stderr.take().map(all_of));
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        match child.0.try_wait().map_err(|e| e.to_string())? {
+            Some(status) => break status,
+            None if Instant::now() >= deadline => {
+                return Err(format!("{} took too long to answer", crate::agent::provider_name(provider)));
+            }
+            None => std::thread::sleep(Duration::from_millis(50)),
+        }
+    };
+    // What it started goes with it, and lets go of what's being read.
+    drop(child);
+    let read = |pipe: Option<JoinHandle<Vec<u8>>>| pipe.and_then(|pipe| pipe.join().ok()).unwrap_or_default();
+    Ok(Output { status, stdout: read(stdout), stderr: read(stderr) })
+}
+
+/// Reads `pipe` to its end on a thread of its own.
+fn all_of(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut all = Vec::new();
+        let _ = pipe.read_to_end(&mut all);
+        all
+    })
 }
 
 impl Molly {
@@ -179,6 +217,59 @@ impl Molly {
 mod tests {
     use super::*;
     use crate::tests::hermetic;
+
+    /// A folder with a stand-in agent that runs `script`.
+    #[cfg(unix)]
+    fn stand_in(name: &str, script: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("molly-titles-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("claude");
+        std::fs::write(&bin, format!("#!/bin/sh\ncd '{}'\n{script}\n", dir.display())).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, bin)
+    }
+
+    /// One that never answers would otherwise work on after Molly has quit, and nothing could end it.
+    #[cfg(unix)]
+    #[test]
+    fn an_agent_asked_for_a_title_is_one_molly_ends_when_it_quits() {
+        let (dir, bin) = stand_in("hang", "echo $$ > pid\nexec sleep 20");
+        let asking = std::thread::spawn(move || ask("claude", &bin, None, "Name this chat"));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let pid: u32 = loop {
+            if let Some(pid) = std::fs::read_to_string(dir.join("pid")).ok().and_then(|p| p.trim().parse().ok()) {
+                break pid;
+            }
+            assert!(Instant::now() < deadline, "the stand-in agent never started");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let known = crate::agent::conn::probes().contains(&pid);
+        // SAFETY: the stand-in this test started, still being waited for by `ask`.
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+        assert!(asking.join().unwrap().is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(known, "quitting ends the agents Molly knows of, and it doesn't know this one");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_agent_that_never_names_a_chat_is_given_up_on_and_a_wordy_one_is_heard_out() {
+        let (dir, bin) = stand_in("slow", "exec sleep 20");
+        let asked = Instant::now();
+        let answer = output_within(Duration::from_millis(300), &mut Command::new(&bin), "claude");
+        assert_eq!(answer.unwrap_err(), "Claude Code took too long to answer");
+        assert!(asked.elapsed() < Duration::from_secs(10));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // More on both than a pipe holds.
+        let much = "head -c 300000 /dev/zero | tr '\\0' 'e' >&2\nhead -c 300000 /dev/zero | tr '\\0' 'o'";
+        let (dir, bin) = stand_in("wordy", much);
+        assert_eq!(ask("claude", &bin, None, "Name this chat").map(|a| a.len()), Ok(300_000));
+        std::fs::write(&bin, "#!/bin/sh\necho 'Sign in first' >&2\nexit 1\n").unwrap();
+        assert_eq!(ask("claude", &bin, None, "Name this chat"), Err("Sign in first".into()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_design_is_named_after_what_was_asked_for() {
