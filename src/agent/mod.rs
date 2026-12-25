@@ -3349,7 +3349,11 @@ impl Molly {
         if active && self.rail.is_open() {
             self.refresh_rail_diff();
         }
-        self.cancel_delegate(thread_id, "The subagent was stopped.");
+        let told = match why {
+            Halt::Stopped => crate::delegation::STOPPED,
+            Halt::Silent => "The subagent stopped responding.",
+        };
+        self.cancel_delegate(thread_id, told);
     }
 
     /// The agent's process couldn't finish starting: Molly ends it and says why, and Send

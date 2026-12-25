@@ -1081,3 +1081,21 @@ fn a_task_that_outlives_the_turn_that_waited_for_it_says_when_its_done() {
     assert!(thread(&s, child).unread, "it's marked as read, and nobody has seen it");
     assert!(told.is_some_and(|m| m.contains("is ready")), "nobody was told");
 }
+
+/// An agent that went quiet wasn't stopped by anyone, so its task can be given out again.
+#[test]
+fn a_task_whose_agent_goes_quiet_can_be_replaced() {
+    let dir = scratch("quiet-task");
+    let mut s = molly(&dir);
+    save(&mut s, &["ask first", "last"], false, 0);
+    s.run_step(1);
+    wait(&mut s, "the step", |s| chat(s).has_pending_approval());
+    let (child, answers) = delegate(&mut s, serde_json::json!({ "prompt": "hold here" }));
+    wait(&mut s, "the task", |s| thread(s, child).tool("hold1").is_some());
+    watch_for(&mut s, 40);
+    assert!(!s.turn_running(child));
+    let told = answers.try_recv().unwrap().unwrap_err();
+    assert!(told.contains("stopped responding"), "{told}");
+    assert!(told.contains("call delegate_task again"), "{told}");
+    assert_eq!(s.replaced_subtask(1, "hold here"), Some(child));
+}
