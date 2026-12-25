@@ -1,7 +1,7 @@
 //! The update check: asks GitHub for Molly's latest public release at launch and every six
 //! hours, and offers it in the sidebar when it's newer than this build. The request carries a
-//! generic `User-Agent` and nothing about the user; any failure is silent and retried next time.
-//! Check for updates (Settings › General, search) asks at once and always answers with
+//! generic `User-Agent` and nothing about the user; any failure is silent and tried again within
+//! the hour. Check for updates (Settings › General, search) asks at once and always answers with
 //! a toast. Tests and headless runs never reach the network.
 
 use std::cmp::Ordering;
@@ -15,6 +15,9 @@ pub const CHECK_KEY: &str = "advanced-check-updates";
 
 const LATEST: &str = "https://api.github.com/repos/trymolly-ai/molly/releases/latest";
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// How soon it asks again when GitHub didn't answer: a computer that starts Molly before its network
+/// is up shouldn't wait six hours, and GitHub's allowance for a network is back within one.
+const AGAIN: Duration = Duration::from_secs(30 * 60);
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// A release newer than this build.
@@ -207,6 +210,11 @@ fn fetch() -> Result<Option<Update>, CheckFailed> {
     Ok(update)
 }
 
+/// How long until the next check by itself, after one that `found` this.
+fn next_check(found: &Result<Option<Update>, CheckFailed>) -> Duration {
+    if found.is_ok() { EVERY } else { AGAIN }
+}
+
 impl Molly {
     /// Starts checking for updates: now, then every six hours. Never in tests or headless runs.
     pub fn start_update_checks(&mut self) {
@@ -222,10 +230,11 @@ impl Molly {
             std::thread::sleep(delay);
             let found = fetch();
             Box::new(move |s: &mut Molly| {
+                let next = next_check(&found);
                 if let Ok(update) = found {
                     s.offer_update(update);
                 }
-                s.check_update_after(EVERY);
+                s.check_update_after(next);
             })
         });
     }
@@ -537,5 +546,15 @@ mod tests {
     #[test]
     fn this_build_has_a_version() {
         assert!(Version::parse(env!("CARGO_PKG_VERSION")).is_some());
+    }
+
+    #[test]
+    fn a_check_that_got_no_answer_is_tried_again_soon() {
+        assert_eq!(next_check(&Ok(None)), EVERY);
+        for why in [CheckFailed::Unreachable, CheckFailed::RateLimited, CheckFailed::Unreadable] {
+            let wait = next_check(&Err(why));
+            assert!(wait <= Duration::from_secs(60 * 60), "{why:?} waits {wait:?}");
+            assert!(wait >= Duration::from_secs(10 * 60), "{why:?} doesn't press a GitHub that's limiting it");
+        }
     }
 }
