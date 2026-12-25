@@ -13,6 +13,8 @@ pub mod command_probe;
 pub mod conn;
 pub(crate) mod diff;
 pub mod forms;
+#[cfg(all(test, windows))]
+mod git_bash_tests;
 #[cfg(unix)]
 mod guard;
 mod login;
