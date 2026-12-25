@@ -395,6 +395,44 @@ fn a_codex_chat_carried_on_from_another_has_both_parts() {
     assert_eq!(told(&read(chat).unwrap().items), ["user: Before", "agent: Yes.", "user: After", "agent: Done."]);
 }
 
+/// Older versions of Codex wrote only what the model was sent. Newer ones add to the same file.
+#[test]
+fn a_codex_chat_carried_on_after_an_update_keeps_its_first_questions() {
+    let f = Folder::new("codex-updated");
+    let cwd = f.project();
+    f.write(
+        "codex/sessions/2026/12/20/rollout-a-x1.jsonl",
+        &[
+            meta("x1", &cwd, json!({})),
+            message("user", "Before the update"),
+            message("assistant", "Yes."),
+            message("user", "After it"),
+            ev(json!({ "type": "user_message", "message": "After it" })),
+            message("assistant", "Done."),
+        ],
+    );
+    assert_eq!(
+        told(&read(&f.only()).unwrap().items),
+        ["user: Before the update", "agent: Yes.", "user: After it", "agent: Done."]
+    );
+    // What the model is sent for a picture isn't what the event says.
+    f.write(
+        "codex/sessions/2026/12/20/rollout-a-x1.jsonl",
+        &[
+            meta("x1", &cwd, json!({})),
+            message("user", "Before the update"),
+            message("assistant", "Yes."),
+            message("user", "<image>\n</image>"),
+            ev(json!({ "type": "user_message", "message": "", "images": ["data:image/png;base64,AAAA"] })),
+            message("assistant", "A clock."),
+        ],
+    );
+    assert_eq!(
+        told(&read(&f.only()).unwrap().items),
+        ["user: Before the update", "agent: Yes.", "user: (A picture)", "agent: A clock."]
+    );
+}
+
 #[test]
 fn only_real_chats_are_offered_and_a_bad_file_stops_nothing() {
     let f = Folder::new("odd");

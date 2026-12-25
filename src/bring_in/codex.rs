@@ -234,8 +234,11 @@ pub fn read(chat: &Chat) -> Option<Timeline> {
             continue;
         };
         let mut lines = lines.up_to(*bytes);
+        let mut line_no = 0;
         while let Some(line) = lines.next() {
+            line_no += 1;
             let Some((kind, payload, at)) = record(line) else { continue };
+            let told = told.is_some_and(|from| line_no >= from);
             read = true;
             n += 1;
             match kind.as_str() {
@@ -258,19 +261,30 @@ fn base(file: &Path) -> Option<(String, u64)> {
     Some((id.to_owned(), base["end_byte_offset"].as_u64().unwrap_or(u64::MAX)))
 }
 
-/// Whether a file says what the person asked in events. If so, what the model was sent repeats it.
-fn tells(file: &Path, bytes: u64) -> bool {
-    let Ok(lines) = Lines::open(file) else { return false };
-    let mut lines = lines.up_to(bytes);
+/// The line from which a file says what the person asked in events, if it does. From there on, what
+/// the model was sent repeats it. A chat that an older Codex began has only what was sent before.
+fn tells(file: &Path, bytes: u64) -> Option<usize> {
+    let mut lines = Lines::open(file).ok()?.up_to(bytes);
+    let mut line_no = 0;
+    let mut before = None;
     while let Some(line) = lines.next() {
-        if memchr::memmem::find(line, b"\"event_msg\"").is_none() {
+        line_no += 1;
+        let has = |what: &[u8]| memchr::memmem::find(line, what).is_some();
+        if !has(b"\"event_msg\"") && !has(b"\"user\"") && !has(b"\"assistant\"") {
             continue;
         }
-        if record(line).is_some_and(|(kind, payload, _)| kind == "event_msg" && asked(&payload).is_some()) {
-            return true;
+        let Some((kind, payload, _)) = record(line) else { continue };
+        if kind == "event_msg" && asked(&payload).is_some() {
+            // The model is sent a message a moment before the event about it.
+            return before.or(Some(line_no));
+        }
+        if payload["role"] == "assistant" {
+            before = None;
+        } else if sent(&payload).is_some() {
+            before = Some(line_no);
         }
     }
-    false
+    None
 }
 
 /// What the model was sent and what it answered.
