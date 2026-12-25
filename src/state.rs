@@ -817,6 +817,8 @@ pub struct Molly {
     pub palette_query: TextEdit,
     /// The palette row Up/Down highlight and Enter runs, counted over its runnable rows.
     pub palette_sel: usize,
+    /// The row an arrow went to, by its key: it stays the one as others move around it.
+    pub palette_on: Option<String>,
     /// Local filters stay separate from the sidebar search.
     pub settings_shortcuts_query: TextEdit,
     /// The shortcut in Settings waiting for its new keys (`keymap.rs`).
@@ -1303,6 +1305,7 @@ impl Default for Molly {
             search: Default::default(),
             palette_query: TextEdit::new(""),
             palette_sel: 0,
+            palette_on: None,
             settings_shortcuts_query: TextEdit::new(""),
             changing_keys: None,
             settings_models_query: TextEdit::new(""),
@@ -2326,6 +2329,7 @@ impl Molly {
         self.search = Default::default();
         self.palette_query.clear();
         self.palette_sel = 0;
+        self.palette_on = None;
         self.overlay = Some(Overlay::CommandPalette);
     }
 

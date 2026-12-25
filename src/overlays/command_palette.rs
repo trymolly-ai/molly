@@ -602,7 +602,8 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
         entries.extend(group.entries);
     }
     let n = entries.len();
-    let sel = s.palette_sel.min(n.saturating_sub(1));
+    let on = s.palette_on.as_ref().and_then(|on| entries.iter().position(|e| e.key == *on));
+    let sel = on.unwrap_or(s.palette_sel).min(n.saturating_sub(1));
     let entries = Rc::new(entries);
     let navigation = entries.clone();
     let submit = entries.clone();
@@ -625,13 +626,14 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
             if ev.mods.cmd || ev.mods.alt || ev.mods.ctrl {
                 return false;
             }
-            let Some(next) = step_selection(s.palette_sel, n, &ev.key) else { return false };
+            let Some(next) = step_selection(sel, n, &ev.key) else { return false };
             s.palette_sel = next;
+            s.palette_on = Some(navigation[next].key.clone());
             tx.scroll_into_view(navigation[next].key.clone());
             true
         })
         .on_submit(move |s: &mut Molly, tx| {
-            if let Some(entry) = submit.get(s.palette_sel.min(n.saturating_sub(1))) {
+            if let Some(entry) = submit.get(sel) {
                 (entry.run)(s, tx);
             }
         });
@@ -850,6 +852,37 @@ mod tests {
         let titles: Vec<_> = groups(&s, true).into_iter().map(|g| g.title).collect();
         assert_eq!(titles[0], "Messages");
         assert!(titles.iter().any(|t| t == "Chats"), "{titles:?}");
+    }
+
+    /// What Enter opens is what was highlighted, however the list changes in between.
+    #[test]
+    fn a_highlighted_chat_stays_so_as_others_move() {
+        let mut s = crate::tests::hermetic();
+        for id in 1..=5 {
+            let mut chat = Thread::new(id, format!("Chat {id}"), None);
+            chat.updated_at = id as u64;
+            s.threads.push(chat);
+        }
+        s.open_palette();
+        s.palette_query = rune::TextEdit::new("chat ");
+        s.search_messages();
+        let mut rt = rune::Runtime::new(s, crate::shell::view, (1100.0, 700.0), rune::Env::new(false, 1.0));
+        rt.set_system_reduced_motion(true);
+        rt.frame(0.016);
+        let lit = |rt: &rune::Runtime<crate::state::Molly>| {
+            let rows = rows(&rt.state, false);
+            rows[rt.state.palette_sel].key.clone()
+        };
+        rt.update(|_, tx| tx.focus_when_shown("palette-search", false));
+        rt.frame(0.016);
+        while lit(&rt) != "cmd-thread-3" {
+            crate::tests::press(&mut rt, Key::Down, rune::Mods::default());
+        }
+        // An answer comes in another chat, which goes to the top of the list.
+        rt.update(|s, _| s.threads[0].updated_at = 99);
+        rt.frame(0.016);
+        crate::tests::press(&mut rt, Key::Enter, rune::Mods::default());
+        assert_eq!(rt.state.active_thread, Some(3), "Enter opens the chat that was highlighted");
     }
 
     #[test]

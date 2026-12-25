@@ -150,6 +150,7 @@ impl Search {
 impl Molly {
     pub fn search_messages(&mut self) {
         self.palette_sel = 0;
+        self.palette_on = None;
         self.search.update(&self.threads, &self.palette_query.text);
         (self.search.cards, self.search.cards_found) = crate::board::find::search(self, &self.palette_query.text);
     }
