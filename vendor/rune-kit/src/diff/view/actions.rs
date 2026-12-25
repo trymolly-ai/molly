@@ -168,6 +168,11 @@ pub(super) fn toggle_file(st: &mut DiffState, f: usize, sticky: bool, tx: &mut T
     st.set_collapsed(f, !expanded);
     if sticky {
         st.scroll_to_file(f, tx);
+        // Molly: the held copy of the head goes away as its file folds. The one in the list has
+        // the same button, first of those in it.
+        if tx.by_keys() && let Some(row) = st.file_key(f) {
+            tx.focus_when_shown(row, true);
+        }
     }
     Some(expanded)
 }

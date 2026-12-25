@@ -179,6 +179,11 @@ impl DiffState {
         }
     }
 
+    /// Molly: the key of `file`'s head in the list.
+    pub(crate) fn file_key(&self, file: usize) -> Option<String> {
+        self.keys.get(*self.file_rows.get(file)? as usize).cloned()
+    }
+
     /// Molly: keep range `gap`'s buttons on screen as its lines open above them.
     pub(crate) fn reveal_gap(&self, file: usize, gap: usize, tx: &mut Tx) {
         let at = Row::Gap { f: file as u32, gap: gap as u32 };

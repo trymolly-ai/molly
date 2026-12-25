@@ -393,6 +393,10 @@ fn file_head(s: &Molly, file: usize, folded: bool, k: &Kit, mc: &MollyColors) ->
         s.rail_diffs.set_collapsed(file, !folded);
         if reading {
             s.rail_diffs.scroll_to_file(file, tx);
+            // The head held at the top goes with it: on to the one in the list.
+            if tx.by_keys() {
+                tx.focus_when_shown(format!("df{file}"), true);
+            }
         }
     };
     let toggle = row()
