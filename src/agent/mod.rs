@@ -4389,9 +4389,9 @@ impl Molly {
             }
         }
         // Skipped for the chat on screen; never replaces an Archive toast's Undo. A child chat
-        // whose parent waits on its answer, or is still at work, says nothing: the parent brings it back.
-        let awaited = self.delegated.get(&msg.thread_id).is_some_and(|waiting| !waiting.is_empty())
-            || self.parent_at_work(msg.thread_id);
+        // whose parent is still at work says nothing: the parent brings it back. Once the parent's turn
+        // is over, nobody listens to a call it left open.
+        let awaited = self.parent_at_work(msg.thread_id);
         // Its chat has nothing to read twice either.
         if awaited && chat_toast == Some("is ready") {
             if let Some(t) = self.threads.iter_mut().find(|t| t.id == msg.thread_id) {
