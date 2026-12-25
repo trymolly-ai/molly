@@ -200,7 +200,11 @@ fn fetch() -> Result<Option<Update>, CheckFailed> {
         return Err(CheckFailed::Unreadable);
     }
     let body = res.body_mut().with_config().limit(1 << 20).read_to_string().map_err(|_| CheckFailed::Unreachable)?;
-    read_latest(&body, VERSION).map_err(|()| CheckFailed::Unreadable)
+    let update = read_latest(&body, VERSION).map_err(|()| CheckFailed::Unreadable)?;
+    if update.is_none() {
+        crate::update_install::clear_downloads();
+    }
+    Ok(update)
 }
 
 impl Molly {
