@@ -1649,9 +1649,9 @@ mod tests {
         assert_eq!(real_folder(&link.join("in"), cant(), false), None);
     }
 
-    /// `capture_checkpoint` where `git` is `script`, ahead of the computer's own.
+    /// A folder of its own with `script` as its `git`, ready to run.
     #[cfg(unix)]
-    fn captured_with(script: &str, dir: &Path) -> Result<Option<String>, String> {
+    pub(super) fn stand_in_git(script: &str) -> Repo {
         use std::os::unix::fs::PermissionsExt;
         let bin = Repo::empty(&format!("git-{}", uuid::Uuid::now_v7()));
         bin.write("git", script);
@@ -1664,6 +1664,13 @@ mod tests {
         {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        bin
+    }
+
+    /// `capture_checkpoint` where `git` is `script`, ahead of the computer's own.
+    #[cfg(unix)]
+    fn captured_with(script: &str, dir: &Path) -> Result<Option<String>, String> {
+        let bin = stand_in_git(script);
         crate::agent::with_test_paths(Some(bin.d()), "/usr/bin:/bin", || {
             capture_checkpoint(dir.to_str().unwrap(), PREFIX, &Allow::default())
         })

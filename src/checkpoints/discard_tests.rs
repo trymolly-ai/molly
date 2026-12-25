@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(unix)]
+use crate::checkpoints::tests::stand_in_git;
 use crate::checkpoints::tests::{Repo, nest};
 
 const PREFIX: &str = "refs/molly/checkpoints/local/discarded";
@@ -524,19 +526,11 @@ fn while_written<R>(r: &Repo, path: &str, f: impl FnOnce() -> R) -> R {
 /// A `git` that writes `said` to `path` just before it's asked to `step`.
 #[cfg(unix)]
 fn written_before<R>(r: &Repo, path: &str, said: &str, step: &str, f: impl FnOnce() -> R) -> R {
-    use std::os::unix::fs::PermissionsExt;
-    // Named after the test's own repository, since tests run at the same time.
-    let name = Path::new(r.d()).file_name().unwrap().to_string_lossy();
-    let tools = Repo::empty(&format!("{name}-tools"));
     let paths = std::env::var("PATH").unwrap();
-    tools.write(
-        "git",
-        &format!(
-            "#!/bin/sh\n[ \"$1\" != {step} ] || printf '{said}\\n' > '{}/{path}'\nPATH='{paths}' exec git \"$@\"\n",
-            r.d()
-        ),
-    );
-    std::fs::set_permissions(Path::new(tools.d()).join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let tools = stand_in_git(&format!(
+        "#!/bin/sh\n[ \"$1\" != {step} ] || printf '{said}\\n' > '{}/{path}'\nPATH='{paths}' exec git \"$@\"\n",
+        r.d()
+    ));
     crate::agent::with_test_paths(Some(tools.d()), &paths, f)
 }
 
@@ -544,12 +538,12 @@ fn written_before<R>(r: &Repo, path: &str, said: &str, step: &str, f: impl FnOnc
 #[cfg(unix)]
 #[test]
 fn a_copy_is_made_even_when_git_crashes_at_first() {
-    use std::os::unix::fs::PermissionsExt;
-    let (r, tools) = (Repo::new("discard-crash"), Repo::empty("discard-crash-tools"));
+    let r = Repo::new("discard-crash");
     r.write("kept.txt", "mine\n");
     let paths = std::env::var("PATH").unwrap();
-    tools.write("git", &format!("#!/bin/sh\n[ \"$1\" != add ] || [ -e '{0}/once' ] || {{ : > '{0}/once'; : > \"$GIT_INDEX_FILE.lock\"; kill -BUS $$; }}\nPATH='{paths}' exec git \"$@\"\n", tools.d()));
-    std::fs::set_permissions(Path::new(tools.d()).join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let tools = stand_in_git(&format!(
+        "#!/bin/sh\nonce=\"${{0%/*}}/once\"\n[ \"$1\" != add ] || [ -e \"$once\" ] || {{ : > \"$once\"; : > \"$GIT_INDEX_FILE.lock\"; kill -BUS $$; }}\nPATH='{paths}' exec git \"$@\"\n"
+    ));
     let start =
         crate::agent::with_test_paths(Some(tools.d()), &paths, || snapshot(r.d(), PREFIX, &Allow::default())).unwrap();
     assert!(tools.read("once").is_some());
