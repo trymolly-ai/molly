@@ -2088,6 +2088,30 @@ mod tests {
         }
     }
 
+    /// The words a search has got to are the ones being read: they read in every color a chat has
+    /// for words, a link's and code's too.
+    #[test]
+    fn the_match_a_search_is_on_reads_whatever_its_color() {
+        let mut faint = Vec::new();
+        for dark in [false, true] {
+            let mc = colors(dark);
+            let k = kit(dark, false);
+            let found = k.find_highlight_colors();
+            let words = [("words", mc.text), ("quieter words", mc.text_muted), ("a link", mc.link)];
+            let code = crate::vsx_themes::CODE.iter().map(|(kind, name, _)| (*name, code_colors(&k).color(*kind)));
+            let on_page = words.into_iter().flat_map(|w| [mc.page_card, mc.bubble_user].map(|on| (w, on)));
+            for ((name, ink), on) in on_page.chain(code.map(|c| (c, mc.code_well))) {
+                for (fill, fg) in [(found.bg, found.fg), (found.current_bg, found.current_fg)] {
+                    let r = ratio(fg.unwrap_or(ink), over(fill, on));
+                    if r < 4.5 {
+                        faint.push(format!("dark={dark}: {name} is {r:.2}:1"));
+                    }
+                }
+            }
+        }
+        assert!(faint.is_empty(), "{}", faint.join("\n"));
+    }
+
     /// Marks that say something on their own hold 3:1 where they sit, on a chosen row too.
     #[test]
     fn the_waiting_dot_and_the_no_status_ring_read_on_a_chosen_row() {
