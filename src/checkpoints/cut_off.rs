@@ -33,8 +33,8 @@ pub(super) fn mark(prefix: &str) -> String {
 
 /// Goes on from where it was cut off: files still as they were get their turn. One that's
 /// neither as it was nor half written has been changed by someone since, and stays. `None`
-/// when it hadn't begun.
-fn go_on(work: &Underway, prefix: &str) -> Result<Option<Restored>, String> {
+/// when it hadn't begun. An Undo also returns what it left in repositories.
+fn go_on(work: &Underway, prefix: &str) -> Result<Option<(Restored, Left)>, String> {
     let (dir, mark) = (work.dir.as_str(), mark(prefix));
     let Ok(before) =
         git(dir, &["rev-parse", "-q", "--verify", &format!("{mark}^{{commit}}")]).map(|c| c.trim().to_owned())
@@ -46,10 +46,12 @@ fn go_on(work: &Underway, prefix: &str) -> Result<Option<Restored>, String> {
     let top = toplevel(dir)?;
     let about: HashSet<&String> = work.paths.iter().collect();
     wanted.retain(|(_, p)| about.is_empty() || about.contains(p));
-    let all = wanted.len();
-    let unseen = set_aside(&top, &mut wanted, &mut nested);
-    // An Undo says when it couldn't put everything back, as one that isn't cut off does.
-    let left = unseen || matches!(work.step, Step::Undo(_)) && wanted.len() < all;
+    let mut left = Left::default();
+    let mut unseen = false;
+    match work.step {
+        Step::Undo(_) => left = Left::out_of(&top, &mut wanted),
+        Step::Restore(_) => unseen = set_aside(&top, &mut wanted, &mut nested),
+    }
     let every: Vec<String> = wanted.iter().map(|(_, p)| p.clone()).collect();
     let now = write_tree(dir, &every, &Allow::default())?;
     let paths_of =
@@ -61,10 +63,10 @@ fn go_on(work: &Underway, prefix: &str) -> Result<Option<Restored>, String> {
     wanted.retain(|(_, p)| short.contains(p));
     let nested = left_alone(&top, &nested);
     let mut done = finish(dir, &before, &work.to, &wanted, paths, nested)?;
-    if left {
+    if unseen {
         done.error.get_or_insert_with(|| SOME_LEFT.to_owned());
     }
-    Ok(Some(done))
+    Ok(Some((done, left)))
 }
 
 /// Whether the file holds only the beginning of what `commit` has for it. Git takes the old one
@@ -109,13 +111,15 @@ impl Molly {
             Box::new(move |s: &mut Molly| {
                 match (done, work.step) {
                     (Ok(None), _) => {}
-                    (Ok(Some(r)), Step::Restore(prompt)) => s.restored(work.thread, work.dir, &prompt, r),
-                    (Ok(Some(Restored { error: None, .. })), Step::Undo(notice)) => {
-                        s.restore_undone(work.thread, notice)
+                    (Ok(Some((r, _))), Step::Restore(prompt)) => s.restored(work.thread, work.dir, &prompt, r),
+                    (Ok(Some((r, left))), Step::Undo(notice)) => {
+                        // What it left is still as it was when the Undo began.
+                        let (thread, dir, paths) = (work.thread, work.dir, Vec::new());
+                        let (before, expect, message) = (work.to, r.before, String::new());
+                        let u = Undo { thread, dir, before, expect, paths, message, notice };
+                        s.undo_ended(u, Undone { error: r.error, left });
                     }
-                    (Ok(Some(Restored { error: Some(e), .. })) | Err(e), Step::Undo(_)) => {
-                        s.notify(format!("Couldn't undo the restore. {e}"))
-                    }
+                    (Err(e), Step::Undo(_)) => s.notify(format!("Couldn't undo the restore. {e}")),
                     (Err(e), Step::Restore(_)) => s.notify(format!("Couldn't restore the files. {e}")),
                 }
                 // Last, so an Undo it offers ends with the first message that waited.
@@ -173,7 +177,7 @@ mod tests {
             Underway { thread: 7, dir: r.d().into(), to: target, paths: Vec::new(), step: Step::Restore("x".into()) };
         assert!(go_on(&work, PREFIX).unwrap().is_none(), "it hadn't begun");
         cut_off(&r, PREFIX);
-        let done = go_on(&work, PREFIX).unwrap().unwrap();
+        let (done, _) = go_on(&work, PREFIX).unwrap().unwrap();
         whole(&r);
         undo(r.d(), PREFIX, &done.before, &done.expect, &done.paths).unwrap();
         assert_eq!(
@@ -195,14 +199,16 @@ mod tests {
         super::super::tests::nest(&r, "site", true);
         let work =
             Underway { thread: 7, dir: r.d().into(), to: target, paths: Vec::new(), step: Step::Restore("x".into()) };
-        let done = go_on(&work, PREFIX).unwrap().unwrap();
+        let (done, _) = go_on(&work, PREFIX).unwrap().unwrap();
         assert_eq!((done.error, done.paths), (None, vec!["kept.txt".to_owned()]));
         assert!(done.nested.is_some());
         assert_eq!(r.read("site/index.html").as_deref(), Some("newer\n"));
         assert_eq!(r.read("kept.txt").as_deref(), Some("one\ntwo\n"));
-        // An Undo doesn't say that everything is back.
+        // An Undo says which files it left.
         let work = Underway { step: Step::Undo(None), ..work };
-        assert!(go_on(&work, PREFIX).unwrap().unwrap().error.is_some());
+        let (done, left) = go_on(&work, PREFIX).unwrap().unwrap();
+        assert_eq!((done.error, left.paths), (None, vec!["site/index.html".to_owned()]));
+        assert!(left.said.is_some());
         assert_eq!(r.read("site/index.html").as_deref(), Some("newer\n"));
     }
 

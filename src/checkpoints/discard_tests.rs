@@ -507,7 +507,9 @@ fn a_folder_that_becomes_a_repository_in_the_last_moment_is_left_alone() {
     stays("read-tree", "work\n", &|| discard(&whole, PREFIX).is_err());
     stays("update-ref", "work\n", &|| discard(&change, PREFIX).is_err());
     let back = restore(r.d(), PREFIX, &start).unwrap().unwrap();
-    stays("read-tree", "a\n", &|| !matches!(undo(r.d(), PREFIX, &back.before, &back.expect, &back.paths), Ok(None)));
+    stays("read-tree", "a\n", &|| {
+        undo(r.d(), PREFIX, &back.before, &back.expect, &back.paths).unwrap().error.is_some()
+    });
     r.write("site/a.txt", "work\n");
     let back = discard(&whole, PREFIX).unwrap();
     stays("read-tree", "a\n", &|| bring_back(&back).is_err());
