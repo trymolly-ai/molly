@@ -55,27 +55,42 @@ fn check_bytes(size: u64, resize: bool) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn resized(bytes: &[u8], format: ImageFormat) -> Result<Option<(Vec<u8>, ImageFormat)>, &'static str> {
-    let unreadable = "Molly couldn't read this image.";
+const UNREADABLE: &str = "Molly couldn't read this image.";
+
+/// The kind of picture this is, if agents can look at it. A name can say another, as when a page
+/// saves a WebP as `photo.jpg`, and an agent's service turns down a picture sent as the wrong kind.
+fn kind(bytes: &[u8]) -> Option<ImageFormat> {
+    let agents_see = [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Gif, ImageFormat::WebP];
+    image::guess_format(bytes).ok().filter(|format| agents_see.contains(format))
+}
+
+/// The picture itself, and its room among those worked on. `None` when it's damaged.
+fn open(bytes: &[u8], format: ImageFormat) -> Result<Option<(DynamicImage, Room)>, &'static str> {
     let reader = || ImageReader::with_format(Cursor::new(bytes), format);
-    let (w, h) = reader().into_dimensions().map_err(|_| unreadable)?;
-    if w.max(h) <= LONGEST_EDGE {
-        return Ok(None);
-    }
+    let Ok((w, h)) = reader().into_dimensions() else { return Ok(None) };
     let pixels = u64::from(w) * u64::from(h);
     if pixels > 80_000_000 {
         return Err("This image has too many pixels to resize. Choose a smaller image.");
     }
-    let _room = Room::wait(pixels);
+    let room = Room::wait(pixels);
     let image = if format == ImageFormat::Jpeg {
-        let mut decoder = reader().into_decoder().map_err(|_| unreadable)?;
-        let orientation = decoder.orientation().map_err(|_| unreadable)?;
-        let mut image = DynamicImage::from_decoder(decoder).map_err(|_| unreadable)?;
-        image.apply_orientation(orientation);
-        image
+        reader().into_decoder().and_then(|mut decoder| {
+            let orientation = decoder.orientation()?;
+            let mut image = DynamicImage::from_decoder(decoder)?;
+            image.apply_orientation(orientation);
+            Ok(image)
+        })
     } else {
-        reader().decode().map_err(|_| unreadable)?
+        reader().decode()
     };
+    Ok(image.ok().map(|image| (image, room)))
+}
+
+/// A smaller copy of a picture that's larger than agents look at.
+fn shrunk(image: &DynamicImage, format: ImageFormat) -> Result<Option<(Vec<u8>, ImageFormat)>, &'static str> {
+    if image.width().max(image.height()) <= LONGEST_EDGE {
+        return Ok(None);
+    }
     let scaled = image.resize(LONGEST_EDGE, LONGEST_EDGE, image::imageops::FilterType::Lanczos3);
     let format = if format == ImageFormat::Jpeg { ImageFormat::Jpeg } else { ImageFormat::Png };
     let mut out = Cursor::new(Vec::new());
@@ -83,9 +98,17 @@ fn resized(bytes: &[u8], format: ImageFormat) -> Result<Option<(Vec<u8>, ImageFo
     Ok(Some((out.into_inner(), format)))
 }
 
-fn save(bytes: &[u8], format: ImageFormat, stem: &str, dir: &Path) -> Result<Attachment, &'static str> {
+fn resized(bytes: &[u8], format: ImageFormat) -> Result<Option<(Vec<u8>, ImageFormat)>, &'static str> {
+    let (image, _room) = open(bytes, format)?.ok_or(UNREADABLE)?;
+    shrunk(&image, format)
+}
+
+fn ending(format: ImageFormat) -> &'static str {
+    format.extensions_str().first().copied().unwrap_or("png")
+}
+
+fn save(bytes: &[u8], ext: &str, stem: &str, dir: &Path) -> Result<Attachment, &'static str> {
     let error = "Molly couldn't save the attachment.";
-    let ext = format.extensions_str().first().ok_or(error)?;
     let path = dir.join(format!("{stem}-{}.{ext}", uuid::Uuid::now_v7()));
     crate::store::write_atomic(&path, bytes).map_err(|_| error)?;
     Attachment::from_path(&path).ok_or(error)
@@ -113,18 +136,34 @@ pub(crate) fn prepare_file(mut attachment: Attachment, resize: bool, dir: &Path)
         return Err(error);
     }
     check_bytes(meta.len(), resize)?;
-    let lent = is_lent(path);
-    if !resize && !lent {
-        return Ok(attachment);
-    }
-    let format = ImageFormat::from_path(path).map_err(|_| error)?;
     let mut bytes = Vec::new();
     file.take(RESIZE_INPUT_BYTES + 1).read_to_end(&mut bytes).map_err(|_| error)?;
     check_bytes(bytes.len() as u64, resize)?;
-    let copy = match if resize { resized(&bytes, format)? } else { None } {
-        Some((scaled, format)) => save(&scaled, format, "resized", dir)?,
-        None if lent => save(&bytes, format, "dragged", dir)?,
-        None => return Ok(attachment),
+    let lent = is_lent(path);
+    let picture = match kind(&bytes) {
+        Some(format) => match open(&bytes, format) {
+            Err(why) if resize => return Err(why),
+            opened => opened.ok().flatten().map(|(image, room)| (image, room, format)),
+        },
+        None => None,
+    };
+    // What no agent can look at, or only one far too large, goes along as any other file does, for
+    // the agent to open.
+    let Some((image, _room, format)) = picture else {
+        if lent {
+            let ext = path.extension().unwrap_or_default().to_string_lossy();
+            attachment.path = save(&bytes, &ext, "dragged", dir)?.path;
+        }
+        attachment.image = None;
+        return Ok(attachment);
+    };
+    let copy = match if resize { shrunk(&image, format)? } else { None } {
+        Some((scaled, format)) => save(&scaled, ending(format), "resized", dir)?,
+        None if lent => save(&bytes, ending(format), "dragged", dir)?,
+        None => {
+            attachment.image = Some(format.to_mime_type().to_owned());
+            return Ok(attachment);
+        }
     };
     attachment.path = copy.path;
     attachment.image = copy.image;
@@ -136,7 +175,7 @@ pub(crate) fn prepare_paste(png: &[u8], resize: bool, dir: &Path) -> Result<Atta
     let scaled = if resize { resized(png, ImageFormat::Png)? } else { None };
     let (bytes, format) =
         scaled.as_ref().map_or((png, ImageFormat::Png), |(bytes, format)| (bytes.as_slice(), *format));
-    save(bytes, format, "pasted", dir)
+    save(bytes, ending(format), "pasted", dir)
 }
 
 #[cfg(test)]
@@ -204,6 +243,50 @@ mod tests {
         assert!(prepare_file(original.clone(), false, &root).is_ok());
         file.set_len(ORIGINAL_BYTES + 1).unwrap();
         assert!(prepare_file(original, false, &root).unwrap_err().contains("10 MB"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_picture_is_sent_as_what_it_is_and_a_damaged_one_as_a_file() {
+        let root = std::env::temp_dir().join(format!("molly-attachment-kind-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&root).unwrap();
+        let encoded = |side: u32, format| {
+            let mut out = Cursor::new(Vec::new());
+            let image = image::RgbImage::from_fn(side, 40, |x, y| image::Rgb([(x * 7) as u8, (y * 5) as u8, 9]));
+            image.write_to(&mut out, format).unwrap();
+            out.into_inner()
+        };
+        let attach = |name: &str, bytes: &[u8], resize| {
+            let file = root.join(name);
+            std::fs::write(&file, bytes).unwrap();
+            let sent = prepare_file(Attachment::from_path(&file).unwrap(), resize, &root).unwrap();
+            assert_eq!(sent.name, name);
+            (sent.image, sent.path == file.to_string_lossy())
+        };
+        let png = encoded(60, ImageFormat::Png);
+        for resize in [true, false] {
+            let webp = attach("photo.jpg", &encoded(60, ImageFormat::WebP), resize);
+            assert_eq!(webp, (Some("image/webp".into()), true), "resize {resize}");
+            for (name, bytes) in [
+                ("cut-short.png", &png[..png.len() / 2]),
+                ("words.png", b"not a picture".as_slice()),
+                ("empty.gif", b""),
+                ("phone.jpg", b"\0\0\0\x18ftypheic\0\0\0\0mif1heic"),
+            ] {
+                assert_eq!(attach(name, bytes, resize), (None, true), "{name}, resize {resize}");
+            }
+        }
+        let lent = root.join("TemporaryItems");
+        std::fs::create_dir(&lent).unwrap();
+        for resize in [true, false] {
+            let shot = lent.join("shot.png");
+            std::fs::write(&shot, &png[..png.len() / 2]).unwrap();
+            let sent = prepare_file(Attachment::from_path(&shot).unwrap(), resize, &root).unwrap();
+            std::fs::remove_file(&shot).unwrap();
+            assert!(sent.image.is_none() && sent.is_there(), "one that's only lent is kept, resize {resize}");
+        }
+        let large = attach("wide.jpg", &encoded(2500, ImageFormat::Png), true);
+        assert_eq!(large, (Some("image/png".into()), false), "made smaller, whatever its name says");
         std::fs::remove_dir_all(root).unwrap();
     }
 
