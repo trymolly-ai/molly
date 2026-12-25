@@ -334,6 +334,15 @@ fn within(path: &str, folder: &str) -> bool {
     path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
+/// Whether `folder` holds a `.git`, or something keeps Molly from seeing that it doesn't. Git takes a
+/// folder whose `.git` it can't read for a plain one.
+fn has_git(folder: &Path) -> bool {
+    match folder.join(".git").symlink_metadata() {
+        Ok(_) => true,
+        Err(e) => !matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory),
+    }
+}
+
 /// Records the repositories under the folder that have no commit yet, which `git add` refuses,
 /// the way it records the others (their commit stands in as an empty file's id). Returns
 /// whether there were any.
@@ -1476,7 +1485,7 @@ mod tests {
         }
     }
 
-    const PREFIX: &str = "refs/molly/checkpoints/local/7";
+    pub(super) const PREFIX: &str = "refs/molly/checkpoints/local/7";
 
     #[cfg(unix)]
     #[test]
@@ -2002,7 +2011,7 @@ mod tests {
     }
 
     /// `git init` in `path`, with its files committed when `commit` is set.
-    fn nest(r: &Repo, path: &str, commit: bool) {
+    pub(super) fn nest(r: &Repo, path: &str, commit: bool) {
         let dir = r.0.join(path);
         let dir = dir.to_str().unwrap();
         git(dir, &["init", "-q", "-b", "main"]).unwrap();

@@ -129,6 +129,17 @@ struct Known {
     ignored: String,
     index: Vec<u8>,
     at: SystemTime,
+    /// The folders its files are in, and the repositories it holds as one entry. Git takes both from
+    /// an index as they are, so a folder that became a repository since would go on as plain files.
+    folders: Vec<PathBuf>,
+    repositories: Vec<PathBuf>,
+}
+
+impl Known {
+    /// Whether what was a plain folder still is one, and what was a repository too.
+    fn holds(&self) -> bool {
+        !self.folders.iter().any(|f| has_git(f)) && self.repositories.iter().all(|r| has_git(r))
+    }
 }
 
 /// Only what took this long is worth the memory, and only for the last few projects.
@@ -144,7 +155,7 @@ impl TempIndex {
     /// Starts from what the last slow checkpoint knew, if the repository's index is still the same.
     fn recall(&self, dir: &str) -> Option<String> {
         let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-        let known = known.iter().find(|k| k.dir == dir && k.real == self.real)?;
+        let known = known.iter().find(|k| k.dir == dir && k.real == self.real && k.holds())?;
         std::fs::write(&self.path, &known.index).ok()?;
         // Git looks again at files as new as the index.
         File::options().write(true).open(&self.path).and_then(|f| f.set_modified(known.at)).ok()?;
@@ -153,7 +164,25 @@ impl TempIndex {
 
     fn remember(&self, dir: &str) {
         let known = || {
+            let top = toplevel(dir).ok()?;
+            let listed = git_with(&top, &["ls-files", "--stage", "-z"], Some(&self.path), None).ok()?;
+            let (mut folders, mut repositories) = (HashSet::new(), Vec::new());
+            for (entry, path) in listed.split('\0').filter_map(|e| e.split_once('\t')) {
+                if entry.starts_with("160000 ") {
+                    repositories.push(top.join(path));
+                }
+                // A folder that's in there already brought the ones above it.
+                for folder in Path::new(path).ancestors().skip(1).filter(|f| *f != Path::new("")) {
+                    if !folders.insert(folder) {
+                        break;
+                    }
+                }
+            }
+            // A submodule that was never fetched has nothing in its folder.
+            repositories.retain(|r| has_git(r));
             Some(Known {
+                folders: folders.into_iter().map(|f| top.join(f)).collect(),
+                repositories,
                 ignored: ignored(dir, &self.path).ok()?,
                 at: self.path.metadata().and_then(|m| m.modified()).ok()?,
                 index: std::fs::read(&self.path).ok()?,
@@ -202,7 +231,7 @@ pub(super) fn index_of(dir: &str, allow: &Allow) -> Result<TempIndex, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::Repo;
+    use super::super::tests::{PREFIX, Repo, nest};
     use super::*;
 
     fn left(r: &Repo) -> usize {
@@ -259,7 +288,7 @@ mod tests {
         };
         r.write("made/one.txt", "1\n");
         r.write("two.txt", "2\n");
-        let steps: [&dyn Fn(); 7] = [
+        let steps: [&dyn Fn(); 9] = [
             &|| r.write("made/one.txt", "changed\n"),
             &|| r.write("made/new.txt", "new\n"),
             &|| std::fs::remove_file(r.0.join("two.txt")).unwrap(),
@@ -272,6 +301,9 @@ mod tests {
                 r.run(&["rm", "-q", "--cached", "made/one.txt"]);
             },
             &|| r.write(".gitignore", ""),
+            // A folder of files becomes a repository, and is a plain folder again.
+            &|| nest(&r, "made", true),
+            &|| std::fs::remove_dir_all(r.0.join("made/.git")).unwrap(),
         ];
         for (n, step) in steps.iter().enumerate() {
             index_of(r.d(), &Allow::default()).unwrap().remember(r.d());
@@ -290,6 +322,27 @@ mod tests {
             let tree = write_tree(r.d(), &[], &Allow::default()).unwrap();
             r.write("a.txt", "changed\n");
             assert_ne!(write_tree(r.d(), &[], &Allow::default()).unwrap(), tree);
+        }
+    }
+
+    /// The checkpoint was slow, so the next one started from what it knew: `site` was a plain folder then.
+    #[test]
+    fn a_folder_that_became_a_repository_since_a_slow_checkpoint_is_left_alone() {
+        for commit in [true, false] {
+            let r = Repo::new(&format!("known-nested-{commit}"));
+            r.write("site/index.html", "old\n");
+            let cp = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
+            index_of(r.d(), &Allow::default()).unwrap().remember(r.d());
+            nest(&r, "site", commit);
+            r.write("site/index.html", "newer\n");
+            r.write("site/new.txt", "new\n");
+            r.write("kept.txt", "changed\n");
+            let done = restore(r.d(), PREFIX, &cp).unwrap().expect("files differ");
+            assert_eq!(done.error, None);
+            assert!(done.nested.is_some_and(|said| said.starts_with("site is its own Git repository")));
+            assert_eq!(r.read("site/index.html").as_deref(), Some("newer\n"));
+            assert_eq!(r.read("site/new.txt").as_deref(), Some("new\n"));
+            assert_eq!(r.read("kept.txt").as_deref(), Some("one\ntwo\n"));
         }
     }
 }
