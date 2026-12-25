@@ -288,12 +288,14 @@ pub fn is_math_fence(lang: Option<&str>) -> bool {
 /// Fast ASCII check for whether `src` might contain a `latex` or `math` code fence (used to
 /// avoid invalidating whole-doc/row memos on documents that have no math fences).
 pub fn may_have_math_fence(src: &str) -> bool {
-    if !src.contains("```") && !src.contains("~~~") {
-        return false;
-    }
-    let b = src.as_bytes();
-    b.windows(5).any(|w| w.eq_ignore_ascii_case(b"latex"))
-        || b.windows(4).any(|w| w.eq_ignore_ascii_case(b"math"))
+    // Only what follows a fence on its line can name it: the code itself, which can be very long,
+    // is passed over a line at a time.
+    ["```", "~~~"].iter().any(|fence| {
+        src.match_indices(fence).any(|(at, _)| {
+            let info = src[at..].lines().next().unwrap_or_default().as_bytes();
+            info.windows(5).any(|w| w.eq_ignore_ascii_case(b"latex")) || info.windows(4).any(|w| w.eq_ignore_ascii_case(b"math"))
+        })
+    })
 }
 
 /// Fast check for whether `src` might hold any math: a `latex` or `math` fence, or the `$`,
@@ -327,6 +329,12 @@ pub(crate) fn poll_inline(raw: &str, body_pt: f32, ink: Color, scale: f32) -> Ma
         Some(tex) => poll_or_enqueue(&tex, body_pt, ink, scale),
         None => MathStatus::Failed,
     }
+}
+
+/// How often the bitmap cache was searched for room, for tests of what a page of math costs.
+#[doc(hidden)]
+pub fn cache_searches() -> u64 {
+    cache::SEARCHES.load(Ordering::Relaxed)
 }
 
 /// Whether `source` currently has a ready rendered math bitmap in the cache (used by

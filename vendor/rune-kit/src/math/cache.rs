@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rune::Color;
 
@@ -27,6 +28,9 @@ const MAX_FINISHED_BYTES: usize = 1024 * 1024;
 const FINISHED_OVERHEAD: usize = 64;
 /// Rows whose waiting sources are remembered ([`super::collect`]).
 const MAX_ROWS: usize = 4096;
+
+/// How often the cache was searched for something to let go.
+pub(super) static SEARCHES: AtomicU64 = AtomicU64::new(0);
 
 pub(super) enum CacheEntry {
     Pending,
@@ -108,6 +112,9 @@ pub(super) struct MathCache {
     total_bytes: usize,
     /// The latest commit a view drew math in.
     pub(super) commit: u64,
+    /// The commit in which nothing was left that could go. What's drawn or finishes later in the
+    /// same one can't go either, so the rest of a page full of math doesn't look again.
+    full_at: Option<u64>,
     /// When each source last finished (ready or failed): a row that drew a source still rendering
     /// builds again once it moves, and only then.
     pub(super) finished: Finished,
@@ -123,6 +130,7 @@ impl Default for MathCache {
             rendered_srcs: HashMap::new(),
             total_bytes: 0,
             commit: 0,
+            full_at: None,
             finished: Finished::default(),
             waiting: VecDeque::new(),
             gauge: procwatch::Lease::empty(&MATH_GAUGE),
@@ -169,8 +177,14 @@ impl MathCache {
         }
         let tick = self.order.push(key.clone());
         self.entries.insert(key.clone(), Cached { entry, used, tick });
-        while self.entries.len() > MAX_CACHE_ENTRIES || self.total_bytes > MAX_CACHE_BYTES {
-            let Some(oldest) = self.order.iter().find(|k| **k != key && self.evictable(k)).cloned() else { break };
+        while self.full_at != Some(self.commit)
+            && (self.entries.len() > MAX_CACHE_ENTRIES || self.total_bytes > MAX_CACHE_BYTES)
+        {
+            SEARCHES.fetch_add(1, Ordering::Relaxed);
+            let Some(oldest) = self.order.iter().find(|k| **k != key && self.evictable(k)).cloned() else {
+                self.full_at = Some(self.commit);
+                break;
+            };
             self.remove_entry(&oldest);
         }
         self.gauge.set(self.total_bytes);

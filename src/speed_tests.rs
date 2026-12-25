@@ -901,6 +901,19 @@ fn finding_a_longer_word_reads_no_answer_again() {
     assert!(each <= 50, "a letter asks for memory {each} times for each answer: look through what was read already");
 }
 
+#[test]
+fn a_page_of_formulas_is_searched_for_room_once() {
+    let mut s = workspace(2, 2);
+    let formulas = (0..2_000).map(|n| format!("Part {n} is $y_{{{n}}} + {n}$.\n\n")).collect();
+    s.threads[0].items.push(Item::Assistant { text: formulas });
+    s.threads[0].touch();
+    let before = rune_kit::math::cache_searches();
+    let mut rt = Runtime::new(s, view, (1440.0, 900.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+    let searches = rune_kit::math::cache_searches() - before;
+    assert!(searches < 400, "drawing 2000 formulas once looked through all of them {searches} times for one to let go");
+}
+
 /// The window once nothing moves in it, with an answer that arrived in `pieces`.
 fn arrived(pieces: Vec<String>) -> (u32, u32, Vec<u8>) {
     // A thread of its own keeps nothing that another one drew.
