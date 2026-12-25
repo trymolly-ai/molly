@@ -665,3 +665,53 @@ fn the_list_ends_as_far_from_the_panel_s_edge_as_it_starts_at_any_width() {
         assert_eq!(row[0] - sheet[0], sheet[1] - row[1], "at {width}: {row:?} in {sheet:?}");
     }
 }
+
+/// The first file opened from the list left focus on the button that hides the panel.
+#[test]
+fn opening_a_file_from_the_keyboard_keeps_focus_by_the_list() {
+    use rune::{Key, Mods};
+    let dir = scratch("open-by-keys");
+    write(&dir.join("a.rs"), "one\n");
+    write(&dir.join("b.rs"), "two\n");
+    let on = |rt: &mut Runtime<Molly>, key: &'static str| {
+        let mut at = false;
+        rt.update(|_, tx| at = tx.focus_within(key));
+        at
+    };
+    for (width, row) in [(500.0, "files-tree-toggle"), (900.0, "tree-node-1")] {
+        for open in [Key::Enter, Key::Text(" ".into())] {
+            let mut s = molly(&[&dir]);
+            s.rail.set_width(width);
+            let mut rt = window(s);
+            rt.set_viewport((1500.0, 780.0), 1.0);
+            rt.update(|_, tx| tx.focus("files-filter", true));
+            rt.frame(0.016);
+            for key in [Key::Down, Key::Down, open] {
+                crate::tests::press(&mut rt, key, Mods::default());
+                rt.frame(0.016);
+            }
+            assert_eq!(rt.state.rail_preview.as_ref().map(|p| p.name.as_str()), Some("b.rs"));
+            assert!(on(&mut rt, row), "{row} at {width}");
+            if width < 600.0 {
+                crate::tests::press(&mut rt, Key::Enter, Mods::default());
+                rt.update(|_, tx| tx.focus("files-back-to-preview", true));
+                rt.frame(0.016);
+                crate::tests::press(&mut rt, Key::Enter, Mods::default());
+                rt.frame(0.016);
+                assert!(on(&mut rt, row), "back at the file");
+            }
+        }
+        // A name typed to find it opens the first match, and the field keeps the keyboard.
+        let mut s = molly(&[&dir]);
+        s.rail.set_width(900.0);
+        s.refresh_files_index();
+        s.files_filter = TextEdit::new("b.rs");
+        let mut rt = window(s);
+        rt.set_viewport((1500.0, 780.0), 1.0);
+        rt.update(|_, tx| tx.focus("files-filter", true));
+        rt.frame(0.016);
+        crate::tests::press(&mut rt, Key::Enter, Mods::default());
+        rt.frame(0.016);
+        assert!(rt.state.rail_preview.is_some() && on(&mut rt, "files-filter"));
+    }
+}

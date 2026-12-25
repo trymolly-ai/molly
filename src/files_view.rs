@@ -77,22 +77,30 @@ fn compact(area: (f32, f32)) -> bool {
 }
 
 fn shown(s: &Molly, k: &Kit, mc: &theme::MollyColors, area: (f32, f32), dark: bool) -> El {
-    let tree = || tree_panel(s, k, mc, dark);
+    let compact = compact(area);
+    let beside = !compact && s.files_tree_open;
+    let tree = || tree_panel(s, k, mc, dark, beside);
     let Some(p) = &s.rail_preview else {
         return col().key("files").w_full().grow(1.0).min_h(0.0).child(tree());
     };
-    let compact = compact(area);
     if compact && s.browsing_compact_tree {
-        let back =
-            crate::overlays::dialogs::quiet_button("files-back-to-preview", format!("Return to {}", p.name), mc, |s| {
-                s.browsing_compact_tree = false
-            })
-            .fill(mc.transparent)
-            .help(streamer::plain(&p.path))
-            .min_w(0.0)
-            .shrink()
-            .child(icon(&icons::ARROW_LEFT, theme::ICON_ROW).color(mc.text_muted))
-            .child(text(p.name.clone()).font(k.ty.ui).color(mc.text).truncate_middle().shrink().min_w(0.0));
+        let back = crate::overlays::dialogs::quiet_button(
+            "files-back-to-preview",
+            format!("Return to {}", p.name),
+            mc,
+            |_| (),
+        )
+        .on_press_tx(|s: &mut Molly, tx| {
+            s.browsing_compact_tree = false;
+            // It goes away with the tree; this brings the tree back.
+            tx.focus("files-tree-toggle", false);
+        })
+        .fill(mc.transparent)
+        .help(streamer::plain(&p.path))
+        .min_w(0.0)
+        .shrink()
+        .child(icon(&icons::ARROW_LEFT, theme::ICON_ROW).color(mc.text_muted))
+        .child(text(p.name.clone()).font(k.ty.ui).color(mc.text).truncate_middle().shrink().min_w(0.0));
         return col()
             .key("files")
             .w_full()
@@ -423,7 +431,8 @@ fn picture_view(s: &Molly, p: &crate::files::Preview, k: &Kit, mc: &theme::Molly
         .child(open_actions(p, k, mc))
 }
 
-fn tree_panel(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool) -> El {
+/// `beside`: the list stays on screen next to a file that opens.
+fn tree_panel(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool, beside: bool) -> El {
     let c = &k.c;
     if s.current_project().is_none() && s.workspace_root().is_none() {
         return empty(
@@ -458,7 +467,8 @@ fn tree_panel(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool) -> El {
 
     let query = s.files_filter.text.trim();
     let open = s.rail_preview.as_ref().map(|p| p.path.as_str());
-    let list = if query.is_empty() { tree_rows(s, k, mc, dark) } else { match_rows(s, query, open, k, mc) };
+    let list =
+        if query.is_empty() { tree_rows(s, k, mc, dark, beside) } else { match_rows(s, query, open, k, mc, beside) };
     let hint = if query.is_empty() && !s.rail_tree.is_empty() && s.tree_issue.is_some() {
         s.tree_issue
     } else if !query.is_empty() && s.files_indexing && !s.files_index.is_empty() {
@@ -476,13 +486,19 @@ fn tree_panel(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .on_key_preview(file_search_key)
+        .on_key_preview(move |s: &mut Molly, ev, tx| file_search_key(s, ev, tx, beside))
         .child(head)
         .children(hint.map(|msg| text(msg).font(k.ty.small).color(c.text_muted).px(LIST_PAD).wrap()))
         .child(col().key("files-list").w_full().grow(1.0).min_h(0.0).child(list).scroll(ScrollSpec::default()))
 }
 
-fn file_search_key(s: &mut Molly, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+/// The first file opens from the keyboard: the list the keys were in moves beside it, or gives way
+/// to it. Focus stays on `key` there, or goes to the button that brings the list back.
+fn keep_focus(key: String, beside: bool, tx: &mut Tx) {
+    tx.focus_when_shown(if beside { key } else { "files-tree-toggle".into() }, true);
+}
+
+fn file_search_key(s: &mut Molly, ev: &rune::KeyEvent, tx: &mut Tx, beside: bool) -> bool {
     use rune::Key;
     if ev.mods != rune::Mods::default() || !matches!(ev.key, Key::Up | Key::Down | Key::Enter) {
         return false;
@@ -508,6 +524,9 @@ fn file_search_key(s: &mut Molly, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
         (Key::Enter, _) => {
             let Some(path) = matches.get(at.unwrap_or(0)) else { return false };
             let path = (*path).to_owned();
+            if s.rail_preview.is_none() {
+                keep_focus(at.map_or("files-filter".into(), |i| format!("files-match-{i}")), beside, tx);
+            }
             s.open_indexed_file(&path);
             return true;
         }
@@ -569,7 +588,16 @@ fn file_row(
     r
 }
 
-fn navigate_tree(s: &mut Molly, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+/// Opens the file on row `i` of the tree.
+fn open_tree_file(s: &mut Molly, i: usize, path: &str, beside: bool, tx: &mut Tx) {
+    if s.rail_preview.is_none() && tx.by_keys() {
+        tx.scroll_center_unless_visible_in_instant("files-list", path);
+        keep_focus(format!("tree-node-{i}"), beside, tx);
+    }
+    s.open_rail_file(path);
+}
+
+fn navigate_tree(s: &mut Molly, ev: &rune::KeyEvent, tx: &mut Tx, beside: bool) -> bool {
     use rune::Key;
     if ev.mods != rune::Mods::default() {
         return false;
@@ -598,7 +626,7 @@ fn navigate_tree(s: &mut Molly, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
             if node.is_dir {
                 s.toggle_tree_dir(&path);
             } else {
-                s.open_rail_file(&path);
+                open_tree_file(s, i, &path, beside, tx);
             }
             return true;
         }
@@ -611,7 +639,7 @@ fn navigate_tree(s: &mut Molly, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-fn tree_rows(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool) -> El {
+fn tree_rows(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool, beside: bool) -> El {
     let c = &k.c;
     let list = col().w_full().px(LIST_PAD).pb(10.0).gap(1.0);
     if s.rail_tree.is_empty() && s.tree_read.is_some() && !s.tree_known {
@@ -629,19 +657,19 @@ fn tree_rows(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool) -> El {
     list.key("files-tree-rows")
         .role("tree")
         .label("Project files")
-        .on_key_preview(navigate_tree)
+        .on_key_preview(move |s: &mut Molly, ev, tx| navigate_tree(s, ev, tx, beside))
         .growth(rune::GrowthSpec::default())
         .virtual_rows(
             s.rail_tree.len(),
             ROW_H,
             |s: &Molly, i| s.rail_tree[i].path.as_str().into(),
             // The list keys each row's outer element itself; the row keeps its own key inside.
-            move |s: &Molly, i| row().w_full().child(tree_row(s, i, &k, &mc)),
+            move |s: &Molly, i| row().w_full().child(tree_row(s, i, &k, &mc, beside)),
         )
 }
 
 /// Draw only the branches with siblings below the current row.
-fn tree_row(s: &Molly, i: usize, k: &Kit, mc: &theme::MollyColors) -> El {
+fn tree_row(s: &Molly, i: usize, k: &Kit, mc: &theme::MollyColors, beside: bool) -> El {
     let node = &s.rail_tree[i];
     let c = &k.c;
     let levels = node.depth.min(MAX_INDENT_LEVELS);
@@ -706,10 +734,14 @@ fn tree_row(s: &Molly, i: usize, k: &Kit, mc: &theme::MollyColors) -> El {
     let entry = file_row(format!("tree-node-{i}"), label, LIST_PAD, lead, node.name.clone(), None, open, k, mc)
         .role("treeitem");
     let entry = if is_dir { entry.expanded(node.expanded) } else { entry };
-    entry.on_press(move |s: &mut Molly| if is_dir { s.toggle_tree_dir(&path) } else { s.open_rail_file(&path) })
+    entry.on_press_tx(
+        move |s: &mut Molly, tx| {
+            if is_dir { s.toggle_tree_dir(&path) } else { open_tree_file(s, i, &path, beside, tx) }
+        },
+    )
 }
 
-fn match_rows(s: &Molly, query: &str, open: Option<&str>, k: &Kit, mc: &theme::MollyColors) -> El {
+fn match_rows(s: &Molly, query: &str, open: Option<&str>, k: &Kit, mc: &theme::MollyColors, beside: bool) -> El {
     let c = &k.c;
     let mut list = col().w_full().px(LIST_PAD).pb(10.0).gap(1.0);
     if s.files_indexing && s.files_index.is_empty() {
@@ -749,7 +781,12 @@ fn match_rows(s: &Molly, query: &str, open: Option<&str>, k: &Kit, mc: &theme::M
                 k,
                 mc,
             )
-            .on_press(move |s: &mut Molly| s.open_indexed_file(&rel_owned)),
+            .on_press_tx(move |s: &mut Molly, tx| {
+                if s.rail_preview.is_none() && tx.by_keys() {
+                    keep_focus(format!("files-match-{i}"), beside, tx);
+                }
+                s.open_indexed_file(&rel_owned)
+            }),
         );
     }
     if total > crate::files::MATCH_LIMIT {
