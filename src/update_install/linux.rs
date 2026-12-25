@@ -86,6 +86,7 @@ fn starts(exe: &Path, wait: Duration) -> bool {
 }
 
 const STAGE: &str = ".molly-update-";
+const UNPACK: &str = "Couldn’t unpack the update. Check that the disk isn’t full, then try again.";
 const REPLACE: &str = "Molly can’t replace itself in this folder. Check its permissions.";
 
 /// A new copy that runs here, unpacked beside the installed one, and what's left once they swap.
@@ -139,7 +140,7 @@ pub(super) fn prepare(asset: &Installer, archive: &Path, current: &Path) -> Resu
         .stderr(Stdio::null())
         .status();
     if !unpacked.is_ok_and(|s| s.success()) {
-        return Err("Couldn’t open the downloaded update archive.");
+        return Err(UNPACK);
     }
     let executable = new.staged.join("molly");
     if !fs::symlink_metadata(&new.staged).is_ok_and(|m| m.is_dir())
@@ -152,7 +153,7 @@ pub(super) fn prepare(asset: &Installer, archive: &Path, current: &Path) -> Resu
         return Err("The new Molly doesn’t start on this computer, so nothing was changed.");
     }
     if File::open(&new.stage).and_then(|folder| keep_on_disk(&folder)).is_err() {
-        return Err("Couldn’t open the downloaded update archive.");
+        return Err(UNPACK);
     }
     Ok(new)
 }
