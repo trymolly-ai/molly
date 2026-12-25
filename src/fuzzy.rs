@@ -1,6 +1,57 @@
 //! How well a name answers what was typed: words in any order, unfinished words, and small slips
 //! of the keyboard. ⌘K, the Files tab and the shortcuts list share it.
 
+use std::borrow::Cow;
+
+use rune_kit::search::Fold;
+
+/// What was typed as it's compared with what's searched: in any case, and without accents unless
+/// it has one itself, as when finding in a chat.
+pub struct Typed {
+    pub text: String,
+    /// It has no accent, so it's found with any or none.
+    plain: bool,
+}
+
+impl Typed {
+    pub fn new(typed: &str) -> Self {
+        let plain = !Fold::default().accented(&composed(typed));
+        Typed { text: folded(typed, plain), plain }
+    }
+
+    /// `said` as this is compared with it.
+    pub fn fold(&self, said: &str) -> String {
+        folded(said, self.plain)
+    }
+}
+
+fn folded(text: &str, plain: bool) -> String {
+    // Letters with accents or a case of their own start with one of these bytes, or two for the
+    // rare ones. Dashes, quotes, emoji and most other scripts don't, and have nothing to fold.
+    // It never stops early, so that the computer can look at many bytes at once.
+    let folds = |b: u8| (0xC3..=0xD5).contains(&b) | (b == 0xE1) | (b == 0xEF);
+    let rare = |b: u8, next: u8| {
+        (b == 0xE2) & ((0x84..=0x93).contains(&next) | (0xB0..=0xB3).contains(&next))
+            | (b == 0xEA) & ((0x99..=0x9F).contains(&next) | (0xAD..=0xAE).contains(&next))
+            | (b == 0xF0) & (next != 0x9F)
+    };
+    let pairs = text.bytes().zip(text.bytes().skip(1));
+    if !pairs.fold(false, |any, (b, next)| any | folds(b) | rare(b, next)) {
+        return text.to_ascii_lowercase();
+    }
+    Fold::default().folded(&composed(text), plain)
+}
+
+/// `text` with each accent and its letter as one character, where there is one.
+pub fn composed(text: &str) -> Cow<'_, str> {
+    // Marks that go on the letter before them start with these bytes.
+    if text.bytes().fold(false, |any, b| any | (b == 0xCC) | (b == 0xCD)) {
+        icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(text)
+    } else {
+        text.into()
+    }
+}
+
 /// How a name matches, worst first, so the greater one goes higher in a list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Fit {
@@ -18,6 +69,7 @@ pub enum Fit {
 
 /// What was typed, ready to try against many names.
 pub struct Query {
+    typed: Typed,
     whole: String,
     /// Split as names are, so a slip in `composr_menus` is in one of its words.
     words: Vec<(String, Vec<char>)>,
@@ -25,8 +77,9 @@ pub struct Query {
 
 impl Query {
     pub fn new(typed: &str) -> Self {
-        let whole = typed.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-        Query { words: parts(&whole).map(|w| (w.to_owned(), w.chars().collect())).collect(), whole }
+        let typed = Typed::new(&typed.split_whitespace().collect::<Vec<_>>().join(" "));
+        let whole = typed.text.clone();
+        Query { typed, words: parts(&whole).map(|w| (w.to_owned(), w.chars().collect())).collect(), whole }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -38,7 +91,8 @@ impl Query {
         if self.is_empty() {
             return Some(Fit::Loose);
         }
-        let name = name.to_lowercase();
+        let (name, also) = (self.typed.fold(name), self.also(also));
+        let also = also.as_ref();
         if name == self.whole {
             return Some(Fit::Same);
         }
@@ -63,12 +117,17 @@ impl Query {
     /// Whether `name` matches with a slip of the keyboard forgiven in each word: one from four
     /// letters, two from eight. The first letter has to be right, or swapped with the second.
     pub fn nearly(&self, name: &str, also: &str) -> bool {
-        let name = name.to_lowercase();
+        let (name, also) = (self.typed.fold(name), self.also(also));
+        let also = also.as_ref();
         !self.words.is_empty()
             && self
                 .words
                 .iter()
                 .all(|(typed, word)| name.contains(typed) || parts(&name).chain(parts(also)).any(|p| slipped(word, p)))
+    }
+
+    fn also<'a>(&self, also: &'a str) -> Cow<'a, str> {
+        if also.is_ascii() { also.into() } else { self.typed.fold(also).into() }
     }
 
     /// Whether any word is long enough to forgive a slip in.
@@ -172,6 +231,28 @@ mod tests {
         ] {
             assert!(!nearly(typed, name), "{typed} isn't {name}");
         }
+    }
+
+    #[test]
+    fn accents_count_only_when_they_are_typed() {
+        for (typed, name) in [
+            ("ecole", "École du soir"),
+            ("strasse", "Straße sperren"),
+            ("lodz", "Łódź"),
+            ("Ελληνικα", "ελληνικά"),
+            // The accent written as a character of its own, as in names from a Mac's disk.
+            ("école", "E\u{301}cole du soir"),
+            ("e\u{301}cole", "École du soir"),
+            ("ecole", "E\u{301}cole du soir"),
+            // Letters few people write: Adlam, Glagolitic and an old Latin one.
+            ("𞤢𞤣", "𞤀𞤁𞤂"),
+            ("ⰰⰱ", "ⰀⰁⰂ"),
+            ("ꞌa", "ꞋA"),
+        ] {
+            assert!(fit(typed, name) >= Some(Fit::Start), "{typed} finds {name}");
+        }
+        assert_eq!(fit("école", "Ecole"), None);
+        assert_eq!(Query::new("ecole").fit("Notes", "l’école"), Some(Fit::Words));
     }
 
     proptest::proptest! {

@@ -907,6 +907,25 @@ mod tests {
         assert_eq!((chats.title.as_str(), chats.entries.len()), ("Chats · first 20 of 50", 20));
     }
 
+    /// Letters without their accents find names that have them, also where something else matches
+    /// as typed.
+    #[test]
+    fn a_name_is_found_without_its_accents() {
+        for (title, query) in [
+            ("Réglages du thème", "theme"),
+            ("École du soir", "ecole"),
+            ("Straße sperren", "strasse"),
+            ("Łódź trip", "lodz"),
+            ("Cafe\u{301} menu", "café"),
+        ] {
+            let mut s = searched("");
+            s.threads[0].title = title.into();
+            s.palette_query = rune::TextEdit::new(query);
+            s.search_messages();
+            assert!(rows(&s, true).iter().any(|row| row.key == "cmd-thread-1"), "{query} finds {title:?}");
+        }
+    }
+
     /// Every setting ⌘K lists opens its page with that control in sight and holding the keyboard.
     #[test]
     fn a_setting_opens_on_its_own_control() {
