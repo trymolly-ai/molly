@@ -317,6 +317,30 @@ fn a_note_is_as_tall_as_it_says() {
 }
 
 #[test]
+fn a_note_longer_than_its_card_fades_out_over_what_comes_with_it() {
+    let long = (1..=400).map(|n| format!("Line {n}")).collect::<Vec<_>>().join("\n");
+    let file = Attachment { path: "/plan.txt".into(), name: "plan.txt".into(), image: None };
+    let mut rt = showing(vec![]);
+    for (text, files) in [(long.as_str(), vec![]), (&long, vec![file.clone()]), ("Short", vec![file])] {
+        let count = files.len();
+        let kind = Kind::Note { text: text.into(), files, context: Vec::new() };
+        let mut c = notes(NOTE_W).remove(0);
+        c.kind = kind;
+        BARE.with_borrow_mut(|bare| *bare = vec![c.clone()]);
+        rt.update(|_, _| {});
+        rt.frame(0.0);
+        let [_, top, _, tall] = rect(&rt, "bare-0");
+        assert!((tall - natural_height(&c.kind, NOTE_W).unwrap()).abs() < 0.5, "{count} files: {tall}");
+        let cut = rt.elements().iter().filter(|e| e.clips && e.rect[3] > MAX_H / 2.0).count();
+        assert_eq!(cut, usize::from(text != "Short"), "{count} files");
+        if count > 0 {
+            let [_, y, _, h] = rect(&rt, &format!("board-tile-{}-0", c.id));
+            assert!(y + h <= top + MAX_H, "the file is on the card");
+        }
+    }
+}
+
+#[test]
 fn writing_is_as_tall_as_it_says() {
     let mut rt = showing(vec![]);
     for w in [120.0, 240.0, 777.0] {
