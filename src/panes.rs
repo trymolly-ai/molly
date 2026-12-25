@@ -385,6 +385,9 @@ impl Molly {
     /// The composer changed hands (`sync_draft`): the chat that lost it, if docked, keeps its
     /// draft in its pane, and the chat that got it takes what its pane held.
     pub(crate) fn carry_pane_drafts(&mut self, from: Option<usize>, to: Option<usize>) {
+        // A link being typed was for the chat that lost it.
+        self.linking = false;
+        self.link_input = TextEdit::new("");
         let docked = self.panes.tree.as_ref().map(Node::ids).unwrap_or_default();
         if let Some(from) = from.filter(|f| docked.contains(f)) {
             self.take_draft_text(from);
