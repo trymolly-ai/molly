@@ -877,6 +877,86 @@ fn new_chat_can_resume_text_only_drafts_from_a_restored_grid() {
     assert_eq!(rt.state.live_tree().as_ref(), Some(&layout));
 }
 
+/// A slow disk or a network drive makes each file wait, whatever the computer's cores are doing.
+#[cfg(unix)]
+#[test]
+fn many_chats_are_read_at_once_as_molly_opens() {
+    use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
+    const CHATS: usize = 16;
+    let root = std::env::temp_dir().join(format!("molly-many-{}", uuid::Uuid::now_v7()));
+    let threads: Vec<_> = (1..=CHATS).map(|id| serde_json::json!({"id": id, "title": "Chat"})).collect();
+    let workspace = serde_json::json!({"version": VERSION, "threads": threads}).to_string();
+    write_atomic(&root.join(WORKSPACE_FILE), workspace.as_bytes()).unwrap();
+    std::fs::create_dir_all(root.join("threads")).unwrap();
+    // Pipes: a read of one waits until something is written, and one can only be opened to write
+    // while it's being read.
+    for id in 1..=CHATS {
+        let path = std::ffi::CString::new(timeline_path(&root, id).as_os_str().as_bytes()).unwrap();
+        // SAFETY: the path is a valid C string for the whole call.
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    }
+    let folder = root.clone();
+    let disk = std::thread::spawn(move || {
+        let mut waiting: Vec<usize> = (1..=CHATS).collect();
+        let mut held = Vec::new();
+        let (mut most, since) = (0, Instant::now());
+        while !waiting.is_empty() {
+            waiting.retain(|&id| {
+                let path = timeline_path(&folder, id);
+                let open = std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(path);
+                open.map(|pipe| held.push(pipe)).is_err()
+            });
+            most = most.max(held.len());
+            // Nobody else is coming: those there get their answer, so the test ends either way.
+            if since.elapsed() > Duration::from_secs(3) {
+                held.drain(..).for_each(|mut pipe| std::io::Write::write_all(&mut pipe, b"[]").unwrap());
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        held.drain(..).for_each(|mut pipe| std::io::Write::write_all(&mut pipe, b"[]").unwrap());
+        most
+    });
+    let loaded = load(&root);
+    assert_eq!(disk.join().unwrap(), CHATS, "as many wait for the disk at once as there are chats");
+    assert_eq!(loaded.timelines.len(), CHATS);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Small chats are read first and large ones after, and each still gets its own history.
+#[test]
+fn chats_of_every_size_get_their_own_history_back() {
+    let root = std::env::temp_dir().join(format!("molly-sizes-{}", uuid::Uuid::now_v7()));
+    let said = |id: usize| format!("{id} ").repeat(if id % 3 == 0 { SMALL as usize } else { 10 });
+    let ids: Vec<usize> = (1..=40).collect();
+    for &id in ids.iter().filter(|id| **id != 7) {
+        let items = serde_json::to_vec(&[Item::Assistant { text: said(id) }]).unwrap();
+        write_atomic(&timeline_path(&root, id), &items).unwrap();
+    }
+    std::fs::write(timeline_path(&root, 9), "not a history ".repeat(SMALL as usize)).unwrap();
+    let staged = root.join("pending-save");
+    write_atomic(&timeline_path(&staged, 12), b"[]").unwrap();
+    let read = read_timelines(&root, Some(&staged), &ids);
+    assert_eq!(read.iter().map(|(id, _)| *id).collect::<Vec<_>>(), ids);
+    for (id, read) in read {
+        match (id, read.unwrap()) {
+            (7, read) => assert!(read.is_none(), "one without a file"),
+            (9, read) => {
+                assert!(matches!(read, Some(Err(bytes)) if bytes.starts_with(b"not a history")), "a damaged one")
+            }
+            (12, read) => assert!(matches!(read, Some(Ok(items)) if items.is_empty()), "the newer one of a save"),
+            (_, read) => {
+                assert!(
+                    matches!(read, Some(Ok(items)) if matches!(&items[..], [Item::Assistant { text }] if *text == said(id))),
+                    "{id}"
+                )
+            }
+        }
+    }
+    // Large ones aren't among the many read at once.
+    assert!(read_up_to(&timeline_path(&root, 3), SMALL).is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_workspace_without_drafts_still_loads() {
     let ws: Workspace = serde_json::from_str(r#"{"version":1,"threads":[]}"#).unwrap();
