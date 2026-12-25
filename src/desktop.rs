@@ -273,6 +273,18 @@ pub fn reveal(path: &Path) {
     }
 }
 
+/// `path` as the shell reads one: with `\` alone, and without the `\\?\` of the system's long form
+/// where it names the same file without it.
+#[cfg(windows)]
+fn shell_name(path: &Path) -> PathBuf {
+    const LONGEST: usize = 259;
+    let long = path.to_str().and_then(|path| path.strip_prefix(r"\\?\"));
+    let Some(long) = long else { return std::path::absolute(path).unwrap_or_else(|_| path.into()) };
+    let plain = long.strip_prefix(r"UNC\").map_or_else(|| long.to_owned(), |shared| format!(r"\\{shared}"));
+    let same = std::path::absolute(&plain).is_ok_and(|full| full.as_os_str() == plain.as_str());
+    if same && plain.encode_utf16().count() <= LONGEST { plain.into() } else { path.into() }
+}
+
 #[cfg(windows)]
 fn with_shell_item<T>(
     path: &Path,
@@ -283,7 +295,7 @@ fn with_shell_item<T>(
     use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize};
     use windows_sys::Win32::UI::Shell::SHParseDisplayName;
 
-    let name: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+    let name: Vec<_> = shell_name(path).as_os_str().encode_wide().chain([0]).collect();
     // The worker owns this COM apartment and the shell item lives only for the callback.
     unsafe {
         if CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32) < 0 {
@@ -407,6 +419,42 @@ fn answer(tools: [Command; 2]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn a_file_opens_however_its_path_is_written() {
+        use windows_sys::Win32::UI::Shell::SHGetPathFromIDListEx;
+
+        let named = |path: &str| shell_name(Path::new(path)).to_string_lossy().into_owned();
+        assert_eq!(named(r"C:\shop\src/photo.png"), r"C:\shop\src\photo.png");
+        assert_eq!(named(r"C:\shop\.\src/../photo.png"), r"C:\shop\photo.png");
+        assert_eq!(named(r"\\?\C:\shop\photo.png"), r"C:\shop\photo.png");
+        assert_eq!(named(r"\\?\UNC\nas\work\photo.png"), r"\\nas\work\photo.png");
+        assert_eq!(named("//nas/work/photo.png"), r"\\nas\work\photo.png");
+        // Without its start each of these would be another file, or none.
+        let long = format!(r"\\?\C:\{}\photo.png", "shop".repeat(70));
+        for path in [r"\\?\C:\shop\photo.", r"\\?\C:\shop \photo.png ", r"\\?\Volume{1}\photo.png", &long] {
+            assert_eq!(named(path), path);
+        }
+
+        let folder = std::env::temp_dir().join(format!("molly-shell-name-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("src")).unwrap();
+        let photo = folder.join("src").join("photo.png");
+        std::fs::write(&photo, "x").unwrap();
+        let real = photo.canonicalize().unwrap();
+        let found = |path: PathBuf| {
+            with_shell_item(&path, |item| {
+                let mut name = [0u16; 32768];
+                let ok = unsafe { SHGetPathFromIDListEx(item, name.as_mut_ptr(), name.len() as u32, 0) };
+                let end = name.iter().position(|&n| n == 0)?;
+                (ok != 0).then(|| PathBuf::from(String::from_utf16(&name[..end]).unwrap()).canonicalize().ok())?
+            })
+            .flatten()
+        };
+        let found = [folder.join("src/photo.png"), folder.join("./src/photo.png"), real.clone()].map(found);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(found, [(); 3].map(|()| Some(real.clone())));
+    }
 
     #[test]
     #[cfg(windows)]

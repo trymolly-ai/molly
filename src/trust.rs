@@ -246,13 +246,28 @@ pub(crate) fn lets_git_run(cmd: &std::process::Command) -> bool {
     std::iter::once(at.clone()).chain(named).chain(inline).all(|dir| known.lets_git_into(&dir))
 }
 
+fn known() -> Known {
+    #[cfg(test)]
+    return KNOWN.with_borrow(Clone::clone).unwrap_or_default();
+    #[cfg(not(test))]
+    KNOWN.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The folders with a yes, by their paths alone.
+pub(crate) fn folders() -> Vec<PathBuf> {
+    let known = known();
+    known.folders.into_iter().map(|f| f.path).chain(known.ran).collect()
+}
+
+/// Trusts the folder at `path`, wherever it is, for this test.
+#[cfg(all(test, windows))]
+pub(crate) fn tests_trust(path: &str) {
+    KNOWN.set(Some(Known { folders: vec![Folder { path: path.into(), mark: None, repo: None }], ..Known::default() }));
+}
+
 /// `place`, which Git's own files in `folder` name, if Molly may look there.
 pub(crate) fn led(place: PathBuf, folder: &Path, project: Option<&Path>) -> Option<PathBuf> {
-    #[cfg(test)]
-    let known = KNOWN.with_borrow(Clone::clone).unwrap_or_default();
-    #[cfg(not(test))]
-    let known = KNOWN.read().unwrap_or_else(|e| e.into_inner()).clone();
-    known.led(place, folder, project)
+    known().led(place, folder, project)
 }
 
 impl Known {
@@ -263,9 +278,25 @@ impl Known {
         let own = |dir| !crate::other_computers::outside(&place, Some(dir));
         let trusted = || {
             let mut trusted = self.folders.iter().map(|f| &f.path).chain(&self.ran);
-            trusted.any(|dir| crate::other_computers::inside(&place, dir)) || covered(&self.folders, &self.ran, folder)
+            trusted.any(|dir| crate::other_computers::inside(&place, dir))
+                || covered(&self.folders, &self.ran, folder)
+                || self.kept_apart(&place)
         };
         (own(folder) || project.is_some_and(own) || trusted()).then_some(place)
+    }
+
+    /// Whether `place` is in the repository of a trusted folder that keeps it somewhere else, as a
+    /// submodule or a copy does. Only that folder's own `.git` is read.
+    fn kept_apart(&self, place: &Path) -> bool {
+        let repository = |dir: &Path| {
+            let link = named_in(&dir.join(".git"))?;
+            let copies = link.parent().filter(|at| at.ends_with("worktrees")).and_then(Path::parent);
+            Some(copies.map_or_else(|| link.clone(), Path::to_path_buf))
+        };
+        self.folders.iter().map(|f| &f.path).chain(&self.ran).any(|dir| {
+            repository(dir).is_some_and(|repo| crate::other_computers::inside(place, &repo))
+                && covered(&self.folders, &self.ran, dir)
+        })
     }
 
     fn lets_git_into(&self, dir: &Path) -> bool {

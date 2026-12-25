@@ -1,23 +1,27 @@
 //! Paths to files on other computers. On Windows a path can name one (`\\server\folder`), and only
 //! looking whether a file is there already gets in touch with that computer. A path that comes from
-//! an agent's words or a page is looked up only on this computer or in the chat's own folder,
-//! wherever that is.
+//! an agent's words or a page is looked up only on this computer, in the chat's own folder or in a
+//! trusted one, wherever that is.
 
 use std::path::Path;
 
-/// Whether `path` is on another computer and outside the chat's `folder`. Asked before anything
-/// looks for the file, and doesn't look for it itself.
+/// Whether `path` is on another computer, outside the chat's `folder` and every trusted one. Asked
+/// before anything looks for the file, and doesn't look for it itself.
 pub fn outside(path: &Path, folder: Option<&Path>) -> bool {
     if !cfg!(windows) {
         return false;
     }
     let Some(path) = shared(&path.to_string_lossy()) else { return false };
     let own = |dir: &Path| within(&path, &dir.to_string_lossy());
-    // A folder on a connected drive (`Z:\shop`) can also be written by its computer's name.
-    let folder = folder.is_some_and(|dir| own(dir) || dir.canonicalize().is_ok_and(|dir| own(&dir)));
     // Some workplaces keep a person's own folders on a server.
     let kept = [rune::dirs::home(), crate::shown::shown_dir(), crate::agent::pasted_dir()];
-    !folder && !kept.into_iter().flatten().any(|dir| own(&dir))
+    let known = folder.is_some_and(own)
+        || kept.into_iter().flatten().any(|dir| own(&dir))
+        // The chat's folder may be a part of a repository.
+        || crate::trust::folders().iter().any(|dir| own(dir))
+        // A folder on a connected drive (`Z:\shop`) can also be written by its computer's name.
+        || folder.is_some_and(|dir| dir.canonicalize().is_ok_and(|dir| own(&dir)));
+    !known
 }
 
 /// Whether both are on the same other computer and `path` is in `folder`, by their text alone.
@@ -132,5 +136,16 @@ mod tests {
         assert_eq!(outside(path, None), cfg!(windows));
         assert!(!outside(path, Some(folder)));
         assert!(!outside(&std::env::temp_dir().join("a.rs"), None));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_trusted_repository_is_open_to_the_chats_in_a_part_of_it() {
+        crate::trust::tests_trust(r"\\?\UNC\nas\work\shop");
+        let part = Some(Path::new(r"\\nas\work\shop\app"));
+        assert!(!outside(Path::new(r"\\nas\work\shop\docs\a.md"), part));
+        for path in [r"\\nas\work\shop2\a.md", r"\\nas\work\shop\..\a.md", r"\\other\work\shop\a.md"] {
+            assert!(outside(Path::new(path), None), "{path}");
+        }
     }
 }

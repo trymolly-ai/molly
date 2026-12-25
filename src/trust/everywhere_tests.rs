@@ -254,10 +254,43 @@ fn a_copy_of_a_shared_project_is_followed_once_the_project_is_known() {
     assert!(follows(&Known::default(), Some(shop)));
     assert!(follows(&Known { ran: [copy.into()].into(), ..Known::default() }, None), "the copy has a yes itself");
     // Anything else waits for the question.
-    for known in [Known::default(), trusted(r"\\?\UNC\nas\work\shop2"), trusted(r"\\?\C:\shop")] {
+    for known in [Known::default(), trusted(r"\\?\C:\shop")] {
         assert!(!follows(&known, None) && !follows(&known, Some(Path::new(r"C:\shop"))));
         assert!(!known.lets_git_into(copy));
         assert_eq!(known.copied_repository(copy, None), None);
         assert!(!covered(&known.folders, &known.ran, copy));
     }
+}
+
+/// By the paths alone, as above.
+#[cfg(windows)]
+#[test]
+fn a_repository_kept_apart_is_known_by_the_trusted_folder_that_names_it() {
+    let place = Place::new("apart");
+    let (project, copy) = (place.folder("app"), place.folder("copy"));
+    let names = |link: &str| std::fs::write(Path::new(&project).join(".git"), format!("gitdir: {link}\n")).unwrap();
+    let known = Known { ran: [PathBuf::from(&project)].into(), ..Known::default() };
+    let copy = Path::new(&copy);
+    let follows = |known: &Known, link: &str| known.led(link.into(), copy, None).is_some();
+    for (link, repo) in [
+        ("//nas/work/shop/.git/modules/app", "//nas/work/shop/.git/modules/app"),
+        ("//nas/work/shop/.git/worktrees/app", "//nas/work/shop/.git"),
+        ("//nas/work/store/app.git", "//nas/work/store/app.git"),
+    ] {
+        names(link);
+        let record = format!("{repo}/worktrees/copy");
+        assert!(follows(&known, &record) && !follows(&Known::default(), &record), "{link}");
+        for other in ["//nas/work/other/.git/worktrees/copy", "//other/work/shop/.git/worktrees/copy"] {
+            assert!(!follows(&known, other), "{link}: {other}");
+            std::fs::write(copy.join(".git"), format!("gitdir: {other}\n")).unwrap();
+            assert!(!known.lets_git_into(copy) && !covered(&known.folders, &known.ran, copy), "{link}: {other}");
+        }
+    }
+    // A yes that no longer holds, because the folder has another `.git` now, opens nothing.
+    let record = "//nas/work/store/app.git/worktrees/copy";
+    let mut was = Folder::read(Path::new(&project)).unwrap();
+    let yes = |folder: &Folder| Known { folders: vec![folder.clone()], ..Known::default() };
+    assert!(follows(&yes(&Folder::read(Path::new(&project)).unwrap()), record));
+    was.repo = Some(Mark { number: Some(1), born: None });
+    assert!(!follows(&yes(&was), record));
 }
