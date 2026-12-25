@@ -602,6 +602,40 @@ fn thinking(parts: usize) -> Cost {
     })
 }
 
+/// A turn still at work, `steps` thoughts and changes in, with nothing new.
+fn at_work(steps: usize) -> Molly {
+    let mut s = workspace(4, 2);
+    let t = &mut s.threads[0];
+    t.items.push(Item::User {
+        text: "Go through all of it.".into(),
+        attachments: Vec::new(),
+        context: Vec::new(),
+        checkpoint: None,
+    });
+    for n in 0..steps {
+        t.items.push(Item::Thought {
+            text: format!(
+                "**Part {n}**\n\nIt reads `value_{n}` first, so **that** has to stay. Then the rest follows."
+            ),
+        });
+        t.items.push(Item::Tool {
+            id: format!("work-{n}"),
+            name: "Edit".into(),
+            summary: format!("src/part_{n}.rs"),
+            state: ToolState::Done,
+            output: "done\n".into(),
+            diffs: vec![crate::thread::FileDiff {
+                path: format!("src/part_{n}.rs"),
+                patch: "@@ -1,40 +1,40 @@\n-two\n+2\n".repeat(40),
+            }],
+            steps: Vec::new(),
+        });
+    }
+    t.status = ThreadStatus::Working;
+    t.touch();
+    s
+}
+
 /// Finding words in the chat, a letter at a time.
 fn finding(s: Molly, words: &str) -> Cost {
     let mut rt = open(s);
@@ -865,6 +899,8 @@ fn timings() {
         show(&format!("code like Markdown, after {rows} parts"), &|| growing_like_markdown(rows));
         show(&format!("type under code like Markdown, {rows} parts"), &|| typing_under_like_markdown(rows));
         show(&format!("thinking, after {rows} parts"), &|| thinking(rows));
+        show(&format!("rest at work, {rows} steps"), &|| resting(at_work(rows)));
+        show(&format!("type at work, {rows} steps"), &|| typing(at_work(rows)));
         show(&format!("answer with formulas, after {rows} parts"), &|| reckoning(rows));
     }
     show("answer arriving, already enormous", &|| arriving(workspace(10, 10), 600));
@@ -937,6 +973,15 @@ fn code_that_looks_like_markdown_costs_what_other_code_does() {
         let [few, many] = [40, 240].map(|parts| answer(parts).allocs);
         let each = many.saturating_sub(few) / 200;
         assert!(each <= 4, "an answer {what} asks for memory {each} times a frame for each part of it");
+    }
+}
+
+#[test]
+fn a_step_that_was_taken_costs_next_to_nothing_as_the_agent_works_on() {
+    for (what, frames) in [("Waiting", resting as fn(Molly) -> Cost), ("Typing", typing as fn(Molly) -> Cost)] {
+        let [few, many] = [20, 400].map(|steps| frames(at_work(steps)).allocs);
+        let each = many.saturating_sub(few) / 380;
+        assert!(each <= 16, "{what} asks for memory {each} times a frame for each step the agent already took");
     }
 }
 

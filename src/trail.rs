@@ -2,6 +2,11 @@
 //! the words that say what is happening now, what was done and what went wrong. Everything here
 //! comes from what the agent reported. `pages::trail` draws it.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
+
 use crate::activity::{plain, plain_line};
 use crate::thread::{ApprovalState, FileDiff, Item, PlanEntry, PlanStatus, ToolState, ToolStep};
 
@@ -61,14 +66,20 @@ impl<'a> Call<'a> {
         if self.area().is_some() {
             return Kind::Other;
         }
-        match self.name.to_ascii_lowercase().as_str() {
-            "read" | "view" | "view image" | "notebookread" | "read_file" | "grep" | "glob" | "search" | "ls"
-            | "find" => Kind::Look,
-            "edit" | "write" | "multiedit" | "notebookedit" | "delete" | "move" | "apply_patch" => Kind::Edit,
-            "bash" | "shell" | "powershell" => Kind::Command,
-            "webfetch" | "websearch" | "web search" | "fetch" => Kind::Web,
-            "task" | "agent" | "sub-agent" => Kind::Agent,
-            _ => Kind::Other,
+        // A long turn asks this of every call on every frame.
+        let any = |names: &[&str]| names.iter().any(|name| self.name.eq_ignore_ascii_case(name));
+        if any(&["read", "view", "view image", "notebookread", "read_file", "grep", "glob", "search", "ls", "find"]) {
+            Kind::Look
+        } else if any(&["edit", "write", "multiedit", "notebookedit", "delete", "move", "apply_patch"]) {
+            Kind::Edit
+        } else if any(&["bash", "shell", "powershell"]) {
+            Kind::Command
+        } else if any(&["webfetch", "websearch", "web search", "fetch"]) {
+            Kind::Web
+        } else if any(&["task", "agent", "sub-agent"]) {
+            Kind::Agent
+        } else {
+            Kind::Other
         }
     }
 
@@ -117,10 +128,9 @@ impl<'a> Call<'a> {
 
     /// Looking for something, in the files or on the web, rather than opening it.
     pub fn searches(&self) -> bool {
-        matches!(
-            self.name.to_ascii_lowercase().as_str(),
-            "grep" | "glob" | "search" | "ls" | "find" | "websearch" | "web search"
-        )
+        ["grep", "glob", "search", "ls", "find", "websearch", "web search"]
+            .iter()
+            .any(|name| self.name.eq_ignore_ascii_case(name))
     }
 }
 
@@ -130,7 +140,7 @@ pub enum Step<'a> {
     Thought {
         at: usize,
         part: usize,
-        thought: Thought,
+        thought: Rc<Thought>,
     },
     Calls {
         kind: Kind,
@@ -188,6 +198,35 @@ fn heading(line: &str) -> Option<&str> {
         .flatten()
         .map(str::trim)
         .filter(|l| !l.is_empty())
+}
+
+/// How much reasoning is kept as it was read, in bytes, before it's all let go.
+const KEPT: usize = 4 << 20;
+
+/// The thoughts in what an agent finished thinking, and how long all of those texts are.
+type Read = (HashMap<u64, Rc<[Rc<Thought>]>>, usize);
+
+thread_local! {
+    static READ: RefCell<Read> = RefCell::default();
+}
+
+/// [`thoughts`] of reasoning that won't change any more, read once however often it's drawn.
+fn past_thoughts(text: &str) -> Rc<[Rc<Thought>]> {
+    let mut h = DefaultHasher::new();
+    text.hash(&mut h);
+    let key = h.finish();
+    READ.with_borrow_mut(|(read, long)| {
+        if let Some(hit) = read.get(&key) {
+            return hit.clone();
+        }
+        if *long > KEPT {
+            (*read, *long) = Default::default();
+        }
+        let made: Rc<[Rc<Thought>]> = thoughts(text).into_iter().map(Rc::new).collect();
+        *long += text.len();
+        read.insert(key, made.clone());
+        made
+    })
 }
 
 /// Splits reasoning at its own headings; without any it is one thought titled by its first words.
@@ -335,10 +374,10 @@ pub fn steps(items: &[Item], from: usize, to: usize) -> Vec<Step<'_>> {
     for (at, item) in items.iter().enumerate().take(to).skip(from) {
         match item {
             Item::Thought { text } => {
-                out.extend(thoughts(text).into_iter().enumerate().map(|(part, thought)| Step::Thought {
+                out.extend(past_thoughts(text).iter().enumerate().map(|(part, thought)| Step::Thought {
                     at,
                     part,
-                    thought,
+                    thought: thought.clone(),
                 }));
             }
             Item::Tool { .. } => {

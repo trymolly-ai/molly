@@ -62,6 +62,8 @@ pub struct Shown {
     /// How much of the sentence still arriving in a chat has, and since when nothing was added.
     said: HashMap<usize, Said>,
     second: i64,
+    /// What the steps under way in a chat come to, worked out again only once something in it changed.
+    work: HashMap<usize, Work>,
     /// The chat and the step the page is about to go to, and when that was asked (`go_to`).
     going: Option<(usize, String, f64)>,
 }
@@ -81,6 +83,13 @@ struct Live {
     label: String,
     since: f64,
     steps: usize,
+}
+
+/// How many steps there are and what the last one says, for the items and all else they go by.
+struct Work {
+    of: (u64, usize, usize, ThreadStatus, bool, bool, Option<String>),
+    steps: usize,
+    now: Option<String>,
 }
 
 impl Shown {
@@ -208,7 +217,8 @@ pub(crate) const STOPPING: &str = "Stopping";
 
 /// What the agent is doing now, or nothing while it only waits for the agents it started
 /// (`waits`): the line on the box says what they do.
-fn now(t: &Thread, steps: &[Step<'_>], cwd: Option<&str>, waits: bool) -> String {
+/// `doing` is what the steps say (`trail::now`).
+fn now(t: &Thread, doing: impl FnOnce() -> Option<String>, waits: bool) -> String {
     if t.stopping {
         return STOPPING.into();
     }
@@ -234,7 +244,7 @@ fn now(t: &Thread, steps: &[Step<'_>], cwd: Option<&str>, waits: bool) -> String
     if !t.streaming.trim().is_empty() {
         return "Writing".into();
     }
-    trail::now(steps, cwd).unwrap_or_else(|| {
+    doing().unwrap_or_else(|| {
         if waits {
             return String::new();
         }
@@ -387,9 +397,15 @@ pub(crate) fn tick(s: &mut Molly, t: f64, tx: &mut Tx) -> bool {
         let tail = tail(chat, streams);
         let rows = history.rows(&chat.items, tail);
         let run = live_run(chat, rows, tail).map(|(row, from, to)| {
-            let mut steps = trail::steps(&chat.items, from, to);
-            leave_to_box(progress, chat, &mut steps);
-            (rows.starts[row], steps)
+            let of = (history.stamp(), from, to, chat.status, chat.archived, progress.rests(id), chat.cwd.clone());
+            if shown.work.get(&id).is_none_or(|work| work.of != of) {
+                let mut steps = trail::steps(&chat.items, from, to);
+                leave_to_box(progress, chat, &mut steps);
+                let now = trail::now(&steps, chat.cwd.as_deref());
+                shown.work.insert(id, Work { of, steps: steps.len(), now });
+            }
+            let work = &shown.work[&id];
+            (rows.starts[row], work.steps, work.now.clone())
         });
         let mut folds = false;
         if tail == Tail::Settled {
@@ -422,17 +438,18 @@ pub(crate) fn tick(s: &mut Molly, t: f64, tx: &mut Tx) -> bool {
         }
         if tail == Tail::Settled {
             shown.live.remove(&id);
+            shown.work.remove(&id);
             // An answer already under its folded trail settles in place.
             animated |= seen && (before.as_ref().is_some_and(|b| b.run.is_some()) || folds);
             changed = true;
             continue;
         }
         let mut next = match &run {
-            Some((first, steps)) => Live {
+            Some((first, steps, doing)) => Live {
                 run: Some(*first),
-                label: now(chat, steps, chat.cwd.as_deref(), waits.contains(&id)),
+                label: now(chat, || doing.clone(), waits.contains(&id)),
                 since: t,
-                steps: steps.len() + trail::thoughts(&chat.thinking).len(),
+                steps: steps + trail::thoughts(&chat.thinking).len(),
             },
             None => Live { run: None, label: String::new(), since: t, steps: 0 },
         };
@@ -939,7 +956,9 @@ impl Run {
         if t.stopping || s.trail.quiet(t) {
             return quiet(t);
         }
-        s.trail.label(t.id, self.first).map_or_else(|| now(t, steps, cwd, super::progress::waits(s, t)), str::to_owned)
+        s.trail
+            .label(t.id, self.first)
+            .map_or_else(|| now(t, || trail::now(steps, cwd), super::progress::waits(s, t)), str::to_owned)
     }
 
     /// The line over the steps. `told`: the steps in view say how it went, so it only says what
