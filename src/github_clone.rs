@@ -4,8 +4,8 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use rune::TextEdit;
@@ -447,9 +447,10 @@ where
     let stderr_pipe = child.0.stderr.take();
     let heard = Arc::new(AtomicU64::new(0));
     let (since, hears) = (Instant::now(), heard.clone());
+    let said = Arc::new(Mutex::new(String::new()));
+    let all = said.clone();
     let reader = std::thread::spawn(move || {
-        let mut all = String::new();
-        let Some(mut pipe) = stderr_pipe else { return all };
+        let Some(mut pipe) = stderr_pipe else { return };
         let mut buf = [0u8; 512];
         let mut pending = String::new();
         let mut max_frac = 0.0f32;
@@ -459,6 +460,7 @@ where
                 max_frac = tick.fraction;
                 on_progress(tick);
             } else if !segment.trim().is_empty() {
+                let mut all = all.lock().unwrap_or_else(|e| e.into_inner());
                 all.push_str(segment);
                 all.push('\n');
             }
@@ -478,7 +480,6 @@ where
         if !pending.is_empty() {
             emit(&pending);
         }
-        all
     });
 
     let status = loop {
@@ -494,7 +495,12 @@ where
         std::thread::sleep(Duration::from_millis(40));
     };
     drop(child);
-    let stderr = reader.join().unwrap_or_default();
+    // Something a hook left running can hold on to where Git spoke. What Git said is there by then.
+    let ended = Instant::now();
+    while !reader.is_finished() && ended.elapsed() < crate::git_process::LAST_WORDS {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let stderr = std::mem::take(&mut *said.lock().unwrap_or_else(|e| e.into_inner()));
     Ok((status, stderr))
 }
 
@@ -929,6 +935,25 @@ mod tests {
                 "{took:?}"
             );
         }
+    }
+
+    /// macOS has no `setsid` to leave something running with.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_clone_is_done_when_git_is_whatever_it_left_running() {
+        let since = Instant::now();
+        let (status, said) = run_command_streaming(
+            Path::new("/bin/sh"),
+            &["-c", "setsid sleep 15 & sleep 0.3; echo fatal: no >&2; exit 1"],
+            Path::new("/"),
+            &[],
+            SILENCE,
+            &Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+        .unwrap();
+        assert!(matches!(status, StreamStatus::Exited(Some(1))) && since.elapsed() < Duration::from_secs(10));
+        assert_eq!(said, "fatal: no\n");
     }
 
     #[test]

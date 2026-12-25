@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
+use crate::git_process::{LAST_WORDS, Said};
 use crate::pr_detail::Mergeable;
 use crate::state::{Molly, PrFilter, Route};
 use crate::thread::ThreadStatus;
@@ -620,36 +621,35 @@ fn run_gh_within(
         .stderr(Stdio::piped())
         .spawn()?;
     // Read both pipes while waiting, so a long answer can't fill one and stall gh.
-    let drain = |pipe: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(mut p) = pipe {
-                let _ = p.read_to_end(&mut buf);
-            }
-            // A diff carries files as they are, so a byte that isn't UTF-8 mustn't lose the rest.
-            String::from_utf8_lossy(&buf).into_owned()
-        })
+    let hear = |pipe: Option<Box<dyn Read + Send>>| {
+        let said = Said::default();
+        let hears = said.clone();
+        (said, std::thread::spawn(move || pipe.map(|pipe| hears.listen(pipe, usize::MAX))))
     };
-    let out = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let err = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let (out, out_read) = hear(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let (err, err_read) = hear(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let deadline = Instant::now() + limit;
-    let mut status = None;
-    // Something gh started can outlive it and hold its pipes open, so reading them gets the same
-    // deadline: waiting for them without one left the page loading forever.
-    while status.is_none() || !out.is_finished() || !err.is_finished() {
-        if status.is_none() {
-            status = child.try_wait()?;
+    let mut ended = None;
+    loop {
+        if ended.is_none() {
+            ended = child.try_wait()?.map(|status| (status, Instant::now()));
         }
-        if Instant::now() > deadline {
-            if status.is_none() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
+        let late = Instant::now() > deadline;
+        // Something gh started can outlive it and hold its pipes open. What gh said is there by then.
+        if let Some((status, at)) = ended
+            && (late || at.elapsed() >= LAST_WORDS || (out_read.is_finished() && err_read.is_finished()))
+        {
+            // A diff carries files as they are, so a byte that isn't UTF-8 mustn't lose the rest.
+            let words = |said: Said| String::from_utf8_lossy(&said.take()).into_owned();
+            return Ok((status.code(), words(out), words(err)));
+        }
+        if late {
+            let _ = child.kill();
+            let _ = child.wait();
             return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "GitHub didn't answer in time."));
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    Ok((status.and_then(|st| st.code()), out.join().unwrap_or_default(), err.join().unwrap_or_default()))
 }
 
 /// The server a pull request is on.
@@ -1314,12 +1314,13 @@ mod tests {
             let said = run_gh_within(&gh, &[], dir.to_str().unwrap(), Duration::from_millis(1500));
             (said, from.elapsed())
         };
-        // gh itself hangs, or is done and left something behind.
-        for script in ["#!/bin/sh\nsleep 6\n", "#!/bin/sh\nsleep 6 &\nexit 0\n"] {
-            let (said, took) = run(script);
-            assert_eq!(said.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
-            assert!(took < Duration::from_secs(5), "{took:?}");
-        }
+        let (said, took) = run("#!/bin/sh\nsleep 6\n");
+        assert_eq!(said.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        // One that's done and left something behind has answered all the same.
+        let (said, took) = run("#!/bin/sh\necho made\nsleep 6 &\nexit 0\n");
+        assert_eq!(said.unwrap(), (Some(0), "made\n".to_owned(), String::new()));
+        assert!(took < Duration::from_secs(5), "{took:?}");
         // A file that isn't UTF-8 doesn't lose the rest of the answer.
         let (said, _) = run("#!/bin/sh\nprintf 'caf\\351 ok'\n");
         assert_eq!(said.unwrap(), (Some(0), "caf\u{fffd} ok".to_owned(), String::new()));
