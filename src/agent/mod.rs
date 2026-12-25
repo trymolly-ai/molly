@@ -660,16 +660,10 @@ impl Hub {
         }
         let Some(s) = self.sessions.remove(&thread_id) else { return };
         let Some(c) = &s.conn else { return };
-        if c.send(Cmd::Close) {
-            // Its driver ends the process once the agent answers; this is the backstop.
-            let conn = c.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(2));
-                conn.terminate();
-            });
-        } else {
-            c.terminate();
-        }
+        // The others have no word for it.
+        let hears =
+            spec(&s.provider).is_none_or(|p| !matches!(p.protocol, Protocol::ClaudeStream | Protocol::CodexAppServer));
+        c.end(c.send(Cmd::Close) && hears);
     }
 
     pub(crate) fn pending_threads(&self) -> Vec<usize> {

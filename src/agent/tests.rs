@@ -3846,6 +3846,55 @@ done
         assert!(!survived, "the agent survived a forced stop");
     }
 
+    /// Whether the process group is gone within `secs`. One that isn't is ended here.
+    fn group_ends(pid: u32, secs: u64) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        // SAFETY: signal 0 only checks that the process group exists.
+        while unsafe { libc::killpg(pid as i32, 0) } == 0 {
+            if Instant::now() >= deadline {
+                conn::kill_group(pid, "-KILL");
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        true
+    }
+
+    #[test]
+    fn deleting_a_chat_ends_an_agent_that_ignores_sigterm_and_its_commands() {
+        let dir = scratch("term-resistant-delete");
+        // `set -m` gives the command a process group of its own, as agents' shell tools do.
+        let busy = "trap '' TERM\nset -m\n/bin/sleep 1000 &\necho $! > \"$(dirname \"$0\")/command.pid\"\n";
+        let bin = script(&dir, "claude", &format!("{busy}{DEAF_CLAUDE}"));
+        let mut s = with_harness("claude", bin, &dir);
+        send(&mut s, "slow task");
+        let tid = s.active_thread.unwrap();
+        wait_until(&mut s, "the tool", |s| s.threads[0].tool("tu9").is_some());
+        let pid = s.agents.pid(tid).unwrap();
+        let command: u32 = read(&dir, "command.pid").trim().parse().unwrap();
+
+        s.delete_thread(tid);
+
+        let (agent, command) = (group_ends(pid, 8), group_ends(command, 1));
+        assert!(agent, "the agent of a deleted chat is still running");
+        assert!(command, "the command it ran is still running");
+    }
+
+    #[test]
+    fn an_idle_agent_that_ignores_sigterm_is_ended_all_the_same() {
+        let dir = scratch("term-resistant-idle");
+        let bin = script(&dir, "claude", &format!("trap '' TERM\n{DEAF_CLAUDE}"));
+        let mut s = with_harness("claude", bin, &dir);
+        send(&mut s, "hello");
+        let tid = s.active_thread.unwrap();
+        wait_until(&mut s, "the reply", |s| !s.turn_running(tid) && s.threads[0].items.len() > 1);
+        let pid = s.agents.pid(tid).unwrap();
+
+        assert!(s.reap_idle_agents(Instant::now() + s.agents.idle_after).0);
+
+        assert!(group_ends(pid, 7), "an agent with nothing to do is still running");
+    }
+
     #[test]
     fn a_forced_host_stop_ends_an_agent_that_ignores_sigterm() {
         let dir = scratch("host-stop");

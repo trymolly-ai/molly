@@ -28,6 +28,10 @@ const WATCH_POLL: Duration = Duration::from_millis(25);
 const EXIT_POLL: Duration = Duration::from_millis(10);
 const QUIT_GRACE: Duration = Duration::from_millis(250);
 const QUIT_REAP: Duration = Duration::from_millis(500);
+/// How long an agent has to answer that its chat closed.
+const CLOSE_GRACE: Duration = Duration::from_secs(2);
+/// How long an agent asked to end has to save its conversation and end its commands.
+const END_GRACE: Duration = Duration::from_secs(5);
 
 fn each_line(
     stream: impl std::io::Read,
@@ -308,16 +312,22 @@ impl Process {
         }
     }
 
-    pub(super) fn shutdown_all(mut processes: Vec<Arc<Self>>) {
+    pub(super) fn shutdown_all(processes: Vec<Arc<Self>>) {
+        Self::end_within(processes, Vec::new(), QUIT_GRACE);
+    }
+
+    /// Ends the harnesses, every command they started and the `strays` known already: those that
+    /// don't within `grace` are made to.
+    fn end_within(mut processes: Vec<Arc<Self>>, mut strays: Vec<strays::Stray>, grace: Duration) {
         processes.retain(|p| !p.finished());
-        let mut strays: Vec<_> = processes.iter().flat_map(|p| strays::of(p.pid)).collect();
+        strays.extend(processes.iter().flat_map(|p| strays::of(p.pid)));
         for process in &processes {
             process.signal("-TERM");
         }
         for stray in &strays {
             stray.signal("-TERM");
         }
-        let grace = Instant::now() + QUIT_GRACE;
+        let grace = Instant::now() + grace;
         Self::wait_until(&mut processes, grace);
         loop {
             strays.retain(strays::Stray::running);
@@ -334,7 +344,7 @@ impl Process {
         }
         Self::wait_until(&mut processes, Instant::now() + QUIT_REAP);
         for process in &processes {
-            eprintln!("Molly could not confirm provider process group {} exited before quit.", process.pid);
+            eprintln!("Molly could not confirm provider process group {} exited.", process.pid);
         }
     }
 
@@ -864,14 +874,44 @@ impl Conn {
         self.process.pid
     }
 
-    /// Stops the harness and every process it started.
-    pub fn terminate(&self) {
+    /// Asks the harness to end, and ends it once it has had time to.
+    pub(crate) fn terminate(&self) {
         self.process.signal("-TERM");
+        self.end_with(|process| {
+            let mut left = vec![process];
+            Process::wait_until(&mut left, Instant::now() + END_GRACE);
+            for process in left {
+                process.kill_all();
+            }
+        });
+    }
+
+    /// Ends the harness and every command it started, for a chat that is done with it. One that
+    /// was `asked` to close gets a moment to do it by itself.
+    pub(super) fn end(&self, asked: bool) {
+        self.end_with(move |process| {
+            // Once it's gone, nothing leads to them any more.
+            let strays = strays::of(process.pid);
+            if asked {
+                Process::wait_until(&mut vec![process.clone()], Instant::now() + CLOSE_GRACE);
+            }
+            Process::end_within(vec![process], strays, END_GRACE);
+        });
     }
 
     /// Ends the harness at once, with every command it started.
-    pub fn kill(&self) {
+    pub(crate) fn kill(&self) {
         self.process.kill_all();
+    }
+
+    fn end_with(&self, end: impl FnOnce(Arc<Process>) + Send + 'static) {
+        let process = self.process.clone();
+        let started = std::thread::Builder::new().name("molly-agent-end".into()).spawn(move || {
+            end(process);
+        });
+        if started.is_err() {
+            self.process.kill_all();
+        }
     }
 }
 
