@@ -119,6 +119,16 @@ impl Markdown {
         ));
         self
     }
+    /// Names all that [`Self::on_link`], [`Self::on_link_secondary`] and [`Self::on_link_hover`] go
+    /// by besides the destination, when they capture something: while `key` stays, a block with
+    /// links that didn't change is kept with the handlers it has. Without it, one is built again
+    /// each time its document is.
+    pub fn on_link_key(mut self, key: impl Hash) -> Self {
+        let mut h = memo::PairHasher::new();
+        key.hash(&mut h);
+        self.on_link_key = Some(h.finish128());
+        self
+    }
     /// A look for some links by destination. `f` returns `None` for the default look
     /// ([`MarkdownStyle::link`] with its underline, and an accent underline on hover), or
     /// `Some((resting, hover))`: the [`Span`] drawn over the link's text (colour, weight,

@@ -100,3 +100,41 @@ pub trait HighlightItem: Sized {
         (vec![r], h)
     }
 }
+
+/// Which of [`Markdown::highlights`] reach into a stretch of the source, so a block asks only
+/// about its own: one more highlight leaves every other block as it was.
+#[derive(Default)]
+pub(super) struct HighlightIndex {
+    /// Start, end and place in the list, by start.
+    by_start: Vec<(usize, usize, usize)>,
+    /// The furthest end among each and all before it.
+    reach: Vec<usize>,
+}
+
+impl HighlightIndex {
+    pub(super) fn new(highlights: &[(Vec<Range<usize>>, Highlight)]) -> Self {
+        let mut by_start: Vec<_> = highlights
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (ranges, _))| {
+                Some((ranges.iter().map(|r| r.start).min()?, ranges.iter().map(|r| r.end).max()?, i))
+            })
+            .collect();
+        by_start.sort_unstable();
+        let reach = by_start.iter().scan(0, |far, at| { *far = (*far).max(at.1); Some(*far) }).collect();
+        Self { by_start, reach }
+    }
+
+    /// The highlights in `source`, in the order they were given.
+    pub(super) fn within(&self, source: &Range<usize>) -> Vec<usize> {
+        let from = self.reach.partition_point(|&end| end <= source.start);
+        let mut hits: Vec<usize> = self.by_start[from..]
+            .iter()
+            .take_while(|at| at.0 < source.end)
+            .filter(|at| at.1 > source.start)
+            .map(|at| at.2)
+            .collect();
+        hits.sort_unstable();
+        hits
+    }
+}

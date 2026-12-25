@@ -112,6 +112,7 @@ use links::{CodeLink, LinkHelp, LinkLook, LinkRing, LinkTargets, LinkWire};
 pub use cache::{parse_cached, parse_cached_with, parse_cached_with_transform};
 #[cfg(test)]
 use memo::{block_builds, reset_block_builds};
+use highlight::HighlightIndex;
 pub use highlight::{Highlight, HighlightItem};
 pub use parser::{parse, parse_with};
 #[cfg(feature = "math")]
@@ -299,6 +300,7 @@ pub struct Markdown {
     on_link: Option<LinkWire>,
     on_link_secondary: Option<LinkWire>,
     on_link_hover: Option<LinkWire>,
+    on_link_key: Option<(u64, u64)>,
     link_menu: bool,
     link_look: Option<LinkLook>,
     link_help: Option<LinkHelp>,
@@ -342,7 +344,7 @@ thread_local! {
 
 impl Markdown {
     pub fn new(src: impl Into<String>) -> Markdown {
-        Markdown { src: src.into(), style: None, block_keys: Vec::new(), highlights: Vec::new(), dialect: Dialect::default(), input_transform: None, reveal: -1.0, streaming: false, on_link: None, on_link_secondary: None, on_link_hover: None, link_menu: true, link_look: None, link_help: None, link_ring: None, link_targets: None, code_link: None, text_links: None,
+        Markdown { src: src.into(), style: None, block_keys: Vec::new(), highlights: Vec::new(), dialect: Dialect::default(), input_transform: None, reveal: -1.0, streaming: false, on_link: None, on_link_secondary: None, on_link_hover: None, on_link_key: None, link_menu: true, link_look: None, link_help: None, link_ring: None, link_targets: None, code_link: None, text_links: None,
             on_task: None, tasks_read_only: false, selectable: false, copy_source: false, scroll_wide: false, wrap_code: false, wrap_anywhere: false, tentative: None, highlighter: Highlighter::builtin(),
             #[cfg(feature = "mermaid")]
             diagram_frame: None,
@@ -798,6 +800,9 @@ impl Markdown {
             current_block_key: RefCell::new("b0".into()),
             code_frame,
             flow: Cell::default(),
+            highlight_index: HighlightIndex::new(&self.highlights),
+            link_answers: RefCell::default(),
+            code_answers: RefCell::default(),
         };
         let chunked = self.streaming && keys.is_empty() && blocks.len() > render::LEAF_SIZE && chunks.is_some();
         // The document reads the way its first words do; until any arrive, the way it was asked.
