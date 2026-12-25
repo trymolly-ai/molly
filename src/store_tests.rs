@@ -1668,7 +1668,13 @@ fn copy_folder(from: &Path, to: &Path) {
             copy_folder(&path, &to);
             continue;
         }
-        std::fs::write(&to, std::fs::read(&path).unwrap()).unwrap();
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            // The writer may be done with a file it was still writing when the folder was listed.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && path.extension() == Some("tmp".as_ref()) => continue,
+            Err(e) => panic!("{}: {e}", path.display()),
+        };
+        std::fs::write(&to, bytes).unwrap();
         let written = path.metadata().unwrap().modified().unwrap();
         std::fs::File::options().write(true).open(&to).unwrap().set_modified(written).unwrap();
     }
