@@ -78,6 +78,16 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> Vec<El> {
     vec![section("Your servers", REACH, rows, k)]
 }
 
+/// Adds the server the form describes. The form goes once it's right, and the keyboard goes on to
+/// what was added.
+fn add_server(s: &mut Molly) {
+    let name = s.mcp_form.name.text.trim().to_owned();
+    s.add_mcp_server();
+    if !s.mcp_adding {
+        s.next_focus = Some(format!("mcp-on-{name}"));
+    }
+}
+
 fn add_form(s: &Molly, k: &Kit, dark: bool) -> El {
     let c = &k.c;
     let mc = theme::colors(dark);
@@ -91,7 +101,7 @@ fn add_form(s: &Molly, k: &Kit, dark: bool) -> El {
         .height(32.0)
         .width(None)
         .on_edit(|s: &mut Molly| &mut s.mcp_form.name)
-        .on_submit(|s: &mut Molly, _| s.add_mcp_server())
+        .on_submit(|s: &mut Molly, _| add_server(s))
         .build(k)
         .key("mcp-name");
     let target = TextInput::new(&f.target)
@@ -100,7 +110,7 @@ fn add_form(s: &Molly, k: &Kit, dark: bool) -> El {
         .width(None)
         .placeholder("npx some-server or https://example.com/mcp")
         .on_edit(|s: &mut Molly| &mut s.mcp_form.target)
-        .on_submit(|s: &mut Molly, _| s.add_mcp_server())
+        .on_submit(|s: &mut Molly, _| add_server(s))
         .build(k);
     let args = TextInput::new(&f.args)
         .label("Arguments")
@@ -108,7 +118,7 @@ fn add_form(s: &Molly, k: &Kit, dark: bool) -> El {
         .width(None)
         .placeholder("Optional")
         .on_edit(|s: &mut Molly| &mut s.mcp_form.args)
-        .on_submit(|s: &mut Molly, _| s.add_mcp_server())
+        .on_submit(|s: &mut Molly, _| add_server(s))
         .build(k);
     let env = TextInput::new(&f.env)
         .label(if web { "Headers" } else { "Environment variables" })
@@ -116,7 +126,7 @@ fn add_form(s: &Molly, k: &Kit, dark: bool) -> El {
         .width(None)
         .placeholder("Optional, like NAME=value OTHER=value")
         .on_edit(|s: &mut Molly| &mut s.mcp_form.env)
-        .on_submit(|s: &mut Molly, _| s.add_mcp_server())
+        .on_submit(|s: &mut Molly, _| add_server(s))
         .build(k);
     let mut form = col()
         .key("mcp-add-form")
@@ -133,7 +143,12 @@ fn add_form(s: &Molly, k: &Kit, dark: bool) -> El {
                 k,
                 &mc,
             )
-            .on_press(Molly::import_claude_mcp),
+            .on_press(|s: &mut Molly| {
+                s.import_claude_mcp();
+                if !s.mcp_adding {
+                    s.next_focus = Some("mcp-add".into());
+                }
+            }),
         )
         .child(field("Name", name))
         .child(field("Command or URL", target));
@@ -156,10 +171,9 @@ fn add_form(s: &Molly, k: &Kit, dark: bool) -> El {
                 .child(button("mcp-cancel".into(), "Cancel".into(), false, k, &mc, |s: &mut Molly| {
                     s.mcp_adding = false;
                     s.mcp_form = crate::mcp::McpForm::default();
+                    s.next_focus = Some("mcp-add".into());
                 }))
-                .child(button("mcp-save".into(), "Add server".into(), true, k, &mc, |s: &mut Molly| {
-                    s.add_mcp_server()
-                })),
+                .child(button("mcp-save".into(), "Add server".into(), true, k, &mc, |s: &mut Molly| add_server(s))),
         ),
         k,
     )

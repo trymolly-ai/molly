@@ -290,7 +290,14 @@ pub fn confirm_delete(s: &Molly, id: usize, k: &Kit, dark: bool) -> El {
         .child(secondary_btn("confirm-del-cancel", "Cancel", k, &mc, |s| {
             s.overlay = None;
         }))
-        .child(primary_btn("confirm-del-ok", "Delete chat", true, k, &mc, move |s| s.delete_thread(id)));
+        .child(primary_btn("confirm-del-ok", "Delete chat", true, k, &mc, move |s| {
+            let next = crate::pages::settings::beside_archived(s, id);
+            s.delete_thread(id);
+            // In Settings the keyboard goes on with the list, as the row it was on is gone.
+            if next.is_some() && s.threads.iter().all(|t| t.id != id) {
+                s.next_focus = next;
+            }
+        }));
 
     question("dialog-confirm-delete", format!("Delete “{title}”?"), 400.0, k, &mc, body, footer)
 }

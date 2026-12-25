@@ -6,11 +6,14 @@ mod chats;
 mod choice;
 mod general;
 mod mcp;
+#[cfg(test)]
+mod place_tests;
 mod providers;
 mod sections;
 
 pub use choice::{Choice, menu as choice_menu};
 pub use general::SETUP_KEY;
+pub(crate) use sections::beside_archived;
 
 use crate::streamer::{self, one_line, text};
 use rune::{El, ScrollSpec, col, el, icon, row};

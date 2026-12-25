@@ -11,7 +11,7 @@ use crate::pages::settings::{
     does, icon_action, just_done, press_row, row_action, setting_group, setting_row, switch_row,
 };
 use crate::segmented::{self, SegOption};
-use crate::state::{JustNow, Molly, SettingsSection};
+use crate::state::{JustNow, Molly, Route, SettingsSection};
 use crate::{icons, theme, updates};
 
 /// Keeps the update button's width while its words change.
@@ -257,6 +257,35 @@ fn shortcut_row(s: &Molly, i: usize, sh: &'static crate::shortcuts::Shortcut, k:
     })
 }
 
+/// The chats Settings › Archived chats lists for its search. One just restored keeps its place, to
+/// say so and to be opened from.
+fn archived_shown(s: &Molly) -> Vec<&crate::thread::Thread> {
+    let query = s.settings_archive_query.text.trim().to_lowercase();
+    s.threads
+        .iter()
+        .filter(|t| t.archived || s.just_now.contains(&JustNow::ChatRestored(t.id)))
+        .filter(|t| {
+            query.is_empty()
+                || t.title.to_lowercase().contains(&query)
+                || crate::sidebar::chat_place(s, t, false).to_lowercase().contains(&query)
+        })
+        .collect()
+}
+
+/// Where the keyboard goes from the archived chat `id` when that's deleted on its own page: the one
+/// after it, else the one before, else the way back.
+pub(crate) fn beside_archived(s: &Molly, id: usize) -> Option<String> {
+    if s.route != Route::Settings(SettingsSection::Archived) {
+        return None;
+    }
+    let shown = archived_shown(s);
+    let at = shown.iter().position(|t| t.id == id)?;
+    let next = shown.get(at + 1).or_else(|| shown.get(at.checked_sub(1)?));
+    Some(next.map_or("settings-back".to_owned(), |t| {
+        format!("{}-{}", if t.archived { "archived-open" } else { "open-restored" }, t.id)
+    }))
+}
+
 pub fn build(s: &Molly, section: SettingsSection, k: &Kit, dark: bool) -> Vec<El> {
     let c = &k.c;
     let mc = theme::colors(dark);
@@ -431,22 +460,13 @@ pub fn build(s: &Molly, section: SettingsSection, k: &Kit, dark: bool) -> Vec<El
         }
         SettingsSection::Worktrees => crate::worktrees::section(s, k, dark),
         SettingsSection::Archived => {
-            // One just restored keeps its place, to say so and to be opened from.
             let restored = |id: usize| s.just_now.contains(&JustNow::ChatRestored(id));
-            let archived: Vec<_> = s.threads.iter().filter(|t| t.archived || restored(t.id)).collect();
-            if archived.is_empty() {
+            if !s.threads.iter().any(|t| t.archived || restored(t.id)) {
                 vec![empty("Chats you archive wait here until you want them back", None, None, k)]
             } else {
-                let query = s.settings_archive_query.text.trim().to_lowercase();
                 let mut rows = Vec::new();
-                for t in archived {
+                for t in archived_shown(s) {
                     let place = crate::sidebar::chat_place(s, t, false);
-                    if !query.is_empty()
-                        && !t.title.to_lowercase().contains(&query)
-                        && !place.to_lowercase().contains(&query)
-                    {
-                        continue;
-                    }
                     let id = t.id;
                     let title = &t.title;
                     if !t.archived {
