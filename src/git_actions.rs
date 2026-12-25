@@ -307,6 +307,23 @@ fn run_indexing(dir: &str, args: &[&str], input: Option<&[u8]>, again: bool, can
     Err(CHANGING.to_owned())
 }
 
+/// Stages with `args`, noting the index before and after in `was`. Git can fail or be stopped after
+/// it has staged some, so that's noted too.
+fn stage(
+    dir: &str,
+    args: &[&str],
+    input: Option<&[u8]>,
+    cancel: &Cancel,
+    was: &mut Option<Staged>,
+) -> Result<(), String> {
+    *was = Staged::note(dir);
+    let done = run_indexing(dir, args, input, true, cancel);
+    if let Some(was) = was {
+        was.now = was.tree();
+    }
+    done
+}
+
 /// Something, such as an agent, writes the files that Git reads.
 const CHANGING: &str = "Files are being changed right now. Try again in a moment.";
 
@@ -463,6 +480,68 @@ pub(crate) fn read_pr(dir: &str) -> Pr {
     }
 }
 
+/// The index as it was before a commit staged anything. What someone staged by hand is theirs, and
+/// can be a version of a file that is nowhere else.
+struct Staged {
+    dir: String,
+    index: std::path::PathBuf,
+    /// `None` when there was no index yet.
+    was: Option<(Vec<u8>, std::time::SystemTime)>,
+    /// What the commit staged, once it has.
+    now: Option<String>,
+}
+
+impl Staged {
+    fn note(dir: &str) -> Option<Self> {
+        let index = git(dir, &["rev-parse", "--git-path", "index"])?;
+        let index = Path::new(dir).join(crate::agent::git_path_line(&index));
+        let read = std::fs::metadata(&index).and_then(|m| Ok((std::fs::read(&index)?, m.modified()?)));
+        let was = match read {
+            Ok(was) => Some(was),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return None,
+        };
+        Some(Self { dir: dir.to_owned(), index, was, now: None })
+    }
+
+    /// What the index holds. Read from a copy, since Git locks the one it reads this from.
+    fn tree(&self) -> Option<String> {
+        let mut copy = self.index.clone().into_os_string();
+        copy.push(format!(".molly-{}", uuid::Uuid::now_v7().simple()));
+        let tree = std::fs::copy(&self.index, &copy).ok().and_then(|_| {
+            let mut write = crate::agent::git_command();
+            write.arg("write-tree").current_dir(&self.dir).env("GIT_INDEX_FILE", &copy);
+            crate::git_process::run(&mut write).ok().filter(|out| out.status.success())
+        });
+        let _ = std::fs::remove_file(&copy);
+        tree.map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    }
+
+    /// Puts it back after a commit that didn't happen, unless something else has staged more since.
+    fn put_back(self) {
+        // As Git does it: whoever has this file may change the index, and the new one goes in whole.
+        let mut lock = self.index.clone().into_os_string();
+        lock.push(".lock");
+        let Ok(file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&lock) else { return };
+        if self.now.is_none() || self.tree() != self.now || !self.replace(file, Path::new(&lock)) {
+            let _ = std::fs::remove_file(&lock);
+        }
+    }
+
+    /// Whether the locked index was replaced by the lock, which is gone then.
+    fn replace(&self, mut lock: std::fs::File, at: &Path) -> bool {
+        use std::io::Write;
+        let Some((was, age)) = &self.was else {
+            let _ = std::fs::remove_file(&self.index);
+            return false;
+        };
+        // Its age says which files Git has to look at again.
+        let written = lock.write_all(was).and_then(|()| lock.set_modified(*age));
+        drop(lock);
+        written.and_then(|()| std::fs::rename(at, &self.index)).is_ok()
+    }
+}
+
 /// Stages everything but the repositories inside this one and commits it, or commits `only` these files as they are on disk and leaves
 /// the rest, staged or not, as it was. Returns how many files went in. Never mid-merge or
 /// mid-rebase (that would mark conflicts resolved), and never on a detached HEAD.
@@ -471,9 +550,20 @@ pub(crate) fn commit(dir: &str, message: &str, only: Option<&[DirtyFile]>, cance
         return Err("Finish the merge or rebase in progress first.".to_owned());
     }
     git(dir, &["symbolic-ref", "-q", "HEAD"]).ok_or("You’re not on a branch. Switch to one, then try again.")?;
-    if let Some(files) = only {
-        return commit_only(dir, message, files, cancel);
+    let mut staged = None;
+    let done = match only {
+        Some(files) => commit_only(dir, message, files, cancel, &mut staged),
+        None => commit_all(dir, message, cancel, &mut staged),
+    };
+    if done.is_err()
+        && let Some(staged) = staged
+    {
+        staged.put_back();
     }
+    done
+}
+
+fn commit_all(dir: &str, message: &str, cancel: &Cancel, was: &mut Option<Staged>) -> Result<usize, String> {
     // Without this list, a repository inside this one would be added as well.
     let listed = run(dir, &STATUS)?;
     let inner = listed
@@ -486,7 +576,7 @@ pub(crate) fn commit(dir: &str, message: &str, only: Option<&[DirtyFile]>, cance
     if !inner.is_empty() {
         add.extend(["--", ":/"].into_iter().chain(inner.iter().map(String::as_str)));
     }
-    run_indexing(dir, &add, None, true, cancel)?;
+    stage(dir, &add, None, cancel, was)?;
     let staged = run(dir, &["diff", "--cached", "--name-only", "-z"])?;
     let n = staged.split('\0').filter(|p| !p.is_empty()).count();
     if n == 0 {
@@ -502,7 +592,13 @@ pub(crate) fn commit(dir: &str, message: &str, only: Option<&[DirtyFile]>, cance
     Ok(n)
 }
 
-fn commit_only(dir: &str, message: &str, files: &[DirtyFile], cancel: &Cancel) -> Result<usize, String> {
+fn commit_only(
+    dir: &str,
+    message: &str,
+    files: &[DirtyFile],
+    cancel: &Cancel,
+    was: &mut Option<Staged>,
+) -> Result<usize, String> {
     if files.is_empty() {
         return Err("Nothing to commit.".to_owned());
     }
@@ -525,13 +621,8 @@ fn commit_only(dir: &str, message: &str, files: &[DirtyFile], cancel: &Cancel) -
         paths.push(0);
     }
     // New files have to be known to Git before a commit can name them.
-    run_indexing(
-        top,
-        &["update-index", "--add", "--replace", "--remove", "-z", "--stdin"],
-        Some(&paths),
-        true,
-        cancel,
-    )?;
+    let add = ["update-index", "--add", "--replace", "--remove", "-z", "--stdin"];
+    stage(top, &add, Some(&paths), cancel, was)?;
     let before = git(dir, &["rev-parse", "-q", "--verify", "HEAD"]);
     let args = [
         "--literal-pathspecs",
@@ -1811,6 +1902,66 @@ mod tests {
             commit(&d, "Loose", None, &Cancel::default()),
             Err("You’re not on a branch. Switch to one, then try again.".to_owned())
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_commit_that_fails_leaves_what_was_staged_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        let r = Repo::new("staged");
+        let d = r.d();
+        let hooks = r.0.join("hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        let hook = |script: &str| {
+            std::fs::write(hooks.join("pre-commit"), format!("#!/bin/sh\n{script}\nexit 1\n")).unwrap();
+            std::fs::set_permissions(hooks.join("pre-commit"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        r.run(&["config", "core.hooksPath", hooks.to_str().unwrap()]);
+        // A version someone staged by hand, which only the index has.
+        r.write("kept.txt", "staged\n");
+        r.run(&["add", "kept.txt"]);
+        r.write("kept.txt", "later\n");
+        r.write("new.txt", "new\n");
+        let before = r.run(&["status", "--porcelain"]);
+        assert_eq!(before, "MM kept.txt\n?? new.txt\n");
+        let all = [DirtyFile { path: "new.txt".into(), old: None }, DirtyFile { path: "kept.txt".into(), old: None }];
+        hook("git status >/dev/null");
+        for only in [None, Some(&all[..1]), Some(&all[..])] {
+            assert!(commit(&d, "No", only, &Cancel::default()).is_err());
+            assert_eq!(r.run(&["status", "--porcelain"]), before, "{only:?}");
+            assert_eq!(r.run(&["show", ":kept.txt"]), "staged\n");
+        }
+        assert!(!r.0.join("work/.git/index.lock").exists());
+        // Something else staged a file meanwhile: that stays.
+        hook("echo theirs > theirs.txt; git add theirs.txt");
+        assert!(commit(&d, "No", None, &Cancel::default()).is_err());
+        assert!(r.run(&["diff", "--cached", "--name-only"]).contains("theirs.txt"));
+    }
+
+    /// Git stages what it can, then says it failed; Cancel can come as late.
+    #[cfg(unix)]
+    #[test]
+    fn staging_that_stops_partway_leaves_what_was_staged_as_it_was() {
+        let r = Repo::new("partway");
+        let d = r.d();
+        r.write("kept.txt", "staged\n");
+        r.run(&["add", "kept.txt"]);
+        r.write("kept.txt", "later\n");
+        let before = r.run(&["status", "--porcelain"]);
+        let mut was = None;
+        let add = ["-c", "alias.half=!git add -A && exit 1", "half"];
+        assert!(stage(&d, &add, None, &Cancel::default(), &mut was).is_err());
+        assert_ne!(r.run(&["status", "--porcelain"]), before, "it did stage");
+        was.take().unwrap().put_back();
+        assert_eq!(r.run(&["status", "--porcelain"]), before);
+        // While someone else holds the index, it's theirs.
+        assert!(stage(&d, &add, None, &Cancel::default(), &mut was).is_err());
+        r.write(".git/index.lock", "");
+        was.take().unwrap().put_back();
+        assert_eq!(r.run(&["show", ":kept.txt"]), "later\n");
+        assert!(r.0.join("work/.git/index.lock").exists());
+        let left = std::fs::read_dir(r.0.join("work/.git")).unwrap().flatten();
+        assert!(!left.into_iter().any(|e| e.file_name().to_string_lossy().contains("molly")), "nothing of ours stays");
     }
 
     #[test]
