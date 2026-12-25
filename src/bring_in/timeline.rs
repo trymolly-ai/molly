@@ -123,10 +123,9 @@ impl Timeline {
 
     /// Says better what a tool did, once the file does.
     pub fn retell(&mut self, id: &str, to: &str, about: String, changed: Vec<FileDiff>) {
-        let Some(Item::Tool { name, summary, diffs, .. }) = self.tools.get(id).and_then(|&at| self.items.get_mut(at))
-        else {
-            return;
-        };
+        let Some(item) = self.tools.get(id).and_then(|&at| self.items.get_mut(at)) else { return };
+        let before = weight(item);
+        let Item::Tool { name, summary, diffs, .. } = item else { return };
         *name = to.to_owned();
         if !about.is_empty() {
             *summary = about;
@@ -134,6 +133,7 @@ impl Timeline {
         if !changed.is_empty() {
             *diffs = changed;
         }
+        self.size = (self.size + weight(item)).saturating_sub(before);
     }
 
     pub fn at(&mut self, when: Option<i64>) {

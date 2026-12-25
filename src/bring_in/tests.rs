@@ -481,6 +481,33 @@ fn chats_group_by_project() {
     }
 }
 
+/// Codex writes each edit twice, first as asked for and then as done.
+#[test]
+fn a_codex_chat_with_many_edits_keeps_to_its_size() {
+    let f = Folder::new("codex-edits");
+    let cwd = f.project();
+    let mut lines = vec![meta("x1", &cwd, json!({})), message("user", "Tidy every file")];
+    for n in 0..300 {
+        let (id, file) = (format!("c{n}"), format!("{cwd}/{n}.rs"));
+        let patch = format!("*** Begin Patch\n*** Add File: {n}.rs\n+one\n*** End Patch\n");
+        let content = format!("    let place = the_place_of(thing, {n});\n").repeat(400);
+        lines.push(sent(json!({ "type": "custom_tool_call", "name": "apply_patch", "call_id": id, "input": patch })));
+        lines.push(done(json!({ "type": "FileChange", "id": id, "status": "completed",
+            "changes": { file: { "type": "add", "content": content } } })));
+    }
+    f.write("codex/sessions/2026/12/20/rollout-a-x1.jsonl", &lines);
+    let kept: usize = read(&f.only())
+        .unwrap()
+        .items
+        .iter()
+        .map(|i| match i {
+            Item::Tool { diffs, .. } => diffs.iter().map(|d| d.patch.len()).sum(),
+            _ => 0,
+        })
+        .sum();
+    assert!(kept <= 400_000, "a chat brings at most 400,000 bytes, this one brought {kept}");
+}
+
 fn everything(folder: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
     let mut out = Vec::new();
     for e in std::fs::read_dir(folder).unwrap().flatten() {
