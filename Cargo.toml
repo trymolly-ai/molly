@@ -42,6 +42,8 @@ ureq.workspace = true
 # Codex packs its older chats with it (`bring_in/`). The updater already ships it.
 zstd = { version = "0.13", default-features = false }
 zip = { version = "4.6", default-features = false, features = ["deflate"] }
+# Reads an HTML file that isn’t UTF-8 (`board/design/letters.rs`); already here for the tags of music files.
+encoding_rs = "0.8"
 
 # Passes a terminal to alacritty_terminal's event loop (`terminal.rs`); already here through it.
 [target.'cfg(target_os = "linux")'.dependencies]
