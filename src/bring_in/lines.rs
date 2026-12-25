@@ -62,6 +62,7 @@ impl Lines {
                 return None;
             }
             if !long && !self.line.trim_ascii().is_empty() {
+                mend(&mut self.line);
                 return Some(self.line.trim_ascii());
             }
         }
@@ -80,7 +81,38 @@ pub fn tail(path: &Path, bytes: u64) -> io::Result<Vec<u8>> {
         let first = memchr::memchr(b'\n', &out).map_or(out.len(), |n| n + 1);
         out.drain(..first);
     }
+    mend(&mut out);
     Ok(out)
+}
+
+/// Puts a replacement mark in place of damaged characters, so they don't cost the record they're
+/// in: bytes that aren't UTF-8, and halves of a pair (`\ud83d` alone), which JSON can write but
+/// text can't hold.
+fn mend(line: &mut Vec<u8>) {
+    if std::str::from_utf8(line).is_err() {
+        *line = String::from_utf8_lossy(line).into_owned().into_bytes();
+    }
+    // Few lines have any.
+    if memchr::memmem::find(line, b"\\ud").is_none() && memchr::memmem::find(line, b"\\uD").is_none() {
+        return;
+    }
+    let unit = |line: &[u8], at: usize| {
+        let hex = line.get(at..at + 6)?.strip_prefix(b"\\u")?;
+        u16::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()
+    };
+    let mut at = 0;
+    while let Some(next) = line.get(at..).and_then(|rest| memchr::memchr(b'\\', rest)) {
+        at += next;
+        at += match unit(line, at) {
+            Some(0xd800..=0xdbff) if matches!(unit(line, at + 6), Some(0xdc00..=0xdfff)) => 12,
+            Some(0xd800..=0xdfff) => {
+                line[at + 2..at + 6].copy_from_slice(b"fffd");
+                6
+            }
+            // Whatever is escaped here, a second backslash too, starts nothing itself.
+            _ => 2,
+        };
+    }
 }
 
 /// The start of `s`, at most `most` bytes of it.
@@ -122,5 +154,18 @@ mod tests {
         std::fs::write(&packed, zstd::encode_all(&b"one\ntwo\n"[..], 0).unwrap()).unwrap();
         assert_eq!(all(Lines::open(&packed).unwrap()), ["one", "two"]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_damaged_characters_are_replaced() {
+        let mended = |line: &[u8]| {
+            let mut line = line.to_vec();
+            mend(&mut line);
+            String::from_utf8(line).unwrap()
+        };
+        let whole = r"\ud83d\ude00 \u00e9 \\ud83d 你好";
+        assert_eq!(mended(whole.as_bytes()), whole);
+        assert_eq!(mended(br"\\\ud83d \uDE00 \ud83d\ud83d\ude00 \ud8"), r"\\\ufffd \ufffd \ufffd\ud83d\ude00 \ud8");
+        assert_eq!(mended(b"caf\xe9"), "caf\u{fffd}");
     }
 }

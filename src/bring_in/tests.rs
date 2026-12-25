@@ -334,6 +334,41 @@ fn older_codex_chats_read_too_packed_or_without_events() {
     assert_eq!(told(&read(&chat).unwrap().items), ["user: Hello", "agent: Hi."]);
 }
 
+/// Text cut in the middle of an emoji is written as half of one, and a disk can damage a byte.
+#[test]
+fn one_damaged_character_doesnt_lose_the_message() {
+    let f = Folder::new("damaged-character");
+    let cwd = f.project();
+    let claude = f.write(
+        "claude/projects/-p/s.jsonl",
+        &[
+            rec(&cwd, "a", None, "user", json!("Why HALF this?")),
+            rec(&cwd, "b", Some("a"), "assistant", json!([{ "type": "text", "text": "Because of BYTE that." }])),
+            rec(&cwd, "c", Some("b"), "user", json!("thanks")),
+        ],
+    );
+    let codex = f.write(
+        "codex/sessions/2026/12/20/rollout-a-x1.jsonl",
+        &[
+            meta("x1", &cwd, json!({})),
+            message("user", "Why HALF this?"),
+            message("assistant", "Because of BYTE that."),
+            message("user", "thanks"),
+        ],
+    );
+    for file in [claude, codex] {
+        let text = std::fs::read_to_string(&file).unwrap().replace("HALF", "\\ud83d");
+        let (before, after) = text.split_once("BYTE").unwrap();
+        std::fs::write(&file, [before.as_bytes(), b"\xe9", after.as_bytes()].concat()).unwrap();
+    }
+    for chat in f.look().places.iter().flat_map(|p| &p.chats) {
+        let items = told(&read(chat).unwrap().items);
+        assert_eq!(items.len(), 3, "{}: {items:?}", chat.agent);
+        assert!(items[0].starts_with("user: Why ") && items[0].ends_with(" this?"), "{items:?}");
+        assert!(items[1].starts_with("agent: Because of ") && items[1].ends_with(" that."), "{items:?}");
+    }
+}
+
 #[test]
 fn a_codex_chat_carried_on_from_another_has_both_parts() {
     let f = Folder::new("codex-fork");
