@@ -77,7 +77,8 @@ impl FindHighlightColors {
             fg: None,
             ring: None,
             current_bg: if k.dark { k.alpha(warn, 0.40) } else { rune::oklcha(0.82, 0.17, 75.0, 0.58) },
-            current_fg: None,
+            // Molly: a link's or code's own color is too faint on the stronger yellow.
+            current_fg: Some(k.c.text_base),
             current_ring: Some((if k.dark { warn } else { rune::oklch(0.66, 0.16, 70.0) }, 1.0)),
         }
     }
