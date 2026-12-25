@@ -76,6 +76,13 @@ fn set_up(text: &str) -> bool {
     .any(|tag| start.starts_with(tag))
 }
 
+/// The person's own words in a message. Codex's editor extensions put what's open there first.
+fn own_words(text: &str) -> &str {
+    let text = text.trim();
+    let from_editor = text.starts_with("# ").then(|| text.split_once("\n## My request for Codex:")).flatten();
+    from_editor.map_or(text, |(_, words)| words.trim())
+}
+
 /// What the person asked, in a finished item or an event.
 fn asked(payload: &Value) -> Option<String> {
     let (text, picture) = match payload["type"].as_str()? {
@@ -94,11 +101,14 @@ fn asked(payload: &Value) -> Option<String> {
         }
         _ => return None,
     };
-    let text = text.trim();
+    if set_up(&text) {
+        return None;
+    }
+    let text = own_words(&text);
     if text.is_empty() {
         return picture.then(|| "(A picture)".to_owned());
     }
-    (!set_up(text)).then(|| text.to_owned())
+    Some(text.to_owned())
 }
 
 /// What the person asked, as the model was sent it.
@@ -107,8 +117,11 @@ fn sent(payload: &Value) -> Option<String> {
         return None;
     }
     let text = text_of(&payload["content"]);
-    let text = text.trim();
-    (!text.is_empty() && !set_up(text)).then(|| text.to_owned())
+    if set_up(&text) {
+        return None;
+    }
+    let text = own_words(&text);
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 pub fn files(home: &Path) -> Vec<PathBuf> {

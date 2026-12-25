@@ -720,3 +720,31 @@ fn a_record_after_one_that_was_cut_off_still_reads() {
         assert_eq!(told(&read(chat).unwrap().items), ["user: one", "user: two", "agent: second"], "{}", chat.agent);
     }
 }
+
+/// Codex's editor extensions put what's open in the editor before what the person wrote.
+#[test]
+fn a_codex_chat_from_an_editor_has_only_the_persons_words() {
+    let f = Folder::new("codex-editor");
+    let cwd = f.project();
+    let from_editor = "# Context from my IDE setup:\n\n## Active file: clock.rs\n\n## Open tabs:\n- clock.rs: src/clock.rs\n\n## My request for Codex:\nFix the clock\n";
+    let own = "# Notes\n## My plan\nWrite it down";
+    for (id, told_too) in [("x1", true), ("x2", false)] {
+        let mut lines = vec![meta(id, &cwd, json!({ "source": "vscode" }))];
+        for text in [from_editor, own] {
+            lines.push(message("user", text));
+            if told_too {
+                lines.push(ev(json!({ "type": "user_message", "message": text })));
+            }
+            lines.push(message("assistant", "Done."));
+        }
+        f.write(&format!("codex/sessions/2026/12/20/rollout-a-{id}.jsonl"), &lines);
+    }
+    let found = f.look();
+    let chats: Vec<_> = found.places.iter().flat_map(|p| &p.chats).collect();
+    assert_eq!(chats.len(), 2);
+    for chat in chats {
+        assert_eq!(chat.title, "Fix the clock");
+        let own = format!("user: {own}");
+        assert_eq!(told(&read(chat).unwrap().items), ["user: Fix the clock", "agent: Done.", &own, "agent: Done."]);
+    }
+}
