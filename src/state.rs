@@ -2076,7 +2076,7 @@ impl Molly {
             if t.worktree_pending || t.worktree_parked {
                 return None;
             }
-            return t.cwd.clone().filter(|p| Path::new(p).is_dir());
+            return t.cwd.clone().filter(|p| self.project_folders.there(p));
         }
         self.current_project().map(|p| p.path.clone())
     }
