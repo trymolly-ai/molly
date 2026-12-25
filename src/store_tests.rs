@@ -1657,17 +1657,36 @@ fn wait_for_latest(root: &Path) -> Vec<u8> {
     }
 }
 
-/// A folder as a kill leaves it: a save, and the changes after it in the small file.
+/// Copies what a kill would leave in `from`. The small file follows a save by when that was written,
+/// so the copies keep it.
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let (path, to) = (entry.path(), to.join(entry.file_name()));
+        if entry.file_type().unwrap().is_dir() {
+            copy_folder(&path, &to);
+            continue;
+        }
+        std::fs::write(&to, std::fs::read(&path).unwrap()).unwrap();
+        let written = path.metadata().unwrap().modified().unwrap();
+        std::fs::File::options().write(true).open(&to).unwrap().set_modified(written).unwrap();
+    }
+}
+
+/// A folder as a kill leaves it: a save, and the changes after it in the small file. It's a copy:
+/// Windows won't move a folder while anything has a file in it open, the writer or a virus scanner.
 fn killed_after_changes() -> (PathBuf, Vec<u8>) {
     let root = std::env::temp_dir().join(format!("molly-latest-{}", uuid::Uuid::now_v7()));
     let mut s = saved_once(&root);
     change_everything(&mut s);
     s.persist();
     let latest = wait_for_latest(&root);
-    // Quitting without the last save.
     let copy = root.with_extension("killed");
-    std::fs::rename(&root, &copy).unwrap();
-    std::mem::forget(s.store.take());
+    copy_folder(&root, &copy);
+    assert_eq!(std::fs::read(copy.join(latest::LATEST_FILE)).unwrap(), latest);
+    drop(s);
+    std::fs::remove_dir_all(root).unwrap();
     (copy, latest)
 }
 

@@ -1643,6 +1643,10 @@ impl Driver for Acp {
     fn stop(&mut self) {
         self.terminals.release_all();
     }
+
+    fn stopped(&mut self) {
+        self.terminals.wait_gone();
+    }
 }
 
 /// A prompt as ACP content blocks: the text, each picture inline when the agent takes images,
