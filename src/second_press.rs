@@ -26,6 +26,8 @@ pub struct Pressed {
     last: Option<Press>,
     /// The press now under way is the second half of one that opened what's in front.
     opened: bool,
+    /// A key was pressed since the pointer last was.
+    by_keys: bool,
 }
 
 struct Press {
@@ -42,6 +44,15 @@ struct Press {
 }
 
 impl Pressed {
+    /// Whether the keyboard has been driving, so what it goes back to shows its ring.
+    pub(crate) fn by_keys(&self) -> bool {
+        self.by_keys
+    }
+
+    pub(crate) fn key_down(&mut self) {
+        self.by_keys = true;
+    }
+
     /// The button pressed asks or removes something else from now on, under the same key.
     pub(crate) fn asks_anew(&mut self) {
         if let Some(press) = &mut self.last {
@@ -119,6 +130,7 @@ pub(crate) fn note_in_menu(s: &mut Molly, button: PointerButton, p: PointerEvent
 
 /// `beside` a menu, a press closes it, however soon it comes after the one that opened it.
 fn hear(s: &mut Molly, button: PointerButton, p: PointerEvent, beside: bool, tx: &mut Tx) {
+    s.pressed.by_keys = false;
     if button != PointerButton::Primary {
         return;
     }

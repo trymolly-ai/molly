@@ -1162,3 +1162,199 @@ fn chats_side_by_side_start_their_words_on_the_same_line() {
         inset(&format!("pane-{other}-composer-input"), &format!("pane-{other}-composer"))
     );
 }
+
+/// `open`, with the window's keys and Tab as they are in the app.
+fn keyed(scene: fn(&mut Molly)) -> Runtime<Molly> {
+    let size = (1240.0, 780.0);
+    let mut spec = rune::AppSpec::new("Molly", size, crate::tests::hermetic, crate::shell::view);
+    spec.on_key = Some(crate::shell::on_key);
+    spec.poll = Some(crate::poll);
+    let mut rt =
+        crate::molly_app(spec).on_key_capture(crate::shell::on_key_capture).headless_runtime(size, Env::new(true, 1.0));
+    rt.update(|s, _| scene(s));
+    rt.frame(0.0);
+    rt.settle_all();
+    rt
+}
+
+/// Presses `key` with the keyboard, then says where the keyboard is.
+fn return_on(rt: &mut Runtime<Molly>, key: &str) -> Option<String> {
+    rt.update(|_, tx| tx.focus(key, true));
+    rt.frame(0.1);
+    assert_eq!(rt.presented_focus_key(), Some(key), "{key} takes the keyboard");
+    press_and_rest(rt, Key::Enter);
+    rt.presented_focus_key().map(str::to_owned)
+}
+
+fn press_and_rest(rt: &mut Runtime<Molly>, key: Key) {
+    press(rt, key, Mods::default());
+    for _ in 0..10 {
+        rt.frame(0.1);
+    }
+}
+
+fn writing_in(rt: &mut Runtime<Molly>, key: &str) -> bool {
+    let mut there = false;
+    rt.update(|_, tx| there = tx.focus_within(key));
+    there
+}
+
+#[test]
+fn a_key_that_goes_as_its_pressed_leaves_the_keyboard_where_it_was() {
+    let mut rt = keyed(crate::chat_org::sidebar_scene);
+
+    // One key opens Settings and closes it, and the tools' two keys take each other's place.
+    let settings = |rt: &Runtime<Molly>| matches!(rt.state.route, crate::state::Route::Settings(_));
+    assert_eq!(return_on(&mut rt, "sidebar-settings").as_deref(), Some("sidebar-settings"));
+    assert!(settings(&rt));
+    press_and_rest(&mut rt, Key::Enter);
+    assert!(!settings(&rt), "a second Return closes them");
+    assert_eq!(return_on(&mut rt, "rail-toggle").as_deref(), Some("rail-close"));
+    press_and_rest(&mut rt, Key::Enter);
+    assert!(!rt.state.rail.is_open());
+    assert_eq!(rt.presented_focus_key(), Some("rail-toggle"));
+
+    let mut rt = keyed(crate::panes::scenes::grid);
+    return_on(&mut rt, "pane-close-2");
+    assert_eq!(rt.state.split_chats().map(|ids| ids.len()), Some(3));
+    assert!(writing_in(&mut rt, crate::browser::COMPOSER_KEY), "writing goes on in the open chat");
+}
+
+/// The key that has the keyboard, and whether it shows its ring.
+fn ringed(rt: &Runtime<Molly>) -> (Option<String>, bool) {
+    let on = rt.elements().into_iter().find(|e| e.focused);
+    on.map_or((None, false), |e| (e.key, e.focus_visible))
+}
+
+/// A press and its release, as often as `times`, with `button`.
+fn mouse(rt: &mut Runtime<Molly>, key: &str, button: rune::PointerButton, times: usize) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
+    rt.pointer_move(x, y);
+    for _ in 0..times {
+        if button == rune::PointerButton::Primary {
+            rt.pointer_down(x, y);
+            rt.frame(0.02);
+            rt.pointer_up(x, y);
+        } else {
+            rt.secondary_down(x, y);
+            rt.secondary_up(x, y);
+        }
+        rt.frame(0.05);
+    }
+    for _ in 0..15 {
+        rt.frame(0.1);
+    }
+}
+
+#[test]
+fn a_name_gives_the_keyboard_back_to_what_it_names_with_a_ring_only_for_the_keyboard() {
+    use rune::PointerButton::{Primary, Secondary};
+    // What was renamed, the menu row that does it, and its field.
+    let names = [
+        ("thread-menu-trigger", "chat-menu-rename", crate::state::RENAME_FIELD),
+        ("project-1", "project-menu-rename", crate::row_actions::PROJECT_RENAME_FIELD),
+    ];
+    for (named, rename, field) in names {
+        for end in [Key::Enter, Key::Escape] {
+            for by_mouse in [false, true] {
+                let mut rt = keyed(crate::chat_org::sidebar_scene);
+                let chat = named != "project-1";
+                if by_mouse {
+                    // Keys used before it don't count.
+                    press_and_rest(&mut rt, Key::Tab);
+                    mouse(&mut rt, named, if chat { Primary } else { Secondary }, 1);
+                    mouse(&mut rt, rename, Primary, 1);
+                } else {
+                    rt.update(|_, tx| tx.focus(named, true));
+                    rt.frame(0.1);
+                    press_and_rest(&mut rt, if chat { Key::Enter } else { Key::ContextMenu });
+                    rt.update(|_, tx| tx.focus(rename, true));
+                    rt.frame(0.1);
+                    press_and_rest(&mut rt, Key::Enter);
+                }
+                assert!(writing_in(&mut rt, field), "{named}: mouse {by_mouse}");
+                press(&mut rt, Key::Text("New".into()), Mods::default());
+                press_and_rest(&mut rt, end.clone());
+                assert_eq!(ringed(&rt), (Some(named.into()), !by_mouse), "{named} {end:?}: mouse {by_mouse}");
+                let (name, was) = if chat {
+                    (&rt.state.threads[0].title, "Fix the login redirect")
+                } else {
+                    (&rt.state.projects[0].name, "Molly")
+                };
+                assert_eq!(name, if end == Key::Enter { "New" } else { was });
+            }
+        }
+    }
+
+    // The mouse on the key in the field, however the renaming began.
+    let mut rt = keyed(crate::chat_org::sidebar_scene);
+    press_and_rest(&mut rt, Key::Tab);
+    rt.update(|s, _| s.begin_rename(1));
+    rt.frame(0.1);
+    mouse(&mut rt, "rename-suggest", Primary, 1);
+    assert_eq!(rt.state.renaming_thread, None);
+    assert!(!ringed(&rt).1);
+
+    // Two presses on a project's row.
+    let mut rt = keyed(crate::chat_org::sidebar_scene);
+    mouse(&mut rt, "project-1", Primary, 2);
+    assert_eq!(rt.state.renaming_project, Some(1));
+    press_and_rest(&mut rt, Key::Enter);
+    assert_eq!(ringed(&rt), (Some("project-1".into()), false));
+}
+
+#[test]
+fn a_waiting_message_moves_with_the_keyboard_and_leaves_it_by_the_next() {
+    let mut rt = open(
+        |s| {
+            crate::panes::scenes::above_box(s);
+            for text in ["Second", "Third"] {
+                s.threads[0].followups.push(crate::drafts::Draft {
+                    thread: Some(1),
+                    text: text.into(),
+                    ..Default::default()
+                });
+            }
+        },
+        (1240.0, 780.0),
+    );
+    let order = |rt: &Runtime<Molly>| rt.state.threads[0].followups.iter().map(|d| d.text.clone()).collect::<Vec<_>>();
+    assert_eq!(return_on(&mut rt, "waiting-1-2-up").as_deref(), Some("waiting-1-1-up"));
+    assert_eq!(order(&rt), ["Then add a clear button", "Third", "Second"]);
+    press_and_rest(&mut rt, Key::Enter);
+    assert_eq!(order(&rt), ["Third", "Then add a clear button", "Second"], "a second press goes on up");
+    assert_eq!(rt.presented_focus_key(), Some("waiting-1-0-edit"));
+
+    assert_eq!(return_on(&mut rt, "waiting-1-0-remove").as_deref(), Some("waiting-1-0-remove"));
+    return_on(&mut rt, "waiting-1-1-remove");
+    assert_eq!(order(&rt), ["Then add a clear button"]);
+    assert!(writing_in(&mut rt, crate::browser::COMPOSER_KEY));
+
+    // Beside the open chat, it's that chat's own box.
+    let mut rt = open(
+        |s| {
+            crate::panes::scenes::grid(s);
+            crate::tests::agents_on(s);
+            let waits = crate::drafts::Draft { thread: Some(2), text: "Second".into(), ..Default::default() };
+            s.threads[1].followups.push(waits);
+        },
+        (1240.0, 780.0),
+    );
+    return_on(&mut rt, "waiting-2-0-remove");
+    assert!(rt.state.threads[1].followups.is_empty());
+    assert!(writing_in(&mut rt, "pane-2-composer-input"));
+
+    // In a chat's own window, it's that window's.
+    let mut s = crate::tests::hermetic();
+    crate::panes::scenes::above_box(&mut s);
+    s.detached.insert("chat-1".into(), 1);
+    let mut rt = Runtime::new(s, crate::pages::chat::detached_view, (820.0, 720.0), Env::new(true, 1.0));
+    rt.set_window_key(Some("chat-1".into()));
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.update(|_, tx| tx.focus("waiting-1-0-remove", true));
+    rt.frame(0.1);
+    press_and_rest(&mut rt, Key::Text(" ".into()));
+    assert!(rt.state.threads[0].followups.is_empty());
+    assert!(writing_in(&mut rt, "detached-composer-input"));
+}

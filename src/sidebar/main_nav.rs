@@ -579,6 +579,13 @@ fn chat_group(
     Some(group)
 }
 
+/// The name's field goes: the keyboard is back on the project's row.
+fn back_to_project(s: &Molly, tx: &mut rune::Tx) {
+    if let Some(id) = s.renaming_project {
+        tx.focus_when_shown(format!("project-{id}"), s.pressed.by_keys());
+    }
+}
+
 /// A project row while it's being renamed: its badge, then the name in a field. Return or
 /// clicking away keeps the name (as the chat title does); Escape leaves it as it was.
 fn project_rename_row(s: &Molly, name: &str, k: &Kit) -> El {
@@ -588,11 +595,19 @@ fn project_rename_row(s: &Molly, name: &str, k: &Kit) -> El {
         .label("Project name")
         .select_all_on_focus(true)
         .on_edit(|s: &mut Molly| &mut s.project_rename)
-        .on_submit(|s: &mut Molly, _| s.commit_project_rename())
+        .on_submit(|s: &mut Molly, tx| {
+            back_to_project(s, tx);
+            s.commit_project_rename();
+        })
         .build(k)
         .key(PROJECT_RENAME_FIELD)
         .grow(1.0)
         .min_w(0.0)
+        // Before the field gives up the keyboard, which would keep the name.
+        .on_escape(|s: &mut Molly, tx| {
+            back_to_project(s, tx);
+            s.cancel_project_rename();
+        })
         .chain_on_focus_change(|s: &mut Molly, focused, _| {
             if !focused && s.renaming_project.is_some() {
                 s.commit_project_rename();
@@ -641,7 +656,11 @@ pub fn footer(s: &Molly, k: &Kit, dark: bool) -> El {
         .hover_group_focus()
         .hover(mc.hover)
         .press(mc.press)
-        .on_press(Molly::toggle_settings)
+        .on_press(|s: &mut Molly| {
+            s.toggle_settings();
+            // The page brings a foot of its own, and the keyboard stays on this key in it.
+            s.next_focus = Some("sidebar-settings".into());
+        })
         .child(avatar)
         .child(one_line(what).font(k.ty.ui).color(mc.text_muted).group_color(mc.text).grow(1.0).min_w(0.0))
         .child(hint(s, "⌘,", k, &mc));

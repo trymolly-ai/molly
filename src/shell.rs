@@ -303,6 +303,10 @@ fn is_adjacent_chat_key(s: &Molly, ev: &KeyEvent, tx: &Tx) -> bool {
 /// that field has typing of its own to undo (the composer often holds focus while chats are tidied).
 pub fn on_key_capture(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.tab_pressed = ev.key == Key::Tab;
+    // Writing a name with the keys doesn't change how it was begun.
+    if s.renaming_thread.is_none() && s.renaming_project.is_none() {
+        s.pressed.key_down();
+    }
     crate::pages::send_button::key_down(s, tx);
     crate::chat_numbers::key_down(s, ev, tx);
     if crate::window_buttons::full_screen_key(ev, tx) {
@@ -421,7 +425,7 @@ fn shortcut(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         if s.renaming_thread.is_some() {
-            s.cancel_rename();
+            title_left(s, tx);
             return true;
         }
         if s.renaming_project.is_some() {
@@ -519,7 +523,7 @@ fn shortcut(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
         && !ev.mods.ctrl
         && s.renaming_thread.is_some()
     {
-        s.commit_rename();
+        title_kept(s, tx);
         return true;
     }
     if ev.is_command('g') && !ev.mods.alt && !extra_ctrl(ev) && s.overlay.is_none() && s.step_find(ev.mods.shift, tx) {
@@ -657,11 +661,11 @@ fn chat_header(s: &Molly, k: &Kit, mc: &MollyColors, grid: Option<&crate::panes:
             .placeholder("Chat title")
             .label("Chat title")
             .on_edit(|s: &mut Molly| &mut s.rename_input)
-            .on_submit(|s: &mut Molly, _| s.commit_rename())
+            .on_submit(title_kept)
             .trailing(suggest_title(k))
             .build(k)
             .key(crate::state::RENAME_FIELD)
-            .on_escape(|s: &mut Molly, _| s.cancel_rename())
+            .on_escape(title_left)
             .shrink()
             .min_w(0.0)
             // Clicking away keeps what was typed, as in Finder.
@@ -715,6 +719,21 @@ fn chat_header(s: &Molly, k: &Kit, mc: &MollyColors, grid: Option<&crate::panes:
     pane_header("chat-header", header_inset(s), k, leading, tools)
 }
 
+/// The title's field goes: the keyboard is back on the title it stood in for, not on the key beside it.
+fn title_kept(s: &mut Molly, tx: &mut Tx) {
+    s.commit_rename();
+    tx.focus_when_shown(TITLE, s.pressed.by_keys());
+}
+
+/// The same, with the title as it was.
+fn title_left(s: &mut Molly, tx: &mut Tx) {
+    s.cancel_rename();
+    tx.focus_when_shown(TITLE, s.pressed.by_keys());
+}
+
+/// The open chat's title, which opens its menu.
+const TITLE: &str = "thread-menu-trigger";
+
 /// In the title's field, for who would rather have the agent name the chat.
 fn suggest_title(k: &Kit) -> El {
     row()
@@ -730,9 +749,9 @@ fn suggest_title(k: &Kit) -> El {
         .radius(theme::RADIUS_MARK)
         .hover(k.c.hover)
         .press(k.c.pressed)
-        .on_press(|s: &mut Molly| {
+        .on_press_tx(|s: &mut Molly, tx| {
             let Some(id) = s.renaming_thread else { return };
-            s.cancel_rename();
+            title_left(s, tx);
             s.regenerate_title(id);
         })
         .child(icon(&icons::SPARKLE, theme::ICON_ROW).color(k.c.text_muted))
@@ -774,7 +793,7 @@ fn board_switch(s: &Molly, k: &Kit, mc: &MollyColors) -> Option<El> {
 /// `title` holds the chat's `name` in a text keyed `title`; `label` says more about it.
 pub(crate) fn chat_title_menu(s: &Molly, title: El, name: &str, label: &str, mc: &MollyColors) -> El {
     let open = matches!(s.overlay, Some(Overlay::ThreadMenu | Overlay::HeaderSnoozeMenu(_)));
-    crate::tips::when_cut(title.key("thread-menu-trigger"), "title", streamer::plain(name))
+    crate::tips::when_cut(title.key(TITLE), "title", streamer::plain(name))
         .role("button")
         .expanded(open)
         .label(streamer::plain(&format!("Chat actions: {label}")))
@@ -832,6 +851,8 @@ pub(crate) fn rail_key(s: &Molly, key: &'static str, label: &'static str, k: &Ki
     let b = header_icon_btn(key, &icons::WORKSPACE_RIGHT, label, false, k, mc, |s: &mut Molly| {
         s.toggle_tools();
         s.rail_pressed = true;
+        // The keyboard goes along to the one that takes its place.
+        s.next_focus = Some(if s.rail.is_open() { "rail-close" } else { "rail-toggle" }.into());
     })
     .help_keys(s.settings.keys.caps("⌥⌘I"))
     // The key that was pressed goes, which isn't the pointer leaving.
