@@ -7,10 +7,10 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
-use pulldown_cmark::{Event, LinkType, Tag, TagEnd};
+use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
 use rune_kit::{Markdown, markdown::Highlight};
 
-use crate::activity::{plain, plain_line};
+use crate::activity::{PLAIN_MARKDOWN_OPTIONS, plain, plain_line};
 use crate::files::FileIndex;
 use crate::streamer;
 use crate::theme::MollyColors;
@@ -173,6 +173,11 @@ fn links(src: &str) -> Vec<Linked> {
     reading(src, |r| r.links.clone())
 }
 
+/// Where the pictures in `drawn`, an answer as it is drawn, are. `vec![` in some code isn't one.
+pub(crate) fn images(drawn: &str) -> Vec<String> {
+    if drawn.contains("![") { reading(drawn, |r| r.images.clone()) } else { Vec::new() }
+}
+
 fn may_link(src: &str) -> bool {
     ["](http", "<http", "]: http", "](<http"].iter().any(|t| src.contains(t))
 }
@@ -184,8 +189,10 @@ struct Reading {
     /// Each piece of code, and where it's written without its backticks.
     code: Vec<(String, Option<Range<usize>>)>,
     links: Vec<Linked>,
-    /// How much of the three stays as it is however the answer goes on.
-    settled: (usize, usize, usize),
+    /// Where its pictures are.
+    images: Vec<String>,
+    /// How much of the four stays as it is however the answer goes on.
+    settled: (usize, usize, usize, usize),
 }
 
 impl Reading {
@@ -200,6 +207,7 @@ impl Reading {
                 self.code.push((words.to_string(), at.map(|at| at..at + words.len())));
             }
             match event {
+                Event::Start(Tag::Image { dest_url, .. }) => self.images.push(dest_url.into_string()),
                 Event::Start(Tag::Link { dest_url, link_type, .. })
                     if !matches!(link_type, LinkType::Email) && trail::host(&dest_url).is_some() =>
                 {
@@ -218,7 +226,7 @@ impl Reading {
 }
 
 /// How many answers are kept as they were last read.
-const RECENTLY: usize = 8;
+const RECENTLY: usize = 16;
 
 thread_local! {
     static RECENT: RefCell<Vec<Reading>> = const { RefCell::new(Vec::new()) };
@@ -231,22 +239,29 @@ fn reading<T>(src: &str, look: impl FnOnce(&Reading) -> T) -> T {
             return look(hit);
         }
         // An address given at the end can make a link of words anywhere.
-        let grows = !src.contains("]:");
+        let defines = |src: &str| {
+            let read = || Parser::new_ext(src, PLAIN_MARKDOWN_OPTIONS);
+            src.contains("]:") && read().reference_definitions().iter().next().is_some()
+        };
         let from = recent
             .iter()
             .enumerate()
-            .filter(|(_, r)| grows && r.settled.0 > 0 && src.starts_with(&r.src[..r.settled.0]))
+            .filter(|(_, r)| r.settled.0 > 0 && src.starts_with(&r.src[..r.settled.0]))
             .max_by_key(|(_, r)| r.settled.0)
             .map(|(n, _)| n);
         let mut next = from.map_or_else(Reading::default, |n| recent.remove(n));
-        let (at, code, links) = next.settled;
+        if defines(&src[next.settled.0..]) {
+            next = Reading::default();
+        }
+        let (at, code, links, images) = next.settled;
         next.src.truncate(at);
         next.code.truncate(code);
         next.links.truncate(links);
+        next.images.truncate(images);
         let tail = &src[at..];
-        let whole = if grows { crate::md_prep::settled(tail, crate::activity::PLAIN_MARKDOWN_OPTIONS) } else { 0 };
+        let whole = if defines(tail) { 0 } else { crate::md_prep::settled(tail, PLAIN_MARKDOWN_OPTIONS) };
         next.read(&tail[..whole]);
-        next.settled = (at + whole, next.code.len(), next.links.len());
+        next.settled = (at + whole, next.code.len(), next.links.len(), next.images.len());
         next.read(&tail[whole..]);
         let seen = look(&next);
         recent.insert(0, next);
@@ -553,6 +568,7 @@ mod tests {
         for src in [
             "Read `a.rs`, then [one](https://a.com).\n\n- `b.rs`\n\n  <https://b.com>\n\n[`c`](https://c.com) x\n\ny\n",
             "1. `a`\n\n2. `b`\n\n```\n`c`\n\n[d](https://d.com)\n```\n\n| `e` | f |\n| - | - |\n| `g\\|h` | i |\n\n`j`",
+            "```ts\n[a: b]: c\n```\n\n`vec![1]` ![d][x]\n\n![e](f.png)\n\n[x]:\nhttps://a.com\n\n`g` ![h][x]\n",
             "`a` and [one][x].\n\n`b`\n\n[x]: https://a.com\n\nand `c`\n",
         ] {
             RECENT.take();
@@ -560,7 +576,13 @@ mod tests {
                 let part = &src[..end];
                 let mut at_once = Reading::default();
                 at_once.read(part);
-                reading(part, |r| assert_eq!((&r.code, &r.links), (&at_once.code, &at_once.links), "{part:?}"));
+                reading(part, |r| {
+                    assert_eq!(
+                        (&r.code, &r.links, &r.images),
+                        (&at_once.code, &at_once.links, &at_once.images),
+                        "{part:?}"
+                    )
+                });
             }
         }
         let long = "`a.rs` and [b](https://b.com).\n\n".repeat(400);

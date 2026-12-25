@@ -44,6 +44,11 @@ pub(super) fn contains_ref_def(bytes: &[u8]) -> bool {
     bytes.windows(2).any(|w| w == b"]:")
 }
 
+/// Whether `src` defines a link's address (`[x]: url`). `[key: string]: any` in some code doesn't.
+fn defines_ref(src: &str) -> bool {
+    src.contains("]:") && Parser::new_ext(src, Options::empty()).reference_definitions().iter().next().is_some()
+}
+
 #[inline]
 fn rc_into_vec<T: Clone>(rc: Rc<Vec<T>>) -> Vec<T> {
     Rc::try_unwrap(rc).unwrap_or_else(|r| (*r).clone())
@@ -447,11 +452,11 @@ enum CacheStep {
     },
 }
 
-fn plan_extend(base: &Parsed, base_len: usize, src: &str, allow_deep_tail: bool) -> Option<ExtendPlan> {
+fn plan_extend(base: &Parsed, base_len: usize, src: &str, allow_deep_tail: bool, transformed: bool) -> Option<ExtendPlan> {
     if allow_deep_tail && let Some((cut_start, min_cols)) = can_extend_eof_deep_tail(base, base_len, src) {
         return Some(ExtendPlan::DeepTail(cut_start, min_cols));
     }
-    find_extend_cut(base, base_len, src).map(|(i, cut)| ExtendPlan::Cut(i, cut))
+    find_extend_cut(base, base_len, src, transformed).map(|(i, cut)| ExtendPlan::Cut(i, cut))
 }
 
 fn cached_in(
@@ -486,7 +491,7 @@ fn cached_in(
         let allow_deep_tail = streaming && transform.is_none();
         for last in &candidates {
             let Some(base) = c.docs.peek(last) else { continue };
-            let Some(plan) = plan_extend(base, last.src.len(), src, allow_deep_tail) else { continue };
+            let Some(plan) = plan_extend(base, last.src.len(), src, allow_deep_tail, transform.is_some()) else { continue };
             let owned = base.clone();
             // Drop the superseded prefix *before* extending when nothing drew it this commit, so every
             // `Rc<Vec<_>>` inside `owned` drops to strong count 1 and truncates/extends in place with
@@ -564,7 +569,8 @@ fn parse_full(
         chunks.sync(0, &blocks, &meta, &sources, &tasks, &maps);
     }
     let eof_deep_tail = if transform.is_none() { detect_eof_deep_tail(src, &blocks, &maps) } else { None };
-    let has_ref_def = transformed_ref_def || contains_ref_def(src.as_bytes());
+    let has_ref_def = transformed_ref_def
+        || if transform.is_some() { contains_ref_def(src.as_bytes()) } else { defines_ref(src) };
     Parsed {
         doc: (Rc::new(blocks), Rc::new(sources), Rc::new(tasks), Rc::new(starts), Rc::new(maps)),
         cuts: Rc::new(cuts),
@@ -577,16 +583,16 @@ fn parse_full(
 }
 
 /// Finds the last top-level block boundary on a finished line at or before `base_len`. A reference
-/// definition (`[x]: url`) can change links anywhere, so a source that may hold one parses whole;
-/// checking only the newly appended bytes (plus 1 overlap byte for a split `]` / `:`) avoids
-/// rescanning the settled prefix.
-fn find_extend_cut(base: &Parsed, base_len: usize, src: &str) -> Option<(usize, Cut)> {
-    if base.has_ref_def || contains_ref_def(&src.as_bytes()[base_len.saturating_sub(1)..]) {
+/// definition (`[x]: url`) can change links anywhere, so a source that holds one parses whole;
+/// looking only at what follows the boundary avoids rescanning the settled prefix. What a
+/// transform makes of the source isn't known here, so there anything like one counts.
+fn find_extend_cut(base: &Parsed, base_len: usize, src: &str, transformed: bool) -> Option<(usize, Cut)> {
+    if base.has_ref_def || transformed && contains_ref_def(&src.as_bytes()[base_len.saturating_sub(1)..]) {
         return None;
     }
     let i = base.cuts.iter().rposition(|c| c.at <= base_len && src[c.at..base_len].contains('\n'))?;
     let cut = base.cuts[i];
-    (cut.at > 0 && cut.blocks < base.doc.0.len()).then_some((i, cut))
+    (cut.at > 0 && cut.blocks < base.doc.0.len() && (transformed || !defines_ref(&src[cut.at..]))).then_some((i, cut))
 }
 
 /// Extends `base` in place (when uniquely owned) from `cut`, reusing every settled top-level
