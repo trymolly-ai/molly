@@ -2,6 +2,8 @@
 //! or to try it, tunes what its page offers, and takes it along. Every change by hand makes a new
 //! page (`design/store.rs`) and is one step of Undo; none of them needs a model.
 
+mod letters;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -215,10 +217,9 @@ pub(crate) fn add_page_file(
 /// The page in an HTML file, with its own styles, scripts and pictures in it as long as it still
 /// fits. `may`: whether one of those files, by its real path, may be read.
 pub(super) fn file_page(path: &Path, may: impl Fn(&Path) -> bool) -> std::io::Result<String> {
-    let html = std::fs::read(path)?;
-    let html = String::from_utf8_lossy(&html);
+    let html = letters::page(&std::fs::read(path)?);
     let whole = source::gathered(&html, &|url| own_file(path.parent()?, url, &may));
-    Ok(if whole.len() <= store::MAX_PAGE { whole } else { html.into_owned() })
+    Ok(if whole.len() <= store::MAX_PAGE { whole } else { html })
 }
 
 /// What a page's own address stands for: a file in its folder, or in one below it.

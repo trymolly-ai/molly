@@ -204,6 +204,18 @@ fn a_file_becomes_a_design_named_after_its_title_or_itself() {
 }
 
 #[test]
+fn a_file_that_isnt_utf8_keeps_its_letters() {
+    let file = std::env::temp_dir().join(format!("molly-design-letters-{}.html", uuid::Uuid::now_v7()));
+    std::fs::write(&file, b"<html><head><title>Caf\xe9</title></head><body><h1>Caf\xe9</h1></body></html>").unwrap();
+    let mut rt = with(vec![]);
+    rt.update(|s, tx| add_page_file(s, Some(1), &file, None, tx).map(|_| ()).unwrap());
+    std::fs::remove_file(&file).unwrap();
+    let card = &rt.state.threads[0].board.cards[0];
+    assert_eq!(cards::title(&rt.state, card), "Café");
+    assert!(html(&rt.state, card.id).contains("<h1>Café</h1>"));
+}
+
+#[test]
 fn a_design_sent_along_says_how_to_change_it_only_where_that_works() {
     let mut s = chats();
     let id = design(&mut s, PAGE);

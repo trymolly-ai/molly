@@ -786,6 +786,22 @@ pub(crate) fn marked(html: &str) -> String {
     out
 }
 
+/// Where a page says what it's written in: each place, what to put there for UTF-8, and the
+/// encoding it names.
+pub(crate) fn encodings(page: &str) -> Vec<(Range<usize>, &'static str, String)> {
+    let named = |tag: Piece| {
+        if let Some(charset) = attr(page, &tag, "charset") {
+            return Some((charset.value.clone(), "utf-8", decode(&page[charset.value])));
+        }
+        attr_value(page, &tag, "http-equiv").filter(|v| v.trim().eq_ignore_ascii_case("content-type"))?;
+        let at = attr(page, &tag, "content")?.value;
+        let kind = decode(&page[at.clone()]).to_ascii_lowercase();
+        let name = kind.split_once("charset=")?.1.trim_matches(['"', '\'', ' ']).to_owned();
+        Some((at, "text/html; charset=utf-8", name))
+    };
+    starts(page).filter(|tag| tag.is(page, "meta")).filter_map(named).collect()
+}
+
 /// A model's answer, or a file, as a whole page. A page stays as it is but for the charset and
 /// viewport it lacks; a part of one gets a page around it. Empty when there's nothing in it.
 pub(crate) fn whole(html: &str) -> String {
