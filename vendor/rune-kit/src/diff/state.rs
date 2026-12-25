@@ -175,6 +175,8 @@ pub struct DiffState {
     cursor: Option<DiffLine>,
     /// Preferred side when stepping vertically across two-sided rows in split mode.
     cursor_side: Side,
+    /// Molly: the unchanged range a key asked to open, and where the cursor waits for its lines.
+    follow: Option<(usize, usize, DiffLine)>,
     /// Cursor saved at pointer-down on line numbers, restored if the drag is cancelled.
     cursor_before_drag: Option<DiffLine>,
     /// Whether the last built view installed an annotation builder (affects `cursor_key`).
@@ -260,6 +262,7 @@ impl DiffState {
             lines: LineSelection::default(),
             cursor: None,
             cursor_side: Side::New,
+            follow: None,
             cursor_before_drag: None,
             has_annotation: std::cell::Cell::new(false),
             copy: CopySide::default(),
@@ -334,6 +337,7 @@ impl DiffState {
         self.edit = edit;
         self.set_selection(None);
         self.cursor = None;
+        self.follow = None;
         self.cursor_before_drag = None;
         self.cursor_side = Side::New;
         self.chunks.borrow_mut().clear();
@@ -456,6 +460,7 @@ impl DiffState {
         }
         let last = gap == self.files[file].hunks.len();
         let r = &mut self.ui[file].revealed[gap];
+        let above = r.0;
         match how {
             // Nothing below the first range and nothing above the last to grow from.
             Expand::All => r.0 = r.0.saturating_add(hidden),
@@ -466,7 +471,11 @@ impl DiffState {
             Expand::Down if last => r.0 = r.0.saturating_add(hidden.min(EXPAND_STEP)),
             Expand::Down => r.0 = r.0.saturating_add(hidden.min(EXPAND_STEP)),
         }
+        // Molly: the first of the lines that opened, down from the ones above or up from those below.
+        let skipped = if r.0 > above { above } else { above + hidden - hidden.min(EXPAND_STEP) };
+        let first = self.gaps[file][gap].new.saturating_add(skipped);
         self.rebuild();
+        self.followed(file, gap, first);
     }
 
     pub fn annotations(&self) -> &[Annotation] {

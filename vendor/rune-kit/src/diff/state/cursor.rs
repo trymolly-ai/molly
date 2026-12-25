@@ -2,7 +2,7 @@
 
 use rune::{Key, KeyEvent, Tx};
 
-use super::{DiffLine, DiffMode, DiffState, LineRange, LineRef, Row};
+use super::{DiffLine, DiffMode, DiffState, EXPAND_STEP, Expand, LineRange, LineRef, Row};
 use crate::diff::{FileDiff, FileStatus, Side};
 
 /// Fallback line count for `PageUp` / `PageDown` before a viewport frame reports visible rows.
@@ -191,6 +191,34 @@ impl DiffState {
             (DiffMode::Unified, true) => Some(format!("{key}/line")),
             (DiffMode::Split, false) => Some(format!("{key}/{}", side_key(c.at.side))),
             (DiffMode::Split, true) => Some(format!("{key}/line/{}", side_key(c.at.side))),
+        }
+    }
+
+    /// Molly: a key pressed what opens unchanged range `gap` of `file`. When that button goes away
+    /// with it, the line cursor goes on to the lines it opens, and this says the diff takes focus.
+    pub(crate) fn follow_expand(&mut self, file: usize, gap: usize, how: Expand) -> bool {
+        self.follow = None;
+        // A button stays while more than the last step's lines are left for the ones beside it.
+        if how != Expand::All && self.hidden(file, gap).is_some_and(|n| n > 2 * EXPAND_STEP) {
+            return false;
+        }
+        let at = Row::Gap { f: file as u32, gap: gap as u32 };
+        let Some(row) = self.rows.iter().position(|&r| r == at) else { return false };
+        // Its lines may still have to be read. Until they're here, on the line beside them.
+        let beside = self.last_line_row(row).filter(|&r| self.rows[r].file() == file).or_else(|| self.first_line_row(row));
+        self.cursor = beside.and_then(|r| self.row_cursor_line(r, self.cursor_side));
+        self.follow = self.cursor.map(|from| (file, gap, from));
+        true
+    }
+
+    /// The new line `line` was the first to open in range `gap` of `file`: the cursor goes there,
+    /// unless it has gone somewhere else since [`DiffState::follow_expand`].
+    pub(super) fn followed(&mut self, file: usize, gap: usize, line: u32) {
+        let Some((_, _, from)) = self.follow.take_if(|(f, g, _)| (*f, *g) == (file, gap)) else { return };
+        if self.cursor == Some(from)
+            && let Some(&r) = self.row_of.get(&(file as u32, Side::New, line))
+        {
+            self.cursor = self.row_cursor_line(r as usize, self.cursor_side);
         }
     }
 

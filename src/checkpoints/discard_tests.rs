@@ -396,6 +396,27 @@ fn backspace_again_never_discards_a_change_nobody_chose() {
 }
 
 #[test]
+fn folded_lines_opened_with_the_keyboard_are_gone_to_once_read() {
+    let r = Repo::new("fold-keys");
+    r.write("a.txt", &numbered(&[]));
+    r.run(&["add", "."]);
+    r.run(&["commit", "-qm", "lines"]);
+    r.write("a.txt", &numbered(&[(5, "five\n"), (25, "twenty-five\n")]));
+    let mut rt = by_keys(&r);
+    for _ in 0..20 {
+        crate::tests::press(&mut rt, rune::Key::Tab, rune::Mods::default());
+        if rt.elements().iter().any(|e| e.focused && e.path.contains(".g1/")) {
+            break;
+        }
+    }
+    crate::tests::press(&mut rt, rune::Key::Enter, rune::Mods::default());
+    rt.frame(0.1);
+    rt.update(|_, tx| assert_eq!(tx.focused(), Some("changes-diff")));
+    let hunk = &rt.state.rail_diffs.files()[0].hunks[0];
+    assert_eq!(rt.state.rail_diffs.cursor().unwrap().at.line, hunk.new_start + hunk.new_count);
+}
+
+#[test]
 fn a_double_click_discards_one_file() {
     let r = Repo::new("discard-twice");
     r.write("a.txt", "a\n");

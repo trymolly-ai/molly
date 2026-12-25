@@ -65,6 +65,17 @@ fn all_open(s: &mut Molly) {
     s.rail_diffs.set_all_collapsed(false);
 }
 
+/// Three hundred lines, two of them changed.
+fn far_apart(s: &mut Molly) {
+    review_scene::scene(s);
+    let text = |word: &str| {
+        (1..=300)
+            .map(|l| if l == 101 || l == 201 { format!("{word}\n") } else { format!("line {l}\n") })
+            .collect::<String>()
+    };
+    land(s, |files| *files = vec![FileDiff::from_texts("a.rs", &text("old"), &text("new"))]);
+}
+
 /// Focus went from the tick to Discard beside it, so a second Space discarded the file.
 #[test]
 fn ticking_files_with_space_goes_from_tick_to_tick() {
@@ -144,4 +155,22 @@ fn the_line_cursor_and_the_selection_stay_when_changes_is_read_again() {
     s.rail_diffs.set_cursor(at(1, Side::New, 1));
     land(&mut s, |files| files.push(one("z.rs", "x\n")));
     assert_eq!(s.rail_diffs.cursor(), at(1, Side::New, 1));
+}
+
+#[test]
+fn opening_folded_lines_with_the_keyboard_goes_on_to_them() {
+    // Eighty-odd lines in steps of twenty: the button stays while there are more, in view.
+    let mut rt = runtime(far_apart);
+    tab_to(&mut rt, "/expand/Down");
+    let mut steps = 0;
+    while !focused(&rt).0.ends_with("/changes-diff") {
+        steps += 1;
+        assert!(steps < 9);
+        key(&mut rt, Key::Enter);
+        let (path, [_, y, _, h]) = focused(&rt);
+        assert!(y >= 100.0 && y + h <= 772.0, "{path} at {y}");
+    }
+    assert!(steps > 1);
+    let first = 101 + 3 + 20 * (steps - 1) + 1;
+    assert_eq!(rt.state.rail_diffs.cursor(), at(0, Side::New, first), "the first line that opened");
 }
