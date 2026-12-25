@@ -914,8 +914,18 @@ fn arrived(pieces: Vec<String>) -> (u32, u32, Vec<u8>) {
             rt.update(|s, _| s.threads[0].streaming.push_str(piece));
             frame(&mut rt, n);
         }
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
+        // Formulas are rendered on a thread that every test shares: until one is, its words stand in.
+        for tries in 0.. {
+            let before = rune_kit::math::drawn_unrendered();
+            rt.update(|_, _| {});
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            if rune_kit::math::drawn_unrendered() == before {
+                break;
+            }
+            assert!(tries < 6_000, "the formulas are never rendered");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         rt.capture_subtree_pixels("timeline-wrap-1").expect("the chat draws").to_rgba().expect("it has pixels")
     };
     std::thread::spawn(draw).join().expect("it draws")
