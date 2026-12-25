@@ -6,6 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+
 /// What this desktop calls its file manager: Finder, Explorer, or the file manager.
 pub const FILE_MANAGER: &str = if cfg!(target_os = "macos") {
     "Finder"
@@ -48,10 +51,24 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.creation_flags(FLAGS);
     }
     cmd
+}
+
+/// What [`command`] starts a program with, and [`spawn_suspended`] keeps.
+#[cfg(windows)]
+const FLAGS: u32 = CREATE_NO_WINDOW;
+
+/// Starts a [`command`] whose primary thread waits for the caller to put the process in a job.
+/// A `Command` can't say which flags it has, so any set since `command` made it must be added here.
+#[cfg(windows)]
+pub(crate) fn spawn_suspended(cmd: &mut Command) -> std::io::Result<std::process::Child> {
+    use std::os::windows::process::CommandExt;
+
+    let child = cmd.creation_flags(FLAGS | CREATE_SUSPENDED).spawn();
+    cmd.creation_flags(FLAGS);
+    child
 }
 
 /// Windows: a release build is a windowed app with no console, so a command-line use

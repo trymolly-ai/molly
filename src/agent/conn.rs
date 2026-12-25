@@ -1090,16 +1090,27 @@ mod stream_tests {
 #[cfg(windows)]
 pub mod jobs {
     use std::collections::HashMap;
+    use std::io;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::process::{Child, Command};
     use std::sync::Mutex;
 
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
-        TerminateJobObject,
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+        SetInformationJobObject, TerminateJobObject,
     };
 
-    struct Job(HANDLE);
+    use windows_sys::Win32::System::Threading::{
+        GetProcessIdOfThread, OpenThread, ResumeThread, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+    };
+
+    pub(crate) struct Job(HANDLE);
     // SAFETY: a job handle names a kernel object; any thread may use or close it.
     unsafe impl Send for Job {}
 
@@ -1110,31 +1121,182 @@ pub mod jobs {
         }
     }
 
+    impl Job {
+        /// Ends everything in it, and gives that a moment to be gone.
+        pub(crate) fn end(&self) {
+            // SAFETY: the handle is live as long as `self`, and `info` is a plain struct of the size passed.
+            unsafe {
+                TerminateJobObject(self.0, 1);
+                for _ in 0..50 {
+                    let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = std::mem::zeroed();
+                    let read = QueryInformationJobObject(
+                        self.0,
+                        JobObjectBasicAccountingInformation,
+                        (&raw mut info).cast(),
+                        size_of_val(&info) as u32,
+                        std::ptr::null_mut(),
+                    ) != 0;
+                    if !read || info.ActiveProcesses == 0 {
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        }
+    }
+
     static JOBS: Mutex<Option<HashMap<u32, Job>>> = Mutex::new(None);
 
     /// Puts `child` (and so everything it goes on to start) in a job of its own.
     pub fn hold(child: &std::process::Child) {
-        use std::os::windows::io::AsRawHandle;
+        if let Ok(job) = around(child, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK) {
+            JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(child.id(), job);
+        }
+    }
+
+    /// Starts Git in a job before it can run, so that ending the job ends everything it starts.
+    /// `check` is asked last thing: when it refuses, Git never runs. It never runs outside
+    /// either job of [`in_two_jobs`]: when one can't be set up, it's ended and that is the error.
+    pub(crate) fn spawn_stoppable(
+        cmd: &mut Command,
+        check: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(Child, Job), String> {
+        spawn_stoppable_with(cmd, check, |child| in_two_jobs(child, allowing_breakaway), Child::kill)
+    }
+
+    /// Puts `child` in a job that nothing can leave, and in a second one inside it that programs may
+    /// leave. One that asks to break away then starts, and is still in the outer job, which Stop
+    /// ends. With one job, either such a program couldn't start or Stop would miss it, and miss what
+    /// ordinary hooks start too: Git for Windows' own shell breaks away whenever it may.
+    fn in_two_jobs(child: &Child, inner: impl FnOnce(&Child) -> io::Result<Job>) -> io::Result<Job> {
+        let outer = around(child, 0)?;
+        // It lasts as long as what's in it; only the outer one is needed to end that.
+        inner(child)?;
+        Ok(outer)
+    }
+
+    fn allowing_breakaway(child: &Child) -> io::Result<Job> {
+        around(child, JOB_OBJECT_LIMIT_BREAKAWAY_OK)
+    }
+
+    fn spawn_stoppable_with(
+        cmd: &mut Command,
+        check: impl FnOnce() -> Result<(), String>,
+        assign: impl FnOnce(&Child) -> io::Result<Job>,
+        kill: impl FnMut(&mut Child) -> io::Result<()>,
+    ) -> Result<(Child, Job), String> {
+        let unprepared = |error: io::Error| {
+            eprintln!("Molly could not prepare the Git process for cancellation: {error}");
+            "Molly couldn’t start Git with Stop available. Try again or run Git in Terminal.".to_string()
+        };
+        let mut child = crate::desktop::spawn_suspended(cmd).map_err(|e| format!("Couldn't run Git: {e}"))?;
+        let job = assign(&child);
+        let started = match &job {
+            Ok(_) => primary_thread(child.id()).map_err(unprepared).and_then(|thread| {
+                check()?;
+                resume(&thread).map_err(unprepared)
+            }),
+            Err(error) => Err(unprepared(io::Error::new(error.kind(), error.to_string()))),
+        };
+        match (started, job) {
+            (Ok(()), Ok(job)) => Ok((child, job)),
+            (started, job) => {
+                if let Ok(job) = job {
+                    job.end();
+                }
+                end_unstarted(&mut child, kill)?;
+                Err(started.err().unwrap_or_default())
+            }
+        }
+    }
+
+    /// Ends a Git that never ran, trying again for a moment. Says so when it can't: the process
+    /// does nothing, but only the person can clear it away then.
+    fn end_unstarted(child: &mut Child, mut kill: impl FnMut(&mut Child) -> io::Result<()>) -> Result<(), String> {
+        let mut failed = None;
+        for _ in 0..50 {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                return Ok(());
+            }
+            failed = kill(child).err().or(failed);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return Ok(());
+        }
+        let pid = child.id();
+        eprintln!("Molly could not end the suspended Git process {pid}: {failed:?}");
+        Err(format!(
+            "Molly couldn’t start Git or close its process. End process {pid} in Task Manager, then try again."
+        ))
+    }
+
+    fn primary_thread(pid: u32) -> io::Result<OwnedHandle> {
+        // SAFETY: the snapshot and thread handles are checked and owned. The child stays alive
+        // and suspended during the lookup, and the thread's owning PID is checked again after opening it.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return Err(io::Error::last_os_error());
+            }
+            let snapshot = OwnedHandle::from_raw_handle(snapshot);
+            let mut entry = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..std::mem::zeroed() };
+            let mut found = Thread32First(snapshot.as_raw_handle(), &mut entry);
+            while found != 0 {
+                if entry.th32OwnerProcessID == pid {
+                    let thread =
+                        OpenThread(THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION, 0, entry.th32ThreadID);
+                    if thread.is_null() {
+                        return Err(io::Error::last_os_error());
+                    }
+                    let thread = OwnedHandle::from_raw_handle(thread);
+                    if GetProcessIdOfThread(thread.as_raw_handle()) != pid {
+                        return Err(io::Error::other("the starter thread changed"));
+                    }
+                    return Ok(thread);
+                }
+                entry.dwSize = size_of::<THREADENTRY32>() as u32;
+                found = Thread32Next(snapshot.as_raw_handle(), &mut entry);
+            }
+            Err(io::Error::last_os_error())
+        }
+    }
+
+    fn resume(thread: &OwnedHandle) -> io::Result<()> {
+        // SAFETY: the thread handle is live while borrowed and was opened with the right to resume.
+        match unsafe { ResumeThread(thread.as_raw_handle()) } {
+            1 => Ok(()),
+            u32::MAX => Err(io::Error::last_os_error()),
+            _ => Err(io::Error::other("the starter thread had an unexpected suspend count")),
+        }
+    }
+
+    fn around(child: &Child, limits: u32) -> io::Result<Job> {
         // SAFETY: the job handle is checked before use and owned by `Job`; `info` is a
-        // zeroed plain struct of the size passed; the child's handle stays valid while
-        // `child` is borrowed.
+        // zeroed plain struct of the size passed; the child's handle stays valid while borrowed.
         unsafe {
             let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if handle.is_null() {
-                return;
+                return Err(io::Error::last_os_error());
             }
             let job = Job(handle);
-            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
-            let set = SetInformationJobObject(
-                job.0,
-                JobObjectExtendedLimitInformation,
-                (&raw const info).cast(),
-                size_of_val(&info) as u32,
-            ) != 0;
-            if set && AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) != 0 {
-                JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(child.id(), job);
+            if limits != 0 {
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = limits;
+                if SetInformationJobObject(
+                    job.0,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const info).cast(),
+                    size_of_val(&info) as u32,
+                ) == 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
             }
+            if AssignProcessToJobObject(job.0, child.as_raw_handle()) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(job)
         }
     }
 
@@ -1148,5 +1310,175 @@ pub mod jobs {
     /// Lets go of `pid`'s job, ending whatever is still running in it.
     pub fn forget(pid: u32) {
         drop(JOBS.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(&pid)));
+    }
+
+    /// What happens between Git's launch and its first instruction.
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::git_process::{Cancel, TOO_LONG, check_deadline};
+        use std::os::windows::io::AsHandle;
+        use std::path::PathBuf;
+        use std::time::{Duration, Instant};
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::{GetProcessId, TerminateProcess, WaitForSingleObject};
+
+        const NOT_READY: &str = "Molly couldn’t start Git with Stop available. Try again or run Git in Terminal.";
+
+        /// A stand-in for Git whose first line leaves a file behind.
+        struct Wrapper(PathBuf);
+
+        impl Wrapper {
+            fn new() -> Self {
+                let dir = std::env::temp_dir().join(format!("molly-git-launch-{}", uuid::Uuid::now_v7()));
+                std::fs::create_dir(&dir).unwrap();
+                std::fs::write(dir.join("git.cmd"), "@echo ran> ran.txt\r\n").unwrap();
+                Self(dir)
+            }
+
+            fn command(&self) -> Command {
+                let mut cmd = crate::desktop::command(self.0.join("git.cmd"));
+                cmd.current_dir(&self.0);
+                cmd
+            }
+
+            fn ran(&self, within: Duration) -> bool {
+                let until = Instant::now() + within;
+                while !self.0.join("ran.txt").exists() {
+                    if Instant::now() >= until {
+                        return false;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                true
+            }
+
+            /// Launches it with `during` run while it is suspended, and returns why it was refused.
+            fn refused(
+                &self,
+                check: impl FnOnce() -> Result<(), String>,
+                during: impl FnOnce(&Child) -> io::Result<Job>,
+                kill: impl FnMut(&mut Child) -> io::Result<()>,
+            ) -> (String, OwnedHandle) {
+                let mut process = None;
+                let assign = |child: &Child| {
+                    process = Some(child.as_handle().try_clone_to_owned().unwrap());
+                    // Long enough for one that isn't suspended to give itself away.
+                    assert!(!self.ran(Duration::from_secs(3)), "it ran before it was in the job");
+                    during(child)
+                };
+                let error = spawn_stoppable_with(&mut self.command(), check, assign, kill).err().expect("refused");
+                assert!(!self.ran(Duration::from_secs(1)), "it ran after it was refused");
+                (error, process.unwrap())
+            }
+        }
+
+        impl Drop for Wrapper {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        fn ended(process: &OwnedHandle) -> bool {
+            // SAFETY: the handle is live while borrowed.
+            unsafe { WaitForSingleObject(process.as_raw_handle(), 0) == WAIT_OBJECT_0 }
+        }
+
+        #[test]
+        fn a_wrapper_runs_once_it_is_in_the_job() {
+            let wrapper = Wrapper::new();
+            let (mut child, _job) = spawn_stoppable(&mut wrapper.command(), || Ok(())).unwrap();
+            assert!(child.wait().unwrap().success());
+            assert!(wrapper.ran(Duration::ZERO));
+        }
+
+        #[test]
+        fn stopping_during_setup_ends_git_before_it_runs() {
+            let wrapper = Wrapper::new();
+            let cancel = Cancel::default();
+            let later = Instant::now() + Duration::from_secs(60);
+            let (error, process) = wrapper.refused(
+                || check_deadline(Some(&cancel), later),
+                |child| {
+                    let job = in_two_jobs(child, allowing_breakaway);
+                    cancel.cancel();
+                    job
+                },
+                Child::kill,
+            );
+            assert_eq!(error, "Git was stopped.");
+            assert!(ended(&process));
+        }
+
+        #[test]
+        fn running_out_of_time_during_setup_ends_git_before_it_runs() {
+            let wrapper = Wrapper::new();
+            // The launch takes longer than this in `refused`.
+            let soon = Instant::now() + Duration::from_secs(1);
+            let (error, process) = wrapper.refused(
+                || check_deadline(None, soon),
+                |child| in_two_jobs(child, allowing_breakaway),
+                Child::kill,
+            );
+            assert_eq!(error, TOO_LONG);
+            assert!(ended(&process));
+        }
+
+        #[test]
+        fn git_that_cannot_join_the_job_never_runs() {
+            let wrapper = Wrapper::new();
+            let (error, process) =
+                wrapper.refused(|| Ok(()), |_| Err(io::Error::other("no job for this test")), Child::kill);
+            assert_eq!(error, NOT_READY);
+            assert!(ended(&process));
+        }
+
+        #[test]
+        fn git_that_cannot_join_the_inner_job_never_runs() {
+            let wrapper = Wrapper::new();
+            let (error, process) = wrapper.refused(
+                || Ok(()),
+                |child| in_two_jobs(child, |_| Err(io::Error::other("no second job for this test"))),
+                Child::kill,
+            );
+            assert_eq!(error, NOT_READY);
+            assert!(ended(&process));
+        }
+
+        #[test]
+        fn ending_git_that_never_ran_is_tried_again() {
+            let wrapper = Wrapper::new();
+            let mut tries = 0;
+            let (error, process) = wrapper.refused(
+                || Ok(()),
+                |_| Err(io::Error::other("no job for this test")),
+                |child| {
+                    tries += 1;
+                    if tries < 3 { Err(io::Error::other("not yet")) } else { child.kill() }
+                },
+            );
+            assert_eq!(error, NOT_READY);
+            assert!(tries >= 3 && ended(&process));
+        }
+
+        #[test]
+        fn a_paused_git_that_cannot_be_ended_is_reported() {
+            let wrapper = Wrapper::new();
+            let (error, process) = wrapper.refused(
+                || Ok(()),
+                |_| Err(io::Error::other("no job for this test")),
+                |_| Err(io::Error::other("never")),
+            );
+            // SAFETY: the handle is a copy of the child's own, with its rights.
+            let (left, pid) = unsafe {
+                let left = !ended(&process);
+                let pid = GetProcessId(process.as_raw_handle());
+                TerminateProcess(process.as_raw_handle(), 1);
+                WaitForSingleObject(process.as_raw_handle(), 5000);
+                (left, pid)
+            };
+            assert!(left);
+            assert!(error.contains(&format!("End process {pid} in Task Manager")), "{error}");
+        }
     }
 }

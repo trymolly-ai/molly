@@ -139,10 +139,17 @@ fn run_collecting<T: Send + 'static>(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+    #[cfg(not(windows))]
     let mut child = cmd.spawn().map_err(|e| format!("Couldn't run Git: {e}"))?;
+    #[cfg(windows)]
+    let (mut child, job) = crate::agent::conn::jobs::spawn_stoppable(cmd, || check_deadline(cancel, deadline))?;
     let result = collect(&mut child, input, cancel, deadline, read, unread);
     if result.is_err() {
+        #[cfg(windows)]
+        job.end();
         terminate(child);
+        // A Windows process can't clean up when its job is terminated. Leave the index lock
+        // alone: Git can release it before a hook ends, and another Git may already hold it.
     }
     result
 }
@@ -430,5 +437,278 @@ wait
     fn a_noisy_child_cannot_exceed_the_capture_limit() {
         let error = run(crate::desktop::command("/usr/bin/yes").arg("noisy hook")).unwrap_err();
         assert_eq!(error, "Git sent back more than Molly can read.");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    fn folder() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("molly-git-stop-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&dir).unwrap();
+        dir
+    }
+
+    fn wait_for(file: &std::path::Path) {
+        let until = Instant::now() + Duration::from_secs(30);
+        while !file.exists() {
+            assert!(Instant::now() < until, "{} never came", file.display());
+            thread::sleep(POLL);
+        }
+    }
+
+    /// The `git.exe` that Git for Windows puts on the `PATH` starts the real one and waits for it.
+    #[test]
+    fn a_git_started_by_another_stops_with_it() {
+        let dir = folder();
+        std::fs::write(dir.join("git.cmd"), "@cmd /d /c real.cmd\r\n").unwrap();
+        std::fs::write(
+            dir.join("real.cmd"),
+            "@echo started> started.txt\r\n@ping -n 5 127.0.0.1 >nul\r\n@echo done> committed.txt\r\n",
+        )
+        .unwrap();
+        let cancel = Cancel::default();
+        let stopped = thread::scope(|scope| {
+            let work = scope.spawn(|| {
+                let mut git = crate::desktop::command(dir.join("git.cmd"));
+                run_until(git.current_dir(&dir), None, Some(&cancel), Instant::now() + Duration::from_secs(60))
+            });
+            wait_for(&dir.join("started.txt"));
+            cancel.cancel();
+            work.join().unwrap().unwrap_err()
+        });
+        assert_eq!(stopped, "Git was stopped.");
+        thread::sleep(Duration::from_secs(7));
+        let went_on = dir.join("committed.txt").exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!went_on, "it finished anyway");
+    }
+
+    #[test]
+    fn stopping_git_launched_immediately_by_a_wrapper_preserves_the_index_lock() {
+        let dir = folder();
+        let git = |args: &[&str]| {
+            let mut git = crate::agent::git_command();
+            git.current_dir(&dir).args(["-c", "user.name=Molly", "-c", "user.email=test@example.invalid"]).args(args);
+            git
+        };
+        let ok = |args: &[&str]| {
+            let out = run(&mut git(args)).unwrap();
+            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8(out.stdout).unwrap()
+        };
+        ok(&["init", "-q"]);
+        ok(&["commit", "--allow-empty", "-qm", "First"]);
+        let hook = dir.join(".git").join("hooks").join("pre-commit");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        // The smallest Git for Windows has no `sleep`.
+        let waits = "#!/bin/sh\necho started > started.txt\nping -n 5 127.0.0.1 > /dev/null || exit 0\n";
+        std::fs::write(&hook, waits).unwrap();
+        std::fs::write(dir.join("notes.txt"), "one").unwrap();
+        ok(&["add", "notes.txt"]);
+        let wrapper = dir.join("wrapper.cmd");
+        // Launch Git on the first line, without a pause or any other work in the wrapper.
+        std::fs::write(
+            &wrapper,
+            "@git -c user.name=Molly -c user.email=test@example.invalid commit -qm Second --only notes.txt\r\n",
+        )
+        .unwrap();
+        let cancel = Cancel::default();
+        let stopped = thread::scope(|scope| {
+            let work = scope.spawn(|| {
+                let until = Instant::now() + Duration::from_secs(60);
+                run_until(crate::desktop::command(&wrapper).current_dir(&dir), None, Some(&cancel), until)
+            });
+            wait_for(&dir.join("started.txt"));
+            cancel.cancel();
+            work.join().unwrap().unwrap_err()
+        });
+        assert_eq!(stopped, "Git was stopped.");
+        thread::sleep(Duration::from_secs(7));
+        assert_eq!(ok(&["log", "--format=%s"]).trim(), "First", "it was made anyway");
+        std::fs::remove_file(&hook).unwrap();
+        let lock = dir.join(".git").join("index.lock");
+        assert!(lock.is_file(), "a stopped Git's lock needs manual recovery");
+        let blocked = run(&mut git(&["add", "notes.txt"])).unwrap();
+        assert!(!blocked.status.success());
+        assert!(String::from_utf8_lossy(&blocked.stderr).contains("index.lock"));
+        std::fs::remove_file(lock).unwrap();
+        ok(&["commit", "-qm", "Third"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Git lets go of the index while the hook of a plain commit runs, and an agent can commit then.
+    #[test]
+    fn another_commit_begun_during_the_hook_of_a_stopped_one_is_made() {
+        let dir = folder();
+        let git = |args: &[&str]| {
+            let mut git = crate::agent::git_command();
+            git.current_dir(&dir).args(["-c", "user.name=Molly", "-c", "user.email=test@example.invalid"]).args(args);
+            git
+        };
+        let ok = |args: &[&str]| {
+            let out = run(&mut git(args)).unwrap();
+            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8(out.stdout).unwrap()
+        };
+        ok(&["init", "-q"]);
+        std::fs::write(dir.join("notes.txt"), "one").unwrap();
+        ok(&["add", "notes.txt"]);
+        ok(&["commit", "-qm", "First"]);
+        let waits = "#!/bin/sh\necho started > started.txt\nping -n 6 127.0.0.1 > /dev/null || exit 0\n";
+        std::fs::create_dir_all(dir.join(".git").join("hooks")).unwrap();
+        std::fs::write(dir.join(".git").join("hooks").join("pre-commit"), waits).unwrap();
+        std::fs::write(dir.join("notes.txt"), "two").unwrap();
+        ok(&["add", "notes.txt"]);
+        let cancel = Cancel::default();
+        let until = Instant::now() + Duration::from_secs(60);
+        thread::scope(|scope| {
+            let ours = scope.spawn(|| run_until(&mut git(&["commit", "-qm", "Ours"]), None, Some(&cancel), until));
+            wait_for(&dir.join("started.txt"));
+            let theirs = scope.spawn(|| run(&mut git(&["commit", "-qam", "Theirs"])));
+            let lock = dir.join(".git").join("index.lock");
+            wait_for(&lock);
+            cancel.cancel();
+            assert_eq!(ours.join().unwrap().unwrap_err(), "Git was stopped.");
+            assert!(lock.exists(), "the other commit's lock was taken away");
+            assert!(theirs.join().unwrap().unwrap().status.success());
+        });
+        assert_eq!(ok(&["log", "--format=%s"]), "Theirs\nFirst\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_lock_that_another_program_made_stays() {
+        let dir = folder();
+        assert!(run(crate::agent::git_command().current_dir(&dir).args(["init", "-q"])).unwrap().status.success());
+        std::fs::write(dir.join("git.cmd"), "@echo started> started.txt\r\n@ping -n 30 127.0.0.1 >nul\r\n").unwrap();
+        let lock = dir.join(".git").join("index.lock");
+        let cancel = Cancel::default();
+        thread::scope(|scope| {
+            let work = scope.spawn(|| {
+                let mut git = crate::desktop::command(dir.join("git.cmd"));
+                run_until(
+                    git.current_dir(&dir).args(["commit", "--only", "notes.txt"]),
+                    None,
+                    Some(&cancel),
+                    Instant::now() + TIMEOUT,
+                )
+            });
+            // The wrapper stands in for Git waiting in a post-commit hook with the index unlocked.
+            wait_for(&dir.join("started.txt"));
+            std::fs::write(&lock, "another Git process").unwrap();
+            cancel.cancel();
+            assert_eq!(work.join().unwrap().unwrap_err(), "Git was stopped.");
+        });
+        assert_eq!(std::fs::read_to_string(&lock).unwrap(), "another Git process");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_a_hook_leaves_running_goes_on_once_git_is_done() {
+        let dir = folder();
+        std::fs::write(dir.join("git.cmd"), "@start \"\" /b cmd /d /c left.cmd\r\n@exit /b 0\r\n").unwrap();
+        std::fs::write(dir.join("left.cmd"), "@ping -n 5 127.0.0.1 >nul\r\n@echo on> went-on.txt\r\n").unwrap();
+        let mut git = crate::desktop::command(dir.join("git.cmd"));
+        assert!(run(git.current_dir(&dir)).unwrap().status.success());
+        assert!(!dir.join("went-on.txt").exists(), "Git's end wasn't waited past");
+        wait_for(&dir.join("went-on.txt"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    /// Set where this program is run again to play a part in one of the tests below.
+    const PART: &str = "MOLLY_TEST_GIT_PART";
+
+    /// This program, run again for the one test `name`.
+    fn again(name: &str) -> Command {
+        let mut me = crate::desktop::command(std::env::current_exe().unwrap());
+        me.args(["--exact", &format!("git_process::windows_tests::{name}")]).env(PART, "1");
+        me
+    }
+
+    #[test]
+    fn a_program_that_breaks_away_starts_and_stops_with_git() {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW};
+        if std::env::var_os(PART).is_some() {
+            let left = Command::new("cmd")
+                .args(["/d", "/c", "left.cmd"])
+                .creation_flags(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB)
+                .spawn();
+            if let Err(error) = left {
+                std::fs::write("refused.txt", error.to_string()).unwrap();
+            }
+            thread::sleep(Duration::from_secs(20));
+            return;
+        }
+        let dir = folder();
+        std::fs::write(
+            dir.join("left.cmd"),
+            "@echo started> started.txt\r\n@ping -n 5 127.0.0.1 >nul\r\n@echo on> went-on.txt\r\n",
+        )
+        .unwrap();
+        let cancel = Cancel::default();
+        let stopped = thread::scope(|scope| {
+            let work = scope.spawn(|| {
+                let mut me = again("a_program_that_breaks_away_starts_and_stops_with_git");
+                run_until(me.current_dir(&dir), None, Some(&cancel), Instant::now() + Duration::from_secs(60))
+            });
+            let until = Instant::now() + Duration::from_secs(15);
+            while !dir.join("started.txt").exists() && Instant::now() < until {
+                thread::sleep(POLL);
+            }
+            cancel.cancel();
+            work.join().unwrap().unwrap_err()
+        });
+        assert_eq!(stopped, "Git was stopped.");
+        assert!(
+            dir.join("started.txt").exists(),
+            "it didn't start: {:?}",
+            std::fs::read_to_string(dir.join("refused.txt"))
+        );
+        thread::sleep(Duration::from_secs(7));
+        assert!(!dir.join("went-on.txt").exists(), "it went on after Stop");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_native_program_that_a_hook_started_stops_with_git() {
+        if std::env::var_os(PART).is_some() {
+            std::fs::write("started.txt", "").unwrap();
+            thread::sleep(Duration::from_secs(4));
+            std::fs::write("went-on.txt", "").unwrap();
+            return;
+        }
+        let dir = folder();
+        assert!(run(crate::agent::git_command().current_dir(&dir).args(["init", "-q"])).unwrap().status.success());
+        let hooks = dir.join(".git").join("hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        std::fs::write(
+            hooks.join("pre-commit"),
+            "#!/bin/sh\n\"$NATIVE\" --exact git_process::windows_tests::a_native_program_that_a_hook_started_stops_with_git\n",
+        )
+        .unwrap();
+        let native = std::env::current_exe().unwrap().to_string_lossy().replace('\\', "/");
+        let cancel = Cancel::default();
+        let stopped = thread::scope(|scope| {
+            let work = scope.spawn(|| {
+                let mut git = crate::agent::git_command();
+                git.args(["-c", "user.name=Molly", "-c", "user.email=test@example.invalid"])
+                    .args(["commit", "--allow-empty", "-qm", "First"])
+                    .current_dir(&dir)
+                    .env(PART, "1")
+                    .env("NATIVE", native);
+                run_until(&mut git, None, Some(&cancel), Instant::now() + Duration::from_secs(60))
+            });
+            wait_for(&dir.join("started.txt"));
+            cancel.cancel();
+            work.join().unwrap().unwrap_err()
+        });
+        assert_eq!(stopped, "Git was stopped.");
+        thread::sleep(Duration::from_secs(6));
+        assert!(!dir.join("went-on.txt").exists(), "the hook's program went on after Stop");
+        let made = run(crate::agent::git_command().current_dir(&dir).args(["rev-parse", "--verify", "-q", "HEAD"]));
+        assert!(!made.unwrap().status.success(), "the commit was made anyway");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
