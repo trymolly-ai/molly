@@ -2799,3 +2799,36 @@ fn a_held_arrow_key_is_one_step_with_an_arrow_drawn_to_what_moves() {
     command(&mut rt, 'z');
     assert_eq!(place_of(&rt, 1), [0.0, 0.0]);
 }
+
+#[test]
+fn a_copied_picture_can_be_pasted_after_undo_let_go_of_it() {
+    let mut rt = notes(&[[0.0, 0.0]]);
+    focus_board(&mut rt);
+    paste_in(&mut rt, ClipboardContent::new("").with_image(ClipboardImage::from_rgba(4, 4, &[200; 64]).unwrap()));
+    let Kind::File { path } = board(&rt).cards.last().unwrap().kind.clone() else { panic!("a picture") };
+    let path = PathBuf::from(path);
+    command(&mut rt, 'x');
+    assert_eq!(ids(&rt), [1]);
+    let words = rt.state.board_clip.as_ref().unwrap().0.clone();
+    for _ in 0..model::UNDO_STEPS + 1 {
+        rt.update(|s, _| {
+            s.edit_board(Some(1), Author::You, "Move", |b| b.shift(&BTreeSet::from([1]), GRID, 0.0));
+        });
+    }
+    assert!(path.is_file(), "it's still copied");
+    paste_in(&mut rt, ClipboardContent::new(words));
+    let Kind::File { path: back } = board(&rt).cards.last().unwrap().kind.clone() else { panic!("a picture") };
+    assert_eq!(Path::new(&back), path);
+
+    // Once it's neither copied nor on a board, it goes.
+    rt.update(|s, tx| {
+        s.edit_board(Some(1), Author::You, "Delete", |b| b.remove(&b.cards.iter().map(|c| c.id).skip(1).collect()));
+        s.edit_board(Some(1), Author::You, "Add note", |b| {
+            b.add(Kind::note("Else"), [0.0, 600.0, 240.0, 44.0], Author::You)
+        });
+        select_all(s, Some(1));
+        copy(s, Some(1), tx);
+        s.forget_board_steps();
+    });
+    assert!(!path.exists());
+}

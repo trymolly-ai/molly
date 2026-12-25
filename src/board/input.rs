@@ -1722,7 +1722,9 @@ pub(crate) fn copy(s: &mut Molly, key: BoardKey, tx: &mut Tx) -> bool {
     let words = words.join("\n\n");
     // Files go as files, for a folder or another app.
     let files = files_of(&from).filter(|files| files.iter().all(|path| path.exists()));
-    s.board_clip = Some((words.clone(), from, key));
+    if let Some((_, was, _)) = s.board_clip.replace((words.clone(), from, key)) {
+        s.discard_pictures(&was);
+    }
     match files {
         Some(files) => crate::row_actions::put_files_on_clipboard(words, files, tx),
         None => crate::row_actions::put_on_clipboard(words, tx),
@@ -1788,7 +1790,7 @@ pub(crate) fn paste(
         [] => copied.trim_end() == words.trim_end(),
         files => files_of(from).is_some_and(|own| own == files),
     };
-    if let Some((copied, from, board)) = s.board_clip.take_if(|(copied, from, _)| same(copied, from)) {
+    if let Some((copied, from, board)) = s.board_clip.clone().filter(|(copied, from, _)| same(copied, from)) {
         // Pasted again, the next copy lies beyond the last. On another board they come to the middle.
         // An arrow was copied by the points it runs between.
         let alike = |a: &Kind, b: &Kind| a == b || matches!((a, b), (Kind::Arrow { .. }, Kind::Arrow { .. }));
