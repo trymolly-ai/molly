@@ -9,7 +9,7 @@ const LONGEST: usize = 32 << 20;
 
 pub struct Lines {
     from: Box<dyn BufRead>,
-    /// How far into the file reading may go, in bytes left.
+    /// How far into the file a record may start, in bytes left.
     left: u64,
     line: Vec<u8>,
 }
@@ -26,7 +26,7 @@ impl Lines {
         Ok(Lines { from, left: u64::MAX, line: Vec::new() })
     }
 
-    /// Stops after the first `bytes` of the file.
+    /// Stops at the first record that starts after `bytes` of the file.
     pub fn up_to(mut self, bytes: u64) -> Lines {
         self.left = bytes;
         self
@@ -35,13 +35,12 @@ impl Lines {
     /// The next record. `None` at the end, or where the file can't be read any further: what came
     /// before still counts.
     pub fn next(&mut self) -> Option<&[u8]> {
-        loop {
+        while self.left > 0 {
             self.line.clear();
             let mut long = false;
             let mut any = false;
             loop {
                 let Ok(chunk) = self.from.fill_buf() else { return None };
-                let chunk = &chunk[..chunk.len().min(usize::try_from(self.left).unwrap_or(usize::MAX))];
                 if chunk.is_empty() {
                     break;
                 }
@@ -54,7 +53,7 @@ impl Lines {
                 }
                 let used = end.map_or(chunk.len(), |n| n + 1);
                 self.from.consume(used);
-                self.left -= used as u64;
+                self.left = self.left.saturating_sub(used as u64);
                 if end.is_some() {
                     break;
                 }
@@ -63,10 +62,10 @@ impl Lines {
                 return None;
             }
             if !long && !self.line.trim_ascii().is_empty() {
-                break;
+                return Some(self.line.trim_ascii());
             }
         }
-        Some(self.line.trim_ascii())
+        None
     }
 }
 
@@ -117,6 +116,7 @@ mod tests {
             "a record too long to be words is passed over"
         );
         assert_eq!(all(Lines::open(&path).unwrap().up_to(4)), ["one"]);
+        assert_eq!(all(Lines::open(&path).unwrap().up_to(2)), ["one"], "a record that was started is read whole");
         assert_eq!(tail(&path, 9).unwrap(), b"half", "never half a record");
         let packed = dir.join("a.jsonl.zst");
         std::fs::write(&packed, zstd::encode_all(&b"one\ntwo\n"[..], 0).unwrap()).unwrap();

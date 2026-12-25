@@ -251,6 +251,44 @@ fn a_new_codex_chat_reads_once_though_it_is_written_twice() {
 }
 
 #[test]
+fn a_chat_that_starts_with_large_pictures_is_offered() {
+    let f = Folder::new("pictures-first");
+    let cwd = f.project();
+    let data = "A".repeat(5 << 20);
+    f.write(
+        "claude/projects/-p/s.jsonl",
+        &[
+            rec(
+                &cwd,
+                "a",
+                None,
+                "user",
+                json!([
+                    { "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": data } },
+                    { "type": "text", "text": "Make it look like this" }
+                ]),
+            ),
+            rec(&cwd, "b", Some("a"), "assistant", json!("Done.")),
+        ],
+    );
+    f.write(
+        "codex/sessions/2026/12/20/rollout-a-x1.jsonl",
+        &[
+            meta("x1", &cwd, json!({})),
+            sent(json!({ "type": "message", "role": "user", "content": [
+                { "type": "input_text", "text": "Make it look like this" },
+                { "type": "input_image", "image_url": format!("data:image/png;base64,{data}") }
+            ] })),
+            message("assistant", "Done."),
+        ],
+    );
+    let found = f.look();
+    let mut agents: Vec<_> = found.places.iter().flat_map(|p| &p.chats).map(|c| c.agent).collect();
+    agents.sort();
+    assert_eq!((agents, found.unreadable), (vec!["claude", "codex"], 0));
+}
+
+#[test]
 fn older_codex_chats_read_too_packed_or_without_events() {
     let f = Folder::new("codex-old");
     let cwd = f.project();
