@@ -13,7 +13,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
 use self::adding::Allow;
@@ -332,6 +332,28 @@ fn tree_paths(dir: &str, commit: &str) -> Result<Vec<String>, String> {
 /// Whether `path` is `folder` or inside it (both from the repository root).
 fn within(path: &str, folder: &str) -> bool {
     path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Whether `folder` is a repository, or something keeps Molly from seeing that it isn't: Git takes a
+/// folder whose `.git` it can't read for a plain one. An empty `.git`, or one with something else in
+/// it, is no repository. One that Git is still making is.
+fn has_git(folder: &Path) -> bool {
+    let missing = |e: io::Error| matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory);
+    let there = |path: &Path| path.symlink_metadata().map_or_else(|e| !missing(e), |_| true);
+    let git = folder.join(".git");
+    if !there(&git) {
+        return false;
+    }
+    match git.metadata() {
+        Ok(m) if m.is_dir() => ["HEAD", "objects", "refs"].iter().any(|part| there(&git.join(part))),
+        Ok(m) if m.is_file() => {
+            let mut start = Vec::new();
+            let read = File::open(&git).and_then(|f| f.take(7).read_to_end(&mut start));
+            read.is_err() || start == b"gitdir:"
+        }
+        // A link may lead to a drive that isn't there right now.
+        _ => true,
+    }
 }
 
 /// Records the repositories under the folder that have no commit yet, which `git add` refuses,
@@ -1476,7 +1498,7 @@ mod tests {
         }
     }
 
-    const PREFIX: &str = "refs/molly/checkpoints/local/7";
+    pub(super) const PREFIX: &str = "refs/molly/checkpoints/local/7";
 
     #[cfg(unix)]
     #[test]
@@ -2002,7 +2024,7 @@ mod tests {
     }
 
     /// `git init` in `path`, with its files committed when `commit` is set.
-    fn nest(r: &Repo, path: &str, commit: bool) {
+    pub(super) fn nest(r: &Repo, path: &str, commit: bool) {
         let dir = r.0.join(path);
         let dir = dir.to_str().unwrap();
         git(dir, &["init", "-q", "-b", "main"]).unwrap();
