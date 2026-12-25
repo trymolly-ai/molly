@@ -16,6 +16,16 @@ pub(super) fn messages(s: &Molly, t: &Thread, k: &Kit, mc: &MollyColors) -> Vec<
     (0..t.followups.len()).map(|n| message(s, t, n, k, mc)).collect()
 }
 
+/// A message has left the line. With another in its place the keyboard stays there, else it's back
+/// where that chat's next one is written.
+fn keep_keyboard(s: &mut Molly, id: usize, n: usize) {
+    if s.threads.iter().find(|t| t.id == id).is_some_and(|t| t.followups.len() <= n) {
+        let open = s.active_thread == Some(id);
+        s.next_focus =
+            Some(if open { crate::browser::COMPOSER_KEY.into() } else { format!("pane-{id}-composer-input") });
+    }
+}
+
 fn message(s: &Molly, t: &Thread, n: usize, k: &Kit, mc: &MollyColors) -> El {
     let (id, draft) = (t.id, &t.followups[n]);
     let busy = s.turn_running(id);
@@ -47,6 +57,10 @@ fn message(s: &Molly, t: &Thread, n: usize, k: &Kit, mc: &MollyColors) -> El {
     let small = |key: &str, what: &'static str, glyph| {
         named(key, what).help(what).child(icon(glyph, theme::ICON_ROW).color(mc.text_muted))
     };
+    let send = move |s: &mut Molly| {
+        s.send_followup(id, n);
+        keep_keyboard(s, id, n);
+    };
     let sends = t.remote.is_none() && (busy || n == 0);
     let mut tools = row().key(format!("waiting-{id}-{n}-tools")).gap(2.0).center_y().shrink_by(0.0);
     // Its words go back to the chat box, which a chat beside the open one doesn't have.
@@ -59,22 +73,30 @@ fn message(s: &Molly, t: &Thread, n: usize, k: &Kit, mc: &MollyColors) -> El {
             if let Some(t) = s.threads.iter_mut().find(|t| t.id == id && n < t.followups.len()) {
                 t.followups.swap(n, n - 1);
                 t.touch();
+                // The keyboard goes up with it, so a second press doesn't bring it back down.
+                if n > 1 {
+                    s.next_focus = Some(format!("waiting-{id}-{}-up", n - 1));
+                } else if s.active_thread == Some(id) {
+                    s.next_focus = Some(format!("waiting-{id}-0-edit"));
+                }
             }
         }));
     }
     if sends && !held {
-        tools =
-            tools.child(small("send", "Send now", &icons::STEER).on_press(move |s: &mut Molly| s.send_followup(id, n)));
+        tools = tools.child(small("send", "Send now", &icons::STEER).on_press(send));
     }
     let tools = tools
-        .child(small("remove", "Remove", &icons::CLOSE).on_press(move |s: &mut Molly| s.remove_followup(id, n)))
+        .child(small("remove", "Remove", &icons::CLOSE).on_press(move |s: &mut Molly| {
+            s.remove_followup(id, n);
+            keep_keyboard(s, id, n);
+        }))
         .group_opacity(0.0, 1.0);
     // The first one held says what to do about it, without a pointer over it.
     let send = (sends && held && n == 0).then(|| {
         named("send", "Send")
             .px(theme::GUTTER)
             .child(rune::text("Send").font(k.ty.ui_medium).color(mc.text))
-            .on_press(move |s: &mut Molly| s.send_followup(id, n))
+            .on_press(send)
     });
 
     let words = (!draft.text.is_empty()).then(|| {
