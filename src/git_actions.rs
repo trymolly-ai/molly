@@ -441,17 +441,25 @@ fn turned_down(err: &str) -> Option<String> {
         let (_, why) = err.lines().find(|l| marks.iter().any(|mark| l.contains(mark)))?.rsplit_once('(')?;
         why.strip_suffix(')')
     })?;
-    Some(plain_line(line))
+    Some(plain_line(line, LINE))
 }
 
 /// A line as a sentence of its own, no longer than there's room for.
-fn plain_line(line: &str) -> String {
+fn plain_line(line: &str, room: usize) -> String {
     let mut chars = line.chars();
     let line: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
-    line.chars().take(160).collect()
+    line.chars().take(room).collect()
 }
 
+/// How many characters of Git's own line there's room for in most places.
+const LINE: usize = 160;
+
 pub fn first_error(err: &str) -> String {
+    first_error_in(err, LINE)
+}
+
+/// [`first_error`] where there's `room` for that many characters of Git's own line.
+pub(crate) fn first_error_in(err: &str, room: usize) -> String {
     let err = &no_sign_in(err);
     if let Some(why) = no_room(err) {
         return why.to_owned();
@@ -537,9 +545,9 @@ pub fn first_error(err: &str) -> String {
         .next()
         .is_some_and(|word| word.contains(['/', '\\', '_']) || word.trim_end_matches(['.', ':']).contains(['.', ':']))
     {
-        return line.chars().take(160).collect();
+        return line.chars().take(room).collect();
     }
-    plain_line(line)
+    plain_line(line, room)
 }
 
 const STATUS: [&str; 4] = ["status", "--porcelain", "-z", "--untracked-files=all"];

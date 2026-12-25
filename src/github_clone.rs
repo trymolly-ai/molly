@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use rune::TextEdit;
 use serde::Deserialize;
 
-use crate::pull_requests::{gh_binary, run_gh};
+use crate::pull_requests::{gh_binary, known, run_gh};
 use crate::state::{Molly, Overlay};
 
 /// How long Git may say nothing. A large project takes as long as it takes.
@@ -392,7 +392,9 @@ fn fetch_repos() -> RepoListState {
         {
             "Sign in with `gh auth login` to see your repositories, or paste a public one’s URL above.".to_owned()
         } else {
-            first_error_line(&stderr).unwrap_or_else(|| "Couldn't load your GitHub repositories.".to_owned())
+            known(code, &stderr)
+                .or_else(|| first_error_line(&stderr))
+                .unwrap_or_else(|| "Couldn't load your GitHub repositories.".to_owned())
         };
         return RepoListState::Unavailable(why);
     }
@@ -402,15 +404,66 @@ fn fetch_repos() -> RepoListState {
     }
 }
 
+/// How many characters of a failed clone's reason are shown.
+const ROOM: usize = 400;
+
+/// `why` with its middle left out when it's too long. Git says what went wrong at the end, after
+/// the folder.
+fn shortened(why: &str) -> String {
+    const START: usize = 100;
+    let long = why.chars().count();
+    if long <= ROOM {
+        return why.to_owned();
+    }
+    let end = why.chars().skip(long - (ROOM - START - 1));
+    why.chars().take(START).chain(std::iter::once('…')).chain(end).collect()
+}
+
+/// Why the server turned a clone down, in its own words: Git itself only gives a number. A page to
+/// visit goes along if there's room, since an address that's cut leads nowhere.
+fn refused(stderr: &str) -> Option<String> {
+    let mut lines = stderr.lines().map(str::trim);
+    lines.find(|l| l.starts_with("fatal: unable to access ") && l.contains("The requested URL returned error"))?;
+    let stderr = crate::git_actions::no_sign_in(stderr);
+    let mut said = stderr
+        .lines()
+        .filter_map(|line| Some(line.trim().strip_prefix("remote:")?.trim().trim_start_matches("ERROR:").trim()))
+        .filter(|line| line.contains(char::is_alphanumeric) && parse_git_progress(line).is_none());
+    let why = said.next()?;
+    let page = said.find(|line| line.contains("://")).filter(|_| !why.contains("://"));
+    let whole = page.map(|page| format!("{why} {page}")).filter(|whole| whole.chars().count() <= ROOM);
+    Some(whole.unwrap_or_else(|| why.chars().take(ROOM).collect()))
+}
+
 fn first_error_line(stderr: &str) -> Option<String> {
     if let Some(why) = crate::git_actions::no_room(stderr) {
         return Some(why.to_owned());
     }
-    stderr
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with("Cloning into") && parse_git_progress(line).is_none())
-        .map(str::to_owned)
+    if stderr.contains("Host key verification failed") && crate::git_actions::posing(stderr).is_none() {
+        return Some(
+            "SSH doesn’t know this server yet. Connect to it once in Terminal to accept its key, then try again."
+                .into(),
+        );
+    }
+    if let Some(why) = refused(stderr) {
+        return Some(why);
+    }
+    // Git adds these after the server has said why.
+    let after = [
+        "fatal: Could not read from remote repository.",
+        "Please make sure you have the correct access rights",
+        "and the repository exists.",
+    ];
+    let said = |all: bool| {
+        let lines = stderr
+            .lines()
+            .map(|line| line.trim().trim_start_matches("remote:").trim().trim_start_matches("ERROR:").trim())
+            .filter(|line| !line.is_empty() && !line.starts_with("Cloning into") && parse_git_progress(line).is_none())
+            .filter(|line| all || !after.contains(line) && line.contains(char::is_alphanumeric));
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    let said = Some(said(false)).filter(|said| !said.is_empty()).unwrap_or_else(|| said(true));
+    (!said.is_empty()).then(|| shortened(&crate::git_actions::first_error_in(&said, usize::MAX)))
 }
 
 enum StreamStatus {
@@ -601,12 +654,13 @@ where
             Ok((StreamStatus::TimedOut, _)) => {
                 return CloneOutcome::Failed("Cloning took too long and timed out.".to_owned());
             }
-            Ok((StreamStatus::Exited(_), stderr)) => {
+            Ok((StreamStatus::Exited(code), stderr)) => {
                 let lower = stderr.to_lowercase();
                 let auth_err = lower.contains("not logged") || lower.contains("gh auth login");
                 if !auth_err {
                     return CloneOutcome::Failed(
-                        first_error_line(&stderr)
+                        known(code, &stderr)
+                            .or_else(|| first_error_line(&stderr))
                             .unwrap_or_else(|| "GitHub couldn't clone that repository.".to_owned()),
                     );
                 }
@@ -954,6 +1008,104 @@ mod tests {
         .unwrap();
         assert!(matches!(status, StreamStatus::Exited(Some(1))) && since.elapsed() < Duration::from_secs(10));
         assert_eq!(said, "fatal: no\n");
+    }
+
+    #[test]
+    fn why_a_clone_failed_is_said_in_plain_words() {
+        let into = "Cloning into '/home/me/.kiln.molly-clone'...\n";
+        for (said, words) in [
+            (
+                "fatal: could not read Username for 'https://git.example.com': terminal prompts disabled",
+                "Git isn’t signed in to git.example.com.",
+            ),
+            (
+                "fatal: unable to access 'https://git.example.com/a/b.git/': Could not resolve host: git.example.com",
+                "You seem to be offline. Try again once you’re connected.",
+            ),
+            (
+                "remote: Not here\nfatal: repository 'https://git.example.com/a/b.git/' not found",
+                "Repository 'https://git.example.com/a/b.git/' not found",
+            ),
+            (
+                "ERROR: Repository not found.\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.",
+                "Repository not found.",
+            ),
+            (
+                "remote: \nremote: ========\nremote: \nremote: ERROR: The project you were looking for could not be found.\nfatal: Could not read from remote repository.",
+                "The project you were looking for could not be found.",
+            ),
+            (
+                "Host key verification failed.\nfatal: Could not read from remote repository.",
+                "SSH doesn’t know this server yet. Connect to it once in Terminal to accept its key, then try again.",
+            ),
+            (
+                "remote: ERROR: No access to https://me:TOKEN123@example.com/a.git\nfatal: Could not read from remote repository.",
+                "No access to https://example.com/a.git",
+            ),
+            (
+                "@       WARNING: REVOKED HOST KEY DETECTED!               @\nHost key verification failed.\nfatal: Could not read from remote repository.",
+                "This server’s SSH key is no longer trusted, so someone could be posing as it. Ask whoever runs the server before you connect again.",
+            ),
+            // As Git says them for a password with a `/` in it, and a token after `?`.
+            (
+                "fatal: unable to access 'https://me:TOK/EN123@example.com/a.git/': URL rejected: Port number was not a decimal number between 0 and 65535",
+                "Unable to access 'https://example.com/a.git/': URL rejected: Port number was not a decimal number between 0 and 65535",
+            ),
+            (
+                "fatal: repository 'https://example.com/a/b?private_token=TOKEN123/' not found",
+                "Repository 'https://example.com/a/b' not found",
+            ),
+            (
+                "fatal: unable to access 'https://example.com/a/b?private_token=TOKEN123/': The requested URL returned error: 403",
+                "Unable to access 'https://example.com/a/b': The requested URL returned error: 403",
+            ),
+            ("fatal: Could not read from remote repository.", "Could not read from remote repository."),
+        ] {
+            assert_eq!(first_error_line(&format!("{into}{said}\n")).as_deref(), Some(words));
+        }
+        assert_eq!(first_error_line(into), None);
+        // Turned down with a 403, after the server's own reason.
+        let number =
+            "fatal: unable to access 'https://github.com/acme/kiln.git/': The requested URL returned error: 403";
+        let sso = "The 'acme' organization has enabled or enforced SAML SSO.";
+        let visit = "To access this repository, visit https://github.com/orgs/acme/sso?authorization_request=A1B2 and try your request again.";
+        for (said, words) in [
+            (format!("remote: {sso}\nremote: {visit}\n"), format!("{sso} {visit}")),
+            (format!("remote: {sso}\nremote: Visit https://github.com/{}\n", "a".repeat(500)), sso.to_owned()),
+            (
+                "remote: Your account is suspended. Please visit https://support.github.com for more information.\nremote: See https://example.com\n".into(),
+                "Your account is suspended. Please visit https://support.github.com for more information.".into(),
+            ),
+            ("remote: Write access to repository not granted.\n".into(), "Write access to repository not granted.".into()),
+            ("remote: \nremote: No access to https://me:TOKEN123@example.com/a\n".into(), "No access to https://example.com/a".into()),
+            ("remote: No access to https://me:TOK/EN123@example.com/a\n".into(), "No access to https://example.com/a".into()),
+            (
+                "remote: No access to https://example.com/a?private_token=TOKEN123\n".into(),
+                "No access to https://example.com/a".into(),
+            ),
+            (String::new(), number.trim_start_matches("fatal: u").to_owned()),
+        ] {
+            let shown = first_error_line(&format!("{into}{said}{number}\n")).unwrap();
+            assert_eq!(shown.trim_start_matches('U'), words);
+        }
+    }
+
+    #[test]
+    fn a_long_folder_never_hides_why_a_clone_failed() {
+        let failed = |folder: &str| {
+            first_error_line(&format!(
+                "Cloning into '{folder}'...\nfatal: could not create work tree dir '{folder}': Permission denied\n"
+            ))
+            .unwrap()
+        };
+        let folder = format!("/home/me/{}/.kiln.molly-clone", "deep/".repeat(40));
+        assert!(folder.len() > 160);
+        assert_eq!(failed(&folder), format!("Could not create work tree dir '{folder}': Permission denied"));
+
+        let why = failed(&format!("/home/me/{}", "é/".repeat(500)));
+        assert_eq!(why.chars().count(), ROOM);
+        assert!(why.starts_with("Could not create work tree dir '/home/me/é/"), "{why}");
+        assert!(why.contains('…') && why.ends_with("': Permission denied"), "{why}");
     }
 
     #[test]
