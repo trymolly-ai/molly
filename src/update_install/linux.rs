@@ -9,6 +9,7 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::AtomicU64;
+use std::time::{Duration, Instant};
 
 use super::{Installer, release_asset};
 
@@ -57,6 +58,31 @@ pub(super) fn relaunch(exe: &Path) -> io::Result<()> {
 fn keep_on_disk(folder: &File) -> io::Result<()> {
     // SAFETY: the descriptor is open during the call.
     if unsafe { libc::syncfs(folder.as_raw_fd()) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+/// Whether the program at `exe` runs on this computer: one that needs a library or a glibc it
+/// doesn't have starts as well as any other, and only then ends. With nothing to read, the browser
+/// tools' server ends at once, without a window or a look at any chat.
+fn starts(exe: &Path, wait: Duration) -> bool {
+    let trial = crate::desktop::command(exe)
+        .arg("--mcp-browser")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut trial) = trial else { return false };
+    let until = Instant::now() + wait;
+    loop {
+        match trial.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = trial.kill();
+                let _ = trial.wait();
+                return false;
+            }
+        }
+    }
 }
 
 const STAGE: &str = ".molly-update-";
@@ -113,6 +139,10 @@ pub(super) fn install(
             || !fs::symlink_metadata(&executable).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o100 != 0)
         {
             return Err("The update archive doesn’t contain a runnable copy of Molly.");
+        }
+        // Long enough for a slow disk to read all of it for the first time.
+        if !starts(&executable, Duration::from_secs(60)) {
+            return Err("The new Molly doesn’t start on this computer, so nothing was changed.");
         }
         if File::open(&stage).and_then(|folder| keep_on_disk(&folder)).is_err() {
             return Err("Couldn’t open the downloaded update archive.");
