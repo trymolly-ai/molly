@@ -345,6 +345,8 @@ const OPEN_NAMED_W: f32 = 480.0;
 
 /// A chat's own window, at the Interface size and in the look the main window has.
 pub fn detached_view(s: &Molly, cx: &mut rune::Cx<Molly>) -> El {
+    // As in the main window.
+    cx.press_on_return();
     let zoom = crate::shell::interface_zoom(s, cx);
     theme::with_appearance(s, || detached(s, zoom, cx))
 }

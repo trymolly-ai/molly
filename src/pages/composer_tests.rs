@@ -1358,3 +1358,16 @@ fn a_waiting_message_moves_with_the_keyboard_and_leaves_it_by_the_next() {
     assert!(rt.state.threads[0].followups.is_empty());
     assert!(writing_in(&mut rt, "detached-composer-input"));
 }
+
+#[test]
+fn return_presses_what_the_keyboard_is_on_in_a_chats_own_window() {
+    let mut s = crate::tests::hermetic();
+    crate::panes::scenes::above_box(&mut s);
+    s.detached.insert("chat-1".into(), 1);
+    let mut rt = Runtime::new(s, crate::pages::chat::detached_view, (820.0, 720.0), Env::new(true, 1.0));
+    rt.set_window_key(Some("chat-1".into()));
+    rt.frame(0.0);
+    rt.settle_all();
+    return_on(&mut rt, "waiting-1-0-remove");
+    assert!(rt.state.threads[0].followups.is_empty());
+}
