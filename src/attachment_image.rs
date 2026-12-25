@@ -85,10 +85,16 @@ fn resized(bytes: &[u8], format: ImageFormat) -> Result<Option<(Vec<u8>, ImageFo
 
 fn save(bytes: &[u8], format: ImageFormat, stem: &str, dir: &Path) -> Result<Attachment, &'static str> {
     let error = "Molly couldn't save the attachment.";
-    let ext = if format == ImageFormat::Jpeg { "jpg" } else { "png" };
+    let ext = format.extensions_str().first().ok_or(error)?;
     let path = dir.join(format!("{stem}-{}.{ext}", uuid::Uuid::now_v7()));
     crate::store::write_atomic(&path, bytes).map_err(|_| error)?;
     Attachment::from_path(&path).ok_or(error)
+}
+
+/// Whether macOS only lends this file while it's dragged, as it does the thumbnail of a screenshot
+/// just taken: it's soon gone again.
+fn is_lent(path: &Path) -> bool {
+    path.components().any(|part| part.as_os_str() == "TemporaryItems")
 }
 
 pub(crate) fn prepare_file(mut attachment: Attachment, resize: bool, dir: &Path) -> Result<Attachment, &'static str> {
@@ -107,18 +113,21 @@ pub(crate) fn prepare_file(mut attachment: Attachment, resize: bool, dir: &Path)
         return Err(error);
     }
     check_bytes(meta.len(), resize)?;
-    if !resize {
+    let lent = is_lent(path);
+    if !resize && !lent {
         return Ok(attachment);
     }
     let format = ImageFormat::from_path(path).map_err(|_| error)?;
     let mut bytes = Vec::new();
     file.take(RESIZE_INPUT_BYTES + 1).read_to_end(&mut bytes).map_err(|_| error)?;
     check_bytes(bytes.len() as u64, resize)?;
-    if let Some((scaled, format)) = resized(&bytes, format)? {
-        let prepared = save(&scaled, format, "resized", dir)?;
-        attachment.path = prepared.path;
-        attachment.image = prepared.image;
-    }
+    let copy = match if resize { resized(&bytes, format)? } else { None } {
+        Some((scaled, format)) => save(&scaled, format, "resized", dir)?,
+        None if lent => save(&bytes, format, "dragged", dir)?,
+        None => return Ok(attachment),
+    };
+    attachment.path = copy.path;
+    attachment.image = copy.image;
     Ok(attachment)
 }
 
@@ -152,6 +161,23 @@ mod tests {
         assert!(upright.get_pixel(400, 100)[0] > 240);
         assert!(upright.get_pixel(400, 1900)[2] > 240);
         assert!(resized(&jpeg[..4], ImageFormat::Jpeg).is_err());
+    }
+
+    /// Dragging the thumbnail macOS shows after a screenshot gives a file it soon takes away.
+    #[test]
+    fn a_dragged_screenshot_outlives_the_file_macos_lends_for_the_drag() {
+        let root = std::env::temp_dir().join(format!("molly-screenshot-{}", uuid::Uuid::now_v7()));
+        let lent = root.join("TemporaryItems/NSIRD_screencaptureui_aB3xYz");
+        std::fs::create_dir_all(&lent).unwrap();
+        let shot = lent.join("Screenshot 2026-12-24 at 9.41.00\u{202f}PM.png");
+        for resize in [true, false] {
+            image::RgbImage::new(800, 600).save(&shot).unwrap();
+            let attached = prepare_file(Attachment::from_path(&shot).unwrap(), resize, &root).unwrap();
+            assert_eq!(attached.name, shot.file_name().unwrap().to_string_lossy());
+            std::fs::remove_file(&shot).unwrap();
+            assert!(attached.is_there(), "still there to send with resize {resize}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
