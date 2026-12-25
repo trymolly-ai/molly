@@ -1332,3 +1332,110 @@ proptest::proptest! {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+/// What saving costs the frames it runs in, for 300 chats: `cargo test --release measure_saving -- --ignored --nocapture`.
+#[test]
+#[ignore = "manual timing of what typing and an arriving answer cost with a store"]
+fn measure_saving_while_words_arrive() {
+    for answer in [false, true] {
+        let root = std::env::temp_dir().join(format!("molly-words-bench-{}", uuid::Uuid::now_v7()));
+        let (mut store, _) = Store::open_at(root.clone());
+        let mut s = hermetic();
+        for id in 1..=300 {
+            let mut t = Thread::new(id, format!("Check issue #{id} in the search index"), Some(1 + id % 4));
+            t.provider = "codex".into();
+            for n in 0..if id == 1 { 3_000 } else { 4 } {
+                t.items.push(Item::Assistant { text: format!("{n} {}", "The retry loop sits here. ".repeat(20)) });
+            }
+            s.threads.push(t);
+        }
+        s.active_thread = Some(1);
+        s.sync_draft();
+        if answer {
+            s.threads[0].status = ThreadStatus::Working;
+            s.agents.fake_busy(1, "codex");
+        }
+        store.sync(&s);
+        store.flush();
+        s.store = Some(store);
+        let mut frames = Vec::new();
+        for _ in 0..600 {
+            if answer { &mut s.threads[0].streaming } else { &mut s.composer.text }.push_str("word ");
+            let at = Instant::now();
+            s.persist();
+            frames.push(at.elapsed().as_secs_f64() * 1e3);
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        let all: f64 = frames.iter().sum();
+        frames.sort_by(f64::total_cmp);
+        eprintln!(
+            "{}: {:.3} ms a frame on average, slowest twentieth {:.3}, slowest {:.3}",
+            if answer { "answer arriving" } else { "typing" },
+            all / 600.0,
+            frames[570],
+            frames[599]
+        );
+        let store = s.store.take().unwrap();
+        let mut one = Vec::new();
+        for _ in 0..50 {
+            let at = Instant::now();
+            std::hint::black_box(workspace_json(&s));
+            one.push(at.elapsed().as_secs_f64() * 1e3);
+        }
+        one.sort_by(f64::total_cmp);
+        eprintln!("  the whole workspace as JSON: {:.3} ms, {} bytes", one[25], workspace_json(&s).len());
+        drop(store);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+/// Molly as another process, for `what_was_typed_outlives_a_kill`: it saves as the window has it do.
+#[test]
+#[ignore = "started by what_was_typed_outlives_a_kill"]
+fn a_molly_to_kill() {
+    let Some(root) = std::env::var_os("MOLLY_TEST_KILL") else { return };
+    let (wake, woken) = mpsc::channel();
+    let mut s = hermetic();
+    let mut store = Store::open_at(root.into()).0;
+    store.set_waker(Arc::new(move || {
+        let _ = wake.send(());
+    }));
+    s.store = Some(store);
+    s.composer = rune::TextEdit::new("The first words");
+    s.persist();
+    assert!(s.store.as_ref().unwrap().barrier().recv().unwrap());
+    s.persist();
+    // Straight after a save is when words wait longest for the next.
+    s.composer = rune::TextEdit::new("The first words and the last ones");
+    s.persist();
+    println!("typed");
+    while woken.recv_timeout(Duration::from_secs(20)).is_ok() {
+        s.persist();
+    }
+}
+
+/// Starts `a_molly_to_kill` on `root` and kills it `after` its last change.
+fn kill_molly(root: &Path, after: Duration) {
+    use std::io::{BufRead, BufReader};
+    let mut molly = crate::desktop::command(std::env::current_exe().unwrap())
+        .args(["--exact", "store::tests::a_molly_to_kill", "--ignored", "--nocapture"])
+        .env("MOLLY_TEST_KILL", root)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(molly.stdout.take().unwrap()).lines();
+    assert!(lines.any(|line| line.unwrap().contains("typed")), "Molly never got to the change");
+    std::thread::sleep(after);
+    molly.kill().unwrap();
+    molly.wait().unwrap();
+}
+
+#[test]
+fn what_was_typed_outlives_a_kill() {
+    let root = std::env::temp_dir().join(format!("molly-killed-{}", uuid::Uuid::now_v7()));
+    kill_molly(&root, Duration::from_millis(400));
+    let mut s = hermetic();
+    s.apply_workspace(Store::open_at(root.clone()).1);
+    assert_eq!(s.composer.text, "The first words and the last ones");
+    std::fs::remove_dir_all(root).unwrap();
+}
