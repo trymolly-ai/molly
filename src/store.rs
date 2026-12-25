@@ -2,7 +2,7 @@
 //! prefs) plus one `threads/<id>.json` per timeline, under
 //! `~/Library/Application Support/com.chloevpin.molly`.
 //!
-//! Each UI snapshot is one message. The writer coalesces snapshots, serializes
+//! Each UI snapshot is one message. The writer merges the snapshots that wait for it, serializes
 //! transcripts and publishes them with their workspace in a recoverable batch.
 
 mod commit;
@@ -27,9 +27,12 @@ pub const APP_ID: &str = "com.chloevpin.molly";
 const WORKSPACE_FILE: &str = "workspace.json";
 const WORKSPACE_BACKUP: &str = "workspace.json.bak";
 const VERSION: u32 = 1;
-const COALESCE: Duration = Duration::from_millis(250);
 /// The UI thread checks for changes to save at most this often.
-const SYNC_EVERY: Duration = Duration::from_millis(500);
+const SYNC_EVERY: Duration = Duration::from_millis(150);
+/// And this often where a check is slow, or a chat's whole history was just written.
+const SLOW_SYNC_EVERY: Duration = Duration::from_millis(500);
+/// How many times longer than a check took to leave before the next one.
+const SYNC_REST: u32 = 100;
 /// How long to wait for a Molly that is quitting to let go of its files.
 const CLAIM_WAIT: Duration = Duration::from_secs(3);
 /// How long quitting waits for a slow disk.
@@ -410,6 +413,7 @@ pub struct Store {
     last_workspace: String,
     saved_revs: HashMap<usize, u64>,
     last_sync: Option<Instant>,
+    sync_every: Duration,
     /// What was last handed to the writer for each chat that's at work.
     handed: HashMap<usize, Vec<Arc<Item>>>,
     waker: Arc<std::sync::OnceLock<rune::Waker>>,
@@ -528,6 +532,7 @@ impl Store {
             last_workspace: String::new(),
             saved_revs,
             last_sync: None,
+            sync_every: SYNC_EVERY,
             handed: HashMap::new(),
             waker,
             wake_pending: Default::default(),
@@ -645,15 +650,15 @@ impl Store {
         let _ = self.waker.set(waker);
     }
 
-    /// `sync`, at most every `SYNC_EVERY`: streaming replies change a thread many times a
+    /// `sync`, at most every `sync_every`: streaming replies change a thread many times a
     /// second, and serializing it each frame would cost more than the frame. A skipped
     /// check wakes the app once the window passes, so the last change still lands.
     pub fn sync_soon(&mut self, s: &Molly) {
         if self.write_protected() {
             return;
         }
-        if let Some(since) = self.last_sync.map(|at| at.elapsed()).filter(|&d| d < SYNC_EVERY) {
-            self.wake_after(SYNC_EVERY - since);
+        if let Some(since) = self.last_sync.map(|at| at.elapsed()).filter(|&d| d < self.sync_every) {
+            self.wake_after(self.sync_every - since);
             return;
         }
         self.sync(s);
@@ -683,7 +688,8 @@ impl Store {
         if self.write_protected() {
             return;
         }
-        self.last_sync = Some(Instant::now());
+        let started = Instant::now();
+        let mut rest = SYNC_EVERY;
         let mut batch = Batch::default();
         for t in &s.threads {
             if self.saved_revs.get(&t.id) != Some(&t.rev) {
@@ -713,12 +719,17 @@ impl Store {
             });
         }
         batch.workspace = workspace_json(s);
+        if !batch.changes.is_empty() {
+            rest = SLOW_SYNC_EVERY;
+        }
         if !batch.changes.is_empty() || batch.workspace != self.last_workspace {
             self.last_workspace.clone_from(&batch.workspace);
             if self.jobs.send(Job::Save(batch)).is_err() {
                 self.failed = true;
             }
         }
+        self.sync_every = (started.elapsed() * SYNC_REST).clamp(rest, SLOW_SYNC_EVERY);
+        self.last_sync = Some(Instant::now());
     }
 
     pub fn check_health(&mut self) -> bool {
@@ -1134,7 +1145,7 @@ fn writer(root: &Path, rx: Receiver<Job>, report: Sender<bool>, wake: &std::sync
             let Ok(job) = rx.recv() else { return };
             Some(job)
         };
-        let deadline = Instant::now() + COALESCE;
+        // Whatever queued up during the last save goes in one.
         let mut barrier = None;
         while let Some(next) = job {
             match next {
@@ -1148,11 +1159,7 @@ fn writer(root: &Path, rx: Receiver<Job>, report: Sender<bool>, wake: &std::sync
                     let _ = release.recv();
                 }
             }
-            let now = Instant::now();
-            if now >= deadline {
-                break;
-            }
-            job = rx.recv_timeout(deadline - now).ok();
+            job = rx.try_recv().ok();
         }
         let saved = batch.save(root).is_ok();
         retry = !saved;
