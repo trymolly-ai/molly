@@ -793,7 +793,10 @@ impl Driver for Claude {
                 let info = &v["rate_limit_info"];
                 if let Some(status) = info["status"].as_str() {
                     self.limit_rejected = status == "rejected" && info["overageStatus"] != "allowed";
-                    if let Some(at) = info["resetsAt"].as_u64() {
+                    // A warning is about a limit that is only close, and another may be met first.
+                    if status == "rejected"
+                        && let Some(at) = info["resetsAt"].as_u64()
+                    {
                         self.limit_reset = Some(crate::limits::epoch_secs(at));
                     }
                 }
@@ -1310,5 +1313,29 @@ mod tests {
         let events: Vec<_> = events.try_iter().map(|m| m.event).collect();
         assert!(events.contains(&AgentEvent::Text("The answer.".into())), "{events:?}");
         assert!(!events.iter().any(|e| matches!(e, AgentEvent::Limit { .. })), "{events:?}");
+    }
+
+    /// The reset of a limit that was only close isn't the reset of the one that was met.
+    #[test]
+    fn a_warning_about_one_limit_does_not_date_another() {
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: String::new(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
+        let mut driver = Claude::new(&cfg);
+        let (mut io, events) = Io::for_test();
+        driver.command(Cmd::Prompt { seq: 1, prompt: Prompt::new("one", Vec::new()), cfg: cfg.turn }, &mut io);
+        driver.line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1797000000,"rateLimitType":"seven_day"}}"#, &mut io);
+        driver.line(
+            r#"{"type":"result","subtype":"success","is_error":true,"result":"You've hit your session limit"}"#,
+            &mut io,
+        );
+        let events: Vec<_> = events.try_iter().map(|m| m.event).collect();
+        assert!(events.contains(&AgentEvent::Limit { resets_at: None }), "{events:?}");
     }
 }
