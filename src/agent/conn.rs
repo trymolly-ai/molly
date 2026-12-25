@@ -1221,7 +1221,7 @@ mod stream_tests {
 /// Windows' counterpart of a process group: a job object per agent or agent terminal, which
 /// everything it starts joins. Molly ends what is in the job, except apps with a window
 /// (`open_apps`). Windows ends nothing by itself when the job is let go, since it would end those
-/// too. A program that asks to leave, as a daemon does, may.
+/// too: `guard` does so when Molly is gone. A program that asks to leave, as a daemon does, may.
 #[cfg(windows)]
 pub mod jobs {
     use std::collections::{BTreeSet, HashMap};
@@ -1247,7 +1247,7 @@ pub mod jobs {
         THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, TerminateProcess,
     };
 
-    use crate::agent::open_apps;
+    use crate::agent::{guard, open_apps};
 
     /// How long Molly goes on ending what an agent's commands still start, beside an app that stays.
     pub(crate) const SETTLES: Duration = Duration::from_millis(500);
@@ -1264,6 +1264,16 @@ pub mod jobs {
     }
 
     impl Job {
+        /// # Safety
+        /// `handle` is to a job, and nobody else closes it.
+        pub(in crate::agent) unsafe fn from_handle(handle: HANDLE) -> Self {
+            Self(handle)
+        }
+
+        pub(in crate::agent) fn handle(&self) -> HANDLE {
+            self.0
+        }
+
         /// Ends everything in it, and gives that a moment to be gone.
         pub(crate) fn end(&self) {
             // SAFETY: the handle is live as long as `self`.
@@ -1346,6 +1356,8 @@ pub mod jobs {
         job: Job,
         /// What stays: apps with a window. Once found they do, also when their window closes.
         kept: BTreeSet<u32>,
+        /// Ends it should Molly be gone first.
+        _guarded: Option<guard::Held>,
     }
 
     impl Held {
@@ -1394,7 +1406,8 @@ pub mod jobs {
     fn keep(pid: u32, job: Job) {
         // One with this number is long gone, but may have left something running.
         kill(pid);
-        let held = Held { job, kept: BTreeSet::new() };
+        let guarded = guard::hold(&job);
+        let held = Held { job, kept: BTreeSet::new(), _guarded: guarded };
         JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(pid, held);
     }
 
@@ -1578,6 +1591,19 @@ pub mod jobs {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    /// Ends what is in the `jobs` of a Molly that is gone, except apps with a window, for at most
+    /// `limit`.
+    pub(in crate::agent) fn end_all(jobs: Vec<Job>, limit: Duration) {
+        let left = jobs.into_iter().map(|job| (0, Held { job, kept: BTreeSet::new(), _guarded: None }));
+        ENDING.lock().unwrap_or_else(|e| e.into_inner()).extend(left);
+        settle(limit);
+    }
+
+    #[cfg(test)]
+    pub(in crate::agent) fn job_for_test(child: &Child) -> Job {
+        allowing_breakaway(child).unwrap()
     }
 
     /// Lets go of `pid`'s job, ending whatever is still running in it, except apps with a window.

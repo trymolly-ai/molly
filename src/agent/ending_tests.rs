@@ -141,28 +141,72 @@ pub(super) fn molly() -> Molly {
     s
 }
 
+/// Set, to the folder its agent works in, where this program plays a Molly that is ended.
+const MOLLY: &str = "MOLLY_TEST_MOLLY_AT_WORK";
+
+/// That Molly's part: not a test by itself.
+#[test]
+#[ignore = "started by the tests below"]
+fn a_molly_at_work() {
+    let Some(dir) = std::env::var_os(MOLLY).map(PathBuf::from) else { return };
+    let commands: Vec<(String, Vec<String>)> =
+        serde_json::from_slice(&std::fs::read(dir.join("commands.json")).unwrap()).unwrap();
+    let commands: Vec<Command> = commands.iter().map(|(name, words)| (name.as_str(), words.clone())).collect();
+    let mut s = molly();
+    start_agent(&mut s, CHAT, &dir, &commands);
+    std::fs::write(dir.join("agent.pid"), s.agents.pids()[0].to_string()).unwrap();
+    std::thread::sleep(Duration::from_secs(150));
+}
+
 /// The ways Molly ends an agent here. The others come to the same `jobs::kill`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Way {
     Stop,
     Closing,
     Quitting,
+    /// Molly's process is ended, as by Task Manager. It gets to do nothing.
+    Crash,
 }
 
 /// A Molly with one agent at work, which starts `commands` in `dir`.
-struct AtWork(Molly);
+enum AtWork {
+    Here(Box<Molly>),
+    /// In a process of its own.
+    There(std::process::Child, PathBuf),
+}
 
 impl AtWork {
-    fn new(dir: &Path, commands: &[Command]) -> Self {
+    fn new(way: Way, dir: &Path, commands: &[Command]) -> Self {
+        if way == Way::Crash {
+            std::fs::write(dir.join("commands.json"), serde_json::to_vec(commands).unwrap()).unwrap();
+            let mut other = crate::desktop::command(std::env::current_exe().unwrap());
+            other
+                .args(["--exact", "agent::ending_tests::a_molly_at_work", "--ignored", "--nocapture"])
+                .env(MOLLY, dir)
+                .stdout(std::process::Stdio::null());
+            return Self::There(other.spawn().unwrap(), dir.to_owned());
+        }
         let mut s = molly();
         start_agent(&mut s, CHAT, dir, commands);
-        Self(s)
+        Self::Here(Box::new(s))
     }
 
-    /// Ends the agent, and returns how long Molly waited for it to be gone.
+    /// Ends the agent, and returns how long it took to be gone.
     fn end(&mut self, way: Way) -> Duration {
-        let s = &mut self.0;
         let since = Instant::now();
+        let s = match self {
+            Self::Here(s) => s,
+            Self::There(molly, dir) => {
+                let agent = std::fs::read_to_string(dir.join("agent.pid")).unwrap().parse().unwrap();
+                molly.kill().unwrap();
+                molly.wait().unwrap();
+                while processes().contains_key(&agent) {
+                    assert!(since.elapsed() < Duration::from_secs(30), "the agent works on after Molly");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                return since.elapsed();
+            }
+        };
         match way {
             Way::Stop => {
                 // The agent doesn't answer the first press; the second ends it.
@@ -175,6 +219,7 @@ impl AtWork {
                 s.agents.shutdown();
                 super::conn::jobs::settle(super::conn::jobs::SETTLES);
             }
+            Way::Crash => unreachable!("that Molly is in a process of its own"),
         }
         s.agents.take_endings(CHAT).into_iter().for_each(Ending::wait);
         since.elapsed()
@@ -197,6 +242,7 @@ const COMMANDS: [&str; 3] = ["command", "own-window", "hidden"];
 fn only_an_app_with_a_window_stays(way: Way) {
     let folder = Folder::new();
     let mut agent = AtWork::new(
+        way,
         &folder.0,
         &[
             command("command", &["cmd", "/d", "/c", "beat.cmd", "command"]),
@@ -238,6 +284,11 @@ fn closing_a_chat_leaves_an_app_with_a_window_open_and_ends_the_rest() {
 #[test]
 fn quitting_leaves_an_app_with_a_window_open_and_ends_the_rest() {
     only_an_app_with_a_window_stays(Way::Quitting);
+}
+
+#[test]
+fn a_crash_leaves_an_app_with_a_window_open_and_ends_the_rest() {
+    only_an_app_with_a_window_stays(Way::Crash);
 }
 
 /// The same with the computer's real browser, opened as agents do. It opens and ends that browser,
@@ -334,7 +385,7 @@ mod browser {
             }
         };
         let beside = command("beside", &["cmd", "/d", "/c", "beat.cmd", "beside"]);
-        let mut agent = AtWork::new(&folder.0, &[open, beside]);
+        let mut agent = AtWork::new(way, &folder.0, &[open, beside]);
         folder.wait_for(&["beside"]);
 
         let Some((pid, name, mut stream)) = asked(&listener) else {
@@ -402,7 +453,7 @@ mod browser {
             say("SKIPPED through Git Bash, which isn't here");
         }
         let mut wrong = Vec::new();
-        for way in [Way::Stop, Way::Closing, Way::Quitting] {
+        for way in [Way::Stop, Way::Closing, Way::Quitting, Way::Crash] {
             for (through, bash) in [("cmd", None), ("Git Bash", bash.as_deref())] {
                 if through == "Git Bash" && bash.is_none() {
                     continue;
