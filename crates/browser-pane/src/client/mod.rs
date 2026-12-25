@@ -209,6 +209,9 @@ pub struct BrowserHost {
     pub(crate) preview_fetches: Vec<crate::preview::PreviewFetchRequest>,
     /// Shared outbox back-pressure budget for streaming `HostMsg::PreviewResponseChunk` frames.
     pub(crate) preview_chunk_budget: Arc<crate::preview::PreviewChunkBudget>,
+    /// The thread that sends the running engine what the app says.
+    #[cfg_attr(not(feature = "engine"), allow(dead_code))]
+    pub(crate) sender: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
     /// Local preview tabs that waited for `Ready` on an older engine (`!Ready.preview`): the host
     /// closes the pending browser tab and opens the file in the Files source viewer ("show source").
     pub(crate) unsupported_local_previews: Vec<(u64, String)>,
@@ -304,6 +307,7 @@ impl BrowserHost {
             pending_opens: Vec::new(),
             preview_fetches: Vec::new(),
             preview_chunk_budget: Arc::default(),
+            sender: Arc::default(),
             unsupported_local_previews: Vec::new(),
             reopening_tabs: HashMap::new(),
             cdp_responses: HashMap::new(),
@@ -1155,6 +1159,20 @@ impl BrowserHost {
         }
         if let EngineEffect::Shutdown { outbox: Some(tx), .. } = effect {
             tx.send(HostMsg::Shutdown).ok();
+        }
+    }
+
+    /// [`Self::shutdown_sidecar`] for an app about to exit. Its goodbye is sent by another thread,
+    /// which would end with the app: an engine that never heard it stays on for 15 seconds. One that
+    /// takes nothing in any more isn't waited for long.
+    pub fn quit(&mut self) {
+        self.shutdown_sidecar();
+        #[cfg(feature = "engine")]
+        if let Some(sender) = self.sender.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            let until = std::time::Instant::now() + std::time::Duration::from_millis(500);
+            while !sender.is_finished() && std::time::Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
         }
     }
 

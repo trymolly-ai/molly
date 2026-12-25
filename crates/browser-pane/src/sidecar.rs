@@ -249,6 +249,7 @@ impl BrowserHost {
             opens: self.pending_open_msgs(),
             profile_permissions: self.site_permissions.list().to_vec(),
             preview_chunk_budget: self.preview_chunk_budget.clone(),
+            sender: self.sender.clone(),
             #[cfg(target_os = "linux")]
             dmabuf_pools: self.dmabuf_pools.clone(),
         };

@@ -72,6 +72,8 @@ pub(crate) struct Link {
     pub opens: Vec<(u64, HostMsg)>,
     pub profile_permissions: Vec<crate::prompts::SiteDecision>,
     pub preview_chunk_budget: Arc<crate::preview::PreviewChunkBudget>,
+    /// The thread that sends this engine what the app says ([`crate::BrowserHost::quit`] waits for it).
+    pub sender: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
     #[cfg(target_os = "linux")]
     pub dmabuf_pools: Arc<Mutex<Option<Arc<Mutex<crate::dmabuf::Pools>>>>>,
 }
@@ -1071,7 +1073,7 @@ pub(crate) fn wire_stream(stream: UnixStream, mach_service: Option<String>, link
 
     let asked = answers.clone();
     let chunk_budget = link.preview_chunk_budget.clone();
-    std::thread::Builder::new()
+    let sender = std::thread::Builder::new()
         .name("rune-browser-tx".into())
         .spawn(move || {
             let mut writer = stream;
@@ -1097,6 +1099,7 @@ pub(crate) fn wire_stream(stream: UnixStream, mach_service: Option<String>, link
             asked.end();
         })
         .ok();
+    *link.sender.lock().unwrap_or_else(PoisonError::into_inner) = sender;
 
     let link = link.clone();
     std::thread::Builder::new()

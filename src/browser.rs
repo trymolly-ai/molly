@@ -808,7 +808,7 @@ impl Browser {
 
     /// The app quits: pages end, and the engine's download (if one runs) closes its files.
     pub fn shutdown(&mut self) {
-        self.host.shutdown_sidecar();
+        self.host.quit();
         browser_pane::installer::quit();
         browser_pane::installer::quit_wait();
     }
@@ -1281,15 +1281,17 @@ mod tests {
         assert!(!molly_shortcut(&cmd('a')));
     }
 
+    /// Molly with its browser connected to a stand-in engine: the engine's end, and the folder to remove.
     #[cfg(unix)]
-    #[test]
-    fn shifted_browser_reload_bypasses_cache() {
-        use std::io::{BufRead, BufReader, Write};
+    fn connected_browser(
+        name: &str,
+    ) -> (Molly, std::io::BufReader<std::os::unix::net::UnixStream>, std::path::PathBuf) {
+        use std::io::{BufReader, Write};
         use std::os::unix::fs::DirBuilderExt;
         use std::os::unix::net::UnixListener;
         use std::time::Duration;
 
-        let dir = std::env::temp_dir().join(format!("molly-reload-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("molly-{name}-{}", std::process::id()));
         std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
         let socket = dir.join("engine.sock");
         let listener = UnixListener::bind(&socket).unwrap();
@@ -1318,12 +1320,45 @@ mod tests {
         engine.set_nonblocking(false).unwrap();
         engine.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
         writeln!(engine, r#"{{"type":"ready","chromium_major":140,"pid":0}}"#).unwrap();
-        let mut engine = BufReader::new(engine);
+        let engine = BufReader::new(engine);
         let deadline = std::time::Instant::now() + Duration::from_secs(4);
         while !s.browser.host.has_live_sidecar() {
             assert!(std::time::Instant::now() < deadline, "no fixture engine connection");
             std::thread::sleep(Duration::from_millis(5));
         }
+        (s, engine, dir)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quitting_tells_the_engine_before_it_returns() {
+        use std::io::BufRead;
+
+        let (mut s, mut engine, dir) = connected_browser("quit");
+        s.browser.shutdown();
+        // Only what has arrived by now counts: the app exits next, and its threads with it.
+        engine.get_ref().set_nonblocking(true).unwrap();
+        let mut last = String::new();
+        loop {
+            let mut line = String::new();
+            match engine.read_line(&mut line) {
+                Ok(n) if n > 0 => last = line,
+                _ => break,
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(
+            matches!(serde_json::from_str(&last), Ok(browser_pane::protocol::HostMsg::Shutdown)),
+            "the last thing it heard: {last}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shifted_browser_reload_bypasses_cache() {
+        use std::io::BufRead;
+
+        let (mut s, mut engine, dir) = connected_browser("reload");
         s.browser.host.poll();
         s.browser.go("http://localhost:46321/");
         let tab = s.browser.active.unwrap();
