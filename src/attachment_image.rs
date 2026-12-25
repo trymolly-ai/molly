@@ -11,6 +11,9 @@ use crate::thread::Attachment;
 const LONGEST_EDGE: u32 = 2000;
 const ORIGINAL_BYTES: u64 = 10_000_000;
 const RESIZE_INPUT_BYTES: u64 = 32_000_000;
+/// The most that goes inside a message (`agent::image_base64`). An agent is only told where a larger
+/// picture is.
+const INSIDE_BYTES: usize = 3_700_000;
 
 /// The most pixels made smaller at the same time. Each takes about seven bytes while it's worked on,
 /// so without a limit twenty large photos added at once could take more memory than there is.
@@ -86,21 +89,46 @@ fn open(bytes: &[u8], format: ImageFormat) -> Result<Option<(DynamicImage, Room)
     Ok(image.ok().map(|image| (image, room)))
 }
 
-/// A smaller copy of a picture that's larger than agents look at.
-fn shrunk(image: &DynamicImage, format: ImageFormat) -> Result<Option<(Vec<u8>, ImageFormat)>, &'static str> {
-    if image.width().max(image.height()) <= LONGEST_EDGE {
+/// A copy small enough for agents to look at, when the picture isn't: at most `LONGEST_EDGE` a side,
+/// and as a JPEG when it's too much for a message and nothing shows through it.
+fn shrunk(
+    image: &DynamicImage,
+    bytes: &[u8],
+    format: ImageFormat,
+) -> Result<Option<(Vec<u8>, ImageFormat)>, &'static str> {
+    let wide = image.width().max(image.height()) > LONGEST_EDGE;
+    // The others may move, which a copy wouldn't.
+    let still = || match format {
+        ImageFormat::Jpeg => true,
+        ImageFormat::Png => {
+            let png = image::codecs::png::PngDecoder::new(Cursor::new(bytes));
+            png.and_then(|png| png.is_apng()).is_ok_and(|moves| !moves)
+        }
+        _ => false,
+    };
+    if !wide && (bytes.len() <= INSIDE_BYTES || !still()) {
         return Ok(None);
     }
-    let scaled = image.resize(LONGEST_EDGE, LONGEST_EDGE, image::imageops::FilterType::Lanczos3);
-    let format = if format == ImageFormat::Jpeg { ImageFormat::Jpeg } else { ImageFormat::Png };
-    let mut out = Cursor::new(Vec::new());
-    scaled.write_to(&mut out, format).map_err(|_| "Molly couldn't encode the resized image.")?;
-    Ok(Some((out.into_inner(), format)))
+    let scaled = wide.then(|| image.resize(LONGEST_EDGE, LONGEST_EDGE, image::imageops::FilterType::Lanczos3));
+    let image = scaled.as_ref().unwrap_or(image);
+    let encoded = |image: &DynamicImage, format| -> Result<_, &'static str> {
+        let mut out = Cursor::new(Vec::new());
+        image.write_to(&mut out, format).map_err(|_| "Molly couldn't encode the resized image.")?;
+        Ok((out.into_inner(), format))
+    };
+    let png = if format == ImageFormat::Jpeg { None } else { Some(encoded(image, ImageFormat::Png)?) };
+    let see_through = || image.color().has_alpha() && image.to_rgba8().pixels().any(|p| p[3] < 255);
+    let copy = match png {
+        Some(png) if png.0.len() <= INSIDE_BYTES || see_through() => png,
+        _ => encoded(&DynamicImage::ImageRgb8(image.to_rgb8()), ImageFormat::Jpeg)?,
+    };
+    // One of the right size already is only worth copying if that gets it into the message.
+    Ok((wide || copy.0.len() <= INSIDE_BYTES).then_some(copy))
 }
 
 fn resized(bytes: &[u8], format: ImageFormat) -> Result<Option<(Vec<u8>, ImageFormat)>, &'static str> {
     let (image, _room) = open(bytes, format)?.ok_or(UNREADABLE)?;
-    shrunk(&image, format)
+    shrunk(&image, bytes, format)
 }
 
 fn ending(format: ImageFormat) -> &'static str {
@@ -170,7 +198,7 @@ pub(crate) fn prepare_file(mut attachment: Attachment, resize: bool, dir: &Path)
         attachment.image = None;
         return Ok(attachment);
     };
-    let copy = match if resize { shrunk(&image, format)? } else { None } {
+    let copy = match if resize { shrunk(&image, &bytes, format)? } else { None } {
         Some((scaled, format)) => save(&scaled, ending(format), "resized", dir)?,
         None if lent => save(&bytes, ending(format), "dragged", dir)?,
         None => {
@@ -300,6 +328,56 @@ mod tests {
         }
         let large = attach("wide.jpg", &encoded(2500, ImageFormat::Png), true);
         assert_eq!(large, (Some("image/png".into()), false), "made smaller, whatever its name says");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The sum a PNG's chunk ends with.
+    fn crc(bytes: &[u8]) -> u32 {
+        !bytes.iter().fold(!0u32, |sum, byte| {
+            (0..8).fold(sum ^ u32::from(*byte), |sum, _| (sum >> 1) ^ (0xedb8_8320 & (sum & 1).wrapping_neg()))
+        })
+    }
+
+    #[test]
+    fn a_detailed_picture_is_made_small_enough_to_go_inside_the_message() {
+        let root = std::env::temp_dir().join(format!("molly-attachment-inside-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&root).unwrap();
+        // Fine grain, as in a photo saved as a PNG, which doesn't pack well.
+        let grain = |w, h, alpha| {
+            let mut seed = 7u32;
+            image::RgbaImage::from_fn(w, h, |x, y| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let [r, g, b, _] = (seed >> 4).to_le_bytes().map(|n| n / 6);
+                image::Rgba([r + (x / 16) as u8, g + (y / 16) as u8, b, alpha])
+            })
+        };
+        let file = root.join("photo.png");
+        for (w, h) in [(2400, 1800), (1900, 1400)] {
+            grain(w, h, 255).save(&file).unwrap();
+            let photo = Attachment::from_path(&file).unwrap();
+            assert!(crate::agent::image_base64(&photo).is_none(), "too much for a message as it is");
+            let sent = prepare_file(photo, true, &root).unwrap();
+            assert_eq!(crate::agent::image_base64(&sent).unwrap().0, "image/jpeg", "{w} × {h}");
+        }
+        let untouched = |file: &Path, why: &str| {
+            let sent = prepare_file(Attachment::from_path(file).unwrap(), true, &root).unwrap();
+            assert_eq!(Path::new(&sent.path), file, "{why}");
+        };
+        grain(1900, 1400, 128).save(&file).unwrap();
+        untouched(&file, "a copy of one that something shows through is no smaller");
+        grain(2400, 1800, 128).save(&file).unwrap();
+        let clear = prepare_file(Attachment::from_path(&file).unwrap(), true, &root).unwrap();
+        assert_eq!(clear.image.as_deref(), Some("image/png"), "what shows through it isn't painted over");
+        // Marked as one of two frames, as a PNG that moves is.
+        grain(1900, 1400, 255).save(&file).unwrap();
+        let mut moving = std::fs::read(&file).unwrap();
+        let mut chunk = b"acTL\0\0\0\x02\0\0\0\0".to_vec();
+        let sum = crc(&chunk);
+        chunk.splice(0..0, 8u32.to_be_bytes());
+        chunk.extend(sum.to_be_bytes());
+        moving.splice(33..33, chunk);
+        std::fs::write(&file, moving).unwrap();
+        untouched(&file, "one that moves goes on moving");
         std::fs::remove_dir_all(root).unwrap();
     }
 
