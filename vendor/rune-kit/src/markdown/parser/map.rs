@@ -11,6 +11,11 @@ pub(in crate::markdown) struct SpanMap(
 );
 
 impl SpanMap {
+    /// The stretch of source this text came from.
+    pub(in crate::markdown) fn extent(&self) -> Option<Range<usize>> {
+        Some(self.0.first()?.0.start..self.0.last()?.0.end)
+    }
+
     pub(in crate::markdown) fn push(&mut self, src: Range<usize>, out: Range<usize>) {
         if src.start >= src.end || out.start >= out.end {
             return;

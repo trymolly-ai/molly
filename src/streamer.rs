@@ -794,6 +794,14 @@ impl Veil {
         self.marks.is_empty() && self.diagrams.is_empty()
     }
 
+    /// What [`Self::press`] goes by, for words kept with the handler they had.
+    pub fn key(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        self.place.hash(&mut h);
+        self.marks.iter().for_each(|m| m.address.hash(&mut h));
+        h.finish()
+    }
+
     /// Uncovers or covers the address behind `url`. False for a real link, which then opens.
     pub fn press(&self, s: &Molly, url: &str) -> bool {
         if url.starts_with(ID) {

@@ -880,6 +880,66 @@ fn a_very_long_chat_costs_no_more_than_a_long_one() {
 }
 
 #[test]
+fn what_already_arrived_costs_next_to_nothing() {
+    for (what, answer, most) in [
+        ("naming a file", naming as fn(usize) -> Cost, 4),
+        ("of prose with a link", (|parts| arriving(workspace(4, 2), parts)) as fn(usize) -> Cost, 4),
+    ] {
+        let [few, many] = [100, 800].map(|parts| answer(parts).allocs);
+        let each = many.saturating_sub(few) / 700;
+        assert!(
+            each <= most,
+            "one more word asks for memory {each} times for each part {what} that came before: read and draw only the end again"
+        );
+    }
+}
+
+/// The window once nothing moves in it, with an answer that arrived in `pieces`.
+fn arrived(pieces: Vec<String>) -> (u32, u32, Vec<u8>) {
+    // A thread of its own keeps nothing that another one drew.
+    let draw = move || {
+        let mut s = workspace(2, 2);
+        s.settings.assistant_streaming = true;
+        let t = &mut s.threads[0];
+        t.status = ThreadStatus::Working;
+        t.items.push(Item::User {
+            text: "Go on.".into(),
+            attachments: Vec::new(),
+            context: Vec::new(),
+            checkpoint: None,
+        });
+        t.touch();
+        let mut rt = open(s);
+        for (n, piece) in pieces.iter().enumerate() {
+            rt.update(|s, _| s.threads[0].streaming.push_str(piece));
+            frame(&mut rt, n);
+        }
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.capture_subtree_pixels("timeline-wrap-1").expect("the chat draws").to_rgba().expect("it has pixels")
+    };
+    std::thread::spawn(draw).join().expect("it draws")
+}
+
+#[test]
+fn an_answer_looks_the_same_as_it_arrives_and_at_once() {
+    // Files the chat read and ones it didn't, web links, formulas, emoji, lists, tables and code.
+    let all: String = (0..20)
+        .map(|n| {
+            format!(
+                "Part {n} reads `src/part_{}/1.rs`, not `other_{n}.rs`: [notes](https://example.com/{n}), $x_{n}$ :bug:.\n\n\
+                 - `part_0/2.rs` and [one](https://example.com)\n\n",
+                n % 3
+            )
+        })
+        .chain(["| a | `part_1/0.rs` |\n| - | - |\n| b | ==c== |\n\n```rust\nlet a = 1;\n```\n\nThe end.\n".into()])
+        .collect();
+    let words: Vec<_> = all.split_inclusive(' ').collect();
+    let words = words.chunks(3).map(|some| some.concat()).collect();
+    assert!(arrived(words) == arrived(vec![all]), "what was kept as it arrived is what's drawn at once");
+}
+
+#[test]
 fn cards_that_only_stand_there_cost_next_to_nothing() {
     // Every card is in sight, so each is placed again, but what's on it is kept.
     let [few, many] = [100, 1_000].map(|cards| typing(board(workspace(4, 2), cards)).allocs);

@@ -8,7 +8,7 @@
 //! Every block keeps its permanent path `g{i / 1024}/c{(i % 1024) / 32}/b{i}` once chunking
 //! activates (`blocks.len() > LEAF_SIZE`), whether a group/leaf is memoised whole or rendered
 //! child-by-child because it is still growing or holds an un-memoisable block (math, open
-//! fence, unkeyed callback, active find highlights).
+//! fence, unkeyed callback).
 
 use std::hash::Hash;
 
@@ -48,7 +48,7 @@ pub(super) struct BlockCursor {
 }
 
 /// Style-independent summary of a full settled leaf (`32` blocks) or group (`1,024` blocks).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(in crate::markdown) struct ChunkSummary {
     content_digest: (u64, u64),
     sources_digest: (u64, u64),
@@ -62,6 +62,12 @@ pub(in crate::markdown) struct ChunkSummary {
     task_n: u32,
     src_end: u32,
     task_end: u32,
+    /// Where its text came from, for the highlights in it.
+    extent: (usize, usize),
+    maps_digest: (u64, u64),
+    /// Each destination and each piece of inline code in it, once.
+    links: Rc<[Rc<str>]>,
+    code: Rc<[Rc<str>]>,
 }
 
 /// Incrementally maintained summaries for full settled leaves and groups of a parsed stream.
@@ -137,8 +143,19 @@ impl ChunkIndex {
 
     /// Approximate heap bytes owned by the summary vectors.
     pub(in crate::markdown) fn heap_bytes(&self) -> usize {
-        (self.leaves.len() + self.groups.len()) * std::mem::size_of::<ChunkSummary>()
+        // The words are the blocks' own.
+        self.leaves
+            .iter()
+            .chain(&self.groups)
+            .map(|c| std::mem::size_of::<ChunkSummary>() + (c.links.len() + c.code.len()) * std::mem::size_of::<Rc<str>>())
+            .sum()
     }
+}
+
+/// `words`, each once, in the order they first came.
+fn once<'a>(words: impl Iterator<Item = &'a Rc<str>>) -> Rc<[Rc<str>]> {
+    let mut seen = std::collections::HashSet::new();
+    words.filter(|w| seen.insert(*w)).cloned().collect()
 }
 
 fn summarize_leaf(
@@ -213,6 +230,17 @@ fn summarize_leaf(
         (0, 0)
     };
 
+    let links = once(meta.iter().flat_map(|pb| &pb.links));
+    let code = once(meta.iter().flat_map(|pb| &pb.code));
+    let mut mh = PairHasher::new();
+    let mut extent = (usize::MAX, 0);
+    for map in maps {
+        memo::hash_block_map(map, &mut mh);
+        if let Some(r) = memo::block_extent(map) {
+            extent = (extent.0.min(r.start), extent.1.max(r.end));
+        }
+    }
+
     ChunkSummary {
         content_digest: ch.finish128(),
         sources_digest,
@@ -226,6 +254,10 @@ fn summarize_leaf(
         task_n,
         src_end: src_end.min(u32::MAX as usize) as u32,
         task_end: task_end.min(u32::MAX as usize) as u32,
+        extent,
+        maps_digest: mh.finish128(),
+        links,
+        code,
     }
 }
 
@@ -271,6 +303,14 @@ fn summarize_group(leaves: &[ChunkSummary]) -> ChunkSummary {
         th.finish128()
     };
     let (src_end, task_end) = leaves.last().map_or((0, 0), |l| (l.src_end, l.task_end));
+    let links = once(leaves.iter().flat_map(|l| l.links.iter()));
+    let code = once(leaves.iter().flat_map(|l| l.code.iter()));
+    let mut mh = PairHasher::new();
+    let mut extent = (usize::MAX, 0);
+    for l in leaves {
+        l.maps_digest.hash(&mut mh);
+        extent = (extent.0.min(l.extent.0), extent.1.max(l.extent.1));
+    }
 
     ChunkSummary {
         content_digest: ch.finish128(),
@@ -285,6 +325,10 @@ fn summarize_group(leaves: &[ChunkSummary]) -> ChunkSummary {
         task_n,
         src_end,
         task_end,
+        extent,
+        maps_digest: mh.finish128(),
+        links,
+        code,
     }
 }
 
@@ -310,13 +354,6 @@ pub(super) fn note_memo_lookup() {
 }
 
 impl Renderer<'_> {
-    fn has_link_url_callbacks(&self) -> bool {
-        self.link_look.is_some()
-            || self.link_ring.is_some()
-            || self.link_help.is_some()
-            || (self.s.link_icon.is_some() && self.link_favicon.is_some())
-    }
-
     fn settled_chunk_digest(
         &self,
         tag: u8,
@@ -327,7 +364,7 @@ impl Renderer<'_> {
         src_at: usize,
         task_at: usize,
     ) -> Option<(u64, u64)> {
-        if !self.highlights.is_empty() || self.emoji.is_some() {
+        if self.emoji.is_some() {
             return None;
         }
         if summary.meta_flags & (CHUNK_OPEN_SOURCE | CHUNK_MATH_FENCE | CHUNK_DEEP_TAIL) != 0 {
@@ -336,11 +373,8 @@ impl Renderer<'_> {
         if self.on_task.is_some() && !self.tasks_read_only && summary.meta_flags & CHUNK_TASK != 0 {
             return None;
         }
-        if self.code_link.is_some() && summary.flags & memo::HAS_INLINE_CODE != 0 {
-            return None;
-        }
         let has_link = summary.meta_flags & CHUNK_LINK != 0;
-        if has_link && (self.link_targets.is_some() || self.has_link_url_callbacks()) {
+        if !self.link_targets_apart(&summary.links, &summary.code) {
             return None;
         }
         if !self.can_memo_flags(summary.flags) || !self.can_memo_links(has_link) {
@@ -377,6 +411,14 @@ impl Renderer<'_> {
         if summary.task_n > 0 {
             (task_at, summary.tasks_digest).hash(&mut h);
         }
+        for url in &*summary.links {
+            self.hash_link(url, &mut h);
+        }
+        if !self.hash_code_links(&summary.code, &mut h) {
+            return None;
+        }
+        let (from, to) = summary.extent;
+        self.hash_highlights(|| (from < to).then_some(from..to), |h| summary.maps_digest.hash(h), &mut h);
         Some(h.finish128())
     }
 
