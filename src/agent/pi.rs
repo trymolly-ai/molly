@@ -197,6 +197,10 @@ impl Driver for Pi {
                     _ => {}
                 }
             }
+            // One that never got through begins as well, with its error already in it.
+            "message_start" if v["message"]["role"] == "assistant" && v["message"]["stopReason"] != "error" => {
+                io.emit(Event::Begun);
+            }
             "message_end" if v["message"]["role"] == "assistant" => {
                 let message = &v["message"];
                 self.error = message["errorMessage"].as_str().map(str::to_owned);

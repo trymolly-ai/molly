@@ -1864,6 +1864,98 @@ fn claude_code_with_no_connection_is_waited_for_and_goes_on() {
     s.agents.close(tid);
 }
 
+/// A Pi that answers every message with the lines in `says`.
+fn pi_that_says(dir: &Path) -> Molly {
+    let bin = script(
+        dir,
+        "pi",
+        r#"here="$(dirname "$0")"
+while read -r line; do
+  case "$line" in
+    *get_state*) echo '{"type":"response","command":"get_state","success":true,"data":{"model":{"provider":"local","id":"m"},"sessionId":"s"}}';;
+    *'"type":"prompt"'*)
+      echo "$line" >> "$here/asked.log"
+      echo '{"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}'
+      cat "$here/says"
+      echo '{"type":"agent_settled","aborted":false}';;
+  esac
+done
+"#,
+    );
+    with_harness("pi", bin, dir)
+}
+
+/// Pi 1.11's own lines for a reply that broke off just after it began, and while a file was written.
+#[test]
+fn a_pi_reply_that_keeps_breaking_off_is_asked_for_three_more_times() {
+    let begun = r#"{"type":"message_start","message":{"role":"assistant","content":[],"stopReason":"pending"}}"#;
+    // Older ones, as 0.73, begin with another word there.
+    let older = r#"{"type":"message_start","message":{"role":"assistant","content":[],"stopReason":"stop"}}"#;
+    let file = r#"{"type":"message_update","assistantMessageEvent":{"type":"toolcall_start","contentIndex":0,"id":"t1","toolName":"write"}}
+{"type":"message_update","assistantMessageEvent":{"type":"toolcall_delta","contentIndex":0,"delta":"{\"content\":\"<html>"}}"#;
+    let end = r#"{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"terminated: read ECONNRESET"}}
+{"type":"auto_retry_end","success":false,"attempt":3,"finalError":"terminated: read ECONNRESET"}"#;
+    for (what, reply) in
+        [("just begun", begun.to_owned()), ("older", older.into()), ("a file", format!("{begun}\n{file}"))]
+    {
+        for sleeps in [false, true] {
+            let dir = scratch("offline-pi");
+            std::fs::write(dir.join("says"), format!("{reply}\n{end}\n")).unwrap();
+            let mut s = pi_that_says(&dir);
+            send(&mut s, "make a long page");
+            let tid = s.active_thread.unwrap();
+            let asked = || read(&dir, "asked.log").lines().count();
+            wait_until(&mut s, "the wait", |s| s.threads[0].reconnect.is_some() && !s.agents.is_running(tid));
+            while let Some(mut at) = s.next_reconnect() {
+                assert!(asked() < 4, "{what}, sleeps: {sleeps}");
+                if sleeps {
+                    s.reconnect_due(at + 9 * 3600, true);
+                    at = s.next_reconnect().unwrap();
+                }
+                assert!(s.reconnect_due(at, false));
+                wait_until(&mut s, "that try to break off", |s| {
+                    !s.agents.is_running(tid) && s.agents.pending_threads().is_empty()
+                });
+            }
+            assert_eq!(asked(), 4, "{what}, sleeps: {sleeps}");
+            assert!(matches!(
+                s.threads[0].items.last(),
+                Some(Item::Notice { action: Some(NoticeAction::SendAgain), .. })
+            ));
+            s.agents.close(tid);
+        }
+    }
+}
+
+/// Pi begins a message for a request that never got through, too, with the error already in it.
+#[test]
+fn pi_with_no_connection_is_waited_for_and_goes_on() {
+    let dir = scratch("offline-pi-gone");
+    let gone = r#""message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"Connection error.: getaddrinfo ENOTFOUND api.example.com"}"#;
+    std::fs::write(
+        dir.join("says"),
+        format!("{{\"type\":\"message_start\",{gone}}}\n{{\"type\":\"message_end\",{gone}}}\n"),
+    )
+    .unwrap();
+    let mut s = pi_that_says(&dir);
+    send(&mut s, "make a long page");
+    let tid = s.active_thread.unwrap();
+    wait_until(&mut s, "the wait", |s| s.threads[0].reconnect.is_some() && !s.agents.is_running(tid));
+    for tries in 1..=20 {
+        if tries == 20 {
+            let said = r#"{"type":"message_start","message":{"role":"assistant","content":[],"stopReason":"pending"}}
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"Here it is"}],"stopReason":"stop"}}"#;
+            std::fs::write(dir.join("says"), format!("{said}\n")).unwrap();
+        }
+        let at = s.next_reconnect().expect("another try");
+        assert!(s.reconnect_due(at, false));
+        wait_until(&mut s, "that try to end", |s| !s.agents.is_running(tid) && s.agents.pending_threads().is_empty());
+    }
+    assert!(!s.turn_running(tid) && s.threads[0].reconnect.is_none());
+    assert!(matches!(s.threads[0].items.last(), Some(Item::Assistant { text }) if text == "Here it is"));
+    s.agents.close(tid);
+}
+
 #[test]
 fn acp_tool_calls_keep_what_they_are_when_updates_say_less() {
     let dir = scratch("acp-labels");
