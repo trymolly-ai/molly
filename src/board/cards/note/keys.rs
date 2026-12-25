@@ -355,9 +355,16 @@ fn next_line(text: &str, at: Range<usize>) -> Option<Done> {
 /// it, and what opens them again.
 fn apart(source: &Source, mut at: usize) -> (Range<usize>, String, String) {
     let text = source.src.as_str();
+    // A link that ends with its line begins again too, with the same address.
+    let links = source.links.iter().filter_map(|(words, _)| {
+        let from = words.end + text[words.end..].starts_with("](").then_some(2)?;
+        let open = text[..words.start].ends_with('[').then(|| words.start - 1)?;
+        Some((open..from + address_end(&text[from..])? + 1, words.clone()))
+    });
     let mut around: Vec<_> = [Wrap::Bold, Wrap::Italic, Wrap::Strike, Wrap::Code]
         .into_iter()
         .flat_map(|how| how.around(source))
+        .chain(links)
         .filter(|(whole, _)| whole.start < at && at < whole.end)
         .collect();
     around.sort_by_key(|(whole, _)| whole.len());

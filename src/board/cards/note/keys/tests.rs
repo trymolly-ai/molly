@@ -439,6 +439,24 @@ fn a_page_pasted_keeps_its_format() {
 }
 
 #[test]
+fn a_link_broken_in_two_is_two_links() {
+    check(
+        &bare(Key::Enter),
+        &[
+            (
+                "See [the |docs](https://a.dev/(x)) now",
+                Some("See [the](https://a.dev/(x))\n[|docs](https://a.dev/(x)) now"),
+            ),
+            ("- [the| docs](https://a.dev)", Some("- [the](https://a.dev)\n- [|docs](https://a.dev)")),
+            ("**[the |docs](https://a.dev)**", Some("**[the](https://a.dev)**\n**[|docs](https://a.dev)**")),
+            // At either end of its words it stays whole.
+            ("See [the docs|](https://a.dev) now", Some("See [the docs](https://a.dev)\n| now")),
+            ("See [|the docs](https://a.dev)", Some("See \n|[the docs](https://a.dev)")),
+        ],
+    );
+}
+
+#[test]
 fn words_become_links() {
     check(
         &chord('k', false),
