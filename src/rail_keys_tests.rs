@@ -175,6 +175,15 @@ fn opening_folded_lines_with_the_keyboard_goes_on_to_them() {
     assert_eq!(rt.state.rail_diffs.cursor(), at(0, Side::New, first), "the first line that opened");
 }
 
+#[test]
+fn all_the_folded_lines_can_be_opened_at_once_with_the_keyboard() {
+    let mut rt = runtime(far_apart);
+    tab_to(&mut rt, "/inner/all");
+    key(&mut rt, space());
+    assert_eq!(rt.state.rail_diffs.cursor(), at(0, Side::New, 1));
+    assert_eq!(rt.state.rail_diffs.hidden(0, 0), Some(0));
+}
+
 /// Only the rows near what shows are built, and Tab left the panel after the last of them.
 #[test]
 fn tab_reaches_every_file_of_a_long_change() {
