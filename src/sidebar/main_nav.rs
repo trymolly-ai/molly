@@ -218,7 +218,7 @@ impl<'a> ChatRows<'a> {
             }
         }
         for kids in children.values_mut() {
-            kids.sort_by_key(|t| t.id);
+            kids.sort_by_key(|t| (!t.pinned, t.id));
         }
         // The same drag preview applies to every selected row. Resolve the visible
         // selection once, not once per selected chat while typing or streaming.
@@ -233,7 +233,7 @@ impl<'a> ChatRows<'a> {
     /// What the one row of `t` needs, for a long list that builds its rows by themselves.
     fn of(s: &'a Molly, t: &Thread, now: i64, drag_count: usize, numbers: &HashMap<usize, usize>) -> Self {
         let mut kids: Vec<_> = s.threads.iter().filter(|c| c.delegated_from == Some(t.id) && !c.archived).collect();
-        kids.sort_by_key(|t| t.id);
+        kids.sort_by_key(|t| (!t.pinned, t.id));
         let children = if kids.is_empty() { HashMap::new() } else { HashMap::from([(t.id, kids)]) };
         Self { now, children, drag_count, total: 0, numbers: numbers.clone() }
     }
