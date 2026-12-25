@@ -22,6 +22,8 @@ pub struct Work {
     pub branch: String,
     /// The branch it asks to merge into: the repository's main one.
     pub base: String,
+    /// Who has that repository, when GitHub said. Work pushed to someone's fork comes from there.
+    pub owner: String,
     /// Changed files that aren't committed yet.
     pub changed: usize,
     /// Commits the base doesn't have, newest first: the first line and the rest.
@@ -129,13 +131,13 @@ fn look(dir: &str) -> Found {
     if st.branch.is_empty() {
         return refuse("You’re not on a branch. Switch to one, then try again.");
     }
-    let base = match run_gh(&gh, &["repo", "view", "--json", "defaultBranchRef"], dir) {
-        Ok((Some(0), out, _)) => serde_json::from_str::<serde_json::Value>(&out)
-            .ok()
-            .and_then(|v| v["defaultBranchRef"]["name"].as_str().filter(|name| !name.is_empty()).map(str::to_owned)),
+    let about = match run_gh(&gh, &["repo", "view", "--json", "defaultBranchRef,owner"], dir) {
+        Ok((Some(0), out, _)) => serde_json::from_str::<serde_json::Value>(&out).unwrap_or_default(),
         Ok((code, _, err)) => return Found::Refused(classify(code, &err)),
         Err(e) => return refuse(&e.to_string()),
     };
+    let base = about["defaultBranchRef"]["name"].as_str().filter(|name| !name.is_empty()).map(str::to_owned);
+    let owner = about["owner"]["login"].as_str().unwrap_or_default().to_owned();
     let Some(base) = base else {
         return refuse("This repository is empty on GitHub. Push its first commit, then try again.");
     };
@@ -157,16 +159,16 @@ fn look(dir: &str) -> Found {
     if st.dirty == 0 && commits.is_empty() {
         return Found::Nothing;
     }
-    Found::Work(Work { branch: st.branch, base, changed: st.dirty, commits })
+    Found::Work(Work { branch: st.branch, base, owner, changed: st.dirty, commits })
 }
 
 /// A branch name from a title that neither this folder nor GitHub, as last fetched, has yet.
 fn free_branch(dir: &str, title: &str) -> String {
     let slug = crate::agent::slug(title);
+    // Under any remote, since it can go to a fork.
     let taken = |name: &str| {
-        ["refs/heads/", "refs/remotes/origin/"]
-            .iter()
-            .any(|at| git(dir, &["show-ref", "--verify", "--quiet", &format!("{at}{name}")]).is_some())
+        let (here, there) = (format!("refs/heads/{name}"), format!("refs/remotes/*/{name}"));
+        git(dir, &["for-each-ref", "--count=1", "--format=%(refname)", &here, &there]).is_some_and(|at| !at.is_empty())
     };
     std::iter::once(slug.clone()).chain((2..).map(|n| format!("{slug}-{n}"))).find(|name| !taken(name)).unwrap_or(slug)
 }
@@ -190,8 +192,23 @@ fn create(dir: &str, work: &Work, title: &str, body: &str, draft: bool) -> Resul
     if git_actions::read_status(dir).is_some_and(|st| st.dirty > 0) {
         git_actions::commit(dir, title, None, &Cancel::default())?;
     }
-    git_actions::push_own(dir, &branch)?;
-    let mut args = vec!["pr", "create", "--title", title, "--body", body, "--base", &work.base, "--head", &branch];
+    let to = git_actions::push_own(dir, &branch)?;
+    // GitHub looks for the branch in the repository it asks to merge into, unless told whose it is.
+    let elsewhere = to
+        .strip_suffix(&format!("/{branch}"))
+        .and_then(|remote| git_actions::repo_of(dir, remote))
+        .filter(|(_, owner, _)| !work.owner.is_empty() && !owner.eq_ignore_ascii_case(&work.owner))
+        .map(|(host, owner, name)| {
+            // An address from before the repository moved still works, under its old owner's name.
+            let args = ["repo", "view", &format!("{host}/{owner}/{name}"), "--json", "owner", "--jq", ".owner.login"];
+            match run_gh(&gh, &args, dir) {
+                Ok((Some(0), now, _)) if !now.trim().is_empty() => now.trim().to_owned(),
+                _ => owner,
+            }
+        })
+        .filter(|owner| !owner.eq_ignore_ascii_case(&work.owner));
+    let head = elsewhere.map_or_else(|| branch.clone(), |owner| format!("{owner}:{branch}"));
+    let mut args = vec!["pr", "create", "--title", title, "--body", body, "--base", &work.base, "--head", &head];
     if draft {
         args.push("--draft");
     }
@@ -445,7 +462,7 @@ pub fn scene(s: &mut Molly, found: Option<Found>) {
     s.pr_create.dirs.extend(s.workspace_root());
     s.pr_create.waiting.extend(s.workspace_root().map(|dir| (dir, "main".into())));
     s.pr_create.found = found.unwrap_or_else(|| {
-        Found::Work(Work { branch: "main".into(), base: "main".into(), changed: 3, commits: Vec::new() })
+        Found::Work(Work { branch: "main".into(), base: "main".into(), changed: 3, ..Default::default() })
     });
     if matches!(s.pr_create.found, Found::Work(_)) {
         s.pr_create.title = TextEdit::new("Retry a failed download three times");
@@ -465,6 +482,7 @@ mod tests {
         Work {
             branch: branch.into(),
             base: "main".into(),
+            owner: "acme".into(),
             changed,
             commits: commits.iter().map(|c| ((*c).to_owned(), String::new())).collect(),
         }
@@ -523,7 +541,7 @@ mod tests {
 d="$(dirname "$0")"
 printf '%s\n' "$*" >> "$d/calls.log"
 case "$1 $2" in
-  "repo view") if [ -f "$d/signed-out" ]; then exit 4; fi; if [ -f "$d/offline" ]; then echo "error connecting to api.github.com" >&2; exit 1; fi; echo '{"defaultBranchRef": {"name": "main"}}' ;;
+  "repo view") case "$3" in */old/*) echo acme; exit ;; */*) exit 1 ;; esac; if [ -f "$d/signed-out" ]; then exit 4; fi; if [ -f "$d/offline" ]; then echo "error connecting to api.github.com" >&2; exit 1; fi; echo '{"defaultBranchRef": {"name": "main"}, "owner": {"login": "acme"}}' ;;
   "pr view") if [ -f "$d/open" ]; then echo '{"state": "OPEN", "url": "https://github.com/acme/rocket/pull/7"}'; else echo "no pull requests found" >&2; exit 1; fi ;;
   "pr create") if [ -f "$d/refuse" ]; then cat "$d/refuse" >&2; exit 1; fi; echo "https://github.com/acme/rocket/pull/7" ;;
   "pr list") echo '[]' ;;
@@ -660,6 +678,54 @@ esac
         let origin = r.0.join("origin.git").to_string_lossy().into_owned();
         assert!(r.git(&["ls-remote", "--heads", &origin, "add-a-file"]).contains("add-a-file"));
         assert_eq!(r.git(&["ls-remote", "--heads", &fork]), "");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn work_in_a_fork_says_whose_it_is() {
+        let r = Rocket::new("fork");
+        let origin = r.0.join("origin.git").to_string_lossy().into_owned();
+        // An address on GitHub, though everything pushed there lands in the folder beside this one.
+        let at = |remote: &str, owner: &str, folder: &str| {
+            let url = format!("https://github.com/{owner}/rocket.git");
+            r.git(&["config", &format!("remote.{remote}.url"), &url]);
+            r.git(&["config", &format!("url.{folder}.pushInsteadOf"), &url]);
+        };
+        let mut s = r.molly();
+        let mut send = |file: &str| {
+            r.write(&format!("work/{file}"), "one\n");
+            s.pr_create = PrCreate::default();
+            s.open_pr_create(false);
+            s.pr_create.title = TextEdit::new(file);
+            s.create_pr();
+            assert_eq!(s.pr_create.error, None);
+            let head = r.created().pop().unwrap().split_once("--head ").unwrap().1.to_owned();
+            r.git(&["checkout", "-q", "main"]);
+            head
+        };
+        // A copy of one's own fork, as `gh repo fork --clone` makes.
+        at("origin", "sam", &origin);
+        assert_eq!(send("one"), "sam:one");
+        // A copy of the project, with Git set to push to the fork.
+        let fork = r.0.join("fork.git").to_string_lossy().into_owned();
+        r.git(&["init", "-q", "--bare", &fork]);
+        at("origin", "Acme", &origin);
+        at("fork", "sam", &fork);
+        assert_eq!(send("two"), "two", "the project's own, however its name is written");
+        r.git(&["config", "remote.pushDefault", "fork"]);
+        r.git(&["update-ref", "refs/remotes/fork/taken", "main"]);
+        assert_eq!(send("taken"), "sam:taken-2");
+        assert_eq!(send("three"), "sam:three");
+        assert!(r.git(&["ls-remote", "--heads", &fork]).contains("refs/heads/three"));
+        assert!(!r.git(&["ls-remote", "--heads", &origin]).contains("refs/heads/three"));
+        // A mirror elsewhere isn't a place for a pull request to come from.
+        r.git(&["config", "remote.fork.url", "git@git.example:sam/rocket.git"]);
+        assert_eq!(send("mirrored"), "mirrored");
+        assert!(r.git(&["ls-remote", "--heads", &origin]).contains("refs/heads/mirrored"));
+        // The project moved, and the address here still says who had it.
+        r.git(&["config", "--unset", "remote.pushDefault"]);
+        at("origin", "old", &origin);
+        assert_eq!(send("four"), "four");
     }
 
     #[cfg(unix)]
