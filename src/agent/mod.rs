@@ -1225,7 +1225,12 @@ pub fn summarize_tool(name: &str, input: &Value, cwd: &str) -> (String, String) 
         "Bash" => (first_line(s("command")), s("command").to_owned()),
         "Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
             let path = relative(if s("file_path").is_empty() { s("notebook_path") } else { s("file_path") }, cwd);
-            (path, String::new())
+            let detail = match (name, s("edit_mode")) {
+                ("NotebookEdit", "delete") => "Deletes a cell",
+                ("NotebookEdit", _) => s("new_source"),
+                _ => "",
+            };
+            (path, detail.to_owned())
         }
         "Grep" | "Glob" => {
             let detail =

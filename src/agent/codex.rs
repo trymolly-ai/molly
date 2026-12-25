@@ -846,15 +846,23 @@ impl Codex {
                     detail.push_str(&format!("\n\nConnects to {host} ({protocol})"));
                     always = format!("connecting to {host}, in this chat");
                 }
+                let (mut tool, mut summary) = ("Shell", super::first_line(&command));
+                let mut once = ApprovalOption::new("accept", "", OptionKind::AllowOnce);
+                if let Some(folder) = p["cwd"].as_str().filter(|f| Path::new(f) != Path::new(&self.cwd)) {
+                    match Path::new(folder).strip_prefix(&self.cwd) {
+                        Ok(inside) if !self.cwd.is_empty() => once.rule = Some(format!("in {}", inside.display())),
+                        _ => (tool, summary) = (super::acp::OUTSIDE_COMMAND, folder.to_owned()),
+                    }
+                }
                 let detail = with_reason(detail, p);
                 io.emit(AgentEvent::Approval {
                     request_id: key.clone(),
-                    tool: "Shell".into(),
-                    summary: super::first_line(&command),
+                    tool: tool.into(),
+                    summary,
                     detail,
                     diffs: Vec::new(),
                     options: vec![
-                        ApprovalOption::new("accept", "", OptionKind::AllowOnce),
+                        once,
                         ApprovalOption::always("acceptForSession", &always),
                         ApprovalOption::new("decline", "", OptionKind::RejectOnce),
                         ApprovalOption::new("cancel", "Stop the agent", OptionKind::RejectOnce),
@@ -1522,6 +1530,38 @@ mod tests {
         assert!(detail.contains("curl x") && detail.contains("example.test"), "{detail}");
         let (_, detail) = card("item/fileChange/requestApproval", json!({ "itemId": "i", "grantRoot": "/shared" }));
         assert!(detail.contains("/shared"), "{detail}");
+    }
+
+    #[test]
+    fn a_command_card_names_the_folder_when_it_isnt_the_chats() {
+        let cfg = SpawnConfig {
+            turn: TurnConfig::default(),
+            cwd: "/w/app".into(),
+            resume: None,
+            copy: false,
+            mcp: Vec::new(),
+            codex: Default::default(),
+            saved_controls: Vec::new(),
+        };
+        for (folder, card) in [
+            (json!(null), ("Shell", "make clean", "make clean")),
+            (json!("/w/app/"), ("Shell", "make clean", "make clean")),
+            (json!("/w/app/web"), ("Shell", "make clean", "make clean in web")),
+            (json!("/w/application"), (super::super::acp::OUTSIDE_COMMAND, "/w/application", "make clean")),
+        ] {
+            let mut driver = Codex::new(&cfg);
+            let (mut io, events) = Io::for_test();
+            let params = json!({ "command": "make clean", "cwd": folder });
+            let asked = json!({ "id": 7, "method": "item/commandExecution/requestApproval", "params": params });
+            driver.line(&asked.to_string(), &mut io);
+            let Some(AgentEvent::Approval { tool, summary, mut detail, options, .. }) =
+                events.try_iter().next().map(|m| m.event)
+            else {
+                panic!("a card")
+            };
+            options[0].rule.iter().for_each(|place| detail.push_str(&format!(" {place}")));
+            assert_eq!((tool.as_str(), summary.as_str(), detail.as_str()), card);
+        }
     }
 
     #[test]

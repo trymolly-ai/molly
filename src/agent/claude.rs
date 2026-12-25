@@ -162,6 +162,19 @@ fn rule_words(tool: &str, pattern: &str) -> String {
     }
 }
 
+/// What the card adds to a command or change.
+fn beyond(tool: &str, input: &Value) -> Option<&'static str> {
+    let every = |edit: &Value| edit["replace_all"] == true;
+    match tool {
+        "Bash" if input["dangerouslyDisableSandbox"] == true => Some("outside Claude’s sandbox"),
+        "Edit" if every(input) => Some("every match in the file"),
+        "MultiEdit" if input["edits"].as_array().is_some_and(|e| e.iter().any(every)) => {
+            Some("every match in the file")
+        }
+        _ => None,
+    }
+}
+
 fn permission_mode(p: Permission, plan: bool) -> &'static str {
     if plan {
         return "plan";
@@ -743,6 +756,7 @@ impl Driver for Claude {
                     let suggestions = req["permission_suggestions"].clone();
                     let (summary, detail) = summarize_tool(&tool, &input, &self.cwd);
                     let mut options = vec![ApprovalOption::new("allow", "", OptionKind::AllowOnce)];
+                    options[0].rule = beyond(&tool, &input).map(str::to_owned);
                     if suggestions.as_array().is_some_and(|s| !s.is_empty()) && tool != "ExitPlanMode" {
                         options.push(ApprovalOption::always("allow_always", &permission_rule(&suggestions, &self.cwd)));
                     }
@@ -1084,6 +1098,23 @@ mod tests {
             mixed,
             "one unfamiliar part shows them all"
         );
+    }
+
+    #[test]
+    fn a_card_adds_its_details() {
+        let edit = json!({ "old_string": "a", "new_string": "b" });
+        let mut all = edit.clone();
+        all["replace_all"] = json!(true);
+        assert_eq!(beyond("Edit", &edit), None);
+        assert_eq!(beyond("Edit", &all), Some("every match in the file"));
+        assert_eq!(beyond("MultiEdit", &json!({ "edits": [edit, all] })), Some("every match in the file"));
+        let mut run = json!({ "command": "npm test" });
+        assert_eq!(beyond("Bash", &run), None);
+        run["dangerouslyDisableSandbox"] = json!(true);
+        assert_eq!(beyond("Bash", &run), Some("outside Claude’s sandbox"));
+        let cell = json!({ "notebook_path": "/w/n.ipynb", "new_source": "print(1)" });
+        assert_eq!(summarize_tool("NotebookEdit", &cell, "/w").1, "print(1)");
+        assert_eq!(summarize_tool("NotebookEdit", &json!({ "edit_mode": "delete" }), "/w").1, "Deletes a cell");
     }
 
     #[test]
