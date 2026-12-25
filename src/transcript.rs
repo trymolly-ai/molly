@@ -236,10 +236,14 @@ impl Molly {
             return;
         }
         self.open_chat(id);
+        // One search at a time: finding in a chat puts this one away too.
+        self.find = None;
         self.search.selected = Some(index);
         let streams = self.settings.assistant_streaming;
         if let Some(t) = self.threads.iter().find(|t| t.id == id) {
-            tx.scroll_center(crate::pages::trail::item_key(t, item, streams));
+            // The message may be far longer than the window: go to the words in it.
+            let message = crate::pages::trail::item_key(t, item, streams);
+            tx.scroll_center_highlight_in(crate::pages::chat::timeline_key(id), message, crate::pages::find::NOW);
         }
     }
 
@@ -404,6 +408,67 @@ mod tests {
                 prop_assert_eq!(search.hits.iter().map(|h| (h.chat,h.item)).collect::<Vec<_>>(), expected);
             }
         }
+    }
+
+    /// A match far down a long answer is on screen once the search opens it, in a short chat and in
+    /// a long one, which only builds the rows near the ones on screen.
+    #[test]
+    fn a_result_opens_where_the_words_are() {
+        use rune::{Env, Runtime};
+        let open = |lines: usize, after: usize, query: &str| {
+            let mut s = crate::tests::hermetic();
+            let mut thread = Thread::new(1, "Zoo".into(), None);
+            let ask = |text: &str| Item::User {
+                text: text.into(),
+                attachments: Vec::new(),
+                context: Vec::new(),
+                checkpoint: None,
+            };
+            let filler = "This line is about something else and says so at some length.\n\n".repeat(lines);
+            thread.push(ask("Tell me"));
+            thread.push(Item::Assistant {
+                text: format!("{filler}Then [came](https://tusk.test) the walrus.\n\n{filler}{filler}"),
+            });
+            for n in 0..after {
+                thread.push(ask(&format!("And {n}?")));
+                thread.push(Item::Assistant { text: "No more.".into() });
+            }
+            s.threads.extend([Thread::new(2, "Other".into(), None), thread]);
+            s.active_thread = Some(2);
+            s.palette_query = rune::TextEdit::new(query);
+            s.search_messages();
+            let mut rt = Runtime::new(s, crate::shell::view, (1240.0, 780.0), Env::new(false, 1.0));
+            rt.set_system_reduced_motion(true);
+            rt.frame(0.016);
+            rt.update(|s, tx| s.jump_match(0, tx));
+            for _ in 0..12 {
+                rt.frame(0.05);
+            }
+            rt
+        };
+        for (lines, after) in [(4, 0), (60, 0), (4, 90), (60, 90)] {
+            let rt = open(lines, after, "walrus");
+            let said = rt.elements().into_iter().find(|e| e.text.as_deref().is_some_and(|t| t.contains("the walrus")));
+            let y = said.expect("the answer is on the page").rect[1];
+            assert!((48.0..700.0).contains(&y), "{lines} lines in, {after} after: the words are at {y} of 780");
+        }
+        // Find, open in that chat already, makes way.
+        let mut rt = open(60, 0, "walrus");
+        rt.update(|s, tx| {
+            s.find_in_chat(tx);
+        });
+        rt.frame(0.05);
+        assert!(rt.state.find.is_some() && rt.state.message_match().is_none());
+        rt.update(|s, tx| {
+            s.palette_query = rune::TextEdit::new("walrus");
+            s.search_messages();
+            s.jump_match(0, tx);
+        });
+        assert!(rt.state.find.is_none() && rt.state.message_match().is_some());
+        // What's found only in an address isn't on the page as words, so the message is.
+        let rt = open(4, 90, "tusk.test");
+        let (_, y) = rt.find("matched-message").expect("the message is on the page");
+        assert!((48.0..700.0).contains(&y), "{y}");
     }
 
     #[test]
