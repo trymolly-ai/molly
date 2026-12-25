@@ -179,6 +179,19 @@ impl DiffState {
         }
     }
 
+    /// Molly: keep range `gap`'s buttons on screen as its lines open above them.
+    pub(crate) fn reveal_gap(&self, file: usize, gap: usize, tx: &mut Tx) {
+        let at = Row::Gap { f: file as u32, gap: gap as u32 };
+        if let Some(key) = self.rows.iter().position(|&r| r == at).and_then(|r| self.keys.get(r)) {
+            self.scroll_key_into_view(key, tx);
+        }
+    }
+
+    /// Molly: the key of the last built view.
+    pub(crate) fn root_key(&self) -> String {
+        self.view_scope.borrow().root.clone()
+    }
+
     pub(crate) fn header_h(&self) -> f32 {
         self.header_h.get().unwrap_or_else(|| HEADER_H * self.text_scale.get())
     }

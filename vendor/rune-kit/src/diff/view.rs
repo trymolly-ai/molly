@@ -194,7 +194,14 @@ impl<S: 'static> DiffBind for DiffHandlers<S> {
         let (get, on_text) = (self.get_mut.clone(), self.on_text.clone());
         el.on_press_tx(move |s: &mut S, tx: &mut Tx| {
             let how = if shift_all && tx.mods().shift { Expand::All } else { how };
-            get(s).expand(f, gap, how);
+            let st = get(s);
+            let goes_on = tx.by_keys() && st.follow_expand(f, gap, how);
+            st.expand(f, gap, how);
+            if goes_on {
+                tx.focus(st.root_key(), true);
+            } else if tx.by_keys() {
+                st.reveal_gap(f, gap, tx);
+            }
             if let (Some(cb), Some(file)) = (&on_text, get(s).text_wanted()) { cb(s, file); }
         })
     }
