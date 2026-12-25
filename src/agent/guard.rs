@@ -11,7 +11,27 @@ use std::process::{ChildStdin, Stdio};
 use std::sync::Mutex;
 
 /// `+ 12` adds a group and `- 12` takes it away. An agent gets a moment to end its own commands.
+///
+/// Agents' shell tools give a command a group of its own. `led` names the groups led by something
+/// that descends from the agents at work, while they still lead to it. It names none when `ps` or
+/// `awk` is missing, or says anything but three numbers a line and this shell among them.
 const WATCH: &str = r#"trap '' HUP INT TERM
+led() {
+  all=$(ps -axo pid=,ppid=,pgid=) && printf '%s\n' "$all" | awk -v held="$live" -v self=$$ '
+    NF != 3 || /[^0-9 \t]/ { odd = 1; exit }
+    { parent[$1] = $2; group[$1] = $3 }
+    END {
+      if (odd || !(self in group)) exit
+      n = split(held, all, " ")
+      for (i = 1; i <= n; i++) ours[all[i]] = 1
+      for (pid in group) if (group[pid] in ours) known[pid] = 1
+      do {
+        more = 0
+        for (pid in parent) if (!(pid in known) && (parent[pid] in known)) known[pid] = more = 1
+      } while (more)
+      for (pid in known) if (group[pid] == pid && !(pid in ours) && pid > 1 && pid != self) print pid
+    }'
+}
 live=" "
 while read -r op group; do
   case $op in
@@ -20,6 +40,11 @@ while read -r op group; do
   esac
 done
 [ "$live" = " " ] && exit
+more=
+for group in $(led); do
+  case $group in *[!0-9]*) more=; break;; *) more="$more$group ";; esac
+done
+live="$live$more"
 for group in $live; do kill -s TERM -- "-$group"; done
 for wait in 1 2 3; do
   sleep 1; left=
@@ -134,6 +159,149 @@ mod tests {
         done.kill().unwrap();
         done.wait().unwrap();
         drop((kept, last));
+    }
+
+    /// Whether the group is gone within `secs`.
+    fn group_ends(group: u32, secs: u64) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        // SAFETY: signal zero only checks whether the group is there.
+        while unsafe { libc::killpg(group as libc::pid_t, 0) } == 0 {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
+    /// An agent at work, the command it runs in a group of its own, and what that one started in
+    /// yet another. `set -m` gives each its group, as agents' shell tools do.
+    fn with_commands(name: &str) -> (Child, [u32; 2]) {
+        let told = std::env::temp_dir().join(format!("molly-guard-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_file(&told);
+        let script = format!(
+            "set -m; (set -m; sleep 60 & echo $BASHPID $! > '{0}.part'; mv '{0}.part' '{0}'; wait) & wait",
+            told.display()
+        );
+        let agent = Command::new("/bin/bash").args(["-c", &script]).process_group(0).spawn().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let said = loop {
+            match std::fs::read_to_string(&told) {
+                Ok(said) => break said,
+                Err(_) => assert!(Instant::now() < deadline, "the commands never started"),
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        std::fs::remove_file(told).unwrap();
+        let pids: Vec<u32> = said.split_whitespace().map(|pid| pid.parse().unwrap()).collect();
+        let pids = [pids[0], pids[1]];
+        for pid in pids {
+            // SAFETY: getpgid only reads the group of a command this test started.
+            assert_eq!(unsafe { libc::getpgid(pid as libc::pid_t) }, pid as libc::pid_t, "it leads its own group");
+        }
+        (agent, pids)
+    }
+
+    /// Ends what a test started and is still there.
+    fn end_group(group: u32) {
+        // SAFETY: a group this test started; ending one that's gone does nothing.
+        unsafe { libc::killpg(group as libc::pid_t, libc::SIGKILL) };
+    }
+
+    /// As when Molly quits (`conn::stopping_and_quitting_reach_commands_in_their_own_groups`).
+    #[test]
+    fn commands_in_groups_of_their_own_end_too_and_nobody_elses_do() {
+        static ONE: Mutex<Guard> = Guard::new();
+        let (mut agent, commands) = with_commands("own");
+        // Another program with commands of its own, which Molly never heard of, and one beside
+        // Molly in this process's own group.
+        let (mut other, others) = with_commands("other");
+        let mut beside = Command::new("/bin/sleep").arg("60").spawn().unwrap();
+        let held = Guard::hold(&ONE, agent.id());
+        assert!(!ends(&mut agent, 1), "nothing ends while Molly is there");
+        ONE.lock().unwrap().pipe = None;
+        let ended = ends(&mut agent, 5) && commands.iter().all(|&group| group_ends(group, 5));
+        // Past the moment in which the stubborn are made to end.
+        std::thread::sleep(Duration::from_secs(4));
+        let kept = other.try_wait().unwrap().is_none()
+            && beside.try_wait().unwrap().is_none()
+            && others.iter().all(|&group| !group_ends(group, 0));
+        for group in [agent.id(), other.id()].into_iter().chain(commands).chain(others) {
+            end_group(group);
+        }
+        beside.kill().unwrap();
+        for child in [&mut agent, &mut other, &mut beside] {
+            child.wait().unwrap();
+        }
+        assert!(ended, "a command an agent started runs on with nobody to stop it");
+        assert!(kept, "another program was ended");
+        drop(held);
+    }
+
+    #[test]
+    fn without_a_plain_answer_only_the_agents_themselves_end() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let root = std::env::temp_dir().join(format!("molly-guard-tools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let real = |tool: &str| {
+            ["/bin", "/usr/bin"].map(|dir| std::path::Path::new(dir).join(tool)).into_iter().find(|p| p.exists()).unwrap()
+        };
+        let whole = "\"$REAL\" -axo pid=,ppid=,pgid=";
+        let ways: [(&str, Option<String>, bool); 7] = [
+            ("no ps", None, true),
+            ("no awk", Some(whole.into()), false),
+            ("ps fails", Some(format!("{whole}; exit 1")), true),
+            ("ps says nothing", Some("exit 0".into()), true),
+            ("a line of words", Some(format!("echo PID PPID PGID; {whole}")), true),
+            ("a line cut short", Some(format!("{whole}; echo 12 1")), true),
+            (
+                "not this shell",
+                Some(format!("set -- $(\"$REAL\" -o pgid= -p $$); {whole} | grep -v \" $1\\$\"")),
+                true,
+            ),
+        ];
+        // Each has to wait a moment for what must not happen, so they go together.
+        let wrong: Vec<String> = std::thread::scope(|scope| {
+            let all: Vec<_> = ways
+                .iter()
+                .enumerate()
+                .map(|(n, (what, ps, awk))| {
+                    let (dir, real) = (root.join(n.to_string()), &real);
+                    scope.spawn(move || {
+                        std::fs::create_dir_all(&dir).unwrap();
+                        for tool in ["sleep", "grep"].into_iter().chain(awk.then_some("awk")) {
+                            symlink(real(tool), dir.join(tool)).unwrap();
+                        }
+                        if let Some(ps) = ps {
+                            let script = format!("#!/bin/sh\nREAL='{}'\n{ps}\n", real("ps").display());
+                            std::fs::write(dir.join("ps"), script).unwrap();
+                            std::fs::set_permissions(dir.join("ps"), std::fs::Permissions::from_mode(0o755)).unwrap();
+                        }
+                        let (mut agent, commands) = with_commands(&format!("tools-{n}"));
+                        let mut guard = Command::new("/bin/sh")
+                            .args(["-c", WATCH])
+                            .env("PATH", &dir)
+                            .process_group(0)
+                            .stdin(Stdio::piped())
+                            .stderr(Stdio::null())
+                            .spawn()
+                            .unwrap();
+                        writeln!(guard.stdin.take().unwrap(), "+ {}", agent.id()).unwrap();
+                        let ended = ends(&mut agent, 6) && ends(&mut guard, 6);
+                        let kept = commands.iter().all(|&group| !group_ends(group, 0));
+                        for group in [agent.id()].into_iter().chain(commands) {
+                            end_group(group);
+                        }
+                        let _ = guard.kill();
+                        let _ = (agent.wait(), guard.wait());
+                        (!ended || !kept).then(|| format!("{what}: agent ended {ended}, its commands left alone {kept}"))
+                    })
+                })
+                .collect();
+            all.into_iter().filter_map(|one| one.join().unwrap()).collect()
+        });
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 
     #[test]
