@@ -939,3 +939,38 @@ fn a_chat_that_waits_for_another_one_isnt_ended_for_being_quiet() {
     assert_eq!(answers.try_recv().unwrap().unwrap()["text"], "approved 1");
     s.agents.close(1);
 }
+
+/// An answer to an earlier question never stands in for one that didn't come.
+#[test]
+fn a_task_asked_again_never_answers_with_what_it_said_before() {
+    let dir = scratch("old-answer");
+    let mut s = molly(&dir);
+    let (child, answers) = delegate(&mut s, serde_json::json!({ "prompt": "Check the docs" }));
+    wait(&mut s, "the first answer", |s| !s.turn_running(child));
+    assert_eq!(answers.try_recv().unwrap().unwrap()["text"], "reply 1");
+    s.deliver_chat_message(1, child, "Now fix them, and say nothing".into(), Vec::new()).unwrap();
+    let args = serde_json::json!({ "taskId": child });
+    let (call, answers) = crate::browser_agent::Call::new(1, "task_wait", args);
+    s.start_delegate(call);
+    wait(&mut s, "the second turn", |s| !s.turn_running(child));
+    let told = answers.try_recv().unwrap();
+    assert!(told.as_ref().map_or(true, |r| r["text"] != "reply 1"), "an old answer came back as the new one: {told:?}");
+}
+
+/// Asked again and then cut short, a task never passes its first answer off as the new one.
+#[test]
+fn a_task_that_failed_when_asked_again_says_so() {
+    let dir = scratch("failed-again");
+    let mut s = molly(&dir);
+    let (child, _answers) = delegate(&mut s, serde_json::json!({ "prompt": "Check the docs" }));
+    wait(&mut s, "the first answer", |s| !s.turn_running(child));
+    s.deliver_chat_message(1, child, "Now fix them, fail here".into(), Vec::new()).unwrap();
+    wait(&mut s, "the failure", |s| !s.turn_running(child) && launched(&dir, "fail here") == 1);
+    for tool in ["task_wait", "task_status"] {
+        let (call, answers) = crate::browser_agent::Call::new(1, tool, serde_json::json!({ "taskId": child }));
+        s.start_delegate(call);
+        let told = answers.try_recv().unwrap();
+        let said = format!("{told:?}");
+        assert!(told.is_err() || said.contains("fixture failure"), "{tool} hides that it failed: {said}");
+    }
+}
