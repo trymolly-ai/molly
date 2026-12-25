@@ -927,7 +927,7 @@ fn many_chats_are_read_at_once_as_molly_opens() {
 #[test]
 fn chats_of_every_size_get_their_own_history_back() {
     let root = std::env::temp_dir().join(format!("molly-sizes-{}", uuid::Uuid::now_v7()));
-    let said = |id: usize| format!("{id} ").repeat(if id % 3 == 0 { SMALL as usize } else { 10 });
+    let said = |id: usize| format!("{id} ").repeat(if id.is_multiple_of(3) { SMALL as usize } else { 10 });
     let ids: Vec<usize> = (1..=40).collect();
     for &id in ids.iter().filter(|id| **id != 7) {
         let items = serde_json::to_vec(&[Item::Assistant { text: said(id) }]).unwrap();

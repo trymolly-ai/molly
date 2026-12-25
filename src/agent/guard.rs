@@ -246,7 +246,11 @@ mod tests {
         let root = std::env::temp_dir().join(format!("molly-guard-tools-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let real = |tool: &str| {
-            ["/bin", "/usr/bin"].map(|dir| std::path::Path::new(dir).join(tool)).into_iter().find(|p| p.exists()).unwrap()
+            ["/bin", "/usr/bin"]
+                .map(|dir| std::path::Path::new(dir).join(tool))
+                .into_iter()
+                .find(|p| p.exists())
+                .unwrap()
         };
         let whole = "\"$REAL\" -axo pid=,ppid=,pgid=";
         let ways: [(&str, Option<String>, bool); 7] = [
@@ -256,11 +260,7 @@ mod tests {
             ("ps says nothing", Some("exit 0".into()), true),
             ("a line of words", Some(format!("echo PID PPID PGID; {whole}")), true),
             ("a line cut short", Some(format!("{whole}; echo 12 1")), true),
-            (
-                "not this shell",
-                Some(format!("set -- $(\"$REAL\" -o pgid= -p $$); {whole} | grep -v \" $1\\$\"")),
-                true,
-            ),
+            ("not this shell", Some(format!("set -- $(\"$REAL\" -o pgid= -p $$); {whole} | grep -v \" $1\\$\"")), true),
         ];
         // Each has to wait a moment for what must not happen, so they go together.
         let wrong: Vec<String> = std::thread::scope(|scope| {
@@ -296,7 +296,8 @@ mod tests {
                         }
                         let _ = guard.kill();
                         let _ = (agent.wait(), guard.wait());
-                        (!ended || !kept).then(|| format!("{what}: agent ended {ended}, its commands left alone {kept}"))
+                        (!ended || !kept)
+                            .then(|| format!("{what}: agent ended {ended}, its commands left alone {kept}"))
                     })
                 })
                 .collect();

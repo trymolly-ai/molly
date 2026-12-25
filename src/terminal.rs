@@ -1777,11 +1777,12 @@ impl Molly {
         let own = ev.mods.shift != mac;
         match (c.to_ascii_lowercase(), ev.mods.shift) {
             ('t', _) if own => self.new_terminal(),
-            ('w', _) if own => match self.visible_shell().map(|s| s.id) {
-                Some(id) => self.close_terminal(id),
-                // Given back, it would close the window on a Mac.
-                None => {}
-            },
+            // Taken even when there's none left to close: given back, it would close the window on a Mac.
+            ('w', _) if own => {
+                if let Some(id) = self.visible_shell().map(|s| s.id) {
+                    self.close_terminal(id)
+                }
+            }
             ('[' | '{', true) => self.cycle_terminal(false),
             (']' | '}', true) => self.cycle_terminal(true),
             ('f', _) if own => {

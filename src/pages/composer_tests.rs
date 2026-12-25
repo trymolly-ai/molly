@@ -1365,7 +1365,7 @@ fn return_presses_what_the_keyboard_is_on_in_a_chats_own_window() {
     crate::panes::scenes::above_box(&mut s);
     s.detached.insert("chat-1".into(), 1);
     let mut rt = Runtime::new(s, crate::pages::chat::detached_view, (820.0, 720.0), Env::new(true, 1.0));
-    rt.set_window_key(Some("chat-1".into()));
+    rt.set_window_key(Some("chat-1"));
     rt.frame(0.0);
     rt.settle_all();
     return_on(&mut rt, "waiting-1-0-remove");
