@@ -62,6 +62,21 @@ pub(crate) fn login_command(
     ("/usr/bin/env".to_owned(), argv)
 }
 
+/// The same program, started in the home folder whatever its terminal shows. Signing in has nothing
+/// to do with the project in view.
+pub(crate) fn from_home((program, mut args): (String, Vec<String>), windows: bool) -> (String, Vec<String>) {
+    if windows {
+        // `login_command` ends with the whole line in quotes.
+        if let Some(line) = args.last_mut().filter(|line| line.starts_with('"')) {
+            line.insert_str(1, "cd /d \"%USERPROFILE%\" & ");
+        }
+        return (program, args);
+    }
+    let mut argv = vec!["-c".to_owned(), "cd || cd /\nexec \"$0\" \"$@\"".to_owned(), program];
+    argv.extend(args);
+    ("/bin/sh".to_owned(), argv)
+}
+
 pub fn isolate(cmd: &mut std::process::Command, provider: &str) {
     for key in overrides(provider) {
         cmd.env_remove(key);
@@ -294,7 +309,7 @@ impl Molly {
         let mut set: Vec<(String, String)> =
             env_for(provider, &login.account.dir).into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
         set.push(("PATH".to_owned(), crate::pages::welcome::probe_path(&bin).to_string_lossy().into_owned()));
-        let program = login_command(overrides(provider), &set, &bin, args, cfg!(windows));
+        let program = from_home(login_command(overrides(provider), &set, &bin, args, cfg!(windows)), cfg!(windows));
         let Some(id) = self.open_terminal_tab(Some(program)).map(|sh| sh.id) else {
             return self.complete_account(false);
         };

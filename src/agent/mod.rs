@@ -647,10 +647,16 @@ impl Hub {
         Process::shutdown_all(std::mem::take(&mut self.processes));
     }
 
-    fn spawn_conn(&mut self, thread_id: usize, cmd: Command, driver: Box<dyn Driver>) -> std::io::Result<(u64, Conn)> {
+    fn spawn_conn(
+        &mut self,
+        thread_id: usize,
+        cmd: Command,
+        driver: Box<dyn Driver>,
+        cleared: &crate::trust::Cleared,
+    ) -> std::io::Result<(u64, Conn)> {
         let wiring = self.wiring(thread_id);
         let generation = wiring.generation;
-        let conn = Conn::spawn(cmd, driver, wiring)?;
+        let conn = Conn::spawn(cmd, driver, wiring, cleared)?;
         self.processes.retain(|p| !p.finished());
         self.processes.push(conn.process.clone());
         Ok((generation, conn))
@@ -2874,6 +2880,9 @@ impl Molly {
             let ending = c.terminate();
             self.agents.is_ending(thread_id, ending);
         }
+        let Some(cleared) = self.cleared(thread_id, &cfg.cwd) else {
+            return Err(std::io::Error::other("its folder isn’t trusted"));
+        };
         let session = self.agents.sessions.get_mut(&thread_id).expect("session");
         // A chat continued with another agent runs that agent now.
         session.provider = provider.id.to_owned();
@@ -2884,7 +2893,7 @@ impl Molly {
             crate::accounts::isolate(&mut cmd, provider.id);
         }
         cmd.envs(vars);
-        let (generation, conn) = self.agents.spawn_conn(thread_id, cmd, driver)?;
+        let (generation, conn) = self.agents.spawn_conn(thread_id, cmd, driver, &cleared)?;
         let session = self.agents.sessions.get_mut(&thread_id).expect("session");
         session.generation = generation;
         session.conn = Some(conn);
@@ -2956,6 +2965,7 @@ impl Molly {
             return;
         }
         let Some(prompt) = self.hold_for_drive(thread_id, prompt) else { return };
+        let Some(prompt) = self.hold_for_trust(thread_id, prompt) else { return };
         if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id && t.worktree_pending) {
             t.held.push(prompt);
             self.begin_worktree(thread_id);
@@ -3652,6 +3662,9 @@ impl Molly {
 
     /// Starts one of the agent's own sign-in methods offered on a thread.
     pub fn sign_in(&mut self, thread_id: usize, method_id: &str) {
+        if !self.sign_in_is_trusted(thread_id, method_id) {
+            return;
+        }
         let Some(t) = self.threads.iter().find(|t| t.id == thread_id) else {
             return;
         };
@@ -3749,9 +3762,10 @@ impl Molly {
 
     pub(crate) fn refresh_thread_status(&mut self, thread_id: usize) {
         let running = self.turn_running(thread_id);
+        let asks = self.waits_for_trust(thread_id);
         let now = crate::clock::now();
         if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
-            t.status = if t.has_pending_approval() {
+            t.status = if t.has_pending_approval() || asks {
                 ThreadStatus::Waiting
             } else if running {
                 ThreadStatus::Working

@@ -82,6 +82,7 @@ pub fn build(s: &Molly, k: &Kit, dark: bool, page: [f32; 2], cx: &rune::Cx<Molly
         Overlay::Update => vec![update::build(s, k, dark)],
         Overlay::ProfilePicture(anchor) => profile_picture::build(s, anchor, k, dark),
         Overlay::ConfirmRemoveWorktree(id) => vec![crate::worktrees::confirm_remove(s, id, k, dark)],
+        Overlay::TrustFolder => vec![crate::trust::ask(s, k, dark)],
         Overlay::CommitFiles => crate::git_actions::commit_files(s, k, dark),
         Overlay::GitHubSignIn => vec![github_sign_in::build(s, k, dark)],
         Overlay::CreatePr => vec![pr_create::build(s, k, dark)],

@@ -318,7 +318,7 @@ impl Server {
         let wiring = Wiring { events: tx, waker: None, thread_id: 1, generation: 1 };
         let (mut cmd, driver) = agent::harness(self.provider, &self.bin, &cfg, 1, &[]);
         cmd.env_remove(CODE_ENV);
-        let conn = match Conn::spawn(cmd, driver, wiring) {
+        let conn = match Conn::spawn(cmd, driver, wiring, &crate::trust::Cleared::where_hosted(&self.folder)) {
             Ok(conn) => conn,
             Err(e) => {
                 emit(AgentEvent::StartFailed {

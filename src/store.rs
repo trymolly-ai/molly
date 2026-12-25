@@ -87,6 +87,9 @@ pub struct UiPrefs {
     /// What each agent accepts after `/` in the neutral probe folder.
     #[serde(default, rename = "neutral_agent_commands")]
     pub agent_commands: BTreeMap<String, Vec<crate::thread::SlashCommand>>,
+    /// Where agents may start. Molly before that question saved nothing here.
+    #[serde(default, deserialize_with = "crate::trust::kept", skip_serializing_if = "Option::is_none")]
+    pub trusted: Option<crate::trust::Kept>,
     #[serde(default)]
     pub project_commands: BTreeMap<String, std::collections::HashMap<String, Vec<crate::thread::SlashCommand>>>,
 }
@@ -120,6 +123,7 @@ impl Default for UiPrefs {
             disabled_providers: Vec::new(),
             agent_models: Vec::new(),
             agent_commands: Default::default(),
+            trusted: None,
             project_commands: Default::default(),
         }
     }
@@ -335,6 +339,7 @@ pub fn ui_prefs(s: &Molly) -> UiPrefs {
             .collect(),
         agent_models: s.models.iter().filter(|m| !m.auto && s.models_reported.contains(m.provider)).cloned().collect(),
         agent_commands: s.agent_commands.iter().map(|(id, list)| ((*id).to_owned(), list.clone())).collect(),
+        trusted: s.trust.to_save(),
         project_commands: s
             .project_commands
             .iter()

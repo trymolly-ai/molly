@@ -326,6 +326,8 @@ pub enum Overlay {
     /// Quitting while the last changes can't be saved (`Molly::may_quit`).
     ConfirmQuit,
     ConfirmRemoveWorktree(usize),
+    /// Before an agent first runs in a folder (`trust.rs`).
+    TrustFolder,
     /// What goes in the commit being written in the head of Changes (`git_actions.rs`).
     CommitFiles,
     /// A sidebar row's right-click menu, at `Molly::menu_at` (`overlays/row_menus.rs`).
@@ -998,6 +1000,7 @@ pub struct Molly {
     /// Commands reported from a neutral probe, available to every project.
     pub agent_commands: HashMap<&'static str, Vec<crate::thread::SlashCommand>>,
     /// Commands reported within a project, keyed by provider and project folder.
+    pub trust: crate::trust::Trust,
     pub project_commands: HashMap<&'static str, HashMap<String, Vec<crate::thread::SlashCommand>>>,
     /// Agents being asked now, and when and where each was last asked.
     pub command_probes: HashSet<&'static str>,
@@ -1417,6 +1420,7 @@ impl Default for Molly {
             model_probes: HashMap::new(),
             model_probe_failures: HashSet::new(),
             agent_commands: HashMap::new(),
+            trust: Default::default(),
             project_commands: HashMap::new(),
             command_probes: HashSet::new(),
             commands_arrived: false,
@@ -1745,6 +1749,7 @@ impl Molly {
         self.active_thread = ws.active_thread.filter(|id| self.threads.iter().any(|t| t.id == *id && !t.archived));
 
         let ui = ws.ui;
+        self.load_trust(ui.trusted);
         self.sidebar = PaneState::new(240.0)
             .range(crate::theme::SIDEBAR_MIN_W, crate::theme::SIDEBAR_MAX_W)
             .with_width(ui.sidebar_width);

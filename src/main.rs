@@ -133,6 +133,7 @@ mod titles;
 mod trail;
 mod transcript;
 mod trouble;
+mod trust;
 mod update_install;
 mod updates;
 mod vsx_themes;
@@ -1040,6 +1041,7 @@ fn poll(s: &mut state::Molly, t: f64, tx: &mut Tx) -> bool {
     s.poll_auto_refresh(t, tx);
     s.note_place(tx);
     s.sync_copy_back();
+    let trust = s.ask_for_trust();
     let found = s.tick_agent_watch(t, tx);
     let folders = s.poll_project_folders(t, tx) | s.poll_board_files(t, tx);
     // After whatever can bring models, so none show before it has seen them.
@@ -1066,6 +1068,7 @@ fn poll(s: &mut state::Molly, t: f64, tx: &mut Tx) -> bool {
     rail || left
         || storage
         || folders
+        || trust
         || found
         || jobs
         || picture
@@ -1727,6 +1730,8 @@ fn main() {
             ("box-running-empty", pages::composer_scenes::running_empty),
             ("box-asks-next", pages::composer_scenes::asks_next),
             ("box-worktree", pages::composer_scenes::worktree),
+            ("trust-folder", |s| trust::scene(s, true)),
+            ("trust-waits", |s| trust::scene(s, false)),
             ("copy-add", |s| copy_back::scene(s, false)),
             ("copy-clash", |s| copy_back::scene(s, true)),
             ("box-long-model", pages::composer_scenes::long_model),

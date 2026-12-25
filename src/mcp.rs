@@ -113,7 +113,7 @@ pub fn from_claude_config(servers: &Value) -> Vec<McpServer> {
 }
 
 /// Claude Code's servers for `project`: the user's own (`~/.claude.json`), the ones it keeps
-/// for that folder, and the project's shared `.mcp.json`.
+/// for that folder, and the project's shared `.mcp.json`. The shared ones come switched off.
 pub fn claude_servers(home: &Path, project: Option<&Path>) -> Vec<McpServer> {
     let read = |p: PathBuf| std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
     let mut out = Vec::new();
@@ -126,7 +126,7 @@ pub fn claude_servers(home: &Path, project: Option<&Path>) -> Vec<McpServer> {
     if let Some(dir) = project
         && let Some(shared) = read(dir.join(".mcp.json"))
     {
-        out.extend(from_claude_config(&shared["mcpServers"]));
+        out.extend(from_claude_config(&shared["mcpServers"]).into_iter().map(|s| McpServer { enabled: false, ..s }));
     }
     let mut seen = std::collections::HashSet::new();
     out.retain(|s| seen.insert(s.name.clone()));

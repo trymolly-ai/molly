@@ -382,6 +382,10 @@ pub(crate) fn control(
 
 /// The line behind the box when it couldn't be added, and what to do when both changed the same lines.
 pub(crate) fn line(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Option<El> {
+    // The copy can wait until its chat can go on.
+    if let Some(waits) = crate::trust::line(s, k, mc) {
+        return Some(waits);
+    }
     let id = s.active_thread?;
     let shelf = |says: El| {
         row()

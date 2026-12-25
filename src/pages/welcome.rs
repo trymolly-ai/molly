@@ -702,14 +702,18 @@ impl Molly {
         };
         // The command runs as the account in use, so its sign-in lands in that folder.
         let vars = self.active_account(id).map_or_else(Vec::new, |account| crate::accounts::env_for(id, &account.dir));
+        // Signing in has nothing to do with the folder in view, which may not be trusted yet.
+        let elsewhere = self.terminal_cwd().is_some_and(|folder| !self.trust.covers(Path::new(&folder)));
         #[cfg(windows)]
         {
-            self.run_beside_chat(windows_agent_command(&bin, args, &vars))
+            let program = windows_agent_command(&bin, args, &vars);
+            self.run_beside_chat(if elsewhere { crate::accounts::from_home(program, true) } else { program })
         }
         #[cfg(not(windows))]
         {
             let env: String = vars.iter().map(|(k, v)| format!("{k}={} ", shell_word(Path::new(v)))).collect();
-            self.run_in_new_terminal(format!("{env}{} {}\r", shell_word(&bin), args.join(" ")))
+            let home = if elsewhere { "cd; " } else { "" };
+            self.run_in_new_terminal(format!("{home}{env}{} {}\r", shell_word(&bin), args.join(" ")))
         }
     }
 

@@ -812,6 +812,12 @@ impl Molly {
     }
 
     pub(crate) fn start_worktree_job(&mut self, id: usize, repo: Option<String>) {
+        if !self.copy_is_trusted(id, &repo) {
+            if let Some(t) = self.threads.iter_mut().find(|t| t.id == id) {
+                t.preparing = None;
+            }
+            return self.refresh_thread_status(id);
+        }
         let Some(t) = self.threads.iter_mut().find(|t| t.id == id) else { return };
         t.preparing = Some("Making its own copy".into());
         if self.worktrees.preparing.contains_key(&id) {
@@ -981,6 +987,9 @@ impl Molly {
             return self.notify(away.ask());
         }
         let repo = self.worktree_repo(id);
+        if !self.restore_is_trusted(id, &repo) {
+            return;
+        }
         let Some(t) = self.threads.iter_mut().find(|t| t.id == id) else {
             return;
         };

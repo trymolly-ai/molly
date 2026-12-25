@@ -701,7 +701,7 @@ fn quit_escalates_term_resistant_providers_and_reaps_the_leaders() {
         let (tx, rx) = mpsc::channel();
         let mut cmd = crate::desktop::command("/bin/sh");
         cmd.args(["-c", script]);
-        let (_, conn) = hub.spawn_conn(id, cmd, Box::new(Ready(tx))).unwrap();
+        let (_, conn) = hub.spawn_conn(id, cmd, Box::new(Ready(tx)), &crate::trust::Cleared::for_test()).unwrap();
         let process = conn.process.clone();
         let ready = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         let mut session = super::Session::new("claude");
@@ -765,8 +765,13 @@ fn stopping_and_quitting_reach_commands_in_their_own_groups() {
         let mut cmd = crate::desktop::command("/bin/bash");
         cmd.args(["-c", script]);
         let (events, received) = mpsc::sync_channel(super::EVENT_QUEUE);
-        let conn =
-            Conn::spawn(cmd, Box::new(Ready(tx)), Wiring { thread_id: 0, generation: 0, events, waker: None }).unwrap();
+        let conn = Conn::spawn(
+            cmd,
+            Box::new(Ready(tx)),
+            Wiring { thread_id: 0, generation: 0, events, waker: None },
+            &crate::trust::Cleared::for_test(),
+        )
+        .unwrap();
         let helper = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         // SAFETY: getpgid only reads the group of the supplied PID.
         assert_eq!(unsafe { libc::getpgid(helper) }, helper, "the command leads its own group");
@@ -831,8 +836,13 @@ fn what_a_command_starts_late_is_waited_for_too() {
         "set -m; /bin/bash -c 'sleep 0.6; (trap \"\" TERM; exec sleep 60) & wait' >/dev/null 2>&1 & echo $!; sleep 1.2",
     ]);
     let (events, _received) = mpsc::sync_channel(super::EVENT_QUEUE);
-    let conn =
-        Conn::spawn(cmd, Box::new(Ready(tx)), Wiring { thread_id: 0, generation: 0, events, waker: None }).unwrap();
+    let conn = Conn::spawn(
+        cmd,
+        Box::new(Ready(tx)),
+        Wiring { thread_id: 0, generation: 0, events, waker: None },
+        &crate::trust::Cleared::for_test(),
+    )
+    .unwrap();
     let command = rx.recv_timeout(Duration::from_secs(5)).unwrap();
     conn.end(true).wait();
     let runs = group_runs(command);
@@ -843,7 +853,16 @@ fn what_a_command_starts_late_is_waited_for_too() {
 }
 
 impl Conn {
-    pub fn spawn(mut cmd: Command, driver: Box<dyn Driver>, wiring: Wiring) -> std::io::Result<Conn> {
+    /// Every agent that works in a folder starts here, and none without leave to.
+    pub fn spawn(
+        mut cmd: Command,
+        driver: Box<dyn Driver>,
+        wiring: Wiring,
+        cleared: &crate::trust::Cleared,
+    ) -> std::io::Result<Conn> {
+        if !cleared.fits(&cmd) {
+            return Err(std::io::Error::other("its folder isn’t trusted"));
+        }
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::piped());
         // Its own process group (a job on Windows), so stopping it stops what it started.
         #[cfg(unix)]
@@ -1203,7 +1222,7 @@ mod stream_tests {
         cmd.args(["-c", script]);
         let (events, received) = mpsc::sync_channel(super::super::EVENT_QUEUE);
         let wiring = Wiring { thread_id: 0, generation: 0, events, waker: None };
-        (TestConn(Conn::spawn(cmd, Box::new(Echo), wiring).unwrap()), received)
+        (TestConn(Conn::spawn(cmd, Box::new(Echo), wiring, &crate::trust::Cleared::for_test()).unwrap()), received)
     }
 
     fn next(events: &mpsc::Receiver<AgentMsg>) -> AgentEvent {
