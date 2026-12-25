@@ -60,24 +60,33 @@ pub fn starts_free(id: &str) -> bool {
 pub fn why(said: &str) -> &'static str {
     let said = said.to_lowercase();
     let says = |words: &[&str]| words.iter().any(|word| said.contains(word));
+    // Its download had nowhere to go. curl says no more than that, and it's not the connection.
+    let unwritten = says(&["curl: (23)"]);
+    let offline = "Molly couldn’t download it. Check your internet connection, then try again.";
     match () {
         _ if says(&["no space left on device", "not enough space on the disk"]) => {
             "This computer’s disk is full. Make some room, then try again."
         }
         // Both downloaders name themselves before what went wrong.
-        _ if says(&[
-            "curl: (",
-            "invoke-restmethod",
-            "irm :",
-            "could not resolve host",
-            "network is unreachable",
-            "timed out",
-        ]) =>
+        _ if !unwritten
+            && says(&[
+                "curl: (",
+                "invoke-restmethod",
+                "irm :",
+                "could not resolve host",
+                "network is unreachable",
+                "timed out",
+            ]) =>
         {
-            "Molly couldn’t download it. Check your internet connection, then try again."
+            offline
         }
         _ if says(&["permission denied", "access is denied", "operation not permitted"]) => {
             "This computer didn’t allow it. Its guide may say what to do."
+        }
+        _ if unwritten => "Molly couldn’t save the download. Make some room on this computer, then try again.",
+        // An installer that keeps its downloader quiet says it in its own words.
+        _ if says(&["failed to fetch", "failed to resolve the latest", "could not fetch", "download failed"]) => {
+            offline
         }
         _ => "Its installer stopped early. Try again, or choose another agent.",
     }
@@ -178,6 +187,22 @@ mod tests {
                 "curl: (23) Failure writing output\nwrite error: No space left on device",
                 "This computer’s disk is full.",
             ),
+            (
+                "curl: (23) Failure writing output to destination\nCould not write the download to /tmp/a.",
+                "Molly couldn’t save the download.",
+            ),
+            ("sh: /tmp/a: Permission denied\ncurl: (23) Failure writing output", "This computer didn’t allow it."),
+            ("Failed to fetch version information", "Molly couldn’t download it."),
+            ("Failed to fetch package information", "Molly couldn’t download it."),
+            ("Failed to resolve the latest Codex release version.", "Molly couldn’t download it."),
+            ("Could not fetch GitHub release metadata for Codex latest.", "Molly couldn’t download it."),
+            ("sh: /tmp/a: Permission denied\nDownload failed", "This computer didn’t allow it."),
+            // It went on from another place after this.
+            (
+                "Could not download or verify https://a.example/x; retrying\nBad checksum",
+                "Its installer stopped early.",
+            ),
+            ("Download failed", "Molly couldn’t download it."),
             ("mkdir: cannot create directory '/opt/a': Permission denied", "This computer didn’t allow it."),
             ("Unsupported architecture: riscv64", "Its installer stopped early."),
             ("", "Its installer stopped early."),
