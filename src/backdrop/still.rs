@@ -24,8 +24,10 @@ pub struct Look {
     pub edge: f32,
     /// The reading column's half-width with its feather, as a share of the card.
     pub column: f32,
-    /// 0 without dots, 1 behind a chat, 2 on a new chat.
+    /// 0 without dots, 1 behind a chat, 2 on a new chat, 3 in a small preview.
     pub dots: u8,
+    /// From one dot to the next, in points.
+    pub pitch: f32,
     pub tint: f32,
     pub shadow: Rgb,
     pub light: Rgb,
@@ -127,7 +129,7 @@ pub fn draw(look: &Look, picture: &RgbaImage) -> Option<RgbaImage> {
     if clear {
         seen.pixels_mut().for_each(|px| *px = weigh(*px, |c, there| c / there.max(1.0 / 255.0)));
     }
-    let cell = if look.dots > 0 { (super::DOT_PITCH * look.scale).round().max(2.0) as u32 } else { 16 };
+    let cell = if look.dots > 0 { (look.pitch * look.scale).round().max(2.0) as u32 } else { 16 };
     let mut out = RgbaImage::new(w, h);
     let hands = std::thread::available_parallelism().map_or(1, usize::from).min(4) as u32;
     // Whole rows of dots to each core.
@@ -222,6 +224,9 @@ impl Look {
     fn field(&self, pt: [f32; 2]) -> f32 {
         let [w, h] = self.size;
         let uv = [pt[0] / w, pt[1] / h];
+        if self.dots == 3 {
+            return smooth(0.15, 1.25, uv[0] * 0.75 + uv[1] * 0.75);
+        }
         if self.dots == 1 {
             return smooth(self.column * 0.72, self.column * 0.72 + 0.34, (uv[0] - 0.5).abs());
         }
@@ -490,6 +495,7 @@ mod tests {
             edge: 0.0,
             column: 0.6,
             dots: 2,
+            pitch: 4.0,
             tint: 0.0,
             shadow: [0.0; 3],
             light: [1.0; 3],

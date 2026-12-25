@@ -1028,6 +1028,8 @@ pub struct Job {
     shader_has: [std::cell::Cell<bool>; 2],
     /// The picture the shader took over from the one drawn once, which it doesn't fade in again.
     took_over: [std::cell::Cell<Option<u64>>; 2],
+    /// The same for the small pictures to choose from.
+    previews: std::cell::RefCell<Vec<(still::Look, still::Still)>>,
 }
 
 /// A texture swatch's picture, in pixels: twice its size on screen.
@@ -1401,6 +1403,10 @@ pub fn layers(
 /// A band of light that sweeps across the picture while its next look is prepared: Molly's
 /// preparing state, on the picture itself instead of in words.
 pub fn shimmer(card: Color, dark: bool) -> rune::El {
+    // Not worth asking a computer without a graphics card for one, which it wouldn't give back.
+    if BY_PROCESSOR.get() {
+        return rune::el();
+    }
     let glow = if dark { Color::WHITE.alpha(0.10) } else { card.alpha(0.55) };
     rune::el()
         .key("backdrop-shimmer")
@@ -1523,22 +1529,68 @@ fn look(
         shadow: hex(shadow),
         light: hex(light),
         vignette: b.vignette.clamp(0.0, 1.0) * 0.8,
+        pitch: DOT_PITCH,
     }
 }
 
 /// The dots' pitch, in points.
 pub(crate) const DOT_PITCH: f32 = 4.0;
 
-/// A small, still preview of a picture, in dots when `dots`, over `card`.
-pub fn preview(picture: rune::El, dots: bool, dark: bool, card: Color) -> rune::El {
-    let picture = picture.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+/// A small, still preview of the picture at `path`, in dots when `dots`, over `card`: `size` large, in
+/// points, and read at `sharp` points. `None` while the picture loads.
+pub fn preview(
+    s: &crate::state::Molly,
+    path: &str,
+    sharp: f32,
+    size: [f32; 2],
+    dots: bool,
+    dark: bool,
+    card: Color,
+) -> Option<rune::El> {
+    let filling = || rune::el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let showing = |pixels: &rune::Pixels| filling().pixels_fit(pixels, rune::SurfaceFit::Fill);
+    let picture = || Some(s.picture(path, sharp)).filter(rune::Image::is_ready);
     if !dots {
-        return picture;
+        return picture().map(|picture| showing(picture.pixels()));
     }
-    rune::el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(picture).shader(dots_preview(dark, card))
+    if !BY_PROCESSOR.get() {
+        return picture().map(|picture| filling().child(showing(picture.pixels())).shader(dots_preview(dark, card)));
+    }
+    // Drawn once without a graphics card, as the background itself is.
+    let zoom = s.settings.interface_scale.map_or(1.0, |percent| f32::from(percent) / 100.0);
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    path.hash(&mut h);
+    let still = still::Look {
+        stamp: h.finish(),
+        size,
+        scale: s.ui_scale * zoom,
+        dots: 3,
+        column: 0.0,
+        pitch: PREVIEW_PITCH,
+        ..look(&Settings::default(), 0, dark, card, 0.0, false, size, 1.0, 1.0)
+    };
+    let mut drawn = s.backdrop_job.previews.borrow_mut();
+    let at = drawn.iter().position(|(of, _)| *of == still);
+    let at = match at {
+        Some(at) => at,
+        None => {
+            let picture = picture()?;
+            // More than any page shows at once.
+            if drawn.len() >= 32 {
+                drawn.clear();
+            }
+            let mut new = still::Still::default();
+            new.ask(still.clone(), picture.pixels());
+            drawn.push((still, new));
+            drawn.len() - 1
+        }
+    };
+    Some(showing(drawn[at].1.shown()))
 }
 
-/// The dots over a small, still preview of a picture. `card` is what shows between them.
+/// The dots' pitch in a preview, in points.
+const PREVIEW_PITCH: f32 = 2.0;
+
 fn dots_preview(dark: bool, card: Color) -> rune::ElementShader {
     let spec = SPEC.with(Clone::clone);
     rune::ElementShader::new(&spec)
@@ -1549,7 +1601,7 @@ fn dots_preview(dark: bool, card: Color) -> rune::ElementShader {
         .uniform_vec4([0.0, -1.0, 0.0, 0.0]) // 16..19: no vignette or ripple
         .uniform_vec4([0.0, if dark { 1.0 } else { 0.0 }, card.r, card.g]) // 20..23
         .uniform_vec4([card.b, 0.0, 1.0, 3.0]) // 24..27
-        .uniform_f32(2.0) // 28
+        .uniform_f32(PREVIEW_PITCH) // 28
 }
 
 /// The reading column's half-width plus its feather, as a share of the card's width: where the
