@@ -3,7 +3,7 @@
 use rune::El;
 use rune_kit::{Kit, Placement, popover, scrim};
 
-use super::{menu_anchor, picks, press_row, setting_row};
+use super::{menu_anchor, picks_row, setting_row};
 use crate::keys;
 use crate::overlays::context_menus::{card, menu_row};
 use crate::segmented::{self, SegOption};
@@ -204,13 +204,9 @@ pub(super) fn choice_row(s: &Molly, choice: Choice, about: impl Into<String>, k:
                 }
             },
         );
-        return setting_row(title, about, both.shrink_by(0.0), k);
+        return setting_row(title, about, both.shrink().min_w(0.0), k);
     }
-    let value = choice.in_use(s);
-    press_row(choice.key(), title, about, picks(choice.key(), value, k, &mc), k, &mc)
-        .label(format!("{title}: {value}"))
-        .expanded(s.overlay == Some(Overlay::SettingMenu(choice)))
-        .on_press(move |s: &mut Molly| s.toggle_overlay(Overlay::SettingMenu(choice)))
+    picks_row(choice.key(), title, about, choice.in_use(s), Overlay::SettingMenu(choice), s, k, &mc)
 }
 
 pub fn menu(s: &Molly, choice: Choice, k: &Kit, dark: bool) -> Vec<El> {
