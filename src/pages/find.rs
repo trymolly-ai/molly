@@ -18,7 +18,7 @@ use crate::thread::{Item, Thread};
 
 pub(crate) const FIELD: &str = "chat-find";
 /// The match being looked at, to scroll to.
-const NOW: &str = "chat-find-now";
+pub(crate) const NOW: &str = "chat-find-now";
 const WIDTH: f32 = 320.0;
 /// What the field takes at the top of the chat, so that the first message can scroll clear of it.
 const ROOM: f32 = 2.0 * theme::GUTTER + 38.0;
@@ -193,6 +193,10 @@ impl Molly {
     }
 
     pub(super) fn marks(&self, id: usize, item: usize) -> Option<Marks<'_>> {
+        // What a search over every chat opened, marked the same way.
+        if self.message_match().is_some_and(|hit| (hit.chat, hit.item) == (id, item)) {
+            return Some(Marks { query: &self.search.query, now: Some(0) });
+        }
         let find = self.finding(id).filter(|f| f.hits.binary_search_by_key(&item, |(i, _)| *i).is_ok())?;
         Some(Marks { query: &find.query, now: find.now().filter(|(i, _)| *i == item).map(|(_, n)| n) })
     }
