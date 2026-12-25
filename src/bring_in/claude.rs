@@ -253,6 +253,8 @@ fn read_without(chat: &Chat, without: &[bool]) -> Option<(Timeline, Vec<bool>)> 
             continue;
         }
         if let Some(text) = r.asked() {
+            // One sent while Claude was working isn't a `user` record, and can be the last.
+            end = Some(n);
             t.at(r.at());
             if stopped(&text) {
                 t.push(n, Item::Notice { text: "Stopped".into(), error: false, action: None });
