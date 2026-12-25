@@ -22,6 +22,8 @@ pub struct Wait {
     at: Option<i64>,
     tries: u8,
     cuts: u8,
+    /// Where the notice of the last failure stands.
+    from: usize,
     /// The agent has said or done something in the try under way.
     heard: bool,
     /// What the turn was allowed to do. A try, with nobody watching, gets no more.
@@ -54,12 +56,12 @@ impl Thread {
         if wait.heard {
             (wait.tries, wait.cuts, wait.heard) = (0, wait.cuts + 1, false);
         }
-        // However many tries got nowhere, one notice says so.
-        if before.is_some()
-            && matches!(self.items.last(), Some(Item::Notice { text, error: true, action: None }) if crate::trouble::is_offline(text))
-        {
-            self.items.pop();
+        // However many tries got nowhere, and however often each says so, it stands there once.
+        let same = |i: &Item| matches!(i, Item::Notice { text, error: true, action: None } if crate::trouble::is_offline(text));
+        if before.is_some() && self.items.get(wait.from..).is_some_and(|since| since.iter().all(same)) {
+            self.items.truncate(wait.from);
         }
+        wait.from = self.items.len();
         if wait.tries >= MAX_TRIES || wait.cuts >= MAX_CUTS {
             return false;
         }
@@ -147,5 +149,34 @@ impl Molly {
             .iter_mut()
             .find(|t| t.id == thread_id)
             .is_some_and(|t| t.reconnect.take_if(|w| w.at.is_some()).is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOST: &str = "API Error: Connection error.";
+
+    /// Codex says each failure twice, as news and as the end of its turn.
+    #[test]
+    fn an_agent_that_says_each_failure_twice_leaves_no_more_notices_with_every_try() {
+        let mut t = Thread::new(1, "Tea".into(), None);
+        t.push(Item::Assistant { text: "Half".into() });
+        let fail = |t: &mut Thread, now: i64| {
+            t.notice(LOST, true);
+            assert!(t.connection_lost(LOST, false, now));
+            t.push(Item::Notice { text: LOST.into(), error: true, action: Some(NoticeAction::SendAgain) });
+        };
+        fail(&mut t, 0);
+        let first = t.items.len();
+        for now in 1..5 {
+            // As `reconnect_now` leaves it for the try.
+            let Some(Item::Notice { action, .. }) = t.items.last_mut() else { panic!() };
+            *action = None;
+            t.reconnect.as_mut().unwrap().at = None;
+            fail(&mut t, now);
+            assert!(t.items.len() <= first, "{:?}", t.items);
+        }
     }
 }
