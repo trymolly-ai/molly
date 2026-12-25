@@ -26,6 +26,8 @@ pub(crate) const SIDE_PAD_L: f32 = 11.0;
 pub(crate) const SIDE_PAD_R: f32 = 4.0;
 const ROW_PAD: f32 = theme::GUTTER;
 const MARK_SLOT: f32 = theme::ICON_TOOL;
+/// The foot, with Settings and Help.
+const FOOTER_H: f32 = 42.0;
 /// Between two of the pages listed at its top.
 pub(super) const NAV_GAP: f32 = 4.0;
 /// How far the badge of a project fades while its drive is away. Its name stays as readable.
@@ -806,7 +808,7 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
                 .map(row_in),
         );
 
-    let mut body = col().w_full().pl(SIDE_PAD_L).pr(SIDE_PAD_R).pb(12.0);
+    let mut body = col().key("sidebar-lists").w_full().pl(SIDE_PAD_L).pr(SIDE_PAD_R).pb(12.0);
 
     // ── Projects: each folder with its chats under it; choosing one starts new chats there ──
     let lists = s.chat_lists();
@@ -1020,11 +1022,28 @@ pub fn build(s: &Molly, k: &Kit, dark: bool) -> El {
             .map(row_in),
         );
 
+    // In a low window, as with the largest text in a small one, the pages scroll with the list. Kept
+    // above it they would leave it no room, and push Settings and Help out of the window.
+    let pages = if empty { 5.0 } else { 3.0 };
+    let taken = theme::GUTTER + theme::PANE_HEADER_H + pages * (NAV_ROW_H + NAV_GAP) + FOOTER_H;
+    let low = s.viewport.get().1 - taken < 2.0 * theme::CHAT_ROW_H;
+    let (above, first) = if low { (None, Some(nav)) } else { (Some(nav), None) };
+
     col()
         .key("sidebar-main-nav")
         .w_full()
         .h_full()
-        .child(nav)
-        .child(col().w_full().grow(1.0).min_h(0.0).child(body).scroll(ScrollSpec::default()))
+        .children(above)
+        .child(
+            // Both are named, so the list stays where it was scrolled to as the pages join it or leave.
+            col()
+                .key("sidebar-list")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .children(first)
+                .child(body)
+                .scroll(ScrollSpec::default()),
+        )
         .child(footer(s, k, dark))
 }

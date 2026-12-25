@@ -537,3 +537,54 @@ fn a_pinned_subagent_chat_stands_where_the_keyboard_finds_it() {
     assert_eq!(drawn_order(&rt)[..3], [1, 3, 2], "a pinned one comes first");
     assert_eq!(drawn_order(&rt), rt.state.sidebar_order());
 }
+
+#[test]
+fn settings_and_help_stay_in_the_lowest_window_and_the_rest_scrolls_to() {
+    for scene in [(|_| ()) as fn(&mut Molly), |s| super::chats_scene(s, 12)] {
+        let mut s = hermetic();
+        scene(&mut s);
+        let mut rt = Runtime::new(s, view, (560.0, 480.0), Env::new(true, 1.0));
+        rt.set_system_text_scale(2.0);
+        rt.frame(0.0);
+        rt.update(|s, _| s.toggle_sidebar());
+        rt.frame(0.0);
+        rt.settle_all();
+        let (_, h) = rt.viewport();
+        for key in ["sidebar-settings", "sidebar-help"] {
+            let [_, y, _, tall] = keyed(&rt, key).rect;
+            assert!(y + tall <= h, "{key} ends at {} of {h}", y + tall);
+        }
+        // The last of the list comes clear of the foot.
+        let last = rt.state.sidebar_order().last().map_or("sidebar-clone-github".into(), |id| format!("thread-{id}"));
+        rt.update(|_, tx| tx.scroll_into_view(&last));
+        rt.frame(0.1);
+        rt.settle_all();
+        let ([_, y, _, tall], [_, foot, _, _]) = (keyed(&rt, &last).rect, keyed(&rt, "sidebar-footer").rect);
+        assert!(y >= theme::PANE_HEADER_H && y + tall <= foot + 0.5, "{last} at {y} over {foot}");
+        assert!(foot - y >= tall);
+    }
+}
+
+#[test]
+fn a_window_made_lower_and_taller_again_keeps_the_list_where_it_was() {
+    let mut rt = sidebar(|s| super::chats_scene(s, 40));
+    let last = format!("thread-{}", rt.state.sidebar_order().last().unwrap());
+    rt.update(|_, tx| {
+        tx.scroll_into_view(&last);
+        tx.focus(&last, true);
+    });
+    rt.set_viewport((1240.0, 480.0), 2.0);
+    rt.frame(0.1);
+    rt.settle_all();
+    let scrolled = |rt: &Runtime<Molly>| keyed(rt, "sidebar-lists").scrolled[1].abs();
+    let was = scrolled(&rt);
+    assert!(was > 0.0);
+    // The pages scroll with the list in the first.
+    for height in [200.0, 480.0] {
+        rt.set_viewport((1240.0, height), 2.0);
+        rt.frame(0.1);
+        rt.settle_all();
+        assert_eq!(rt.presented_focus_key(), Some(last.as_str()), "{height}");
+        assert!(scrolled(&rt) >= was - 0.5, "{height}: {} from {was}", scrolled(&rt));
+    }
+}
