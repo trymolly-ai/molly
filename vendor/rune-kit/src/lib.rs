@@ -25,6 +25,7 @@ mod controls;
 pub mod diff;
 mod feedback;
 pub mod image_zoom;
+pub mod letter;
 pub mod line_selection;
 #[cfg(feature = "markdown")]
 pub mod markdown;

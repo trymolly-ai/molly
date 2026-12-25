@@ -142,7 +142,7 @@ impl Molly {
         if tx.text_focused() || ev.mods != rune::Mods::default() || self.rail_diffs.files().is_empty() {
             return false;
         }
-        if !matches!(&ev.key, rune::Key::Text(t) if t == "v") {
+        if !matches!(&ev.key, rune::Key::Text(t) if rune_kit::letter::letter(t, tx) == "v") {
             return false;
         }
         let file = self.rail_diffs.cursor().map_or_else(|| self.rail_diffs.visible_file(), |c| c.file);
@@ -660,6 +660,40 @@ mod tests {
         assert_eq!(rt.state.rail_diffs.files().len(), 40);
         press(&mut rt, rune::Key::Text("v".into()), rune::Mods::default());
         assert!(rt.state.is_reviewed(37) && rt.state.reviewed_count() == 1);
+    }
+
+    /// J, K and V do what they say with Caps Lock on, and on a keyboard that types another script,
+    /// where the key with a J on it types о.
+    #[test]
+    fn the_letters_in_changes_work_whatever_the_keyboard_types() {
+        use rune::{Key, KeyEvent, Mods, PhysicalKeyCode as At};
+        let window = || {
+            let mut s = hermetic();
+            crate::scene_changes(&mut s);
+            land(&mut s, (0..40).map(|i| file(i, "new\n")).collect());
+            let mut rt = rune::Runtime::new(s, view, (1200.0, 700.0), rune::Env::new(false, 1.0));
+            rt.on_key = Some(crate::shell::on_key);
+            rt.frame(0.016);
+            rt.update(|_, tx| tx.focus("changes-diff", false));
+            rt.frame(0.016);
+            rt
+        };
+        for (types, at) in [("v", At::KeyV), ("V", At::KeyV), ("м", At::KeyV), ("ω", At::KeyV)] {
+            let mut rt = window();
+            let base = types.to_lowercase().chars().next();
+            rt.key_with(KeyEvent { key: Key::Text(types.into()), mods: Mods::default() }, at, base);
+            rt.frame(0.016);
+            assert_eq!(rt.state.reviewed_count(), 1, "{types} from {at:?} marks the file as reviewed");
+        }
+        for (types, at) in [("j", At::KeyJ), ("J", At::KeyJ), ("о", At::KeyJ), ("ξ", At::KeyJ)] {
+            let mut rt = window();
+            for _ in 0..3 {
+                let base = types.to_lowercase().chars().next();
+                rt.key_with(KeyEvent { key: Key::Text(types.into()), mods: Mods::default() }, at, base);
+                rt.frame(0.5);
+            }
+            assert_ne!(rt.state.rail_diffs.visible_file(), 0, "{types} from {at:?} goes to the next change");
+        }
     }
 
     #[test]

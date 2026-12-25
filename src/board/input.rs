@@ -2255,9 +2255,10 @@ pub(crate) fn key(s: &mut Molly, key: BoardKey, ev: &KeyEvent, tx: &mut Tx) -> b
         Key::Escape if ui.tool != Tool::Select => ui.tool = Tool::Select,
         Key::Escape if any => ui.selected.clear(),
         Key::Escape => s.focus_composer_soon(),
-        Key::Text(t) if bare && !m.shift => {
+        // Digits need ⇧ on some keyboards, such as French ones.
+        Key::Text(t) if bare && (!m.shift || t.bytes().all(|b| b.is_ascii_digit())) => {
             let form = ui.form;
-            match t.as_str() {
+            match rune_kit::letter::letter(t, tx).as_str() {
                 "v" => {
                     ui.tool = Tool::Select;
                 }

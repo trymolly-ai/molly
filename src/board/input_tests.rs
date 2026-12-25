@@ -2832,3 +2832,38 @@ fn a_copied_picture_can_be_pasted_after_undo_let_go_of_it() {
     });
     assert!(!path.exists());
 }
+
+/// The letters on the board's menus work with Caps Lock on, and on a keyboard that types another
+/// script, where the key with an N on it types т.
+#[test]
+fn the_boards_letters_work_whatever_the_keyboard_types() {
+    use rune::PhysicalKeyCode as At;
+    for (types, at, tool) in [
+        ("T", At::KeyT, Tool::Text),
+        ("е", At::KeyT, Tool::Text),
+        ("ε", At::KeyT, Tool::Text),
+        ("A", At::KeyA, Tool::Arrow),
+        ("ф", At::KeyA, Tool::Arrow),
+        // A letter of its own, on an A key held with AltGr.
+        ("ą", At::KeyA, Tool::Select),
+    ] {
+        let mut rt = notes(&[[0.0, 0.0]]);
+        focus_board(&mut rt);
+        let base = types.to_lowercase().chars().next();
+        rt.key_with(rune::KeyEvent { key: Key::Text(types.into()), mods: Mods::default() }, at, base);
+        settle(&mut rt);
+        assert!(ui(&rt).tool == tool, "{types} from {at:?} takes {tool:?}, not {:?}", ui(&rt).tool);
+    }
+    // Digits need ⇧ in France.
+    let mut rt = notes(&[[0.0, 0.0]]);
+    focus_board(&mut rt);
+    rt.update(|s, _| s.boards.get_mut(&Some(1)).unwrap().placed.set(true));
+    letter(&mut rt, "+");
+    assert!(ui(&rt).zoom.scale() > 1.05);
+    let shift = Mods { shift: true, ..Mods::default() };
+    rt.key_with(rune::KeyEvent { key: Key::Text("1".into()), mods: shift }, At::Digit1, Some('&'));
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!((ui(&rt).zoom.scale() - 1.0).abs() < 0.01, "at {}", ui(&rt).zoom.scale());
+}

@@ -112,7 +112,7 @@ impl DiffState {
             Key::End => self.move_cursor_edge(false, shift, tx),
             Key::Left if !shift => self.switch_split_side(Side::Old),
             Key::Right if !shift => self.switch_split_side(Side::New),
-            Key::Text(t) if !shift => match t.as_str() {
+            Key::Text(t) if !shift => match crate::letter::letter(t, tx).as_str() {
                 "j" => self.jump_hunk(true, tx),
                 "k" => self.jump_hunk(false, tx),
                 "]" => self.jump_file(true, tx),
