@@ -806,6 +806,9 @@ impl Acp {
                 self.prompting = false;
                 let limited = self.limited.take();
                 self.cancel_callbacks(io);
+                if self.provider == "opencode" && err.is_some_and(|e| had_begun(&e["data"]) || reset_midway(e)) {
+                    io.emit(AgentEvent::Begun);
+                }
                 if err.is_some_and(|e| e["code"].as_i64() == Some(-32000)) {
                     // A dispatched prompt may already have produced side effects.
                     self.phase = Phase::NeedsSignIn;
@@ -1364,6 +1367,9 @@ impl Acp {
             "session_info_update" => {
                 if live && self.provider == "opencode" {
                     Self::compaction_update(&u["_meta"]["opencode/compaction"], io);
+                    if had_begun(&u["_meta"]["opencode/retry"]["error"]) {
+                        io.emit(AgentEvent::Begun);
+                    }
                 }
                 if let Some(t) = u["title"].as_str().filter(|t| !t.trim().is_empty()) {
                     io.emit(AgentEvent::Title(t.trim().to_owned()));
@@ -2172,6 +2178,18 @@ pub(super) fn config_controls(list: &Value) -> Vec<Control> {
             })
         })
         .collect()
+}
+
+/// Whether the service had answered a request of OpenCode's that broke off: its error then has the
+/// status of that answer, and none when nothing came back.
+fn had_begun(error: &Value) -> bool {
+    error["status"].as_u64().is_some_and(|status| (200..300).contains(&status))
+}
+
+/// OpenCode 1 gives no status. It says this only of a reply it was reading: a request that got no
+/// answer "cannot connect", also when that connection was reset.
+fn reset_midway(error: &Value) -> bool {
+    error["message"].as_str().is_some_and(|said| said.ends_with("Connection reset by server"))
 }
 
 /// Whether a failed prompt's error says a usage limit stopped it.

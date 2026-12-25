@@ -1980,6 +1980,92 @@ fn pi_with_no_connection_is_waited_for_and_goes_on() {
     s.agents.close(tid);
 }
 
+/// An OpenCode that answers every message with the lines in `says`, where ID is the message's own.
+fn opencode_that_says(dir: &Path) -> Molly {
+    let agent =
+        FAKE_ACP.replace("      pid=$id\n", "      pid=$id\n      sed \"s/ID/$id/\" \"$here/says\"; continue\n");
+    assert_ne!(agent, FAKE_ACP);
+    with_harness("opencode", script(dir, "opencode", &agent), dir)
+}
+fn opencode_retries(error: &serde_json::Value) -> String {
+    serde_json::json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"session_info_update","_meta":{"opencode/retry":{"attempt":2,"nextRetryAt":"2026-12-25T07:12:06.348Z","error":error}}}}}).to_string()
+}
+fn opencode_fails(error: &serde_json::Value) -> String {
+    let mut data = serde_json::json!({"service":"session","errorName":error["type"]});
+    if !error["status"].is_null() {
+        data["status"] = error["status"].clone();
+    }
+    let why = format!("Internal error: {}", error["message"].as_str().unwrap());
+    serde_json::json!({"jsonrpc":"2.0","id":"ID","error":{"code":-32603,"message":why,"data":data}})
+        .to_string()
+        .replace("\"ID\"", "ID")
+}
+
+/// OpenCode's own lines for a reply that broke off before its first words. The error of 2.6.7 has the
+/// status of the service's answer; 1.19 has other words for it than for no answer at all.
+#[test]
+fn an_opencode_reply_that_keeps_breaking_off_is_asked_for_three_more_times() {
+    let broke = serde_json::json!({"type":"provider.transport","message":"Connection lost while reading the response: ECONNRESET: The socket connection was closed unexpectedly.","status":200});
+    let never = serde_json::json!({"type":"provider.transport","message":"ECONNRESET: The socket connection was closed unexpectedly."});
+    let older = serde_json::json!({"type":"APIError","message":"Connection reset by server"});
+    for (what, says) in [
+        ("every try of its own", [opencode_retries(&broke), opencode_fails(&broke)]),
+        ("only the last", [opencode_retries(&never), opencode_fails(&broke)]),
+        ("only an earlier one", [opencode_retries(&broke), opencode_fails(&never)]),
+        ("OpenCode 1", [String::new(), opencode_fails(&older)]),
+    ] {
+        for sleeps in [false, true] {
+            let dir = scratch("offline-opencode");
+            std::fs::write(dir.join("says"), says.join("\n") + "\n").unwrap();
+            let mut s = opencode_that_says(&dir);
+            send(&mut s, "make a long page");
+            let tid = s.active_thread.unwrap();
+            wait_until(&mut s, "the wait", |s| s.threads[0].reconnect.is_some() && !s.agents.is_running(tid));
+            while let Some(mut at) = s.next_reconnect() {
+                assert!(asked(&dir, "") < 4, "{what}, sleeps: {sleeps}");
+                if sleeps {
+                    s.reconnect_due(at + 9 * 3600, true);
+                    at = s.next_reconnect().unwrap();
+                }
+                assert!(s.reconnect_due(at, false));
+                wait_until(&mut s, "that try to break off", |s| {
+                    !s.agents.is_running(tid) && s.agents.pending_threads().is_empty()
+                });
+            }
+            assert_eq!(asked(&dir, ""), 4, "{what}, sleeps: {sleeps}");
+            assert!(matches!(
+                s.threads[0].items.last(),
+                Some(Item::Notice { action: Some(NoticeAction::SendAgain), .. })
+            ));
+            s.agents.close(tid);
+        }
+    }
+}
+
+#[test]
+fn opencode_with_no_connection_is_waited_for_and_goes_on() {
+    let dir = scratch("offline-opencode-gone");
+    let gone = serde_json::json!({"type":"provider.transport","message":"Can't reach api.example.com. Check the network connection. (getaddrinfo ENOTFOUND api.example.com)"});
+    std::fs::write(dir.join("says"), format!("{}\n{}\n", opencode_retries(&gone), opencode_fails(&gone))).unwrap();
+    let mut s = opencode_that_says(&dir);
+    send(&mut s, "make a long page");
+    let tid = s.active_thread.unwrap();
+    wait_until(&mut s, "the wait", |s| s.threads[0].reconnect.is_some() && !s.agents.is_running(tid));
+    for tries in 1..=20 {
+        if tries == 20 {
+            let said = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Here it is"}}}}
+{"jsonrpc":"2.0","id":ID,"result":{"stopReason":"end_turn"}}"#;
+            std::fs::write(dir.join("says"), format!("{said}\n")).unwrap();
+        }
+        let at = s.next_reconnect().expect("another try");
+        assert!(s.reconnect_due(at, false));
+        wait_until(&mut s, "that try to end", |s| !s.agents.is_running(tid) && s.agents.pending_threads().is_empty());
+    }
+    assert!(!s.turn_running(tid) && s.threads[0].reconnect.is_none());
+    assert!(matches!(s.threads[0].items.last(), Some(Item::Assistant { text }) if text == "Here it is"));
+    s.agents.close(tid);
+}
+
 #[test]
 fn acp_tool_calls_keep_what_they_are_when_updates_say_less() {
     let dir = scratch("acp-labels");
