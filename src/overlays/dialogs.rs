@@ -23,6 +23,9 @@ pub(super) fn over_page(width: f32, inset: f32) -> [f32; 2] {
     [(left + (page - card) / 2.0).clamp(inset, furthest), card]
 }
 
+/// The least room between a dialog and the window's edges.
+pub(super) const INSET: f32 = 24.0;
+
 /// A dialog to read or fill in, with a close button in its corner.
 pub(crate) fn modal_frame(
     key: &'static str,
@@ -121,7 +124,6 @@ pub(crate) fn modal_card(
     mc: &theme::MollyColors,
     parts: impl IntoIterator<Item = El>,
 ) -> El {
-    const INSET: f32 = 24.0;
     let [left, width] = over_page(width, INSET);
     let card = col()
         .key(key)
