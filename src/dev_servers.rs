@@ -141,7 +141,7 @@ impl Molly {
 
 #[cfg(windows)]
 #[path = "dev_servers_windows.rs"]
-mod windows;
+pub(crate) mod windows;
 #[cfg(windows)]
 use windows::scan;
 

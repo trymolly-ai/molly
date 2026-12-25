@@ -61,8 +61,13 @@ fn header(exe: &Path) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// Whether the process runs a windowed program, when this user may read which.
+pub(crate) fn windowed_program(pid: u32) -> Option<bool> {
+    Some(windowed(&header(&image_path(pid)?)?))
+}
+
 /// Every process: its parent and its program's file name.
-fn processes() -> BTreeMap<u32, (u32, String)> {
+pub(crate) fn processes() -> BTreeMap<u32, (u32, String)> {
     let mut out = BTreeMap::new();
     // SAFETY: the snapshot handle is checked and closed; each entry is read only after
     // Process32FirstW/NextW filled it, with `dwSize` set as the API requires.
