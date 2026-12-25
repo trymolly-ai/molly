@@ -57,6 +57,8 @@ pub struct PutOnGitHub {
     pub plan: Option<Result<Plan, String>>,
     pub busy: bool,
     pub error: Option<String>,
+    /// The repository's full name, once GitHub said there was none by it (`put`).
+    free: Option<String>,
     req: u64,
 }
 
@@ -157,8 +159,9 @@ fn keep_out(dir: &str, paths: &[String]) -> Result<(), String> {
 }
 
 /// Makes the repository and sends the work. Each step that is done already is passed over, so
-/// trying again goes on from what failed. Runs on a worker thread.
-fn put(dir: &str, name: &str, public: bool) -> Result<(), String> {
+/// trying again goes on from what failed. `free` is a name GitHub said nobody had before this was
+/// first tried, so what is there under it since is this project's. Runs on a worker thread.
+fn put(dir: &str, name: &str, public: bool, free: &mut Option<String>) -> Result<(), String> {
     let gh = gh_binary().ok_or("GitHub CLI isn’t installed.")?;
     let ask = |args: &[&str]| -> Result<String, String> {
         match run_gh(&gh, args, dir) {
@@ -190,16 +193,25 @@ fn put(dir: &str, name: &str, public: bool) -> Result<(), String> {
             keep_out(dir, &plan.kept)?;
             git_actions::commit(dir, "First version", None, &Cancel::default())?;
         }
-        ask(&[
-            "repo",
-            "create",
-            name,
-            if public { "--public" } else { "--private" },
-            "--source",
-            ".",
-            "--remote",
-            "origin",
-        ])?;
+        let seen = if public { "--public" } else { "--private" };
+        let login = who.split(' ').next().unwrap_or_default();
+        let full = if name.contains('/') { name.to_owned() } else { format!("{login}/{name}") };
+        if let Ok((code, _, err)) = run_gh(&gh, &["repo", "view", &full, "--json", "name"], dir)
+            && code != Some(0)
+            && err.contains("Could not resolve to a Repository")
+        {
+            *free = Some(full.clone());
+        }
+        let made = ask(&["repo", "create", name, seen, "--source", ".", "--remote", "origin"]);
+        // The answer can get lost once GitHub has made it, now or the last time this was tried. One
+        // that was there before is someone's, however empty.
+        if let Err(why) = made
+            && git(dir, &["remote", "get-url", "origin"]).is_none()
+        {
+            let ours = free.as_ref() == Some(&full);
+            let at = ours.then(|| waiting_empty(&ask, &full, public)).flatten().ok_or(why)?;
+            git_actions::run(dir, &["remote", "add", "origin", &at])?;
+        }
     }
     let on = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"])
         .ok_or("You’re not on a branch. Switch to one, then try again.")?;
@@ -209,6 +221,25 @@ fn put(dir: &str, name: &str, public: bool) -> Result<(), String> {
         .find(|name| git(dir, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{name}")]).is_some());
     git_actions::run_long(dir, &["push", "-q", "-u", "origin", main.unwrap_or(&on)])?;
     Ok(())
+}
+
+/// The address of the repository `full` when it's there with nothing in it, and seen by those who
+/// were meant to. GitHub answers for an old name with what it became, so the name has to be the same.
+fn waiting_empty(ask: &impl Fn(&[&str]) -> Result<String, String>, full: &str, public: bool) -> Option<String> {
+    let there =
+        ask(&["repo", "view", full, "--json", "nameWithOwner,isEmpty,visibility,viewerPermission,url,sshUrl"]).ok()?;
+    let there: serde_json::Value = serde_json::from_str(&there).ok()?;
+    let seen = if public { "PUBLIC" } else { "PRIVATE" };
+    let same = there["nameWithOwner"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(full));
+    // One that can only be looked at would be stuck as where the work goes.
+    let writes = ["ADMIN", "MAINTAIN", "WRITE"].iter().any(|may| there["viewerPermission"] == *may);
+    if !same || !writes || there["isEmpty"] != true || there["visibility"] != seen {
+        return None;
+    }
+    let url = there["url"].as_str()?;
+    let host = url.split('/').nth(2)?;
+    let ssh = ask(&["config", "get", "git_protocol", "--host", host]).is_ok_and(|how| how == "ssh");
+    if ssh { there["sshUrl"].as_str().map(str::to_owned) } else { Some(format!("{url}.git")) }
 }
 
 /// Why GitHub didn't make the repository, for someone who didn't see `gh`.
@@ -267,9 +298,15 @@ impl Molly {
         (p.busy, p.error) = (true, None);
         let (dir, public) = (p.dir.clone(), p.public);
         let folder = dir.clone();
+        let mut free = p.free.clone();
         let started = self.try_spawn_job(move || {
-            let done = put(&folder, &name, public);
-            Box::new(move |s: &mut Molly| s.landed_on_github(&folder, &name, done))
+            let done = put(&folder, &name, public, &mut free);
+            Box::new(move |s: &mut Molly| {
+                if s.put_on_github.dir == folder {
+                    s.put_on_github.free = free;
+                }
+                s.landed_on_github(&folder, &name, done)
+            })
         });
         if !started {
             self.landed_on_github(&dir, "", Err(NOT_STARTED.into()));
@@ -367,7 +404,14 @@ printf '%s\n' "$*" >> "$d/calls.log"
 case "$1 $2" in
   "api user") if [ -f "$d/signed-out" ]; then exit 4; fi; echo 'chloe 42' ;;
   "repo create") if [ "$3" = taken ]; then echo "GraphQL: Name already exists on this account (createRepository)" >&2; exit 1; fi
-    if [ ! -f "$d/no-server" ]; then git init -q --bare -b main "$d/$3.git"; fi; git remote add origin "$d/$3.git" ;;
+    if [ -d "$d/$3.git" ]; then echo "GraphQL: Name already exists on this account (createRepository)" >&2; exit 1; fi
+    if [ ! -f "$d/no-server" ]; then git init -q --bare -b main "$d/$3.git"; fi
+    if [ -f "$d/lost" ]; then echo 'Post "https://api.github.com/graphql": unexpected EOF' >&2; exit 1; fi; git remote add origin "$d/$3.git" ;;
+  "repo view") n="${3#chloe/}"; if [ -f "$d/offline" ]; then echo "error connecting to api.github.com" >&2; exit 1; fi
+    if [ -f "$d/$n.now" ]; then n="$(cat "$d/$n.now")"; fi
+    if [ ! -d "$d/$n.git" ]; then echo "GraphQL: Could not resolve to a Repository with the name '$3'. (repository)" >&2; exit 1; fi
+    if [ -n "$(git --git-dir "$d/$n.git" branch)" ]; then empty=false; else empty=true; fi
+    echo "{\"nameWithOwner\": \"chloe/$n\", \"isEmpty\": $empty, \"visibility\": \"PRIVATE\", \"viewerPermission\": \"$(cat "$d/may" 2>/dev/null || echo ADMIN)\", \"url\": \"$d/$n\", \"sshUrl\": \"\"}" ;;
   "pr list") echo '[]' ;;
   *) exit 1 ;;
 esac
@@ -491,5 +535,88 @@ esac
         assert_eq!((s.put_on_github.error.as_deref(), f.sent("rocket", "main")), (None, vec!["a.txt".to_owned()]));
         let calls = std::fs::read_to_string(f.0.join("calls.log")).unwrap();
         assert_eq!(calls.matches("repo create rocket").count(), 1, "one repository");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_repository_github_made_without_answering_is_used() {
+        let f = Folder::new("lost");
+        f.write("a.txt", "1");
+        std::fs::write(f.0.join("lost"), "").unwrap();
+        let mut s = f.molly();
+        s.open_put_on_github();
+        s.put_on_github();
+        assert_eq!((s.put_on_github.error.as_deref(), f.sent("rocket", "main")), (None, vec!["a.txt".to_owned()]));
+    }
+
+    /// The connection is gone when it's looked for, so that waits for the next try.
+    #[cfg(unix)]
+    #[test]
+    fn trying_again_finds_the_repository_the_last_try_made() {
+        let f = Folder::new("found");
+        f.write("a.txt", "1");
+        std::fs::write(f.0.join("lost"), "").unwrap();
+        let mut s = f.molly();
+        s.open_put_on_github();
+        let gh = std::fs::read_to_string(f.0.join("gh")).unwrap();
+        std::fs::write(
+            f.0.join("gh"),
+            gh.replace("unexpected EOF' >&2;", "unexpected EOF' >&2; touch \"$d/offline\";"),
+        )
+        .unwrap();
+        s.put_on_github();
+        assert!(s.put_on_github.error.is_some());
+        std::fs::remove_file(f.0.join("offline")).unwrap();
+        // Closed and opened again, and first for eyes it wasn't made for.
+        s.open_put_on_github();
+        s.put_on_github.public = true;
+        s.put_on_github();
+        assert!(s.put_on_github.error.as_ref().is_some_and(|e| e.contains("already have a repository")));
+        s.put_on_github.public = false;
+        s.put_on_github();
+        assert_eq!((s.put_on_github.error.as_deref(), f.sent("rocket", "main")), (None, vec!["a.txt".to_owned()]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn work_never_goes_to_a_repository_that_was_there_before() {
+        let bare = |f: &Folder, name: &str| {
+            let at = f.0.join(format!("{name}.git")).to_string_lossy().into_owned();
+            git(&f.dir(), &["init", "-q", "--bare", "-b", "main", &at]).unwrap();
+        };
+        let refused = |f: &Folder, s: &mut Molly, why: &str| {
+            // Twice, as someone would.
+            for _ in 0..2 {
+                s.put_on_github();
+                assert!(s.put_on_github.error.as_ref().is_some_and(|e| e.contains(why)), "{:?}", s.put_on_github.error);
+                assert!(git(&f.dir(), &["remote", "get-url", "origin"]).is_none());
+            }
+        };
+        // Empty, but someone may be let into it.
+        let f = Folder::new("before");
+        f.write("a.txt", "1");
+        bare(&f, "rocket");
+        let mut s = f.molly();
+        s.open_put_on_github();
+        refused(&f, &mut s, "already have a repository");
+        assert!(f.sent("rocket", "main").is_empty());
+        // Theirs to look at only.
+        s.put_on_github.free = Some("chloe/rocket".into());
+        std::fs::write(f.0.join("may"), "READ").unwrap();
+        refused(&f, &mut s, "already have a repository");
+        // Renamed since: GitHub still answers to the old name.
+        let f = Folder::new("renamed");
+        f.write("a.txt", "1");
+        bare(&f, "launcher");
+        std::fs::write(f.0.join("rocket.now"), "launcher").unwrap();
+        std::fs::write(f.0.join("lost"), "").unwrap();
+        let mut s = f.molly();
+        s.open_put_on_github();
+        s.put_on_github();
+        assert!(s.put_on_github.error.is_some() && git(&f.dir(), &["remote", "get-url", "origin"]).is_none());
+        // Renamed after the first try.
+        s.put_on_github.free = Some("chloe/rocket".into());
+        refused(&f, &mut s, "already have a repository");
+        assert!(f.sent("launcher", "main").is_empty());
     }
 }
