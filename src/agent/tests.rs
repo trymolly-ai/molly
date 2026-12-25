@@ -1863,6 +1863,41 @@ fn try_again_now_pressed_twice_does_not_start_the_count_again() {
     s.agents.close(tid);
 }
 
+/// Words that say a request broke off or slept, with nothing of a reply seen. Waking starts the count of
+/// the other tries again, so without a count of their own these would have no end.
+#[test]
+fn a_try_that_says_it_broke_off_unseen_has_an_end() {
+    for why in [
+        "API Error: Connection lost while your computer was asleep",
+        "API Error: Connection closed before the response finished",
+        "API Error: Connection lost mid-response. The response above may be incomplete.",
+        "API Error: The socket connection was closed unexpectedly.",
+    ] {
+        for sleeps in [false, true] {
+            let dir = scratch("offline-unseen");
+            std::fs::write(dir.join("says"), claude_fails(why) + "\n").unwrap();
+            let mut s = claude_that_says(&dir);
+            send(&mut s, "make a long page");
+            let tid = s.active_thread.unwrap();
+            let asked = || read(&dir, "asked.log").lines().count();
+            wait_until(&mut s, "the wait", |s| s.threads[0].reconnect.is_some() && !s.agents.is_running(tid));
+            while let Some(mut at) = s.next_reconnect() {
+                assert!(asked() < 4, "{why}");
+                if sleeps {
+                    s.reconnect_due(at + 9 * 3600, true);
+                    at = s.next_reconnect().unwrap();
+                }
+                assert!(s.reconnect_due(at, false));
+                wait_until(&mut s, "that try to break off", |s| {
+                    !s.agents.is_running(tid) && s.agents.pending_threads().is_empty()
+                });
+            }
+            assert_eq!(asked(), 4, "{why}");
+            s.agents.close(tid);
+        }
+    }
+}
+
 /// A try that never got through costs nothing, so those go on, and the work with them.
 #[test]
 fn claude_code_with_no_connection_is_waited_for_and_goes_on() {
