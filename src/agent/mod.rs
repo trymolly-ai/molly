@@ -1165,7 +1165,12 @@ pub fn prompt_text(p: &Prompt, skip: &[&Attachment]) -> String {
         out.push_str(if listed.len() == 1 { one } else { many });
         for f in listed {
             out.push_str("\n- ");
-            out.push_str(&f.path);
+            // Quoted when a line break in the name would make one file look like two.
+            if f.path.contains(char::is_control) {
+                out.push_str(&serde_json::Value::from(f.path.as_str()).to_string());
+            } else {
+                out.push_str(&f.path);
+            }
         }
     }
     out
