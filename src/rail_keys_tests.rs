@@ -174,3 +174,21 @@ fn opening_folded_lines_with_the_keyboard_goes_on_to_them() {
     let first = 101 + 3 + 20 * (steps - 1) + 1;
     assert_eq!(rt.state.rail_diffs.cursor(), at(0, Side::New, first), "the first line that opened");
 }
+
+#[test]
+fn folding_a_file_from_the_head_held_at_the_top_keeps_the_keyboard_on_it() {
+    let mut rt = runtime(all_open);
+    rt.update(|s, tx| {
+        s.rail_diffs.scroll_to_line(3, LineRef::new(Side::New, 9), tx);
+    });
+    settle(&mut rt);
+    let file = rt.state.rail_diffs.visible_file();
+    rt.update(|_, tx| tx.focus("sticky", true));
+    settle(&mut rt);
+    assert!(focused(&rt).0.ends_with("/sticky/inner/toggle"));
+    for folded in [true, false] {
+        key(&mut rt, Key::Enter);
+        assert_eq!(rt.state.rail_diffs.collapsed(file), folded);
+        assert!(focused(&rt).0.ends_with(&format!("/df{file}/inner/toggle")), "{:?}", focused(&rt));
+    }
+}
