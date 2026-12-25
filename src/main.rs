@@ -986,7 +986,6 @@ fn poll(s: &mut state::Molly, t: f64, tx: &mut Tx) -> bool {
         s.account_form = Default::default();
     }
     let picture = s.sync_picture(tx);
-    s.poll_discarded_images();
     let agents = s.drain_agent_events()
         | clock::watch_agents(s, tx)
         | clock::tick(s, tx)

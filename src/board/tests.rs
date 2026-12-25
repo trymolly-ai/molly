@@ -28,6 +28,7 @@ fn pasted() -> (PathBuf, Attachment) {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("pasted-{}.png", uuid::Uuid::now_v7()));
     std::fs::write(&path, b"fixture").unwrap();
+    crate::attachment_image::record_copy(&path);
     let file = Attachment { path: path.to_string_lossy().into_owned(), name: "Pasted.png".into(), image: None };
     (path, file)
 }
@@ -342,6 +343,66 @@ fn a_file_of_the_persons_own_is_never_deleted() {
     s.delete_thread(1);
     assert!(own.exists());
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn forgetting_board_history_waits_for_a_successful_save() {
+    for quit in [false, true] {
+        let mut s = chats();
+        let root = folder("board-save");
+        s.store = Some(Store::open_at(root.clone()).0);
+        let (path, file) = pasted();
+        let id = mine(&mut s, Kind::File { path: file.path.clone() }, AT);
+        let note = mine(&mut s, Kind::note("n"), [600.0, 0.0, 240.0, 40.0]);
+        s.persist_now();
+        assert!(s.store.as_mut().unwrap().saved());
+        let saved = std::fs::read(root.join("workspace.json")).unwrap();
+
+        let obstruction = root.join("pending-save");
+        let _ = std::fs::remove_dir_all(&obstruction);
+        std::fs::write(&obstruction, b"blocked").unwrap();
+        s.edit_board(Some(1), Author::You, "Delete", |b| b.remove(&BTreeSet::from([id])));
+        if quit {
+            s.shutdown();
+        } else {
+            for _ in 0..=super::model::UNDO_STEPS {
+                s.edit_board(Some(1), Author::You, "Move", |b| b.shift(&BTreeSet::from([note]), 8.0, 0.0));
+            }
+        }
+        s.persist_now();
+        assert!(!s.store.as_mut().unwrap().saved());
+        s.poll_discarded_images();
+        assert!(path.is_file(), "the saved board still has its picture");
+        assert_eq!(std::fs::read(root.join("workspace.json")).unwrap(), saved);
+
+        std::fs::remove_file(obstruction).unwrap();
+        assert!(s.store.as_mut().unwrap().saved());
+        s.poll_discarded_images();
+        assert!(!path.exists(), "the save without the card has landed");
+        drop(s);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn a_file_of_the_persons_own_in_pasted_is_never_deleted() {
+    // Even a name that looks like an attachment Molly made is insufficient.
+    let dir = crate::agent::pasted_dir().unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let own = dir.join(format!("pasted-{}.png", uuid::Uuid::now_v7()));
+    std::fs::write(&own, b"theirs").unwrap();
+    for forget in [false, true] {
+        let mut s = chats();
+        let id = mine(&mut s, Kind::File { path: own.to_string_lossy().into_owned() }, AT);
+        if forget {
+            s.edit_board(Some(1), Author::You, "Delete", |b| b.remove(&BTreeSet::from([id])));
+            s.forget_board_steps();
+        } else {
+            s.delete_thread(1);
+        }
+        assert_eq!(std::fs::read(&own).unwrap(), b"theirs");
+    }
+    std::fs::remove_file(own).unwrap();
 }
 
 #[test]

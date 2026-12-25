@@ -467,6 +467,7 @@ fn keep(shot: &Path) -> Option<String> {
     std::fs::create_dir_all(&dir).ok()?;
     let to = dir.join(format!("board-{}.png", uuid::Uuid::now_v7()));
     std::fs::rename(shot, &to).ok()?;
+    crate::attachment_image::record_copy(&to);
     Some(to.to_string_lossy().into_owned())
 }
 

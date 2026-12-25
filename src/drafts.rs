@@ -176,10 +176,13 @@ pub(crate) fn thread_image_paths(thread: &Thread) -> impl Iterator<Item = String
         .chain(thread.held.iter().chain(&thread.queued).flat_map(|prompt| image_paths(&prompt.files, &[])))
 }
 
+fn managed_image(path: &str) -> bool {
+    crate::agent::is_pasted(path) || crate::browser_annotate::is_annotation(path)
+}
+
 impl Molly {
-    pub(crate) fn discard_unused_image(&self, path: &str) {
-        if !(crate::agent::is_pasted(path) || crate::browser_annotate::is_annotation(path))
-            || image_paths(&self.composer_files, &self.composer_context).any(|p| p == path)
+    fn image_in_use(&self, path: &str) -> bool {
+        image_paths(&self.composer_files, &self.composer_context).any(|p| p == path)
             || self
                 .drafts
                 .values()
@@ -190,10 +193,24 @@ impl Molly {
             || self.threads.iter().flat_map(thread_image_paths).any(|p| p == path)
             || self.board_has(path)
             || self.store.as_ref().is_some_and(crate::store::Store::has_hidden_history)
-        {
-            return;
+    }
+
+    pub(crate) fn discard_unused_image(&mut self, path: &str) {
+        self.discard_unused_images(std::iter::once(path.to_owned()));
+    }
+
+    pub(crate) fn discard_unused_images(&mut self, paths: impl IntoIterator<Item = String>) {
+        let unused: Vec<_> = paths.into_iter().filter(|path| managed_image(path) && !self.image_in_use(path)).collect();
+        self.discard_once_saved(unused);
+    }
+
+    /// One used again since it was let go of before waits for a newer save.
+    fn discard_once_saved(&mut self, paths: impl IntoIterator<Item = String>) {
+        self.discarded.extend(paths.into_iter().map(|path| (path, None)));
+        if self.store.is_none() {
+            // Nothing is ever saved, so nothing can come back.
+            self.discard_after(Some(0));
         }
-        let _ = std::fs::remove_file(path);
     }
 
     pub(crate) fn clear_composer_attachments(&mut self) {
@@ -224,27 +241,44 @@ impl Molly {
         first
     }
 
-    /// Deletes the pictures of removed chats once the save without those chats has landed: a
-    /// failed save brings the chats back at the next launch, and their pictures with them.
+    /// Saves right away without the removed chats, and lets go of the pictures they had.
     pub(crate) fn discard_after_save(&mut self, pictures: Pictures) {
         if pictures.sent.is_empty() && pictures.shown.is_empty() {
             return;
         }
-        let saved = self.persist_turn_intent();
-        self.discarded.push((saved, pictures));
+        self.discard_once_saved(pictures.sent.into_iter().chain(pictures.shown));
+        self.persist_now();
+    }
+
+    /// `save` has everything as it is now, so it's the one that pictures let go of since the last
+    /// wait for.
+    pub(crate) fn discard_after(&mut self, save: Option<u64>) {
+        if save.is_some() {
+            self.discarded.values_mut().for_each(|waits_for| *waits_for = waits_for.or(save));
+        }
         self.poll_discarded_images();
     }
 
+    /// Deletes the pictures whose save is on disk, unless something has them again.
     pub(crate) fn poll_discarded_images(&mut self) {
-        use std::sync::mpsc::TryRecvError;
-        for (saved, pictures) in std::mem::take(&mut self.discarded) {
-            match saved.try_recv() {
-                Ok(true) => {
-                    pictures.sent.iter().for_each(|p| self.discard_unused_image(p));
-                    pictures.shown.iter().for_each(|p| self.discard_shown(p));
+        if self.discarded.is_empty() {
+            return;
+        }
+        let landed = match &self.store {
+            Some(store) => store.landed(),
+            None if cfg!(test) || rune::is_headless() => 0,
+            None => return,
+        };
+        let ready = self.discarded.extract_if(|_, save| save.is_some_and(|save| save <= landed));
+        for path in ready.map(|(path, _)| path).collect::<Vec<_>>() {
+            if crate::shown::is_stored(&path) {
+                self.discard_shown(&path);
+            } else if managed_image(&path) && !self.image_in_use(&path) {
+                if crate::agent::is_pasted(&path) {
+                    crate::attachment_image::remove_copy(&path);
+                } else {
+                    let _ = std::fs::remove_file(&path);
                 }
-                Err(TryRecvError::Empty) => self.discarded.push((saved, pictures)),
-                Ok(false) | Err(TryRecvError::Disconnected) => {}
             }
         }
     }
@@ -890,6 +924,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(format!("pasted-{}.png", uuid::Uuid::now_v7()));
         std::fs::write(&path, b"fixture").unwrap();
+        crate::attachment_image::record_copy(&path);
         let a = note(path.to_str().unwrap());
         let mut s = hermetic();
         let mut t = Thread::new(1, "Original".into(), None);
@@ -914,6 +949,7 @@ mod tests {
         assert!(!path.exists(), "no chat or draft references the image");
 
         std::fs::write(&path, b"fixture").unwrap();
+        crate::attachment_image::record_copy(&path);
         let mut t = Thread::new(3, "Only chat".into(), None);
         t.push(crate::thread::Item::User {
             text: "Look".into(),

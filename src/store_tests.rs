@@ -695,6 +695,7 @@ fn a_picture_a_damaged_chat_may_show_outlives_the_other_chats() {
     std::fs::create_dir_all(&dir).unwrap();
     let picture = dir.join(format!("shared-{}.png", uuid::Uuid::now_v7()));
     std::fs::write(&picture, b"fixture").unwrap();
+    crate::attachment_image::record_copy(&picture);
     let (store, loaded) = Store::open_at(root.clone());
     let mut s = hermetic();
     s.apply_workspace(loaded);
@@ -1411,6 +1412,117 @@ proptest::proptest! {
         }
         std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+/// A picture Molly made, in the draft for a new chat.
+fn drafted_picture(s: &mut Molly) -> PathBuf {
+    let dir = crate::agent::pasted_dir().unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("pasted-{}.png", uuid::Uuid::now_v7()));
+    std::fs::write(&path, b"fixture").unwrap();
+    crate::attachment_image::record_copy(&path);
+    s.composer_files.push(picture_file(&path));
+    path
+}
+
+fn picture_file(path: &Path) -> crate::thread::Attachment {
+    crate::thread::Attachment { path: path.to_string_lossy().into_owned(), name: "Pasted.png".into(), image: None }
+}
+
+/// Waits for the writer to be done with all it was handed.
+fn written(s: &Molly) {
+    for _ in 0..2 {
+        assert!(s.store.as_ref().unwrap().barrier().recv().unwrap());
+    }
+}
+
+#[test]
+fn letting_go_of_a_picture_during_an_answer_makes_no_extra_saves() {
+    let root = std::env::temp_dir().join(format!("molly-let-go-{}", uuid::Uuid::now_v7()));
+    let mut s = hermetic();
+    let mut chat = Thread::new(1, "Long".into(), None);
+    chat.items.extend((0..64).map(|_| Item::Assistant { text: "The retry loop sits here. ".repeat(700) }));
+    chat.status = ThreadStatus::Working;
+    s.threads.push(chat);
+    s.agents.fake_busy(1, "codex");
+    let path = drafted_picture(&mut s);
+    s.store = Some(Store::open_at(root.clone()).0);
+    s.persist_now();
+    written(&s);
+    assert!(std::fs::metadata(timeline_path(&root, 1)).unwrap().len() > 1024 * 1024);
+
+    let (from, before) = (Instant::now(), s.store.as_ref().unwrap().revision);
+    s.remove_attachment(&path.to_string_lossy());
+    let mut deleted = None;
+    while from.elapsed() < Duration::from_secs(3) || deleted.is_none() && from.elapsed() < Duration::from_secs(20) {
+        s.threads[0].streaming.push_str("word ");
+        s.persist();
+        if !path.exists() {
+            deleted.get_or_insert_with(|| from.elapsed());
+        }
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    let saves = s.store.as_ref().unwrap().revision - before;
+    let most = (from.elapsed().as_millis() / SYNC_EVERY.as_millis()) as u64 + 1;
+    assert!(saves >= 2, "the answer itself keeps being saved");
+    assert!(saves <= most, "{saves} saves, and at most {most} are due");
+    assert!(deleted.is_some(), "it goes while the answer still arrives");
+    drop(s);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_picture_let_go_waits_for_a_full_save_not_the_small_latest_file() {
+    let root = std::env::temp_dir().join(format!("molly-latest-picture-{}", uuid::Uuid::now_v7()));
+    let mut s = hermetic();
+    let path = drafted_picture(&mut s);
+    s.store = Some(Store::open_at(root.clone()).0);
+    s.persist_now();
+    written(&s);
+
+    s.store.as_mut().unwrap().last_sync = Some(Instant::now() + Duration::from_secs(60));
+    s.remove_attachment(&path.to_string_lossy());
+    s.persist();
+    written(&s);
+    assert!(root.join("latest.json").is_file(), "the small file says it's gone");
+    s.persist();
+    assert!(path.is_file(), "the full save still names it");
+
+    s.persist_now();
+    written(&s);
+    s.persist();
+    assert!(!path.exists());
+    drop(s);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn a_picture_used_again_and_let_go_again_waits_for_a_newer_save() {
+    let root = std::env::temp_dir().join(format!("molly-again-picture-{}", uuid::Uuid::now_v7()));
+    let mut s = hermetic();
+    let path = drafted_picture(&mut s);
+    s.store = Some(Store::open_at(root.clone()).0);
+    s.persist_now();
+    written(&s);
+
+    let writer = s.store.as_ref().unwrap().pause_writer();
+    s.remove_attachment(&path.to_string_lossy());
+    s.persist_now();
+    s.composer_files.push(picture_file(&path));
+    s.persist_now();
+    s.remove_attachment(&path.to_string_lossy());
+    drop(writer);
+    written(&s);
+    s.poll_discarded_images();
+    assert!(path.is_file(), "the save that landed last names it");
+
+    s.persist_now();
+    written(&s);
+    s.poll_discarded_images();
+    assert!(!path.exists());
+    drop(s);
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// What saving costs the frames it runs in, for 300 chats: `cargo test --release measure_saving -- --ignored --nocapture`.

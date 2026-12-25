@@ -66,6 +66,7 @@ fn pasted() -> (std::path::PathBuf, Attachment) {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("pasted-{}.png", uuid::Uuid::now_v7()));
     std::fs::write(&path, b"fixture").unwrap();
+    crate::attachment_image::record_copy(&path);
     let a = Attachment {
         path: path.to_string_lossy().into_owned(),
         name: "Pasted image".into(),

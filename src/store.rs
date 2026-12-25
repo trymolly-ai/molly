@@ -17,6 +17,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -405,7 +406,7 @@ fn workspace_out<'a>(s: &'a Molly, threads: &'a [Thread]) -> WorkspaceOut<'a> {
 }
 
 enum Job {
-    Save(Batch),
+    Save(u64, Batch),
     /// What changed since the last `Save`.
     Latest(Latest),
     Flush(Sender<bool>),
@@ -421,6 +422,9 @@ pub struct Store {
     recovery: LoadRecovery,
     alert_closed: bool,
     last_workspace: String,
+    /// The number of the last full save handed to the writer, and of the last that is on disk.
+    revision: u64,
+    written_revision: Arc<AtomicU64>,
     saved_revs: HashMap<usize, u64>,
     last_sync: Option<Instant>,
     watch: latest::Watch,
@@ -534,10 +538,12 @@ impl Store {
         let folder = root.clone();
         let waker = Arc::new(std::sync::OnceLock::new());
         let wake = waker.clone();
+        let written_revision = Arc::new(AtomicU64::new(0));
+        let written = written_revision.clone();
         if loaded.recovery.read_only.is_none() {
             std::thread::Builder::new()
                 .name("molly-store".into())
-                .spawn(move || writer(&folder, rx, report, &wake))
+                .spawn(move || writer(&folder, rx, report, &wake, &written))
                 .expect("spawn store writer");
         }
         let gone = loaded.recovery.gone_chats.iter().copied();
@@ -553,6 +559,8 @@ impl Store {
             recovery: std::mem::take(&mut loaded.recovery),
             alert_closed: false,
             last_workspace: String::new(),
+            revision: 0,
+            written_revision,
             saved_revs,
             last_sync: None,
             watch: Default::default(),
@@ -681,9 +689,11 @@ impl Store {
     /// second, and saving everything each frame would cost more than the frame. What changes in
     /// between is kept in a small file. A skipped check wakes the app once the window passes, so
     /// the last change still lands.
-    pub fn sync_soon(&mut self, s: &Molly) {
+    ///
+    /// Returns the number of the full save that has everything as it is now, unless it's still to come.
+    pub fn sync_soon(&mut self, s: &Molly) -> Option<u64> {
         if self.write_protected() {
-            return;
+            return None;
         }
         let since = self.last_sync.map_or(SYNC_EVERY, |at| at.elapsed());
         // There's no save to follow yet, or a disk that won't take one, and so not this either. Only
@@ -691,11 +701,16 @@ impl Store {
         if !self.handed_all || self.failed {
             self.save_after = None;
             let every = if self.failed { SYNC_EVERY } else { LARGE_EVERY };
-            return if since < every { self.wake_after(every - since) } else { self.sync(s) };
+            if since < every {
+                self.wake_after(every - since);
+                return None;
+            }
+            return self.sync(s);
         }
         if self.save_after.is_none_or(|every| since < every) {
             if let Some(looked) = self.last_look.map(|at| at.elapsed()).filter(|&d| d < self.look_every) {
-                return self.wake_after(self.look_every - looked);
+                self.wake_after(self.look_every - looked);
+                return None;
             }
             let started = Instant::now();
             let change = self.watch.change(s, &self.handed, &self.recovery.unreadable_timelines);
@@ -711,9 +726,12 @@ impl Store {
             }
         }
         match self.save_after {
-            Some(every) if since < every => self.wake_after(every - since),
+            Some(every) if since < every => {
+                self.wake_after(every - since);
+                None
+            }
             Some(_) => self.sync(s),
-            None => {}
+            None => Some(self.revision),
         }
     }
 
@@ -740,9 +758,10 @@ impl Store {
     }
 
     /// Queues writes for whatever changed since the last call. Cheap when nothing did.
-    pub fn sync(&mut self, s: &Molly) {
+    /// Returns the number of the full save that has it all.
+    pub fn sync(&mut self, s: &Molly) -> Option<u64> {
         if self.write_protected() {
-            return;
+            return None;
         }
         self.last_sync = Some(Instant::now());
         let due = self.save_after.take().is_some();
@@ -780,10 +799,17 @@ impl Store {
             self.watch.saved(s);
             self.handed_all = true;
             self.last_workspace.clone_from(&batch.workspace);
-            if self.jobs.send(Job::Save(batch)).is_err() {
+            self.revision += 1;
+            if self.jobs.send(Job::Save(self.revision, batch)).is_err() {
                 self.failed = true;
             }
         }
+        Some(self.revision)
+    }
+
+    /// The number of the last full save that is on disk. What `latest.json` holds never counts.
+    pub(crate) fn landed(&self) -> u64 {
+        self.written_revision.load(Ordering::Acquire)
     }
 
     pub fn check_health(&mut self) -> bool {
@@ -1241,8 +1267,15 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
     }
 }
 
-fn writer(root: &Path, rx: Receiver<Job>, report: Sender<bool>, wake: &std::sync::OnceLock<rune::Waker>) {
+fn writer(
+    root: &Path,
+    rx: Receiver<Job>,
+    report: Sender<bool>,
+    wake: &std::sync::OnceLock<rune::Waker>,
+    written: &AtomicU64,
+) {
     let mut batch = Batch::default();
+    let mut revision = 0;
     let mut healthy = true;
     let mut retry = root.join("pending-save").join(WORKSPACE_FILE).exists();
     // The last save, for what changes since to follow. None while it isn't known to be on disk.
@@ -1264,7 +1297,8 @@ fn writer(root: &Path, rx: Receiver<Job>, report: Sender<bool>, wake: &std::sync
         let mut latest: Option<Latest> = None;
         while let Some(next) = job {
             match next {
-                Job::Save(newer) => {
+                Job::Save(next_revision, newer) => {
+                    revision = next_revision;
                     // A save takes a while: what was changed before it is kept until it's done.
                     if let (Some(latest), Some(last)) = (latest.take(), last.as_ref().filter(|_| !save)) {
                         let _ = latest.write(root, last);
@@ -1295,6 +1329,7 @@ fn writer(root: &Path, rx: Receiver<Job>, report: Sender<bool>, wake: &std::sync
                 last = latest::Save::of(root, batch.workspace.as_bytes());
                 batch = Batch::default();
             }
+            let landed = saved && written.swap(revision, Ordering::AcqRel) != revision;
             let notify = saved != healthy || barrier.is_some();
             if notify {
                 healthy = saved;
@@ -1303,7 +1338,9 @@ fn writer(root: &Path, rx: Receiver<Job>, report: Sender<bool>, wake: &std::sync
             if let Some(done) = barrier {
                 let _ = done.send(saved);
             }
-            if notify && let Some(wake) = wake.get() {
+            if (notify || landed)
+                && let Some(wake) = wake.get()
+            {
                 wake();
             }
         }

@@ -1684,6 +1684,55 @@ fn files_land_where_they_are_dropped() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Dragging the thumbnail macOS shows after a screenshot gives a file it soon takes away.
+#[test]
+fn a_dragged_screenshot_outlives_the_file_macos_lends_for_the_drag() {
+    let root = folder("lent");
+    let lent = root.join("TemporaryItems/NSIRD_screencaptureui_aB3xYz");
+    std::fs::create_dir_all(&lent).unwrap();
+    let (shot, own) = (lent.join("Screenshot at 9.41.png"), root.join("plan.txt"));
+    image::RgbImage::new(80, 60).save(&shot).unwrap();
+    std::fs::write(&own, "Theirs").unwrap();
+    let mut rt = with(vec![group([0.0, 0.0, 600.0, 400.0])]);
+    rt.update(|s, tx| add_files(s, Some(1), &[shot.clone(), own.clone()], Some([300.0, 200.0]), tx));
+    settle(&mut rt);
+    std::fs::remove_file(&shot).unwrap();
+    let paths: Vec<PathBuf> = board(&rt)
+        .cards
+        .iter()
+        .filter_map(|c| if let Kind::File { path } = &c.kind { Some(PathBuf::from(path)) } else { None })
+        .collect();
+    let kept = paths.iter().find(|path| is_picture(&path.to_string_lossy())).expect("the picture's card").clone();
+    assert!(paths.len() == 2 && paths.contains(&own), "a file that stays is shown where it is");
+    assert!(kept.is_file(), "the board still has the picture");
+    let name = kept.file_name().unwrap().to_string_lossy();
+    assert!(name.starts_with("Screenshot at 9.41 "), "and it's still called what it was: {name}");
+    assert_eq!(board(&rt).held_by(1).len(), 2, "dropped in a group, both stay in it");
+
+    // One there's no room for leaves nothing behind.
+    let kept_by_molly = || {
+        let files = std::fs::read_dir(kept.parent().unwrap()).unwrap().flatten();
+        files.filter(|file| file.file_name().to_string_lossy().starts_with("Screenshot at 9.41 ")).count()
+    };
+    let was = kept_by_molly();
+    image::RgbImage::new(80, 60).save(&shot).unwrap();
+    rt.update(|s, tx| {
+        s.edit_board(Some(1), Author::You, "Fill", |b| {
+            while b.add(Kind::note("n"), [900.0, 0.0, 240.0, 44.0], Author::You).is_some() {}
+        });
+        add_files(s, Some(1), std::slice::from_ref(&shot), None, tx);
+    });
+    assert_eq!((board(&rt).cards.len(), kept_by_molly()), (MAX_CARDS, was));
+
+    // Its copy goes once nothing has it any more.
+    rt.update(|s, _| {
+        s.edit_board(Some(1), Author::You, "Delete", |b| b.cards.clear());
+        s.forget_board_steps();
+    });
+    assert!(!kept.exists() && own.exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn a_full_board_says_so() {
     let mut rt = with(vec![]);

@@ -1598,16 +1598,63 @@ pub(crate) fn add_files(s: &mut Molly, key: BoardKey, paths: &[PathBuf], near: O
             s.notify(why);
         }
     }
-    let kinds: Vec<Kind> =
-        paths.iter().filter(|p| p.is_file()).map(|p| Kind::File { path: p.to_string_lossy().into_owned() }).collect();
-    if kinds.len() < paths.len() {
+    let files: Vec<&PathBuf> = paths.iter().filter(|p| p.is_file()).copied().collect();
+    if files.len() < paths.len() {
         s.notify("Folders can’t go on a board. Pick the files inside instead.");
+    }
+    let mut kinds = Vec::new();
+    let mut copies = Vec::new();
+    for file in files {
+        let path = if crate::attachment_image::is_lent(file) {
+            match copy_lent(file) {
+                Ok(copy) => {
+                    copies.push(copy.clone());
+                    copy
+                }
+                Err(why) => {
+                    s.notify(why);
+                    continue;
+                }
+            }
+        } else {
+            file.to_string_lossy().into_owned()
+        };
+        kinds.push(Kind::File { path });
     }
     if kinds.is_empty() {
         return;
     }
     let ids = put(s, key, kinds, near, "Add files", tx);
+    // There may have been no room for one.
+    for copy in copies {
+        s.discard_unused_image(&copy);
+    }
     say_did(s, key, "Added", &ids.into_iter().collect());
+}
+
+/// A copy of a file macOS only lends while it's dragged, under the name it had: a card says its
+/// file's name. A Mac makes it at once however large it is, since both share what's in them.
+fn copy_lent(path: &Path) -> Result<String, &'static str> {
+    let dir = crate::agent::pasted_dir().ok_or("Molly couldn't locate the attachment folder.")?;
+    let own = Attachment::from_path(path).ok_or("Molly couldn't save the attachment.")?;
+    let copy = PathBuf::from(crate::attachment_image::keep_lent(own, &dir)?.path);
+    // The end of its number is what's different each time.
+    let id = copy.file_stem().unwrap_or_default().to_string_lossy();
+    let id = id.rsplit('-').next().unwrap_or_default();
+    let name = format!("{} {id}", path.file_stem().unwrap_or_default().to_string_lossy());
+    let named = match copy.extension() {
+        Some(ext) => copy.with_file_name(format!("{name}.{}", ext.to_string_lossy())),
+        None => copy.with_file_name(name),
+    };
+    // Publish the name without overwriting a file that is already there.
+    let kept = if std::fs::hard_link(&copy, &named).is_ok() {
+        crate::attachment_image::record_copy(&named);
+        crate::attachment_image::remove_copy(&copy.to_string_lossy());
+        named
+    } else {
+        copy
+    };
+    Ok(kept.to_string_lossy().into_owned())
 }
 
 /// Asks which files to put on the board.

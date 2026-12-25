@@ -5543,6 +5543,7 @@ fn deleting_a_chat_keeps_its_pictures_until_that_is_saved() {
     std::fs::create_dir_all(&pasted).unwrap();
     let picture = pasted.join(format!("pasted-{}.png", uuid::Uuid::now_v7()));
     std::fs::write(&picture, b"fixture").unwrap();
+    crate::attachment_image::record_copy(&picture);
     let chat = || {
         let mut t = Thread::new(1, "Chat".into(), None);
         let a = Attachment { path: picture.to_string_lossy().into_owned(), name: "Pasted image".into(), image: None };

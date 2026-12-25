@@ -1,7 +1,7 @@
 //! Checks the pictures added to a message, and makes them small enough to send when asked to.
 
 use std::io::{Cursor, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, PoisonError};
 
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
@@ -135,10 +135,69 @@ fn ending(format: ImageFormat) -> &'static str {
     format.extensions_str().first().copied().unwrap_or("png")
 }
 
+/// The link records which exact file Molly made, even after a restart. A file put in the
+/// attachment folder by someone else, or swapped in for a copy, has no matching link. Nor has a
+/// copy from before there were links, or on a disk without them: those stay where they are.
+fn ownership_link(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?;
+    let dir = path.parent()?.join(".owned");
+    std::fs::symlink_metadata(&dir).ok()?.is_dir().then(|| dir.join(name))
+}
+
+pub(crate) fn record_copy(path: &Path) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir(dir.join(".owned"));
+    }
+    if let Some(link) = ownership_link(path) {
+        let _ = std::fs::hard_link(path, link);
+    }
+}
+
+pub(crate) fn remove_copy(path: &str) {
+    let path = Path::new(path);
+    let Some(link) = ownership_link(path) else { return };
+    let ours = [path, link.as_path()].iter().all(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
+        && same_copy(path, &link);
+    // The link keeps what was in the copy, so it goes even if the copy was already deleted or replaced.
+    if !ours || std::fs::remove_file(path).is_ok() {
+        let _ = std::fs::remove_file(link);
+    }
+}
+
+#[cfg(unix)]
+fn same_copy(path: &Path, link: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let identity = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    identity(path).is_some_and(|id| identity(link) == Some(id))
+}
+
+#[cfg(windows)]
+fn same_copy(path: &Path, link: &Path) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx};
+
+    let identity = |p: &Path| {
+        let file = std::fs::File::open(p).ok()?;
+        let mut info = FILE_ID_INFO::default();
+        // SAFETY: the file handle stays open and the buffer matches FileIdInfo.
+        let read = unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FileIdInfo,
+                (&mut info as *mut FILE_ID_INFO).cast(),
+                std::mem::size_of::<FILE_ID_INFO>() as u32,
+            )
+        };
+        (read != 0).then_some((info.VolumeSerialNumber, info.FileId.Identifier))
+    };
+    identity(path).is_some_and(|id| identity(link) == Some(id))
+}
+
 fn save(bytes: &[u8], ext: &str, stem: &str, dir: &Path) -> Result<Attachment, &'static str> {
     let error = "Molly couldn't save the attachment.";
     let path = dir.join(format!("{stem}-{}.{ext}", uuid::Uuid::now_v7()));
     crate::store::write_atomic(&path, bytes).map_err(|_| error)?;
+    record_copy(&path);
     Attachment::from_path(&path).ok_or(error)
 }
 
@@ -157,6 +216,7 @@ pub(crate) fn keep_lent(mut attachment: Attachment, dir: &Path) -> Result<Attach
         let _ = std::fs::remove_file(&copy);
         return Err("Molly couldn't save the attachment.");
     }
+    record_copy(&copy);
     attachment.path = copy.to_string_lossy().into_owned();
     Ok(attachment)
 }
@@ -222,6 +282,23 @@ pub(crate) fn prepare_paste(png: &[u8], resize: bool, dir: &Path) -> Result<Atta
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replacement_for_a_copy_is_not_owned() {
+        let dir = std::env::temp_dir().join(format!("molly-copy-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("file.png");
+        std::fs::write(&path, b"copy").unwrap();
+        record_copy(&path);
+        let link = ownership_link(&path).unwrap();
+        assert!(link.is_file());
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, b"replacement").unwrap();
+        remove_copy(path.to_str().unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"replacement");
+        assert!(!link.exists(), "what was in the copy isn't kept");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_resized_jpeg_keeps_its_exif_orientation() {

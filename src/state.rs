@@ -953,8 +953,9 @@ pub struct Molly {
     /// Pictures still being prepared for the draft in the box (`Draft::preparing`).
     pub(crate) preparing_attachments: Vec<uuid::Uuid>,
     pub missing_attachments: HashSet<String>,
-    /// Removed chats' pictures, and the save each waits for (`drafts.rs`).
-    pub discarded: Vec<(std::sync::mpsc::Receiver<bool>, crate::drafts::Pictures)>,
+    /// Pictures let go of, each with the first full save made since. Until that's on disk, a failed
+    /// save can bring back what had them. None while that save is still to come (`drafts.rs`).
+    pub(crate) discarded: HashMap<String, Option<u64>>,
     /// Parts of web pages going out with the next message, as chips.
     pub composer_context: Vec<crate::thread::ContextRef>,
     /// The chat whose draft the composer holds (`None`: a new chat); see `drafts.rs`.
@@ -1390,7 +1391,7 @@ impl Default for Molly {
             composer_files: Vec::new(),
             preparing_attachments: Vec::new(),
             missing_attachments: HashSet::new(),
-            discarded: Vec::new(),
+            discarded: HashMap::new(),
             composer_context: Vec::new(),
             draft_thread: None,
             drafts: HashMap::new(),
@@ -2001,8 +2002,9 @@ impl Molly {
     /// Saves everything at most twice a second, and what changed in between within a moment.
     pub fn persist(&mut self) {
         if let Some(mut store) = self.store.take() {
-            store.sync_soon(self);
+            let save = store.sync_soon(self);
             self.store = Some(store);
+            self.discard_after(save);
         }
     }
 
@@ -2043,8 +2045,9 @@ impl Molly {
     /// Saves what changed right away (the app is quitting).
     pub fn persist_now(&mut self) {
         if let Some(mut store) = self.store.take() {
-            store.sync(self);
+            let save = store.sync(self);
             self.store = Some(store);
+            self.discard_after(save);
         }
     }
 
