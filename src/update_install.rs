@@ -6,9 +6,7 @@
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
-#[cfg(target_os = "macos")]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::process::Stdio;
 use std::sync::Arc;
@@ -136,27 +134,35 @@ impl Installer {
     }
 
     fn stage(&self, progress: &AtomicU64) -> Result<PathBuf, ()> {
-        let dirs = rune::dirs::AppDirs::new(crate::store::APP_ID).ok_or(())?;
-        let dir = dirs.cache().join("Updates").join(&self.sha256);
-        fs::create_dir_all(&dir).map_err(|_| ())?;
+        self.stage_in(&downloads().ok_or(())?, progress, || {
+            Ok(agent(&self.url).get(&self.url).call().map_err(|_| ())?.into_body().into_reader())
+        })
+    }
+
+    /// The verified download in `folder`, fetched unless it's there. Anything else in it is an older
+    /// update, or what was left when Molly quit during a download.
+    fn stage_in<R: Read>(
+        &self,
+        folder: &Path,
+        progress: &AtomicU64,
+        fetch: impl FnOnce() -> Result<R, ()>,
+    ) -> Result<PathBuf, ()> {
+        let dir = folder.join(&self.sha256);
         let path = dir.join(&self.name);
+        clear_except(folder, &dir);
+        clear_except(&dir, &path);
+        fs::create_dir_all(&dir).map_err(|_| ())?;
         if let Ok(file) = File::open(&path)
             && self.verify(file, std::io::sink(), progress).is_ok()
         {
             return Ok(path);
         }
         progress.store(0, Ordering::Relaxed);
-        let agent = safe_download::client(&self.url)
-            .https_only(true)
-            .timeout_global(Some(Duration::from_secs(600)))
-            .user_agent("Molly")
-            .build()
-            .new_agent();
-        let response = agent.get(&self.url).call().map_err(|_| ())?;
+        let body = fetch()?;
         let partial = dir.join(format!("{}.part", uuid::Uuid::now_v7()));
         let mut file = File::create_new(&partial).map_err(|_| ())?;
         let result = (|| {
-            self.verify(response.into_body().into_reader(), &mut file, progress)?;
+            self.verify(body, &mut file, progress)?;
             file.sync_all().map_err(|_| ())?;
             #[cfg(target_os = "macos")]
             quarantine(&partial)?;
@@ -168,6 +174,47 @@ impl Installer {
         }
         result
     }
+}
+
+/// Where updates are downloaded to.
+fn downloads() -> Option<PathBuf> {
+    Some(rune::dirs::AppDirs::new(crate::store::APP_ID)?.cache().join("Updates"))
+}
+
+/// This Molly is the newest, so no download is of use any more. Run off the UI thread.
+pub(crate) fn clear_downloads() {
+    if let Some(folder) = downloads() {
+        let _ = fs::remove_dir_all(folder);
+    }
+}
+
+/// Removes what's in `folder` but for `keep`. What can't be removed is left for the next time.
+fn clear_except(folder: &Path, keep: &Path) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path == keep {
+            continue;
+        }
+        let _ = if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        };
+    }
+}
+
+/// Gives up when nothing comes for a while, not after a set time: an update is some 200 MB, which a
+/// slow connection takes long over.
+fn agent(url: &str) -> ureq::Agent {
+    const SILENCE: Option<Duration> = Some(Duration::from_secs(60));
+    safe_download::client(url)
+        .https_only(true)
+        .timeout_resolve(SILENCE)
+        .timeout_connect(SILENCE)
+        .timeout_per_read(SILENCE)
+        .user_agent("Molly")
+        .build()
+        .new_agent()
 }
 
 // A native HTTP client doesn't get Safari's automatic download quarantine. Keep macOS's own
@@ -467,6 +514,43 @@ pub(crate) mod tests {
         );
         release["assets"][0]["browser_download_url"] = serde_json::json!("https://example.org/not-molly.dmg");
         assert!(installer(&release, "v1.2.3", "1.2.3", "aarch64").is_none());
+    }
+
+    #[test]
+    fn a_download_leaves_only_itself_on_the_disk() {
+        let folder = std::env::temp_dir().join(format!("molly-downloads-{}", uuid::Uuid::now_v7()));
+        let asset = Installer { sha256: format!("{:x}", Sha256::digest(b"abc")), ..fixture(3) };
+        let dir = folder.join(&asset.sha256);
+        let older = folder.join("an older update");
+        for (dir, file) in [(&dir, "cut off.part"), (&older, "Molly-0.2.0.dmg")] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join(file), "abcdef").unwrap();
+        }
+        let progress = AtomicU64::new(0);
+        let left = || {
+            let names = |dir: &Path| -> Vec<_> {
+                fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect()
+            };
+            (names(&folder), names(&dir))
+        };
+        let only = (vec![asset.sha256.clone()], vec![asset.name.clone()]);
+        let path = asset.stage_in(&folder, &progress, || Ok(&b"abc"[..])).unwrap();
+        assert_eq!((fs::read(&path).unwrap(), left()), (b"abc".to_vec(), only.clone()));
+        let again = asset.stage_in(&folder, &progress, || -> Result<&[u8], ()> { panic!("it's here already") });
+        assert_eq!((again, left()), (Ok(path.clone()), only));
+        fs::write(&path, "abd").unwrap();
+        assert!(asset.stage_in(&folder, &progress, || Ok(&b"ab"[..])).is_err());
+        assert!(!left().1.iter().any(|name| name.ends_with(".part")), "a failed download leaves nothing half done");
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_slow_download_may_take_as_long_as_it_needs() {
+        let agent = agent(RELEASES);
+        let limits = agent.config().timeouts();
+        assert_eq!((limits.global, limits.per_call, limits.recv_body), (None, None, None));
+        let stalls = agent.config().timeout_per_read();
+        assert!(stalls.is_some() && limits.connect.is_some(), "one that stalls still ends");
     }
 
     #[test]
