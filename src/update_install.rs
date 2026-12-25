@@ -268,6 +268,31 @@ fn quarantine(path: &Path) -> Result<(), ()> {
     status.success().then_some(()).ok_or(())
 }
 
+/// A download mark with what Finder adds to it when someone moves an app: macOS still checks the app
+/// but runs it from where it is. Without it macOS runs a marked app from a read-only copy elsewhere,
+/// where Molly couldn't install its next update.
+#[cfg(any(test, target_os = "macos"))]
+fn moved_by_hand(mark: &str) -> Option<String> {
+    const DO_NOT_TRANSLOCATE: u32 = 0x0100;
+    let (flags, rest) = mark.trim().split_once(';')?;
+    let flags = u32::from_str_radix(flags, 16).ok()? | DO_NOT_TRANSLOCATE;
+    Some(format!("{flags:04x};{rest}"))
+}
+
+/// Has macOS run the app at `bundle` from there. One it can't mark still installs.
+#[cfg(target_os = "macos")]
+fn run_in_place(bundle: &Path) {
+    let xattr = |args: &[&str]| {
+        let mut cmd = crate::desktop::command("/usr/bin/xattr");
+        cmd.args(args).arg(bundle).stderr(Stdio::null());
+        cmd
+    };
+    let mark = xattr(&["-p", "com.apple.quarantine"]).output().ok().filter(|out| out.status.success());
+    if let Some(mark) = mark.and_then(|out| moved_by_hand(&String::from_utf8_lossy(&out.stdout))) {
+        let _ = xattr(&["-w", "com.apple.quarantine", &mark]).status();
+    }
+}
+
 /// The `.app` this process runs from, or `None` for a build run from source.
 #[cfg(target_os = "macos")]
 fn running_bundle() -> Option<PathBuf> {
@@ -366,6 +391,7 @@ fn copy_from(mount: &Path, current: &Path, version: &str) -> Result<PathBuf, &'s
         let _ = fs::remove_dir_all(&staged);
         return Err("Molly can’t write to the folder it’s installed in. Check its permissions.");
     }
+    run_in_place(&staged);
     Ok(staged)
 }
 
@@ -846,5 +872,56 @@ pub(crate) mod tests {
         }
         #[cfg(unix)]
         assert!(room(&std::env::temp_dir()).is_some_and(|room| room > 0));
+    }
+
+    /// macOS runs a quarantined app from a read-only copy at a made-up path unless it is marked as
+    /// moved, which Finder does when someone drags it into Applications. From there Molly could
+    /// never replace itself again.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_installed_update_runs_from_where_it_was_installed() {
+        const TRANSLOCATE: u32 = 0x0080;
+        const DO_NOT_TRANSLOCATE: u32 = 0x0100;
+        let run = |program: &str, args: &[&std::ffi::OsStr]| {
+            let out = crate::desktop::command(program).args(args).output().unwrap();
+            assert!(out.status.success(), "{program}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        let root = std::env::temp_dir().join(format!("molly-installed-{}", uuid::Uuid::now_v7()));
+        let bundle = |at: PathBuf, version: &str| {
+            fs::create_dir_all(at.join("Contents/MacOS")).unwrap();
+            let plist = format!(
+                "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{}</string>\
+                 <key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>",
+                crate::store::APP_ID
+            );
+            fs::write(at.join("Contents/Info.plist"), plist).unwrap();
+            fs::write(at.join("Contents/MacOS/molly"), "").unwrap();
+            at
+        };
+        let current = bundle(root.join("Applications/Molly.app"), "1.0.0");
+        bundle(root.join("image/Molly.app"), "1.1.0");
+        let (from, image) = (root.join("image"), root.join("Molly.dmg"));
+        let args = ["create", "-quiet", "-fs", "HFS+", "-srcfolder"].map(std::ffi::OsStr::new);
+        run("hdiutil", &[&args[..], &[from.as_os_str(), image.as_os_str()]].concat());
+        quarantine(&image).unwrap();
+        swap(&prepare(&image, &current, "1.1.0").unwrap(), &current).unwrap();
+        assert_eq!(bundle_value(&current, "CFBundleShortVersionString").as_deref(), Some("1.1.0"));
+        let mark = crate::desktop::command("/usr/bin/xattr")
+            .args(["-p", "com.apple.quarantine"])
+            .arg(&current)
+            .output()
+            .unwrap();
+        let mark = String::from_utf8_lossy(&mark.stdout).trim().to_owned();
+        let flags = u32::from_str_radix(mark.split(';').next().unwrap(), 16).unwrap_or(0);
+        assert_ne!(flags & (TRANSLOCATE | DO_NOT_TRANSLOCATE), TRANSLOCATE, "macOS would move it: {mark}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_installed_copy_is_marked_as_moved_and_keeps_the_rest_of_its_mark() {
+        assert_eq!(moved_by_hand("0083;65f0;Molly;AB-1\n").as_deref(), Some("0183;65f0;Molly;AB-1"));
+        assert_eq!(moved_by_hand("0183;65f0;Molly;AB-1").as_deref(), Some("0183;65f0;Molly;AB-1"));
+        assert_eq!(moved_by_hand("no mark"), None);
     }
 }
