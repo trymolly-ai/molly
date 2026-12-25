@@ -73,3 +73,50 @@ fn verified_archive_replaces_the_install_and_errors_preserve_the_running_copy() 
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+/// An installed copy that says "old", and a checked archive whose `molly` is the script `new`.
+fn an_update_to(new: &str) -> (PathBuf, PathBuf, PathBuf, Installer) {
+    let root = std::env::temp_dir().join(format!("molly-update-test-{}", uuid::Uuid::now_v7()));
+    let (current, name) = (root.join("molly"), "Molly-1.2.3-linux-x64");
+    for (folder, script) in [(&current, "#!/bin/sh\nprintf old\n"), (&root.join(name), new)] {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join("molly"), script).unwrap();
+        fs::set_permissions(folder.join("molly"), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let archive = root.join(format!("{name}.tar.gz"));
+    let packed = crate::desktop::command("tar").arg("-czf").arg(&archive).arg("-C").arg(&root).arg(name).status();
+    assert!(packed.unwrap().success());
+    let bytes = fs::read(&archive).unwrap();
+    let asset = installer(&asset_json(&format!("{name}.tar.gz"), &bytes), "v1.2.3", "1.2.3", "x86_64").unwrap();
+    (root, current, archive, asset)
+}
+
+/// How much of `file` is only in memory, so a power cut loses it. `None` where the system can't
+/// say (Linux before 6.5) or keeps the whole folder in memory.
+fn not_on_disk_yet(file: &Path) -> Option<u64> {
+    let file = File::open(file).unwrap();
+    // SAFETY: a zeroed statfs is valid, and the descriptor is open during the call.
+    let kind = unsafe {
+        let mut fs: libc::statfs = std::mem::zeroed();
+        assert_eq!(libc::fstatfs(file.as_raw_fd(), &mut fs), 0);
+        fs.f_type
+    };
+    // cachestat(2) has this number on every processor. All of the file, then its five counts.
+    let (range, mut pages) = ([0u64, 0], [0u64; 5]);
+    // SAFETY: both buffers have the size the call reads and writes, and live during it.
+    let asked = unsafe { libc::syscall(451, file.as_raw_fd(), range.as_ptr(), pages.as_mut_ptr(), 0) };
+    (kind != libc::TMPFS_MAGIC && asked == 0).then_some(pages[1] + pages[2])
+}
+
+#[test]
+fn an_update_is_on_the_disk_before_it_takes_the_old_mollys_place() {
+    let (root, current, archive, asset) = an_update_to("#!/bin/sh\nprintf new\n");
+    let mut waiting = None;
+    install(&asset, &archive, &current, |exe| {
+        waiting = not_on_disk_yet(exe);
+        Ok(())
+    })
+    .unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(waiting.unwrap_or(0), 0, "a power cut now would leave no Molly that opens");
+}
