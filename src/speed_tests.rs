@@ -894,6 +894,13 @@ fn what_already_arrived_costs_next_to_nothing() {
     }
 }
 
+#[test]
+fn finding_a_longer_word_reads_no_answer_again() {
+    let [few, many] = [100, 400].map(|turns| finding(workspace(4, turns), "first wait").allocs);
+    let each = many.saturating_sub(few) / 300;
+    assert!(each <= 50, "a letter asks for memory {each} times for each answer: look through what was read already");
+}
+
 /// The window once nothing moves in it, with an answer that arrived in `pieces`.
 fn arrived(pieces: Vec<String>) -> (u32, u32, Vec<u8>) {
     // A thread of its own keeps nothing that another one drew.
