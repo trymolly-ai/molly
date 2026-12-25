@@ -98,7 +98,11 @@ fn close_button(t: &crate::thread::Thread, k: &Kit, mc: &MollyColors) -> El {
         .center()
         .hover(mc.hover)
         .press(mc.press)
-        .on_press(move |s: &mut Molly| s.close_pane(id))
+        .on_press(move |s: &mut Molly| {
+            s.close_pane(id);
+            // The key goes with its pane. From the keyboard, writing goes on in the chat that's open.
+            s.next_focus = Some(crate::browser::COMPOSER_KEY.into());
+        })
         .child(icon(&icons::CLOSE, 14.0).color(k.c.text_muted))
 }
 
