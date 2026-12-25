@@ -412,3 +412,39 @@ fn the_head_held_at_the_top_doesnt_pass_discard_to_another_file() {
     let now = on(&rt);
     assert!(now == said || !now.starts_with("Discard"), "from {said} to {now}, {:?}", focused(&rt));
 }
+
+/// The box round the list cut the ring off at both ends of every row.
+#[test]
+fn the_files_an_answer_changed_show_their_whole_focus_ring() {
+    let mut cut = Vec::new();
+    let mut seen = 0;
+    for scene in [crate::pages::trail_scenes::long, crate::pages::trail_scenes::pages] {
+        let mut rt = runtime(scene);
+        let rows: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.key)
+            .filter(|k| {
+                k.starts_with("msg-") && k.contains("-file") && !k.ends_with("-files") && !k.ends_with("-folder")
+            })
+            .collect();
+        for row in rows {
+            let to = row.clone();
+            rt.update(move |_, tx| {
+                tx.scroll_into_view(to.clone());
+                tx.focus(to, true);
+            });
+            settle(&mut rt);
+            let (path, rect) = focused(&rt);
+            assert!(path.ends_with(&row), "{row}: {path}");
+            crate::tests::snap_window(&mut rt, &row);
+            let sides = ring_sides(&mut rt, rect, crate::theme::RING);
+            if sides != [true; 4] {
+                cut.push((row, sides));
+            }
+            seen += 1;
+        }
+    }
+    assert!(seen > 4, "{seen}");
+    assert!(cut.is_empty(), "{cut:#?}");
+}

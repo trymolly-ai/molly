@@ -220,7 +220,7 @@ pub(super) fn list(s: &Molly, t: &Thread, i: usize, cwd: Option<&str>, k: &Kit, 
         let label = if whole { "Show fewer files".to_owned() } else { format!("{} more files", n - FEW) };
         let key = format!("msg-{i}-files-more");
         let held = key.clone();
-        let more = row()
+        let more = whole_ring(row(), k)
             .key(key)
             .role("button")
             .label(label.clone())
@@ -258,6 +258,12 @@ pub(super) fn list(s: &Molly, t: &Thread, i: usize, cwd: Option<&str>, k: &Kit, 
     )
 }
 
+/// The ring round a row that has the keyboard, inside the row: the list's box cuts off what goes past
+/// it, at its round corners too.
+fn whole_ring(row: El, k: &Kit) -> El {
+    row.focus_ring(theme::RING, -theme::RING, k.c.border_focus).focus_ring_radius(theme::RADIUS_PANEL)
+}
+
 fn one(
     t: &Thread,
     i: usize,
@@ -279,7 +285,7 @@ fn one(
         .grow(1.0)
         .shrink_by(4.0)
         .min_w(0.0);
-    let line = row()
+    let line = whole_ring(row(), k)
         .key(format!("msg-{i}-file-{at}"))
         .label(format!("Open {short}"))
         .w_full()
