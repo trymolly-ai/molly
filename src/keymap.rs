@@ -97,9 +97,14 @@ fn pressed(ev: &KeyEvent, base: Option<char>) -> Option<[String; 2]> {
     Some([by_key, typed].map(|c| format!("{mods}{}", c.to_ascii_uppercase())))
 }
 
-/// The shortcut `typed` is when nothing has been changed. `/` may come with ⇧ (`shell::on_key`).
+/// The shortcut `typed` is when nothing has been changed. `/` and `.` may come with ⇧
+/// (`shell::on_key`).
 fn original(typed: &str) -> &str {
-    if typed == "⇧⌘/" { "⌘/" } else { typed }
+    match typed {
+        "⇧⌘/" => "⌘/",
+        "⇧⌘." => "⌘.",
+        typed => typed,
+    }
 }
 
 /// Why no shortcut can have `chord`, or `None` when one can.

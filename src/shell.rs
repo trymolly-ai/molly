@@ -511,7 +511,9 @@ fn shortcut(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
         tx.scroll_page(crate::pages::chat::timeline_key(id), if ev.key == Key::PageUp { -1 } else { 1 });
         return true;
     }
-    if plain_command(ev, '.') && !tx.key_repeat() && s.active_turn_running() {
+    // Some layouts need ⇧ for a full stop: French has it over ;.
+    let stop = ev.is_command('.') && !ev.mods.alt && !extra_ctrl(ev);
+    if stop && (!ev.mods.shift || tx.key_base().is_some_and(|c| c != '.')) && !tx.key_repeat() && s.active_turn_running() {
         s.stop_active_turn();
         return true;
     }
@@ -549,6 +551,15 @@ fn shortcut(s: &mut Molly, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // The terminal's shell has its own Ctrl+J.
     if plain_command(ev, 'j') && s.overlay.is_none() && !tx.focus_within("terminal-screen") {
         s.open_next_needing();
+        return true;
+    }
+    // What a key opens and closes, it does once however long it's held.
+    let toggles = plain_command(ev, 'k')
+        || plain_command(ev, ',')
+        || ev.is_command('/') && !ev.mods.alt && !extra_ctrl(ev)
+        || ev.is_command('i') && ev.mods.alt && !ev.mods.shift && !extra_ctrl(ev)
+        || is_sidebar_toggle(ev);
+    if toggles && tx.key_repeat() {
         return true;
     }
     if plain_command(ev, 'k') {
@@ -1726,5 +1737,59 @@ mod key_tests {
         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
         rest(&mut rt);
         assert!(!rt.state.active_turn_running(), "then it stops the agent, as ever");
+    }
+
+    /// A French keyboard types the full stop with ⇧, as it does /.
+    #[test]
+    fn stop_works_where_a_full_stop_needs_shift() {
+        let mut rt = window();
+        rt.update(|s, _| s.threads[0].preparing = Some("Working".into()));
+        rest(&mut rt);
+        for (key, code, base) in [('/', rune::PhysicalKeyCode::Period, ':'), ('.', rune::PhysicalKeyCode::Comma, ';')] {
+            let ev = KeyEvent { key: Key::Command(key), mods: Mods { shift: true, ..held() } };
+            rt.update(|s, _| s.route = Route::Chat);
+            let before = rt.state.active_turn_running();
+            rt.key_with(ev, code, Some(base));
+            rest(&mut rt);
+            match key {
+                '/' => assert!(matches!(rt.state.route, Route::Settings(_)), "⌘/ opens the shortcuts there"),
+                _ => assert!(before && !rt.state.active_turn_running(), "⌘. stops the agent there too"),
+            }
+        }
+        // Given to something else, it's no longer the stop key there either.
+        rt.update(|s, _| {
+            s.threads[0].preparing = Some("Working".into());
+            s.settings.keys.set("⌘.", "⌘U");
+            s.route = Route::Chat;
+        });
+        rest(&mut rt);
+        let ev = KeyEvent { key: Key::Command('.'), mods: Mods { shift: true, ..held() } };
+        rt.key_with(ev, rune::PhysicalKeyCode::Comma, Some(';'));
+        rest(&mut rt);
+        assert!(rt.state.active_turn_running());
+    }
+
+    /// A key held a moment too long opens a page once, rather than opening and closing it until
+    /// it's let go.
+    #[test]
+    fn a_held_key_opens_once() {
+        let shift = Mods { shift: true, ..held() };
+        let alt = Mods { alt: true, ..held() };
+        for (key, mods) in [('k', held()), (',', held()), ('/', held()), ('b', shift), ('i', alt)] {
+            let mut rt = window();
+            rest(&mut rt);
+            let ev = KeyEvent { key: Key::Command(key), mods };
+            let now = |rt: &Runtime<Molly>| {
+                (rt.state.route, rt.state.overlay, rt.state.sidebar.is_open(), rt.state.rail.is_open())
+            };
+            let was = now(&rt);
+            rt.key(ev.clone());
+            rest(&mut rt);
+            let opened = now(&rt);
+            assert_ne!(opened, was, "{key}");
+            rt.repeat_key(ev);
+            rest(&mut rt);
+            assert_eq!(now(&rt), opened, "{key}, still held");
+        }
     }
 }
