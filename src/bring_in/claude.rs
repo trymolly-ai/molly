@@ -143,7 +143,8 @@ fn words(text: &str) -> Option<String> {
     for tag in ["system-reminder", "ide_opened_file", "ide_selection", "ide_diagnostics"] {
         let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
         while let Some(from) = out.find(&open) {
-            let to = out[from..].find(&close).map_or(out.len(), |n| from + n + close.len());
+            // Without its end it's only named, in the person's own words.
+            let Some(to) = out[from..].find(&close).map(|n| from + n + close.len()) else { break };
             out.replace_range(from..to, "");
         }
     }

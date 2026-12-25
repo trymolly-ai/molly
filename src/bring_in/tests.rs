@@ -425,6 +425,15 @@ fn only_real_chats_are_offered_and_a_bad_file_stops_nothing() {
 }
 
 #[test]
+fn a_message_that_names_a_tag_stays_whole() {
+    let f = Folder::new("names-a-tag");
+    let cwd = f.project();
+    let asked = "Why is there a <system-reminder> in my log? Please take it out of every file.";
+    f.write("claude/projects/-p/s.jsonl", &[rec(&cwd, "a", None, "user", json!(asked))]);
+    assert_eq!(told(&read(&f.only()).unwrap().items), [format!("user: {asked}")]);
+}
+
+#[test]
 fn chats_group_by_project() {
     let home = Path::new("/home/ada");
     assert_eq!(project_of("/home/ada/work/site", Some(home)), "/home/ada/work/site");
