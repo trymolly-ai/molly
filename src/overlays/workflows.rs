@@ -15,6 +15,13 @@ use std::rc::Rc;
 /// More workflows or steps than this and a list builds only the rows near the ones on screen.
 const LONG_LIST: usize = 64;
 
+const EDITOR_W: f32 = 520.0;
+/// Its two switches, in a card wide enough for them.
+const SWITCH_W: f32 = 280.0;
+
+/// What the editor needs above and below its steps, with the room it keeps from the window's edges.
+const AROUND_STEPS: f32 = 350.0;
+
 /// One step of the editor: its number, its prompt, and its controls.
 fn step_line(s: &Molly, id: usize, i: usize, k: &Kit, mc: &theme::MollyColors) -> El {
     let e = &s.workflow_editor;
@@ -90,6 +97,8 @@ pub fn editor(s: &Molly, id: usize, k: &Kit, dark: bool) -> El {
             steps = steps.child(step_line(s, id, i, k, &mc));
         }
     }
+    // Side by side with their names where there's room, and under them with large text.
+    let track = SWITCH_W.min(super::dialogs::over_page(EDITOR_W, super::dialogs::INSET)[1] - 32.0);
     let cadence = segmented::build(
         "workflow-cadence",
         "Repeat after completion",
@@ -100,7 +109,7 @@ pub fn editor(s: &Molly, id: usize, k: &Kit, dark: bool) -> El {
         ],
         e.cadence,
         28.0,
-        Some(280.0),
+        Some(track),
         k,
         dark,
         |s, i| s.workflow_editor.cadence = i,
@@ -111,31 +120,36 @@ pub fn editor(s: &Molly, id: usize, k: &Kit, dark: bool) -> El {
         &[SegOption { key: "wf-review", label: "Review first" }, SegOption { key: "wf-auto", label: "Automatic" }],
         usize::from(!e.review),
         28.0,
-        Some(280.0),
+        Some(track),
         k,
         dark,
         |s, i| s.workflow_editor.review = i == 0,
     );
+    // The steps give way first, down to two of them. In a window shorter than that, all of it scrolls.
+    let steps_h = (s.viewport.get().1 - AROUND_STEPS).clamp(84.0, 260.0);
     let choice = |label: &'static str, control| {
         row()
             .key(label)
             .w_full()
             .center_y()
+            .flex_wrap()
+            .gap(theme::GUTTER)
             .child(text(label).font(k.ty.ui).color(c.text_base).grow(1.0))
             .child(control)
     };
     let body = col()
-        .w_full()
         .gap(12.0)
+        // As wide as the card, so nothing cuts the ring around a field.
+        .mx(-16.0)
+        .px(16.0)
         .shrink()
         .min_h(0.0)
         .child(
             col()
                 .key("workflow-steps")
                 .w_full()
-                .max_h(260.0)
-                .min_h(0.0)
-                .shrink()
+                .max_h(steps_h)
+                .shrink_by(0.0)
                 .child(steps)
                 .scroll(ScrollSpec::default()),
         )
@@ -186,13 +200,19 @@ pub fn editor(s: &Molly, id: usize, k: &Kit, dark: bool) -> El {
                 },
             ),
         )
-        .children(
-            e.error
-                .as_ref()
-                .map(|error| text(error.clone()).key("workflow-error").font(k.ty.ui).color(mc.danger_text).wrap()),
-        );
+        // A window too short for all of it scrolls, and what saves it stays in sight.
+        .scroll(ScrollSpec::default());
+    // Why it wasn't saved stays in sight too, by the button that was pressed.
+    let error = e.error.as_ref().map(|error| {
+        text(error.clone()).key("workflow-error").font(k.ty.ui).color(mc.danger_text).wrap().shrink_by(0.0)
+    });
+    let body = col().w_full().gap(12.0).shrink().min_h(0.0).child(body).children(error);
     let footer = row()
         .gap(8.0)
+        .flex_wrap()
+        .justify_end()
+        .shrink()
+        .min_w(0.0)
         .child(quiet_labeled(
             "workflow-cancel",
             if e.changed() { "Discard changes" } else { "Cancel" },
@@ -205,7 +225,7 @@ pub fn editor(s: &Molly, id: usize, k: &Kit, dark: bool) -> El {
         ))
         .child(primary_btn("workflow-save", "Save workflow", false, k, &mc, move |s| s.save_workflow(id)));
     let title = s.threads.iter().find(|t| t.id == id).map(|t| t.title.as_str()).unwrap_or_default();
-    modal_frame("workflow-editor", format!("Workflow · {title}"), 520.0, k, &mc, body, footer)
+    modal_frame("workflow-editor", format!("Workflow · {title}"), EDITOR_W, k, &mc, body, footer)
 }
 
 /// One workflow: its name and state, what it waits for, and its steps when open.

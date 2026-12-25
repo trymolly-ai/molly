@@ -9,6 +9,8 @@ mod command_palette;
 pub(crate) mod composer_menus;
 pub(crate) mod context_menus;
 pub(crate) mod dialogs;
+#[cfg(test)]
+mod fit_tests;
 mod github_sign_in;
 pub mod model_picker;
 mod pr_create;
