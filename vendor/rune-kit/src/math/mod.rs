@@ -288,13 +288,19 @@ pub fn is_math_fence(lang: Option<&str>) -> bool {
 /// Fast ASCII check for whether `src` might contain a `latex` or `math` code fence (used to
 /// avoid invalidating whole-doc/row memos on documents that have no math fences).
 pub fn may_have_math_fence(src: &str) -> bool {
-    // Only what follows a fence on its line can name it: the code itself, which can be very long,
-    // is passed over a line at a time.
+    // Only the line a fence is on can name it: each such line is looked at once, and the code
+    // itself, which can be very long, is passed over.
     ["```", "~~~"].iter().any(|fence| {
-        src.match_indices(fence).any(|(at, _)| {
-            let info = src[at..].lines().next().unwrap_or_default().as_bytes();
-            info.windows(5).any(|w| w.eq_ignore_ascii_case(b"latex")) || info.windows(4).any(|w| w.eq_ignore_ascii_case(b"math"))
-        })
+        let mut rest = src;
+        while let Some(at) = rest.find(fence) {
+            let (line, after) = rest[at..].split_once('\n').unwrap_or((&rest[at..], ""));
+            let info = line.as_bytes();
+            if info.windows(5).any(|w| w.eq_ignore_ascii_case(b"latex")) || info.windows(4).any(|w| w.eq_ignore_ascii_case(b"math")) {
+                return true;
+            }
+            rest = after;
+        }
+        false
     })
 }
 
