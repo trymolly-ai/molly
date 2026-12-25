@@ -86,6 +86,23 @@ fn starts(exe: &Path, wait: Duration) -> bool {
 }
 
 const STAGE: &str = ".molly-update-";
+const REPLACE: &str = "Molly can’t replace itself in this folder. Check its permissions.";
+
+/// A new copy that runs here, unpacked beside the installed one, and what's left once they swap.
+/// Its folder goes when this does.
+pub(super) struct Prepared {
+    stage: PathBuf,
+    staged: PathBuf,
+    current: PathBuf,
+    /// Locked while this lasts, so no other Molly takes the folder for one that's left over.
+    _held: Option<File>,
+}
+
+impl Drop for Prepared {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.stage);
+    }
+}
 
 /// Removes the half gigabyte an update leaves beside `current` when Molly is killed or the power goes
 /// while it unpacks. Only a Molly that runs from `current` may ask: its copy is a good one.
@@ -102,70 +119,62 @@ pub(super) fn clear_cut_off(current: &Path) {
     }
 }
 
-pub(super) fn install(
-    asset: &Installer,
-    archive: &Path,
-    current: &Path,
-    launch: impl FnOnce(&Path) -> io::Result<()>,
-) -> Result<(), &'static str> {
+pub(super) fn prepare(asset: &Installer, archive: &Path, current: &Path) -> Result<Prepared, &'static str> {
     const INVALID: &str = "The download was damaged, so nothing was installed. Download the update again.";
-    const REPLACE: &str = "Molly can’t replace itself in this folder. Check its permissions.";
     let mut file = File::open(archive).map_err(|_| INVALID)?;
     asset.verify(&mut file, io::sink(), &AtomicU64::new(0)).map_err(|_| INVALID)?;
     file.rewind().map_err(|_| INVALID)?;
-    let parent = current.parent().ok_or(REPLACE)?;
+    let folder = asset.name.strip_suffix(".tar.gz").ok_or(INVALID)?;
     // First, as its room may be what this one needs.
     clear_cut_off(current);
-    let stage = parent.join(format!("{STAGE}{}", uuid::Uuid::now_v7()));
+    let stage = current.parent().ok_or(REPLACE)?.join(format!("{STAGE}{}", uuid::Uuid::now_v7()));
     fs::DirBuilder::new().mode(0o700).create(&stage).map_err(|_| REPLACE)?;
-    // Locked while this lasts, so no other Molly takes the folder for one that's left over.
-    let _held = File::open(&stage).ok().filter(|folder| folder.try_lock().is_ok());
-    let mut remove_stage = true;
-    let result = (|| {
-        let unpacked = crate::desktop::command("tar")
-            .args(["--extract", "--gzip", "--file=-", "--no-same-owner", "--no-same-permissions", "--directory"])
-            .arg(&stage)
-            .stdin(file)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        if !unpacked.is_ok_and(|s| s.success()) {
-            return Err("Couldn’t open the downloaded update archive.");
-        }
-        let folder = asset.name.strip_suffix(".tar.gz").ok_or(INVALID)?;
-        let staged = stage.join(folder);
-        let executable = staged.join("molly");
-        if !fs::symlink_metadata(&staged).is_ok_and(|m| m.is_dir())
-            || !fs::symlink_metadata(&executable).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o100 != 0)
-        {
-            return Err("The update archive doesn’t contain a runnable copy of Molly.");
-        }
-        // Long enough for a slow disk to read all of it for the first time.
-        if !starts(&executable, Duration::from_secs(60)) {
-            return Err("The new Molly doesn’t start on this computer, so nothing was changed.");
-        }
-        if File::open(&stage).and_then(|folder| keep_on_disk(&folder)).is_err() {
-            return Err("Couldn’t open the downloaded update archive.");
-        }
-        exchange(current, &staged).map_err(|_| REPLACE)?;
-        // The swap too, before the old copy goes. Not every disk can be asked that.
-        let _ = File::open(parent).and_then(|folder| folder.sync_all());
+    let held = File::open(&stage).ok().filter(|folder| folder.try_lock().is_ok());
+    let new = Prepared { staged: stage.join(folder), stage, current: current.to_owned(), _held: held };
+    let unpacked = crate::desktop::command("tar")
+        .args(["--extract", "--gzip", "--file=-", "--no-same-owner", "--no-same-permissions", "--directory"])
+        .arg(&new.stage)
+        .stdin(file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if !unpacked.is_ok_and(|s| s.success()) {
+        return Err("Couldn’t open the downloaded update archive.");
+    }
+    let executable = new.staged.join("molly");
+    if !fs::symlink_metadata(&new.staged).is_ok_and(|m| m.is_dir())
+        || !fs::symlink_metadata(&executable).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o100 != 0)
+    {
+        return Err("The update archive doesn’t contain a runnable copy of Molly.");
+    }
+    // Long enough for a slow disk to read all of it for the first time.
+    if !starts(&executable, Duration::from_secs(60)) {
+        return Err("The new Molly doesn’t start on this computer, so nothing was changed.");
+    }
+    if File::open(&new.stage).and_then(|folder| keep_on_disk(&folder)).is_err() {
+        return Err("Couldn’t open the downloaded update archive.");
+    }
+    Ok(new)
+}
+
+impl Prepared {
+    /// Swaps the two copies and starts the new one. The old one goes only when both worked.
+    pub(super) fn swap(self, launch: impl FnOnce(&Path) -> io::Result<()>) -> Result<(), &'static str> {
+        exchange(&self.current, &self.staged).map_err(|_| REPLACE)?;
+        // The swap is on the disk too, before the old copy goes. Not every disk can be asked that.
+        let _ = self.current.parent().map(File::open).map(|folder| folder.and_then(|f| f.sync_all()));
         // The new process waits for normal Rune shutdown. Start it by the installed path:
         // /proc/self/exe still identifies the old executable, now in the staging directory.
-        if launch(&current.join("molly")).is_err() {
-            if exchange(current, &staged).is_err() {
-                remove_stage = false;
-                eprintln!("molly: the previous installation is at {}", staged.display());
+        if launch(&self.current.join("molly")).is_err() {
+            if exchange(&self.current, &self.staged).is_err() {
+                eprintln!("molly: the previous installation is at {}", self.staged.display());
+                std::mem::forget(self);
                 return Err("Molly couldn’t restart or restore the previous version. Reinstall from the release page.");
             }
             return Err("Molly couldn’t restart after updating. The previous version was restored.");
         }
         Ok(())
-    })();
-    if remove_stage {
-        let _ = fs::remove_dir_all(&stage);
     }
-    result
 }
 
 #[cfg(test)]

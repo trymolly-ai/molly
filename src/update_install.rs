@@ -26,6 +26,11 @@ mod windows;
 /// How often the download's progress redraws while it runs.
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 
+/// Puts an update that's unpacked and checked in this Molly's place, which takes a moment. Dropped
+/// instead, it leaves Molly as it was.
+#[cfg(any(test, target_os = "linux", target_os = "macos", windows))]
+type Swap = Box<dyn FnOnce() -> Result<(), &'static str> + Send>;
+
 /// The release's disk image for this Mac.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Installer {
@@ -255,11 +260,11 @@ fn bundle_value(bundle: &Path, key: &str) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-/// Puts the disk image's Molly where `current` is: mounted read-only, checked to be Molly at
-/// `version`, copied beside this one, then swapped in. The old copy is removed after the swap.
+/// The disk image's Molly, copied beside `current`: mounted read-only and checked to be Molly at
+/// `version`.
 #[cfg(target_os = "macos")]
-fn install(image: &Path, current: &Path, version: &str) -> Result<(), &'static str> {
-    let mount = std::env::temp_dir().join(format!("molly-update-{}", std::process::id()));
+fn prepare(image: &Path, current: &Path, version: &str) -> Result<Staged, &'static str> {
+    let mount = std::env::temp_dir().join(format!("molly-update-{}", uuid::Uuid::now_v7()));
     let _ = fs::create_dir_all(&mount);
     let attached = crate::desktop::command("hdiutil")
         .args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-quiet", "-mountpoint"])
@@ -279,14 +284,29 @@ fn install(image: &Path, current: &Path, version: &str) -> Result<(), &'static s
         .stderr(Stdio::null())
         .status();
     let _ = fs::remove_dir(&mount);
-    let staged = result?;
+    result.map(Staged)
+}
+
+/// A new copy beside the installed one, removed unless it took its place.
+#[cfg(target_os = "macos")]
+struct Staged(PathBuf);
+
+#[cfg(target_os = "macos")]
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Puts the new copy where `current` is. The old one is removed after the swap.
+#[cfg(target_os = "macos")]
+fn swap(staged: &Staged, current: &Path) -> Result<(), &'static str> {
     let parent = current.parent().ok_or("Couldn’t find where Molly is installed.")?;
     let name = current.file_name().ok_or("Couldn’t find where Molly is installed.")?.to_string_lossy();
-    let old = parent.join(format!(".{name}.old-{}", std::process::id()));
+    let old = parent.join(format!(".{name}.old-{}", uuid::Uuid::now_v7()));
     fs::rename(current, &old).map_err(|_| "Molly can’t replace itself in this folder. Check its permissions.")?;
-    if fs::rename(&staged, current).is_err() {
+    if fs::rename(&staged.0, current).is_err() {
         let _ = fs::rename(&old, current);
-        let _ = fs::remove_dir_all(&staged);
         return Err("Molly can’t replace itself in this folder. Check its permissions.");
     }
     // The running process keeps its files open; removing the old copy doesn't disturb it.
@@ -311,8 +331,8 @@ fn copy_from(mount: &Path, current: &Path, version: &str) -> Result<PathBuf, &'s
         return Err("The disk image holds a different version of Molly.");
     }
     let parent = current.parent().ok_or("Couldn’t find where Molly is installed.")?;
-    let staged = parent.join(format!(".Molly.update-{}.app", std::process::id()));
-    let _ = fs::remove_dir_all(&staged);
+    // A name of its own, as the copy of an earlier try may still be on its way out.
+    let staged = parent.join(format!(".Molly.update-{}.app", uuid::Uuid::now_v7()));
     let copied =
         crate::desktop::command("ditto").arg(&found).arg(&staged).stdout(Stdio::null()).stderr(Stdio::null()).status();
     if !copied.is_ok_and(|s| s.success()) {
@@ -407,11 +427,11 @@ impl Molly {
                 Download::Failed { why: "Molly can’t replace itself on this system.", image: Some(image) };
         }
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-        self.install_native_update(image);
+        self.install_native_update(image, anyway);
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-    fn install_native_update(&mut self, image: PathBuf) {
+    fn install_native_update(&mut self, image: PathBuf, anyway: bool) {
         #[cfg(target_os = "linux")]
         let (Some(current), Some(asset)) =
             (linux::running_install(), self.update.as_ref().and_then(|u| u.installer.clone()))
@@ -444,12 +464,39 @@ impl Molly {
         self.update_download = Download::Installing;
         self.spawn_job(move || {
             #[cfg(target_os = "linux")]
-            let result = linux::install(&asset, &image, &current, linux::relaunch);
+            let ready = linux::prepare(&asset, &image, &current)
+                .map(|new| -> Swap { Box::new(move || new.swap(linux::relaunch)) });
             #[cfg(windows)]
-            let result = windows::install(&asset, &image, windows::launch);
+            let ready =
+                windows::prepare(&asset, &image).map(|new| -> Swap { Box::new(move || new.start(windows::launch)) });
             #[cfg(target_os = "macos")]
-            let result = install(&image, &current, &version);
-            Box::new(move |s: &mut Molly| match result {
+            let ready =
+                prepare(&image, &current, &version).map(|new| -> Swap { Box::new(move || swap(&new, &current)) });
+            Box::new(move |s: &mut Molly| match ready {
+                Ok(swap) => s.finish_update(swap, image, anyway),
+                Err(why) => s.update_download = Download::Failed { why, image: Some(image) },
+            })
+        });
+    }
+
+    /// The last look before Molly quits. Unpacking takes a while, in which a chat can start or the
+    /// disk fill up: then nothing is replaced, and the person is asked as if they'd just pressed.
+    #[cfg(any(test, target_os = "linux", target_os = "macos", windows))]
+    fn finish_update(&mut self, swap: Swap, image: PathBuf, anyway: bool) {
+        let cut_off = !anyway && self.chats_working() > 0;
+        if cut_off || !self.may_quit() {
+            self.update_download = Download::Ready(image);
+            if cut_off {
+                self.open_update();
+                self.update_confirm = true;
+            }
+            // Removing what was unpacked takes a moment too.
+            std::thread::spawn(move || drop(swap));
+            return;
+        }
+        self.spawn_job(move || {
+            let done = swap();
+            Box::new(move |s: &mut Molly| match done {
                 Ok(()) => s.update_relaunch = true,
                 Err(why) => s.update_download = Download::Failed { why, image: Some(image) },
             })
@@ -689,5 +736,23 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(root).unwrap();
         assert_eq!(asked, Some(Overlay::ConfirmQuit), "as Quit asks, before the latest words are lost");
         assert!(waits, "and nothing is installed until they're saved or given up");
+    }
+
+    #[test]
+    fn a_chat_sent_while_an_update_unpacks_isnt_cut_off() {
+        let mut s = crate::tests::hermetic();
+        let image = PathBuf::from("Molly-0.3.0.dmg");
+        // Nothing worked when Install and restart was pressed. The person closed the window and went on.
+        s.update_download = Download::Installing;
+        let mut busy = crate::thread::Thread::new(1, "Port the settings page".into(), None);
+        busy.status = crate::thread::ThreadStatus::Working;
+        s.threads.push(busy);
+        s.finish_update(Box::new(|| panic!("nothing may be replaced")), image.clone(), false);
+        assert!(!s.update_relaunch, "Molly doesn't quit on a chat it never named");
+        assert!(matches!(&s.update_download, Download::Ready(path) if *path == image), "the update stays ready");
+        assert!(s.update_confirm && s.overlay == Some(Overlay::Update), "and the chat is named now");
+        // Restart anyway, pressed before the unpacking, still means it.
+        s.finish_update(Box::new(|| Ok(())), image, true);
+        assert!(s.update_relaunch);
     }
 }
