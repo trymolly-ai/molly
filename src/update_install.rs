@@ -181,10 +181,15 @@ fn downloads() -> Option<PathBuf> {
     Some(rune::dirs::AppDirs::new(crate::store::APP_ID)?.cache().join("Updates"))
 }
 
-/// This Molly is the newest, so no download is of use any more. Run off the UI thread.
+/// This Molly is the newest, so nothing that's left of an update is of use any more. Run off the UI
+/// thread.
 pub(crate) fn clear_downloads() {
     if let Some(folder) = downloads() {
         let _ = fs::remove_dir_all(folder);
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(current) = linux::running_install() {
+        linux::clear_cut_off(&current);
     }
 }
 
