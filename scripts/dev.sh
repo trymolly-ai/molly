@@ -99,9 +99,9 @@ full() {
   as_user cargo test --workspace --no-fail-fast
 }
 
-# The crates for the browser and its downloads aren't held to this yet.
+# Everything in the workspace. The browser's engine is a workspace of its own and isn't held to this yet.
 lint() {
-  local crates=(-p molly -p third-party-notices)
+  local crates=(-p molly -p third-party-notices -p browser -p browser-shared -p safe-download)
   cargo fmt --check "${crates[@]}" || { say "Run: cargo fmt ${crates[*]}"; return 1; }
   cargo clippy "${crates[@]}" --all-targets --no-deps -- -D warnings
 }
