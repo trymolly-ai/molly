@@ -248,6 +248,19 @@ impl Molly {
         let _ = Command::new("kill").arg(if hold { "-STOP" } else { "-CONT" }).args(ours).status().unwrap();
     }
 
+    /// Ends the page's process. A page can be asked for before it has one, so this goes on until it's told of.
+    pub fn crash(&mut self, tab: Tab) {
+        let until = Instant::now() + PATIENCE;
+        loop {
+            pages(self.engine.id()).into_iter().for_each(end);
+            let told = |m: &ToMolly, _: &[u8]| matches!(m, ToMolly::Crashed { tab: t } if *t == tab).then_some(());
+            if self.look(Duration::from_millis(500), told).is_some() {
+                return;
+            }
+            assert!(Instant::now() < until, "tab {tab} never crashed. {}", self.how_it_went());
+        }
+    }
+
     /// The first message, of those that came or will, that `pick` takes something from.
     pub fn wait<T>(&mut self, what: &str, pick: impl FnMut(&ToMolly, &[u8]) -> Option<T>) -> T {
         self.look(PATIENCE, pick).unwrap_or_else(|| {

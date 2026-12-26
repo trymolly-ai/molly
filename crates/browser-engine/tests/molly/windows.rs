@@ -76,9 +76,9 @@ pub fn runs(process: u32) -> bool {
     !ask(&format!("(Get-Process -Id {process} -ErrorAction SilentlyContinue).Id")).is_empty()
 }
 
-/// Ends one of the engine's own processes without a word.
+/// Ends one of the engine's own processes without a word. It may just have ended by itself.
 pub fn end(process: u32) {
-    assert!(Command::new("taskkill").args(["/F", "/PID", &process.to_string()]).output().unwrap().status.success());
+    let _ = Command::new("taskkill").args(["/F", "/PID", &process.to_string()]).output().unwrap();
 }
 
 /// Windows writes nothing of its own.
