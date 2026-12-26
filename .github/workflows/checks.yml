@@ -72,7 +72,7 @@ jobs:
       # What Molly depends on is most of the build and rarely changes, so main keeps it built.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+          save-if: ${{ github.event_name == 'push' }}
       # That leaves out the patched copies in vendor/, and Rune with them, which is most of what's left.
       # sccache keeps those, by the content of what went into them, so a changed line is always built.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -122,10 +122,10 @@ jobs:
       - name: Stop sccache
         if: ${{ !cancelled() && env.RUSTC_WRAPPER != '' }}
         # A server that's already gone is no reason to fail tests that passed.
-        run: '"$RUSTC_WRAPPER" --stop-server || true'
+        run: '"$RUSTC_WRAPPER" --show-stats; du -sh "$RUNNER_TEMP/compiled"; "$RUSTC_WRAPPER" --stop-server || true'
       # Only main saves, once for each state of the code it covers.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ success() && steps.compiled.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        if: ${{ success() && steps.compiled.outputs.cache-hit != 'true' && github.event_name == 'push' }}
         with:
           path: ${{ runner.temp }}/compiled
           key: ${{ steps.compiled.outputs.cache-primary-key }}
@@ -152,7 +152,7 @@ jobs:
         run: scripts/dev.sh setup
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+          save-if: ${{ github.event_name == 'push' }}
       - run: scripts/dev.sh lint
   # One name to look for: it passes only when every system did, and the code reads clean.
   all:
