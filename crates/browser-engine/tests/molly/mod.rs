@@ -108,7 +108,7 @@ pub fn begin_with(profile: &Path, change: impl FnOnce(&mut Command)) -> Molly {
     static LAST: AtomicU32 = AtomicU32::new(0);
     let log = format!("molly-pages-{}-{}.log", std::process::id(), LAST.fetch_add(1, Ordering::Relaxed));
     let log = std::env::temp_dir().join(log);
-    let errors = if trace { Stdio::inherit() } else { std::fs::File::create(&log).unwrap().into() };
+    let errors = if trace { Stdio::inherit() } else if std::env::var_os("QUIET").is_some() { Stdio::null() } else { std::fs::File::create(&log).unwrap().into() };
     command.stdout(Stdio::null()).stderr(errors);
     command
         .env("MOLLY_BROWSER_PROFILE", profile)

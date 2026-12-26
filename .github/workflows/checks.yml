@@ -23,4 +23,6 @@ jobs:
           rustup toolchain install "$version" --profile minimal --no-self-update
           rustup default "$version"
           command -v ninja >/dev/null || brew install ninja
+          # As before the log: what the engine says goes nowhere.
+          export QUIET=1
           scripts/build-engine.sh --test out/engine
