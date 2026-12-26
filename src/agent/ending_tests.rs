@@ -241,9 +241,14 @@ fn runs(pid: u32, name: &str) -> bool {
     processes().get(&pid).is_some_and(|(_, runs)| runs.eq_ignore_ascii_case(name))
 }
 
-/// Ends one process that a test started.
-fn close(pid: u32) {
-    let _ = crate::desktop::command("taskkill").args(["/f", "/pid", &pid.to_string()]).output();
+/// Ends processes that a test started.
+fn close(pids: impl IntoIterator<Item = u32>) {
+    let mut command = crate::desktop::command("taskkill");
+    command.arg("/f");
+    for pid in pids {
+        command.args(["/pid", &pid.to_string()]);
+    }
+    let _ = command.output();
 }
 
 const COMMANDS: [&str; 3] = ["command", "own-window", "hidden"];
@@ -274,7 +279,7 @@ fn only_an_app_with_a_window_stays(way: Way) {
     let waited = agent.end(way);
     let left = folder.running(&[&COMMANDS[..], &["app-command"]].concat());
     let open = runs(app, "wscript.exe") && open_apps::with_windows().contains(&app);
-    close(app);
+    close([app]);
     say(&format!("after {way:?}, which took {waited:?}: the app is open: {open}. Still running: {left:?}"));
     assert!(open, "the app closed with the agent");
     assert_eq!(left, ["app-command"], "only what the app runs goes on");
@@ -392,10 +397,17 @@ mod browser {
     fn close_all(program: &str, before: &Processes) {
         let until = Instant::now() + Duration::from_secs(15);
         let mut quiet = 0;
-        while quiet < 4 && Instant::now() < until {
+        while Instant::now() < until {
             let left = new_ones(program, before);
-            quiet = if left.is_empty() { quiet + 1 } else { 0 };
-            left.into_keys().for_each(close);
+            if left.is_empty() {
+                quiet += 1;
+                if quiet == 4 {
+                    return;
+                }
+            } else {
+                quiet = 0;
+                close(left.into_keys());
+            }
             std::thread::sleep(Duration::from_millis(500));
         }
     }
