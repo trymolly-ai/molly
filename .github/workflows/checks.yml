@@ -96,6 +96,9 @@ jobs:
         run: '"$RUSTC_WRAPPER" --start-server'
       - name: Every test, and no warnings
         run: scripts/dev.sh full 2>&1 | tee "$RUNNER_TEMP/tests.log"
+        env:
+          # Most tests wait for something, so twice as many as there are processors are done sooner.
+          RUST_TEST_THREADS: 8
       - name: Sum up the tests
         if: ${{ !cancelled() }}
         run: scripts/test-summary.sh "$RUNNER_TEMP/tests.log" "$NAME" >> "$GITHUB_STEP_SUMMARY"
