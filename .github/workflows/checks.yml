@@ -37,11 +37,8 @@ jobs:
             {"name": "macOS (Apple silicon)", "os": "macos-26"},
             {"name": "macOS (Intel)", "os": "macos-26-intel"}
           ]' || '[
-            {"name": "Linux (x64)", "os": "ubuntu-24.04"},
-            {"name": "Linux (ARM)", "os": "ubuntu-24.04-arm"},
             {"name": "Windows, half 1", "os": "windows-2025", "target": "x86_64-pc-windows-gnu", "half": "1"},
-            {"name": "Windows, half 2", "os": "windows-2025", "target": "x86_64-pc-windows-gnu", "half": "2"},
-            {"name": "macOS (Apple silicon)", "os": "macos-26"}
+            {"name": "Windows, half 2", "os": "windows-2025", "target": "x86_64-pc-windows-gnu", "half": "2"}
           ]') }}
     defaults:
       run:
@@ -97,12 +94,32 @@ jobs:
       # Here and not by the first build, whose output it would keep open.
       - name: Start sccache
         run: '"$RUSTC_WRAPPER" --start-server'
+      # Trial, with Windows alone: half 2 starts on the other disk, half 1 changes to it for its second time.
       - name: Every test, and no warnings
-        run: scripts/dev.sh full $HALF 2>&1 | tee "$RUNNER_TEMP/tests.log"
+        run: |
+          if [ "$HALF" = "2" ]; then
+            mkdir -p "$RUNNER_TEMP/t"
+            TMP=$(cygpath -w "$RUNNER_TEMP/t"); export TMP TEMP="$TMP"
+          fi
+          { cmd //d //c "echo TRIAL half $HALF, temporary folder: %TMP%"; scripts/dev.sh full $HALF; } 2>&1 | tee "$RUNNER_TEMP/tests.log"
         env:
           HALF: ${{ matrix.system.half }}
           # Most tests wait for something, so twice as many as there are processors are done sooner.
           RUST_TEST_THREADS: 8
+      - name: The same tests again on the other disk
+        if: ${{ !cancelled() && matrix.system.half }}
+        run: |
+          if [ "$HALF" = "1" ]; then
+            mkdir -p "$RUNNER_TEMP/t"
+            TMP=$(cygpath -w "$RUNNER_TEMP/t"); export TMP TEMP="$TMP"
+          fi
+          { cmd //d //c "echo TRIAL half $HALF, temporary folder: %TMP%"; scripts/dev.sh full $HALF; } 2>&1 | tee "$RUNNER_TEMP/again.log"
+        env:
+          HALF: ${{ matrix.system.half }}
+          RUST_TEST_THREADS: 8
+      - name: Compare the disks
+        if: ${{ !cancelled() && matrix.system.half }}
+        run: grep -aE "^TRIAL|test result.* [0-9]{3,} passed" "$RUNNER_TEMP"/{tests,again}.log
       - name: Sum up the tests
         if: ${{ !cancelled() }}
         run: scripts/test-summary.sh "$RUNNER_TEMP/tests.log" "$NAME" >> "$GITHUB_STEP_SUMMARY"
