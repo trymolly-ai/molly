@@ -348,6 +348,9 @@ fn an_engine_says_how_far_its_start_got() {
     let mut whole = start();
     let went = whole.how_it_went();
     assert!(went.contains("still runs") && went.contains("starting Chromium after "), "{went}");
+    // Another thread could use memory while Chromium takes it over, which ends about one start in 500.
+    #[cfg(target_os = "macos")]
+    assert!(went.contains("It said: starting to load Chromium in 1 thread after "), "{went}");
     // One that has no folder for its profile.
     let mut ends = molly::begin(std::path::Path::new("not-a-whole-path"));
     let went = ends.how_it_went();
@@ -355,6 +358,7 @@ fn an_engine_says_how_far_its_start_got() {
         assert!(went.contains(part), "{part}: {went}");
     }
     assert!(!went.contains("starting Chromium"), "{went}");
+    assert_eq!(ends.left(std::time::Duration::from_secs(1)).and_then(|end| end.code()), Some(1), "{went}");
 }
 
 /// An empty tab has no page that could want to keep the person.
