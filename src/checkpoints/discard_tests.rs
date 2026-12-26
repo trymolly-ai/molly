@@ -656,26 +656,27 @@ fn what_is_written_meanwhile_is_never_taken_away() {
     r.write("kept.txt", "mine\n");
     let whole = pick(&r, None, "kept.txt", None);
     let change = pick(&r, None, "kept.txt", Some("mine"));
+    let shown = "kept.txt changed since it was shown.";
     for d in [&whole, &change] {
         r.write("kept.txt", "mine\n");
-        assert!(
-            while_written(&r, "kept.txt", || discard(d, PREFIX)).unwrap_err().contains("changed since it was shown")
-        );
+        assert_eq!(while_written(&r, "kept.txt", || discard(d, PREFIX)).unwrap_err(), shown);
         assert_eq!(r.read("kept.txt").unwrap(), "just now\n");
     }
     // Even in the last moment, when Git itself finds that the change is no longer there.
     r.write("kept.txt", "mine\n");
-    assert!(written_before(&r, "kept.txt", "just now", "apply", || discard(&change, PREFIX)).is_err());
+    let late = written_before(&r, "kept.txt", "just now", "apply", || discard(&change, PREFIX));
+    assert_eq!(late.unwrap_err(), shown);
     assert_eq!(r.read("kept.txt").unwrap(), "just now\n");
     // Going back to a message, and undoing that, are as careful.
     r.write("kept.txt", "first\n");
     let start = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
     r.write("kept.txt", "later\n");
-    assert!(while_written(&r, "kept.txt", || restore(r.d(), PREFIX, &start)).is_err());
+    assert_eq!(while_written(&r, "kept.txt", || restore(r.d(), PREFIX, &start)).err().as_deref(), Some(WRITING));
     assert_eq!(r.read("kept.txt").unwrap(), "just now\n");
     r.write("kept.txt", "later\n");
     let back = restore(r.d(), PREFIX, &start).unwrap().unwrap();
-    assert!(while_written(&r, "kept.txt", || undo(r.d(), PREFIX, &back.before, &back.expect, &back.paths)).is_err());
+    let undone = while_written(&r, "kept.txt", || undo(r.d(), PREFIX, &back.before, &back.expect, &back.paths));
+    assert_eq!(undone.unwrap_err(), WRITING);
     assert_eq!(r.read("kept.txt").unwrap(), "just now\n");
 }
 
