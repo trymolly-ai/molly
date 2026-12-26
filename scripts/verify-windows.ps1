@@ -58,9 +58,11 @@ $asked = [Collections.Concurrent.ConcurrentQueue[string]]::new()
 $serve = Start-ThreadJob {
   $listener = $using:listener
   $asked = $using:asked
+  $ErrorActionPreference = 'Stop' # Ends this job once the listener stops.
   $body = '<title>Molly offline browser smoke</title><p>Local page</p>'
   while ($true) {
     $client = $listener.AcceptTcpClient()
+    $client.ReceiveTimeout = 5000 # A browser can open a connection and ask nothing.
     try {
       $s = $client.GetStream()
       $bytes = [byte[]]::new(8192)
@@ -76,6 +78,17 @@ $serve = Start-ThreadJob {
     } catch {} finally { $client.Close() }
   }
 }
+# PowerShell only ends once that job has, and the job waits for the next visit until the listener stops.
+function Stop-Serving { $listener.Stop(); Stop-Job $serve }
+trap {
+  if (-not $serve) { break } # Nothing was installed or started yet, and a Molly that's here isn't this check's.
+  Write-Host "  FAIL  it stopped: $_"
+  Write-Host $_.ScriptStackTrace
+  Stop-Serving
+  Shoot 'stopped'
+  Running | Stop-Process -Force -ErrorAction SilentlyContinue
+  exit 1
+}
 # Loads that page in the installed Molly's browser, which keeps its things in $root.
 function Load-Page([string]$what, [string]$root) {
   $log = New-TemporaryFile; $errors = New-TemporaryFile
@@ -89,6 +102,9 @@ function Load-Page([string]$what, [string]$root) {
 }
 # The last visit came with the page's cookie.
 function Has-Cookie { $all = $asked.ToArray(); $all.Count -gt 0 -and $all[-1] -match 'kiln=warm' }
+# A file can be gone for a moment while Molly writes it again, which .NET takes for an old one.
+function Set-Old([string]$file) { [IO.File]::SetLastWriteTime($file, [datetime]::new(2000, 1, 1)) }
+function Is-New([string]$file) { [IO.File]::GetLastWriteTime($file).Year -gt 2000 }
 # Updates the open Molly as it does itself: starts the installer, then quits. Leaves the new one open.
 # Dates $list back once the old one is gone, to see that the new one saves it.
 function Update-Open([string]$picture, [string]$list) {
@@ -97,7 +113,7 @@ function Update-Open([string]$picture, [string]$list) {
   $null = $update.Handle
   Start-Sleep 3
   $null = $old.CloseMainWindow()
-  if ($list -and $old.WaitForExit(20000)) { (Get-Item $list).LastWriteTime = '2000-01-01' }
+  if ($list -and $old.WaitForExit(20000)) { Set-Old $list }
   Check 'the update waits for Molly to quit, then finishes' ($update.WaitForExit(180000) -and $update.ExitCode -eq 0)
   Check 'the update opens Molly again' (Wait-Until 45 { $n = Window; $n -and $n.Id -ne $old.Id })
   Start-Sleep 3
@@ -165,33 +181,34 @@ if ($itself) {
   $root = Join-Path ([IO.Path]::GetTempPath()) "molly-update-$PID"
   $data = Join-Path $root 'data\com.chloevpin.molly'
   $chat = '[{"kind":"user","text":"Rename the helper that heats the kiln."},{"kind":"assistant","text":"It is called warm_kiln now."}]'
-  $null = New-Item -ItemType Directory -Force (Join-Path $data 'threads')
-  Set-Content -NoNewline (Join-Path $data 'threads\1.json') $chat
-  Set-Content (Join-Path $data 'workspace.json') '{"settings":{"download_updates":false},"threads":[{"id":1,"title":"Rename the kiln helper","project":null,"provider":"claude","created_at":1766700000,"updated_at":1766700000}],"next_thread_id":2,"active_thread":1}'
+  $talk = Join-Path $data 'threads\1.json'
+  $list = Join-Path $data 'workspace.json'
+  $null = [IO.Directory]::CreateDirectory((Split-Path $talk))
+  [IO.File]::WriteAllText($talk, $chat)
+  [IO.File]::WriteAllText($list, '{"settings":{"download_updates":false},"threads":[{"id":1,"title":"Rename the kiln helper","project":null,"provider":"claude","created_at":1766700000,"updated_at":1766700000}],"next_thread_id":2,"active_thread":1}')
   Load-Page 'its browser loaded the page' $root
   Load-Page 'its browser loaded the page again' $root
   Check 'its browser saves a cookie' (Has-Cookie)
 
   # Molly saves its list of chats whenever it opens, so an old date means that it used another folder.
-  $list = Join-Path $data 'workspace.json'
-  (Get-Item $list).LastWriteTime = '2000-01-01'
+  Set-Old $list
   $env:RUNE_DIRS_ROOT = $root # The installer hands it on to the Molly it opens.
   Start-Process $exe
   $open = Wait-Until 45 { Window }
   Check 'it opened' $open
-  Check 'it opened the chat' (Wait-Until 10 { (Get-Item $list).LastWriteTime.Year -gt 2000 })
+  Check 'it opened the chat' (Wait-Until 10 { Is-New $list })
   if ($open) { Update-Open 'published-after-update' $list }
   Remove-Item Env:RUNE_DIRS_ROOT
   Check 'the new Molly is still running' ([bool](Window))
-  Check 'the new Molly opened the chat' ((Get-Item $list).LastWriteTime.Year -gt 2000)
+  Check 'the new Molly opened the chat' (Is-New $list)
   Check 'the new Molly quits when its window closes' (Quit-Molly)
   Check 'all of it is this build' ((Programs) -eq $built)
   Load-Page 'the new browser loaded the page' $root
   Check 'the cookie is kept' (Has-Cookie)
-  Check 'the chat is kept' ((Get-Content -Raw (Join-Path $data 'threads\1.json')) -eq $chat -and (Get-Content -Raw (Join-Path $data 'workspace.json')).Contains('"Rename the kiln helper"'))
+  Check 'the chat is kept' ([IO.File]::ReadAllText($talk) -eq $chat -and [IO.File]::ReadAllText($list).Contains('"Rename the kiln helper"'))
   $null = Run (Join-Path $app 'uninstall.exe') @('/S') 60
 }
-$listener.Stop(); Stop-Job $serve
+Stop-Serving
 
 if ($script:failures) { Write-Host "==> $script:failures checks failed"; exit 1 }
 Write-Host '==> Every check passed'
