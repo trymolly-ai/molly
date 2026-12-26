@@ -74,11 +74,13 @@ struct OnDisk {
     path: String,
     /// When it and what it loads had last changed, as the tab shows them.
     changed: Vec<Option<std::time::SystemTime>>,
+    /// Why the browser can't show it as it is now. The tab still has it as it was before.
+    outgrown: Option<String>,
 }
 
 impl OnDisk {
     fn new(path: &str) -> Self {
-        OnDisk { changed: changed(path), path: path.to_owned() }
+        OnDisk { changed: changed(path), path: path.to_owned(), outgrown: None }
     }
 }
 
@@ -300,6 +302,26 @@ impl Browser {
         self.files.insert(tab, OnDisk::new(path));
     }
 
+    /// Shows the file as it is now, or says why the browser can't. Whether it could do either.
+    fn show_as_it_is(&mut self, tab: u64, path: &str) -> bool {
+        if let Some(file) = preview(path) {
+            self.load_file(tab, file, path);
+            return true;
+        }
+        let why = cant_show(path);
+        let known = why.is_some();
+        if known {
+            self.files.insert(tab, OnDisk { outgrown: why, ..OnDisk::new(path) });
+        }
+        known
+    }
+
+    /// Why the file in `tab` can't be shown as it is now, when it could before.
+    pub(crate) fn outgrown(&self, tab: u64) -> Option<&str> {
+        self.file_in(tab)?;
+        self.files[&tab].outgrown.as_deref()
+    }
+
     /// Loads the files that changed since their tab showed them, as when the agent works on one.
     pub fn refresh_files(&mut self) {
         let tabs = self
@@ -307,14 +329,12 @@ impl Browser {
             .iter()
             .filter(|&&tab| self.file_in(tab).is_some_and(|path| self.files[&tab].changed != changed(path)));
         for (tab, path) in tabs.map(|&tab| (tab, self.files[&tab].path.clone())).collect::<Vec<_>>() {
-            if let Some(file) = preview(&path) {
-                self.load_file(tab, file, &path);
-            }
+            self.show_as_it_is(tab, &path);
         }
     }
 
     /// The file `tab` shows, until it goes to another page.
-    fn file_in(&self, tab: u64) -> Option<&str> {
+    pub(crate) fn file_in(&self, tab: u64) -> Option<&str> {
         let path = self.files.get(&tab)?.path.as_str();
         let at = self.pages.tab(tab).filter(|t| !t.is_web())?;
         let name = |url: &str| files::decoded(url.split(['?', '#']).next()?.rsplit('/').next()?);
@@ -395,9 +415,10 @@ impl Browser {
         let Some(id) = self.active else { return };
         if self.pages.tab(id).is_some_and(|t| t.loading) {
             self.pages.stop(id);
-        } else if let Some((path, file)) = self.file_in(id).and_then(|path| Some((path.to_owned(), preview(path)?))) {
-            self.load_file(id, file, &path);
-        } else {
+            return;
+        }
+        let path = self.file_in(id).map(str::to_owned);
+        if !path.is_some_and(|path| self.show_as_it_is(id, &path)) {
             self.pages.reload(id, fresh);
         }
     }
@@ -521,7 +542,7 @@ impl Browser {
 
         self.show_tabs(shown);
         if !self.typing_beside {
-            self.pages.focus(self.active.filter(|_| shown && self.pages.keyboard));
+            self.pages.focus(self.in_sight(shown).filter(|_| self.pages.keyboard));
         }
         let before = self.address_from_page.clone();
         self.sync_address(false);
@@ -577,8 +598,13 @@ impl Browser {
     /// Only the tab on screen, and the ones `beside` it, render at full speed; the rest wait,
     /// frozen, until they show.
     fn show_tabs(&mut self, shown: bool) {
-        let visible: Vec<u64> = self.active.filter(|_| shown).into_iter().chain(self.beside.iter().copied()).collect();
+        let visible: Vec<u64> = self.in_sight(shown).into_iter().chain(self.beside.iter().copied()).collect();
         self.pages.show(&visible);
+    }
+
+    /// The tab whose page is on screen, when the browser is and nothing is said in the page's place.
+    fn in_sight(&self, shown: bool) -> Option<u64> {
+        self.active.filter(|&tab| shown && self.outgrown(tab).is_none())
     }
 
     /// IME composition for the page that has the keyboard.
@@ -642,6 +668,23 @@ fn preview(path: &str) -> Option<Source> {
     let safe = |folder: &Path| files::page_folder(folder, home.as_deref());
     let folder = safe(file.parent()?).or_else(|| safe(&copied(file, &page?, &pages_dir()?)?))?;
     Some(Source::File { folder, name: file.file_name()?.to_str()?.to_owned() })
+}
+
+/// Why [`preview`] can't show the file at `path`, in words for the person. `None` when it isn't there,
+/// as for a moment while it's written again.
+fn cant_show(path: &str) -> Option<String> {
+    let file = Path::new(path);
+    if !file.is_file() {
+        return None;
+    }
+    let html = std::fs::read_to_string(file).unwrap_or_default();
+    Some(if !crate::design::source::outside(&html).is_empty() {
+        "Parts of this page come from the web.\nIt can't be shown here.".to_owned()
+    } else if let Some(beside) = crate::design::source::beside(&html).first() {
+        format!("This page needs other files, like {beside}.\nIt can't be shown here.")
+    } else {
+        "This page can't be shown here.".to_owned()
+    })
 }
 
 /// When the file at `path`, and what a page there loads from beside it, last changed.
@@ -1061,6 +1104,46 @@ mod tests {
         rewrite(&page, "<h1>Green tea</h1>", 5);
         s.window_activated();
         assert!(s.browser.pages.tab(tab).unwrap().loading);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_preview_the_browser_cant_show_any_more_says_so_until_it_can() {
+        let (b, engine, dir, page, tab) = page_beside("outgrown", "<h1>Tea</h1>");
+        let mut s = crate::tests::hermetic();
+        s.browser = b;
+        s.rail.toggle();
+        s.rail_tab = RailTab::Browser;
+        s.browser.step(true);
+        let web = "<script src='https://cdn.example.com/a.js'></script><h1>Green tea</h1>";
+        rewrite(&page, web, 5);
+        s.browser.refresh_files();
+        s.browser.step(true);
+        let shows = |heard: Vec<ToEngine>| {
+            heard
+                .into_iter()
+                .filter_map(|m| if let ToEngine::Show { shown, .. } = m { Some(shown) } else { None })
+                .next_back()
+        };
+        assert_eq!(shows(engine.heard()), Some(false), "the page from before isn't in sight");
+        let why = "Parts of this page come from the web.\nIt can't be shown here.";
+        assert_eq!(s.browser.outgrown(tab), Some(why));
+        let mut rt = rune::Runtime::new(s, crate::shell::view, (1240.0, 780.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(why)));
+        rt.click("browser-open-file");
+        assert_eq!(rt.take_path_requests().into_iter().map(|r| r.path).collect::<Vec<_>>(), [Path::new(&page)]);
+        // Reload says it too, and shows the page once it can be.
+        rt.state.browser.reload_or_stop(false);
+        assert_eq!(rt.state.browser.outgrown(tab), Some(why));
+        rewrite(&page, "<h1>Black tea</h1>", 10);
+        rt.state.browser.refresh_files();
+        assert!(rt.state.browser.outgrown(tab).is_none() && rt.state.browser.pages.tab(tab).unwrap().loading);
+        // A file that's gone for a moment, as while it's written again, changes nothing.
+        rt.state.browser.pages.say_at(tab, &crate::desktop::file_url(&page), "Tea");
+        std::fs::remove_file(&page).unwrap();
+        rt.state.browser.refresh_files();
+        assert!(rt.state.browser.outgrown(tab).is_none() && !rt.state.browser.pages.tab(tab).unwrap().loading);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
