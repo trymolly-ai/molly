@@ -572,6 +572,7 @@ impl Molly {
                 // Undo restores text and attachments. It never authorizes an agent turn.
                 t.followups.insert(index.min(t.followups.len()), *draft);
                 t.queue_access = None;
+                t.queue_later = None;
                 t.panel = Some(crate::thread::RunPanel::Queue);
                 t.touch();
                 let message = format!("Put back in “{}”, not sent", crate::overlays::toast::short_title(&t.title));

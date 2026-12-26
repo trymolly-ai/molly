@@ -3325,6 +3325,7 @@ impl Molly {
         if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
             t.interrupt_workflow();
             t.queue_access = None;
+            t.queue_later = None;
             if waiting && !self.agents.is_running(thread_id) && t.preparing.is_none() && t.held.is_empty() {
                 t.notice("Stopped", false);
             }
@@ -4428,7 +4429,7 @@ impl Molly {
                             "needs you to sign in"
                         } else if failed {
                             "stopped with an error"
-                        } else if t.resume_at.is_some() {
+                        } else if t.resume_at.is_some() || t.queue_later.is_some() {
                             crate::limits::WILL_RESUME
                         } else if t
                             .workflow
@@ -4443,8 +4444,6 @@ impl Molly {
             AgentEvent::Exited { code, stderr } => {
                 let queue = t.queue_access.take();
                 ending = session.conn.take().map(|c| c.exited());
-                // They went with it, and the chat says so. Kept, one could be told of twice.
-                t.queued.clear();
                 session.signing_in = None;
                 t.signing_in = None;
                 t.controls.clear();
@@ -4477,6 +4476,8 @@ impl Molly {
                         t.push(Item::Notice { text, error: true, action: Some(NoticeAction::SendAgain) });
                     }
                 }
+                // They went with it, and the chat says so. Kept, one could be told of twice.
+                t.queued.clear();
             }
         }
         if let Some(ending) = ending {
