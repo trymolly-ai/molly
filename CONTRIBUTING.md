@@ -27,6 +27,8 @@ Thank you for helping. Small, focused changes are the easiest to say yes to.
    scripts/dev.sh full            # every test
    ```
 
+   If you changed a crate in `crates`, tidy that one too, as with `cargo fmt -p browser`.
+
 [docs/design.md](docs/design.md) says what Molly should feel like, and has the rules for anything people see. [docs/execution.md](docs/execution.md) explains how chats, agents and accounts work together.
 
 ## In the code
@@ -37,7 +39,10 @@ Thank you for helping. Small, focused changes are the easiest to say yes to.
 | `src/pages`, `src/sidebar`, `src/overlays` | the chat and settings, the list of chats, and what opens over them |
 | `src/board`, `src/design` | the board, and the live designs on it |
 | `src/state.rs`, `src/store.rs` | what Molly knows while it runs, and how it's saved |
-| `crates` | the in-app browser and its engine, and what checks downloads and licenses |
+| `crates/browser` | the in-app browser: its engine's start and end, its tabs, and the pages they show |
+| `crates/browser-engine` | the program that holds Chromium for it, a workspace of its own: run Cargo in that folder |
+| `crates/browser-shared` | what those two agree on: their messages, and what a page may load |
+| `crates/safe-download`, `crates/third-party-notices` | what checks downloads and licenses |
 | `vendor` | the parts of [Rune](https://github.com/anomalyco/rune) that Molly changed |
 
 Every file in `src` opens with a line on what it does.
