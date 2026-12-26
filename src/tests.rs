@@ -12,11 +12,6 @@ use crate::state::{
 /// Molly with no real harnesses attached, so no test can start an agent on this machine.
 pub fn hermetic() -> Molly {
     let mut s = Molly::default();
-    for p in &mut s.providers {
-        p.path = None;
-        p.installed = false;
-        p.enabled = false;
-    }
     // Preparing a picture is work of its own; tests that want one choose it (`backdrop::tests`).
     s.settings.backdrop.source = crate::backdrop::Source::Off;
     s
@@ -9260,6 +9255,7 @@ fn measure_launch_init() {
     for i in 0..23 {
         let start = std::time::Instant::now();
         let mut s = Molly::default();
+        s.providers = crate::state::detect_providers();
         let init = start.elapsed();
         s.rescan_agents(crate::agent::tool_finder());
         if i >= 2 {

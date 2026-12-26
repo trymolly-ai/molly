@@ -672,8 +672,11 @@ pub struct Project {
     pub path: String,
 }
 
-fn detect_providers() -> Vec<ProviderInfo> {
-    let find_binary = agent::tool_finder();
+pub(crate) fn detect_providers() -> Vec<ProviderInfo> {
+    providers(agent::tool_finder())
+}
+
+fn providers(find_binary: impl Fn(&str) -> Option<PathBuf>) -> Vec<ProviderInfo> {
     agent::PROVIDERS
         .iter()
         .map(|spec| {
@@ -1545,7 +1548,8 @@ impl Default for Molly {
             tree_read: None,
             tree_known: false,
             rail_tree_root: None,
-            providers: detect_providers(),
+            // Tests say which agents there are. Looking takes Windows a while, and they make thousands of these.
+            providers: if cfg!(test) { providers(|_| None) } else { detect_providers() },
             agent_auth: HashMap::new(),
             sign_in_checks: HashMap::new(),
             agent_accounts: HashMap::new(),
