@@ -83,8 +83,8 @@ pub fn end(process: u32) {
     let _ = Command::new("kill").args(["-9", &process.to_string()]).stderr(Stdio::null()).status().unwrap();
 }
 
-/// The start of what macOS writes about a program that broke down, which it does a little later. It has the
-/// reason and where the program was.
+/// What macOS writes about a program that broke down, which it does a little later: the reason and where each
+/// thread was, the one that did it first.
 #[cfg(target_os = "macos")]
 pub fn crash(since: std::time::SystemTime) -> String {
     let folder = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
@@ -97,11 +97,37 @@ pub fn crash(since: std::time::SystemTime) -> String {
     for _ in 0..20 {
         let found = std::fs::read_dir(&folder).into_iter().flatten().flatten().find_map(ours);
         if let Some(report) = found.and_then(|path| std::fs::read(path).ok()) {
-            return String::from_utf8_lossy(&report[..report.len().min(12_000)]).into_owned();
+            let report = String::from_utf8_lossy(&report);
+            return in_short(&report).unwrap_or_else(|| report.chars().take(12_000).collect());
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
     "macOS wrote no report.".into()
+}
+
+/// The parts of such a report that say something. It has a line about the program, and then the rest.
+#[cfg(target_os = "macos")]
+fn in_short(report: &str) -> Option<String> {
+    use serde_json::Value;
+    let report: Value = serde_json::from_str(report.split_once('\n')?.1).ok()?;
+    let images = report["usedImages"].as_array()?;
+    let name = |image: &Value| image["name"].as_str().unwrap_or("?").to_string();
+    let place = |frame: &Value| {
+        let image = frame["imageIndex"].as_u64().and_then(|i| images.get(i as usize)).map(name).unwrap_or_default();
+        format!("\n    {image} + {} {}", frame["imageOffset"], frame["symbol"].as_str().unwrap_or_default())
+    };
+    let mut threads: Vec<_> = report["threads"].as_array()?.iter().enumerate().collect();
+    threads.sort_by_key(|(_, thread)| thread["triggered"] != true);
+    let threads = threads.into_iter().map(|(n, thread)| {
+        let named = [&thread["name"], &thread["queue"]].map(|name| name.as_str().unwrap_or_default());
+        let frames: String = thread["frames"].as_array().into_iter().flatten().take(40).map(place).collect();
+        format!("\n  thread {n} {}{frames}", named.join(" "))
+    });
+    let threads: String = threads.collect();
+    let images: String =
+        images.iter().map(|image| format!("\n  {} {} {}", name(image), image["base"], image["uuid"])).collect();
+    let why = ["exception", "termination", "asi", "procLaunch", "captureTime"].map(|part| report[part].to_string());
+    Some(format!("{}{threads}\nLoaded:{images}\n", why.join(" ")))
 }
 
 #[cfg(not(target_os = "macos"))]
