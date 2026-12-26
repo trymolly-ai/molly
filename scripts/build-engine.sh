@@ -165,6 +165,13 @@ if [[ $test == 1 ]]; then
   bad=0
   for round in 1 2 3 4 5 6 7 8 9 10; do
     echo "ROUND $round"
+    # As if just installed: a copy at a place of its own, whose content and signature macOS never saw.
+    fresh="$(mktemp -d)/Molly Browser Engine.app"
+    cp -R "$app" "$fresh"
+    echo "$round $RANDOM $(date +%s)" > "$fresh/Contents/Resources/round.txt"
+    for helper in "$fresh/Contents/Frameworks"/*.app; do mkdir -p "$helper/Contents/Resources"; echo "$RANDOM $round" > "$helper/Contents/Resources/round.txt"; done
+    "$root/scripts/sign-engine.sh" "$fresh"
+    export MOLLY_ENGINE="$fresh/Contents/MacOS/molly-browser-engine"
     engine_cargo test --no-fail-fast --test pages || bad=$((bad + 1))
   done
   echo "ROUNDS THAT FAILED: $bad"
