@@ -35,6 +35,8 @@ pub(crate) struct Start {
     pub language: Option<String>,
     /// The graphics card, `off`, or for the engine to choose.
     pub gpu: Option<String>,
+    /// How the start before this one failed, when this is its second try.
+    pub after: Option<String>,
     /// Another program than the engine, and what it's given.
     #[cfg(test)]
     pub instead: Option<(PathBuf, Vec<String>)>,
@@ -134,6 +136,10 @@ impl Inbox {
         });
     }
 
+    pub fn finish(&self, end: End) {
+        self.change(|waiting| waiting.end = Some(end));
+    }
+
     /// The oldest message. The engine's end comes after all it said.
     pub fn next(&self) -> Option<Said<ToMolly>> {
         self.lock().messages.pop_front()
@@ -203,7 +209,7 @@ impl Engine {
         let (inbox, stop) = (engine.inbox.clone(), engine.stop.clone());
         thread::spawn(move || {
             let end = run(start, said, &inbox, &stop).unwrap_or_else(|why| End::Failed(why.into()));
-            inbox.change(|waiting| waiting.end = Some(end));
+            inbox.finish(end);
             drop(running);
         });
         engine
@@ -301,6 +307,9 @@ fn run(start: Start, said: Receiver<Said<ToEngine>>, inbox: &Arc<Inbox>, stop: &
         return Ok(End::Left);
     }
     let mut log = Log::begin(&profile);
+    if let Some(failure) = &start.after {
+        log.note(&format!("a second start, since {failure}"));
+    }
     let mut command = std::process::Command::new(&program);
     #[cfg(test)]
     command.args(start.instead.iter().flat_map(|(_, args)| args));
@@ -435,4 +444,4 @@ fn read_all(mut from: Box<dyn Read + Send>, inbox: &Inbox) -> bool {
 
 #[cfg(test)]
 #[path = "engine_tests.rs"]
-mod tests;
+pub(crate) mod tests;
