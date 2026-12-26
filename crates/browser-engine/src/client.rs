@@ -155,7 +155,11 @@ wrap_load_handler! {
 
     impl LoadHandler {
         fn on_loading_state_change(&self, _browser: Option<&mut Browser>, loading: i32, back: i32, forward: i32) {
-            let Some(tab) = tabs::get(self.tab).filter(|t| t.under_way()) else { return };
+            let Some(tab) = tabs::get(self.tab) else { return };
+            if !tab.under_way() {
+                if loading == 0 { tab.blank_done(); }
+                return;
+            }
             let back = back != 0 && !tab.empty();
             tab.moved(|at| (at.loading, at.back, at.forward) = (loading != 0, back, forward != 0));
         }

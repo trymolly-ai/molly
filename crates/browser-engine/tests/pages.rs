@@ -391,6 +391,31 @@ fn a_new_tabs_first_script_sees_the_theme() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
+/// On a slow computer the wait for the theme is over before the empty page is even there.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_page_is_only_told_as_loaded_once_its_there_however_slow_the_computer() {
+    let (site, mut molly) = (Server::start(), start());
+    let folder = molly::folder();
+    std::fs::write(folder.join("a.html"), "<title>mine</title>").unwrap();
+    let file = (Source::File { folder: folder.clone(), name: "a.html".into() }, molly::address(&folder) + "/a.html");
+    let url = site.page("/", "<title>mine</title>");
+    for (tab, (source, shown)) in [(1, file), (2, (Source::Web(url.clone()), url))] {
+        molly.hold_pages(true);
+        molly.open(tab, source);
+        std::thread::sleep(std::time::Duration::from_millis(1300));
+        molly.hold_pages(false);
+        let first = molly.wait("an address", |m, _| match m {
+            ToMolly::At { tab: t, at } if *t == tab && !at.url.is_empty() => Some(at.clone()),
+            _ => None,
+        });
+        assert_eq!((first.url, first.loading), (shown.clone(), true));
+        molly.loaded(tab, &shown);
+        assert_eq!(molly.run(tab, "document.title"), "mine");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn the_empty_page_of_a_new_tab_is_never_told_of() {
     let (site, mut molly) = (Server::start(), start());

@@ -49,8 +49,10 @@ pub struct Tab {
     frozen: Cell<bool>,
     /// Scripts and pictures under way, which a hidden or frozen page never answers.
     working: Cell<u32>,
-    /// What the tab loads once Chromium has the theme, until then.
+    /// What the tab loads once Chromium has the theme and the empty page is done, until then.
     first: RefCell<Option<String>>,
+    themed: Cell<bool>,
+    blank_done: Cell<bool>,
     /// A page of its own is there, and not only the empty one it was made with.
     begun: Cell<bool>,
     /// Main documents so far. An answer from one that's gone is worth nothing.
@@ -211,6 +213,8 @@ fn open(number: Number, source: Source, size: Size, zoom: f64, shown: bool) {
         frozen: Cell::default(),
         working: Cell::default(),
         first: RefCell::default(),
+        themed: Cell::default(),
+        blank_done: Cell::default(),
         begun: Cell::default(),
         documents: Cell::default(),
         titles: Cell::default(),
@@ -235,7 +239,7 @@ pub fn start(number: Number, context: Option<&mut RequestContext>) {
     ALIVE.set(ALIVE.get() + 1);
     tab.browser.replace(Some(browser));
     tab.first.replace(Some(tab.start.clone()));
-    tools::prepare(&tab, begin);
+    tools::prepare(&tab, themed);
     view::show(&tab);
     // While a page loads, Chromium holds back what it's told, and a first script would run before it knows
     // the theme. Only what a page answered to is given to the next one ahead of its content. So there's
@@ -243,13 +247,22 @@ pub fn start(number: Number, context: Option<&mut RequestContext>) {
     tab.load("about:blank");
     pump::after(TIME_TO_BEGIN, move || {
         if let Some(tab) = get(number) {
-            begin(&tab);
+            themed(&tab);
         }
     });
 }
 
-/// The first page of its own.
+fn themed(tab: &Tab) {
+    tab.themed.set(true);
+    begin(tab);
+}
+
+/// The first page of its own. While the empty one is still on its way, what Chromium says of that would be
+/// taken for this one, which then counted as loaded before it was there.
 fn begin(tab: &Tab) {
+    if !tab.themed.get() || !tab.blank_done.get() {
+        return;
+    }
     let first = tab.first.take();
     if let Some(url) = first {
         tab.load(&url);
@@ -344,6 +357,18 @@ impl Tab {
     /// Whether the empty page is still the only one.
     pub fn empty(&self) -> bool {
         !self.begun.get()
+    }
+
+    /// The empty page is there, or was stopped.
+    pub fn blank_done(&self) {
+        self.blank_done.set(true);
+        let number = self.number;
+        // Not from inside what Chromium says.
+        pump::later(move || {
+            if let Some(tab) = get(number) {
+                begin(&tab);
+            }
+        });
     }
 
     /// Whether what Chromium says is about a page that's on its way or there, and not the empty one.

@@ -201,6 +201,20 @@ impl Molly {
         })
     }
 
+    /// Holds back the processes that Chromium copies its pages' from, or lets them go on.
+    #[cfg(target_os = "linux")]
+    pub fn hold_pages(&self, hold: bool) {
+        let profile = self.profile.to_str().unwrap();
+        let ours = std::fs::read_dir("/proc").unwrap().flatten().filter(|process| {
+            let started = std::fs::read(process.path().join("cmdline")).unwrap_or_default();
+            let started = String::from_utf8_lossy(&started);
+            started.contains("--type=zygote") && started.contains(profile)
+        });
+        let ours: Vec<_> = ours.map(|process| process.file_name()).collect();
+        assert!(!ours.is_empty());
+        let _ = Command::new("kill").arg(if hold { "-STOP" } else { "-CONT" }).args(ours).status().unwrap();
+    }
+
     /// The first message, of those that came or will, that `pick` takes something from.
     pub fn wait<T>(&mut self, what: &str, pick: impl FnMut(&ToMolly, &[u8]) -> Option<T>) -> T {
         self.look(PATIENCE, pick).unwrap_or_else(|| {
