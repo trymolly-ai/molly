@@ -144,6 +144,7 @@ fn run_collecting<T: Send + 'static>(
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
+        ask_elsewhere(cmd);
     }
     #[cfg(not(windows))]
     let mut child = cmd.spawn().map_err(|e| format!("Couldn't run Git: {e}"))?;
@@ -164,6 +165,33 @@ fn run_collecting<T: Send + 'static>(
 /// from 80 milliseconds on.
 fn nap(run: Duration) -> Duration {
     (run / 8).clamp(SOON, POLL)
+}
+
+/// Molly started from a terminal has it in common with all it starts. SSH would ask for a password
+/// there, where nobody looks, and stand still until Git's time is up. Without a terminal it asks in
+/// a window if the system has one for that, or says it can't.
+#[cfg(unix)]
+pub(crate) fn ask_elsewhere(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    static STARTED_IN_ONE: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::fs::File::open("/dev/tty").is_ok());
+    // Only then: a command with a step of its own takes longer to start.
+    if !*STARTED_IN_ONE {
+        return;
+    }
+    let leave = || {
+        // SAFETY: these may all be called between fork and exec, and touch nothing of Molly's.
+        unsafe {
+            let terminal = libc::open(c"/dev/tty".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
+            if terminal >= 0 {
+                libc::ioctl(terminal, libc::TIOCNOTTY as _);
+                libc::close(terminal);
+            }
+        }
+        Ok(())
+    };
+    // SAFETY: `leave` allocates nothing and takes no locks.
+    unsafe { cmd.pre_exec(leave) };
 }
 
 pub(crate) fn check_deadline(cancel: Option<&Cancel>, deadline: Instant) -> Result<(), String> {
@@ -461,6 +489,43 @@ wait
         let left = said.strip_prefix("err\n").unwrap().trim();
         // It isn't Git, so it goes on.
         assert!(crate::desktop::command("/bin/kill").arg(left).status().unwrap().success(), "{left} was ended");
+    }
+
+    /// As SSH does for a key with a password, when Molly was started from a terminal. The test starts
+    /// itself again in one, since it may have none.
+    #[test]
+    fn a_password_asked_for_in_the_terminal_molly_was_started_from_holds_nothing_up() {
+        const HERE: &str = "MOLLY_TEST_IN_A_TERMINAL";
+        if std::env::var_os(HERE).is_some() {
+            assert!(std::fs::File::open("/dev/tty").is_ok(), "it's in a terminal");
+            let start = Instant::now();
+            let mut ask = crate::desktop::command("/bin/sh");
+            ask.args(["-c", "read answer < /dev/tty"]);
+            let out = run_until(&mut ask, None, None, start + Duration::from_secs(5)).expect("it didn't wait");
+            assert!(!out.status.success());
+            return;
+        }
+        let test = "git_process::tests::a_password_asked_for_in_the_terminal_molly_was_started_from_holds_nothing_up";
+        let (mut ours, mut its) = (-1, -1);
+        let (name, looks, size) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+        // SAFETY: both numbers outlive the call, and the rest may be left out.
+        assert_eq!(unsafe { libc::openpty(&mut ours, &mut its, name, looks, size) }, 0);
+        let mut molly = crate::desktop::command(std::env::current_exe().unwrap());
+        molly.args(["--exact", test]).env(HERE, "1").stdin(Stdio::null());
+        // SAFETY: both may be called between fork and exec.
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(&mut molly, move || {
+                if libc::setsid() < 0 || libc::ioctl(its, libc::TIOCSCTTY as _, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let out = molly.output().unwrap();
+        // SAFETY: nothing else has these, which were opened above.
+        unsafe { (libc::close(ours), libc::close(its)) };
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
     }
 
     #[test]

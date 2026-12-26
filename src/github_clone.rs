@@ -442,6 +442,8 @@ where
     for &(k, v) in extra_env {
         cmd.env(k, v);
     }
+    #[cfg(unix)]
+    crate::git_process::ask_elsewhere(&mut cmd);
     // With all it starts: gh leaves the work to a Git of its own.
     let mut child = crate::agent::conn::ProbeChild::spawn(&mut cmd)?;
     let stderr_pipe = child.0.stderr.take();
