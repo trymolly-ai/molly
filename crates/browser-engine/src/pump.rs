@@ -186,7 +186,11 @@ fn work() {
     }
     inbox().work_at = None;
     WORKING.set(Some(Instant::now()));
+    #[cfg(windows)]
+    system::look_inside(true);
     cef::do_message_loop_work();
+    #[cfg(windows)]
+    system::look_inside(false);
     WORKING.set(None);
 }
 
@@ -201,6 +205,8 @@ fn work_inside() {
     WORKING.set(None);
     turn();
     WORKING.set(Some(since));
+    // Chromium's work in that turn has ended it.
+    system::look_inside(true);
 }
 
 #[cfg(test)]
