@@ -1549,7 +1549,11 @@ impl Default for Molly {
             tree_known: false,
             rail_tree_root: None,
             // Tests say which agents there are. Looking takes Windows a while, and they make thousands of these.
-            providers: if cfg!(test) { providers(|_| None) } else { detect_providers() },
+            providers: if cfg!(test) {
+                providers(|_| None)
+            } else {
+                crate::start_times::look(detect_providers, || providers(|_| None))
+            },
             agent_auth: HashMap::new(),
             sign_in_checks: HashMap::new(),
             agent_accounts: HashMap::new(),

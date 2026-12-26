@@ -120,6 +120,7 @@ mod skills;
 mod small_disk;
 #[cfg(test)]
 mod speed_tests;
+mod start_times;
 mod state;
 mod store;
 mod streamer;
@@ -1256,6 +1257,10 @@ fn main() {
     // The MCP server an agent starts for browser tools: no window, no single-instance check.
     if std::env::args().skip(1).any(|a| a == "--mcp-browser") {
         std::process::exit(browser_agent::serve());
+    }
+    if std::env::args().skip(1).any(|a| a == start_times::FLAG) {
+        desktop::attach_console();
+        std::process::exit(i32::from(!start_times::run()));
     }
     // A board's picture for its agent, drawn off screen.
     if std::env::args().skip(1).any(|a| a == board::look::FLAG) {
@@ -2481,6 +2486,7 @@ fn main() {
         move |f| hz.set(f.refresh_hz())
     })
     .on_frame_drawn(move |rt| {
+        start_times::drawn();
         if let Some(hz) = display_hz.get() {
             rt.state.browser.pages.set_rate(hz);
         }
