@@ -89,7 +89,7 @@ pub fn builtin_commands() -> Vec<crate::thread::SlashCommand> {
         hint: hint.into(),
     };
     vec![
-        cmd("goal", "Set a goal Codex keeps working toward until it is met", "<objective> · pause · resume · clear"),
+        cmd("goal", "Keep Codex going until what you ask for is done", "[what you want done] · pause · resume · clear"),
         cmd("review", "Review the uncommitted changes, or what you describe", "[what to review]"),
         cmd("compact", "Summarize the conversation to free up context", ""),
     ]
