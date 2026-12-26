@@ -206,17 +206,23 @@ mod system {
         let create = format!("create vdisk file=\"{}\" maximum=64 type=expandable", place.join("disk.vhdx").display());
         let assign = format!("assign mount=\"{}\"", place.join("disk").display());
         let format = "format fs=ntfs quick label=molly";
-        diskpart(place, &[&create])?;
-        diskpart(place, &["select", "attach vdisk"])?;
-        diskpart(place, &["select", "create partition primary", format, &assign]).map_err(|e| match detach(place) {
+        // In one go: attaching selects the new disk, which selecting its file again later doesn't.
+        let steps = [&create, "select", "attach vdisk", "create partition primary", format, &assign];
+        diskpart(place, &steps).map_err(|e| match detach(place) {
             Ok(()) => e,
             // Skipping would hide it.
             Err(still) => panic!("{e}, and it is still attached: {still}"),
         })
     }
 
+    /// One that was never attached, or no longer is, can't be detached either. Windows says so in
+    /// its own language, but it only lets go of the file of a disk that isn't attached.
     pub fn detach(place: &Path) -> Result<(), String> {
-        diskpart(place, &["select", "detach vdisk"])
+        diskpart(place, &["select", "detach vdisk"]).or_else(|e| match std::fs::remove_file(place.join("disk.vhdx")) {
+            Ok(()) => Ok(()),
+            Err(gone) if gone.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(held) => Err(format!("{e} ({held})")),
+        })
     }
 }
 
