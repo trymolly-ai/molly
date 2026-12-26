@@ -1619,9 +1619,40 @@ mod tests {
             Repo(dir)
         }
 
+        /// Git makes the first of these, and the rest are written as that one is: starting Git takes
+        /// far longer than writing a few files, on Macs and Windows above all.
         pub(super) fn new(name: &str) -> Repo {
+            static FIRST: std::sync::OnceLock<Vec<(PathBuf, Option<Vec<u8>>)>> = std::sync::OnceLock::new();
+            let first = FIRST.get_or_init(|| {
+                let r = Self::made(&format!("first-{}", uuid::Uuid::now_v7()));
+                let (mut all, mut folders) = (Vec::new(), vec![r.0.clone()]);
+                while let Some(folder) = folders.pop() {
+                    for entry in std::fs::read_dir(folder).unwrap() {
+                        let path = entry.unwrap().path();
+                        let body = path.is_file().then(|| std::fs::read(&path).unwrap());
+                        all.push((path.strip_prefix(&r.0).unwrap().to_owned(), body));
+                        if path.is_dir() {
+                            folders.push(path);
+                        }
+                    }
+                }
+                all
+            });
             let r = Self::empty(name);
-            r.run(&["init", "-q", "-b", "main"]);
+            for (path, body) in first {
+                match body {
+                    Some(body) => std::fs::write(r.0.join(path), body).unwrap(),
+                    None => std::fs::create_dir(r.0.join(path)).unwrap(),
+                }
+            }
+            // These are other files than the ones its index knows, with the same in them.
+            r.run(&["update-index", "-q", "--refresh"]);
+            r
+        }
+
+        fn made(name: &str) -> Repo {
+            let r = Self::empty(name);
+            r.run(&["init", "-q", "-b", "main", "--template="]);
             r.run(&["config", "user.email", "molly@example.invalid"]);
             r.run(&["config", "user.name", "Molly"]);
             r.run(&["config", "commit.gpgsign", "false"]);
@@ -2330,6 +2361,13 @@ mod tests {
     /// and undoes that. Returns whether the files in `sub` went along; the one beside always does.
     #[cfg(unix)]
     fn there_and_back(dir: &Path, sub: &str, between: impl FnOnce()) -> (bool, Option<String>) {
+        let (went, nested) = all_there_and_back(dir, &[sub], between);
+        (went[0], nested)
+    }
+
+    /// The same with several folders at once, each of which goes along or stays as a whole.
+    #[cfg(unix)]
+    fn all_there_and_back(dir: &Path, subs: &[&str], between: impl FnOnce()) -> (Vec<bool>, Option<String>) {
         let write = |path: &str, said: &str| {
             let path = dir.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -2337,28 +2375,34 @@ mod tests {
         };
         let see = || {
             let read = |p: String| std::fs::read_to_string(dir.join(p)).ok();
-            (["a", "b", "c"].map(|f| read(format!("{sub}/{f}.txt"))), read("beside.txt".into()))
+            let files = |sub: &&str| ["a", "b", "c"].map(|f| read(format!("{sub}/{f}.txt")));
+            (subs.iter().map(files).collect::<Vec<_>>(), read("beside.txt".into()))
         };
-        for file in ["a", "b"] {
-            write(&format!("{sub}/{file}.txt"), "old");
+        for sub in subs {
+            for file in ["a", "b"] {
+                write(&format!("{sub}/{file}.txt"), "old");
+            }
         }
         write("beside.txt", "old");
         between();
         let d = dir.to_str().unwrap();
         let (cp, old) = (snapshot(d, PREFIX, &Allow::default()).unwrap(), see());
-        write(&format!("{sub}/a.txt"), "new");
-        write(&format!("{sub}/c.txt"), "new");
-        std::fs::remove_file(dir.join(sub).join("b.txt")).unwrap();
+        for sub in subs {
+            write(&format!("{sub}/a.txt"), "new");
+            write(&format!("{sub}/c.txt"), "new");
+            std::fs::remove_file(dir.join(sub).join("b.txt")).unwrap();
+        }
         write("beside.txt", "new");
         let new = see();
         let done = restore(d, PREFIX, &cp).unwrap().unwrap();
         assert_eq!(done.error, None, "{dir:?}");
         let went = see();
         assert_eq!(went.1, old.1);
-        assert!(went.0 == old.0 || went.0 == new.0, "{went:?}");
+        let along: Vec<bool> = (0..subs.len()).map(|n| went.0[n] == old.0[n]).collect();
+        assert!((0..subs.len()).all(|n| along[n] || went.0[n] == new.0[n]), "{went:?}");
         assert_eq!(undo(d, PREFIX, &done.before, &done.expect, &done.paths), Ok(Undone::default()));
         assert_eq!(see(), new);
-        (went.0 == old.0, done.nested)
+        (along, done.nested)
     }
 
     #[cfg(unix)]
@@ -2366,38 +2410,53 @@ mod tests {
     fn only_a_git_that_is_or_may_be_a_repository_keeps_a_folder_from_being_restored() {
         use std::os::unix::fs::PermissionsExt;
         let mode = |path: PathBuf, mode| std::fs::set_permissions(path, PermissionsExt::from_mode(mode));
-        let init = |r: &Repo| nest(r, "s", true);
-        let kinds: [(&str, bool, &dyn Fn(&Repo)); 9] = [
-            ("empty folder", true, &|r| std::fs::create_dir(r.0.join("s/.git")).unwrap()),
-            ("folder with a note", true, &|r| r.write("s/.git/readme", "x")),
-            ("empty file", true, &|r| r.write("s/.git", "")),
-            ("other text", true, &|r| r.write("s/.git", "hello")),
-            ("worktree that's away", false, &|r| r.write("s/.git", "gitdir: /nowhere/.git/worktrees/x\n")),
-            ("git init, only HEAD yet", false, &|r| r.write("s/.git/HEAD", "ref: refs/heads/main\n")),
-            ("git init, only objects yet", false, &|r| std::fs::create_dir_all(r.0.join("s/.git/objects")).unwrap()),
-            ("unreadable folder", false, &|r| {
-                init(r);
-                mode(r.0.join("s/.git"), 0).unwrap();
+        // What each folder gets at its `.git`, by the folder's name, and whether it still goes along.
+        type Make = fn(&Repo, &str);
+        let kinds: [(&str, bool, Make); 9] = [
+            ("empty-folder", true, |r, git| std::fs::create_dir(r.0.join(git)).unwrap()),
+            ("folder-with-a-note", true, |r, git| r.write(&format!("{git}/readme"), "x")),
+            ("empty-file", true, |r, git| r.write(git, "")),
+            ("other-text", true, |r, git| r.write(git, "hello")),
+            ("worktree-that-is-away", false, |r, git| r.write(git, "gitdir: /nowhere/.git/worktrees/x\n")),
+            ("git-init-only-head-yet", false, |r, git| r.write(&format!("{git}/HEAD"), "ref: refs/heads/main\n")),
+            ("git-init-only-objects-yet", false, |r, git| {
+                std::fs::create_dir_all(r.0.join(git).join("objects")).unwrap()
             }),
-            ("repository", false, &init),
+            ("unreadable-folder", false, |r, git| nest(r, git.strip_suffix("/.git").unwrap(), true)),
+            ("repository", false, |r, git| nest(r, git.strip_suffix("/.git").unwrap(), true)),
         ];
+        let names = kinds.map(|(name, ..)| name);
         for tracked in [false, true] {
-            for (n, (name, goes, make)) in kinds.iter().enumerate() {
-                let r = Repo::new(&format!("git-kinds-{tracked}-{n}"));
-                let (went, nested) = there_and_back(&r.0, "s", || {
-                    if tracked {
-                        r.run(&["add", "."]);
-                        r.run(&["commit", "-qm", "track it"]);
-                    }
-                    make(&r);
-                });
-                let _ = mode(r.0.join("s/.git"), 0o755);
+            let r = Repo::new(&format!("git-kinds-{tracked}"));
+            let unreadable = r.0.join("unreadable-folder/.git");
+            // All at once: what one is doesn't change what happens to another.
+            let (went, nested) = all_there_and_back(&r.0, &names, || {
+                if tracked {
+                    r.run(&["add", "."]);
+                    r.run(&["commit", "-qm", "track them"]);
+                }
+                for (name, _, make) in &kinds {
+                    make(&r, &format!("{name}/.git"));
+                }
+                mode(unreadable.clone(), 0).unwrap();
+            });
+            let _ = mode(unreadable.clone(), 0o755);
+            for ((name, goes, _), went) in kinds.iter().zip(went) {
                 assert_eq!(went, *goes, "{name}, tracked: {tracked}");
-                // Git itself has one entry for the last kind, which didn't change.
-                let listed = !goes && (tracked || *name != "repository");
-                let said = listed.then_some("s is its own Git repository, so it was left as it is.");
-                assert_eq!(nested.as_deref(), said, "{name}, tracked: {tracked}");
             }
+            // Git itself has one entry for the last kind, which didn't change.
+            let mut stay: Vec<&str> = kinds
+                .iter()
+                .filter(|(name, goes, _)| !goes && (tracked || *name != "repository"))
+                .map(|k| k.0)
+                .collect();
+            stay.sort_unstable();
+            let said = format!(
+                "{} and {} more are their own Git repositories, so they were left as they are.",
+                stay[0],
+                stay.len() - 1
+            );
+            assert_eq!(nested, Some(said), "tracked: {tracked}");
         }
     }
 
