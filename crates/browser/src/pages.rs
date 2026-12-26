@@ -83,6 +83,11 @@ pub struct Pages {
     pub(crate) drew: bool,
     /// Pictures come the slow way that always works, and the engine leaves the graphics card alone.
     pub(crate) plain: bool,
+    /// This is its second start, and it hasn't said a word yet. One that ends before that gets no third.
+    pub(crate) again: bool,
+    /// The part that the tests' own program plays as the engine.
+    #[cfg(test)]
+    pub(crate) plays: Option<&'static str>,
     /// When the engine was last asked whether it still answers, and whether it still owes that.
     pub(crate) asked: Option<Instant>,
     pub(crate) owes: bool,
@@ -125,6 +130,9 @@ impl Default for Pages {
             began: now,
             drew: false,
             plain: false,
+            again: false,
+            #[cfg(test)]
+            plays: None,
             asked: None,
             owes: false,
             patient: false,
@@ -196,15 +204,32 @@ impl Pages {
     }
 
     fn begin(&mut self) {
+        self.again = false;
+        self.begin_after(None);
+    }
+
+    /// The second start, after `failure`. There's no third until something else asks for the engine.
+    pub(crate) fn begin_again(&mut self, failure: &Failure) {
+        if let Some(engine) = self.engine.take() {
+            engine.end(false);
+        }
+        self.again = true;
+        self.begin_after(Some(failure.to_string()));
+    }
+
+    fn begin_after(&mut self, failure: Option<String>) {
         let Some(home) = &self.home else { return };
         let language = rune::system_languages().first().cloned();
         let start = Start {
             state: home.state.clone(),
             language,
             gpu: self.card(),
+            after: failure,
             #[cfg(test)]
             instead: None,
         };
+        #[cfg(test)]
+        let start = self.plays.map(|part| crate::engine::tests::played_by(part, &start)).unwrap_or(start);
         self.greet(Engine::start(start, self.wake.clone()));
     }
 
