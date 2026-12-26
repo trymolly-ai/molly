@@ -8,8 +8,8 @@ use windows::Win32::Foundation::{HANDLE, HWND};
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::Threading::{CreateEventW, SetEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
-    SetTimer, TranslateMessage,
+    DispatchMessageW, KillTimer, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW,
+    QS_ALLINPUT, SetTimer, TranslateMessage,
 };
 use windows::core::PCWSTR;
 
@@ -37,10 +37,21 @@ extern "system" fn inside(_: HWND, _: u32, _: usize, _: u32) {
     super::work_inside();
 }
 
-pub fn start() {
+pub fn start() {}
+
+/// Only while Chromium works. A timer that's always there would also wake the engine when nothing goes on.
+pub fn look_inside(on: bool) {
+    thread_local! {
+        static TIMER: Cell<usize> = const { Cell::new(0) };
+    }
     // A picture's time at 60 a second, so the other tabs still move. Windows goes down to 10.
-    // SAFETY: a timer without a window, for as long as the thread lives.
-    unsafe { SetTimer(None, 0, 16, Some(inside)) };
+    // SAFETY: a timer of this thread, without a window. Only the one that was made here is ended.
+    unsafe {
+        let last = TIMER.replace(if on { SetTimer(None, 0, 16, Some(inside)) } else { 0 });
+        if last != 0 {
+            let _ = KillTimer(None, last);
+        }
+    }
 }
 
 pub fn wake() {
@@ -75,5 +86,31 @@ pub fn wait(most: Duration) {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn only_chromiums_work_has_a_timer() {
+        let longest = |times: usize| {
+            let sleep = || {
+                let start = Instant::now();
+                wait(Duration::from_millis(400));
+                start.elapsed()
+            };
+            (0..times).map(|_| sleep()).max().unwrap()
+        };
+        look_inside(true);
+        // Again from inside a window that's open.
+        look_inside(true);
+        assert!(longest(3) < Duration::from_millis(300));
+        look_inside(false);
+        // The first may still end with what the timer left.
+        assert!(longest(2) > Duration::from_millis(300));
+        assert!(longest(1) > Duration::from_millis(300));
     }
 }
