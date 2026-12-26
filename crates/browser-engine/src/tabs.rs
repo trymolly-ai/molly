@@ -56,7 +56,7 @@ pub struct Tab {
     first: RefCell<Option<String>>,
     themed: Cell<bool>,
     blank_done: Cell<bool>,
-    /// What it was last asked to load while it had no page of its own.
+    /// What it was last asked to load, or the page that's there.
     awaited: RefCell<String>,
     /// A page of its own is there, and not only the empty one it was made with.
     begun: Cell<bool>,
@@ -400,6 +400,7 @@ impl Tab {
             return;
         }
         self.begun();
+        self.awaited.replace(url.into());
         self.documents.set(self.documents.get() + 1);
         self.moved(|at| at.url = self.shown(url));
         self.asks.refuse_for_page(self);
@@ -439,9 +440,7 @@ impl Tab {
     }
 
     fn go(&self, url: &str) {
-        if self.empty() {
-            self.awaited.replace(url.into());
-        }
+        self.awaited.replace(url.into());
         self.load(url);
     }
 
@@ -529,9 +528,9 @@ impl Tab {
                 }
             }),
             Reload { fresh, .. } => self.leave(move |tab| match tab.browser() {
-                // The page is still on its way, was stopped, or its process ended. Chromium would load the empty
-                // one again, and doesn't ask twice for what it still waits for.
-                Some(browser) if tab.empty() => {
+                // The first page to see is still on its way, was stopped, or its process ended. Chromium would load
+                // the empty one again, and doesn't ask twice for what it still waits for.
+                Some(browser) if tab.empty() || tab.at.borrow().url == "about:blank" => {
                     browser.stop_load();
                     tab.load(&tab.awaited.borrow());
                 }
