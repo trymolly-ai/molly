@@ -963,6 +963,20 @@ fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
+/// How long to wait for a file that can't be read.
+const PATIENCE: Duration = Duration::from_secs(1);
+
+/// Another program, such as a virus scanner, can have a file for a moment just as Molly opens.
+fn patiently<T>(read: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    let until = Instant::now() + PATIENCE;
+    loop {
+        match read() {
+            Err(_) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+            done => return done,
+        }
+    }
+}
+
 /// Keeps a copy of a damaged file as it was, beside it.
 pub(crate) fn preserve(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
@@ -1041,7 +1055,20 @@ fn read_timelines(root: &Path, staged: Option<&Path>, ids: &[usize]) -> Vec<(usi
     for read in all.iter_mut().filter(|read| read.is_none()) {
         *read = large.next().flatten();
     }
-    ids.iter().copied().zip(all.into_iter().map(|read| read.expect("read in the end, whatever its size"))).collect()
+    let mut all: Vec<_> = ids
+        .iter()
+        .copied()
+        .zip(all.into_iter().map(|read| read.expect("read in the end, whatever its size")))
+        .collect();
+    // As `patiently` does, but all of them in the same time.
+    let until = Instant::now() + PATIENCE;
+    while all.iter().any(|(_, read)| read.is_err()) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+        for (id, held) in all.iter_mut().filter(|(_, read)| read.is_err()) {
+            *held = read(*id, u64::MAX).expect("read whatever its size");
+        }
+    }
+    all
 }
 
 /// `read` for each of `ids`, on up to `threads` threads that each take the next one.
@@ -1088,7 +1115,7 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
     let mut needs_save = false;
     let mut primary_damaged = false;
     let mut damaged_backup = None;
-    let original = read_optional(&path);
+    let original = patiently(|| read_optional(&path));
     let preserve = |path: &Path, bytes: &[u8]| !in_use && preserve(path, bytes).is_ok();
     let mut primary = match &original {
         Ok(Some(bytes)) => match Workspace::decode(bytes) {
@@ -1122,7 +1149,7 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
     }
     let primary_readable = recovery.read_only.is_none();
     // Promotion refreshes the backup too. A rollback can leave a newer generation there.
-    let backup = match read_optional(&root.join(WORKSPACE_BACKUP)) {
+    let backup = match patiently(|| read_optional(&root.join(WORKSPACE_BACKUP))) {
         Ok(Some(bytes)) if original.as_ref().is_ok_and(|v| v.as_ref() == Some(&bytes)) => None,
         Ok(Some(bytes)) => match Workspace::decode(&bytes) {
             Ok(workspace) => {
@@ -1150,7 +1177,7 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
         recovery.file = Some(WORKSPACE_BACKUP);
     }
     if !primary_damaged && recovery.read_only.is_none() {
-        match read_optional(&marker) {
+        match patiently(|| read_optional(&marker)) {
             Ok(Some(bytes)) => {
                 if let Ok((staged, published)) = commit::Published::recover(root, &bytes) {
                     // A blocked promotion still leaves a verified published overlay to read.
@@ -1201,14 +1228,22 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
         && let (Ok(Some(saved)), Some(workspace)) = (&original, &mut primary)
     {
         // A save that was finished just now is a newer one, so this no longer follows it.
-        let mut found = latest::read(root, saved);
-        if let Some(gone) = found.as_mut().and_then(|found| found.bring(workspace)) {
-            recovery.gone_chats = gone;
-            recovery.unsaved = true;
-            latest_items = found.map(|found| found.items).unwrap_or_default();
-            needs_save = true;
-        } else {
-            latest::clear(root);
+        match latest::read(root, saved) {
+            Ok(mut found) => {
+                if let Some(gone) = found.as_mut().and_then(|found| found.bring(workspace)) {
+                    recovery.gone_chats = gone;
+                    recovery.unsaved = true;
+                    latest_items = found.map(|found| found.items).unwrap_or_default();
+                    needs_save = true;
+                } else {
+                    latest::clear(root);
+                }
+            }
+            // The next save would clear it, and the last changes with it.
+            Err(_) => {
+                recovery.read_only = Some(ReadOnly::Unreadable);
+                recovery.file = Some(latest::LATEST_FILE);
+            }
         }
     }
     recovery.fresh = primary.is_none() && recovery.read_only.is_none();
@@ -1258,8 +1293,12 @@ fn load_shared(root: &Path, in_use: bool) -> Loaded {
         }
     }
     for (id, items) in latest_items {
-        let whole = !recovery.mended.contains(&id) && !recovery.unreadable_timelines.contains(&id);
-        if whole && items.bring(timelines.entry(id).or_default()) {
+        // Its newest words can't join it now, and the next save would clear them.
+        if recovery.unreadable_timelines.contains(&id) {
+            recovery.read_only = Some(ReadOnly::Unreadable);
+            continue;
+        }
+        if !recovery.mended.contains(&id) && items.bring(timelines.entry(id).or_default()) {
             recovery.brought.insert(id);
         }
     }
@@ -1336,7 +1375,7 @@ fn writer(
                 last = None;
             } else if !batch.workspace.is_empty() {
                 latest::clear(root);
-                last = latest::Save::of(root, batch.workspace.as_bytes());
+                last = latest::Save::of(root, batch.workspace.as_bytes()).ok();
                 batch = Batch::default();
             }
             (saved, saved && written.swap(revision, Ordering::AcqRel) != revision)

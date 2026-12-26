@@ -1,7 +1,7 @@
 //! The last moments before Molly is killed: one small file with what changed since the last save.
 //! Rewriting everything after each letter would keep the disk busy for nothing. This names the
 //! exact save it follows, so after any other save it's never read. The next save clears it.
-use super::{HashMap, Item, WORKSPACE_FILE, Workspace, place, workspace_out};
+use super::{HashMap, Item, WORKSPACE_FILE, Workspace, patiently, place, read_optional, workspace_out};
 use crate::state::Molly;
 use crate::thread::Thread;
 use serde::{Deserialize, Serialize};
@@ -28,9 +28,9 @@ pub(super) struct Save {
 }
 
 impl Save {
-    pub fn of(root: &Path, workspace: &[u8]) -> Option<Self> {
-        let at = fs::metadata(root.join(WORKSPACE_FILE)).ok()?.modified().ok()?;
-        Some(Self { sum: sum(workspace), at: at.duration_since(UNIX_EPOCH).ok()?.as_nanos() })
+    pub fn of(root: &Path, workspace: &[u8]) -> io::Result<Self> {
+        let at = fs::metadata(root.join(WORKSPACE_FILE))?.modified()?;
+        Ok(Self { sum: sum(workspace), at: at.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() })
     }
 }
 
@@ -100,13 +100,19 @@ pub(super) struct Found {
     pub items: BTreeMap<usize, Items<Item>>,
 }
 
-/// What changed after the save that `workspace` is, if that was kept whole.
-pub(super) fn read(root: &Path, workspace: &[u8]) -> Option<Found> {
-    let bytes = fs::read(root.join(LATEST_FILE)).ok()?;
+/// What changed after the save that `workspace` is, if that was kept whole. An error isn't an answer:
+/// the file may well hold the last changes.
+pub(super) fn read(root: &Path, workspace: &[u8]) -> io::Result<Option<Found>> {
+    let Some(bytes) = patiently(|| read_optional(&root.join(LATEST_FILE)))? else { return Ok(None) };
+    let saved = patiently(|| Save::of(root, workspace))?;
+    Ok(found(&bytes, &saved))
+}
+
+fn found(bytes: &[u8], saved: &Save) -> Option<Found> {
     let end = bytes.iter().position(|b| *b == b'\n')?;
     let head: Head = serde_json::from_slice(&bytes[..end]).ok()?;
     let body = &bytes[end + 1..];
-    if head.version != VERSION || head.sum != sum(body) || head.follows != Save::of(root, workspace)? {
+    if head.version != VERSION || head.sum != sum(body) || head.follows != *saved {
         return None;
     }
     let body: Body<Item> = serde_json::from_slice(body).ok()?;

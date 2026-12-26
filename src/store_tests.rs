@@ -1946,6 +1946,88 @@ fn frames_with_nothing_new_do_not_look_at_everything() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// Has `file` to itself until dropped, so nobody else can read it.
+struct Held {
+    #[cfg(windows)]
+    _file: std::fs::File,
+    #[cfg(unix)]
+    file: PathBuf,
+}
+
+impl Held {
+    fn new(file: &Path) -> Held {
+        #[cfg(windows)]
+        let held = {
+            use std::os::windows::fs::OpenOptionsExt;
+            let until = Instant::now() + Duration::from_secs(10);
+            loop {
+                match std::fs::File::options().read(true).share_mode(0).open(file) {
+                    Ok(file) => break Held { _file: file },
+                    Err(e) => assert!(Instant::now() < until, "{e}"),
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        #[cfg(unix)]
+        let held = {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o000)).unwrap();
+            Held { file: file.to_owned() }
+        };
+        held
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Held {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&self.file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+}
+
+/// A virus scanner, say, has a file just as Molly opens after a kill.
+#[test]
+fn the_last_changes_are_never_lost_to_a_file_that_cannot_be_read() {
+    let (root, good) = killed_after_changes();
+    let path = root.join(latest::LATEST_FILE);
+    // For too long: nothing is saved over the last changes, and Molly says so. Those of a chat need
+    // its history to join.
+    for (name, said) in
+        [(latest::LATEST_FILE, "couldn’t read latest.json"), ("threads/1.json", "couldn’t read its files")]
+    {
+        let held = Held::new(&root.join(name));
+        // An administrator reads whatever there is.
+        if std::fs::read(root.join(name)).is_ok() {
+            return;
+        }
+        for _ in 0..2 {
+            let mut s = reopen(&root);
+            let alert = s.store.as_ref().unwrap().alert().unwrap().into_owned();
+            assert!(alert.contains(said) && alert.contains("stopped saving"), "{name}: {alert}");
+            s.composer.text.push('!');
+            s.persist_now();
+        }
+        drop(held);
+        assert_eq!(std::fs::read(&path).unwrap(), good, "{name}");
+    }
+    // For a moment: Molly waits for it.
+    for name in [latest::LATEST_FILE, WORKSPACE_FILE, "threads/1.json"] {
+        let held = Held::new(&root.join(name));
+        let go = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(held);
+        });
+        let loaded = load(&root);
+        go.join().unwrap();
+        assert!(loaded.recovery.unsaved, "{name}");
+        let mut s = hermetic();
+        s.apply_workspace(loaded);
+        everything_changed(&s);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn an_import_waits_until_the_last_changes_are_saved() {
     let (root, _) = killed_after_changes();
@@ -1953,7 +2035,15 @@ fn an_import_waits_until_the_last_changes_are_saved() {
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("state.sqlite"), b"").unwrap();
     let source = legacy::Source::at(data);
-    assert!(matches!(legacy::import(&root, &source, &load(&root)), Ok(false)));
+    let loaded = load(&root);
+    let came = legacy::import(&root, &source, &loaded);
+    let LoadRecovery { unsaved, file, read_only, .. } = &loaded.recovery;
+    assert!(
+        matches!(came, Ok(false)),
+        "{came:?}, with unsaved: {unsaved}, {file:?} unreadable: {}, there: {:?}",
+        read_only.is_some(),
+        std::fs::read_dir(&root).unwrap().flatten().map(|file| file.file_name()).collect::<Vec<_>>()
+    );
     let mut s = reopen(&root);
     everything_changed(&s);
     s.persist_now();
