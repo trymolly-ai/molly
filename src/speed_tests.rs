@@ -19,7 +19,7 @@ use crate::thread::{Item, Thread, ThreadStatus, ToolState};
 struct Counting;
 
 thread_local! {
-    static ALLOCS: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+    pub(crate) static ALLOCS: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
 }
 
 #[inline(never)]

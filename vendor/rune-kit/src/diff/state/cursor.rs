@@ -183,11 +183,11 @@ impl DiffState {
     pub fn cursor_key(&self) -> Option<String> {
         let c = self.cursor?;
         let r = self.cursor_row()?;
-        let key = self.keys.get(r)?;
+        let key = self.row_key(r)?;
         let row = *self.rows.get(r)?;
         let wrapped = self.has_annotation.get() && self.row_has_annotations(row);
         match (self.mode, wrapped) {
-            (DiffMode::Unified, false) => Some(key.clone()),
+            (DiffMode::Unified, false) => Some(key),
             (DiffMode::Unified, true) => Some(format!("{key}/line")),
             (DiffMode::Split, false) => Some(format!("{key}/{}", side_key(c.at.side))),
             (DiffMode::Split, true) => Some(format!("{key}/line/{}", side_key(c.at.side))),
@@ -216,7 +216,7 @@ impl DiffState {
     pub(super) fn followed(&mut self, file: usize, gap: usize, line: u32) {
         let Some((_, _, from)) = self.follow.take_if(|(f, g, _)| (*f, *g) == (file, gap)) else { return };
         if self.cursor == Some(from)
-            && let Some(&r) = self.row_of.get(&(file as u32, Side::New, line))
+            && let Some(r) = self.row_of(file, LineRef::new(Side::New, line))
         {
             self.cursor = self.row_cursor_line(r as usize, self.cursor_side);
         }
@@ -301,7 +301,7 @@ impl DiffState {
 
     pub(crate) fn cursor_row(&self) -> Option<usize> {
         let c = self.cursor?;
-        self.row_of.get(&(c.file as u32, c.at.side, c.at.line)).map(|&r| r as usize)
+        self.row_of(c.file, c.at).map(|r| r as usize)
     }
 
     /// Which side holds the active cursor on virtual row `r`, if any.
@@ -311,7 +311,7 @@ impl DiffState {
     }
 
     pub(super) fn cursor_valid(&self, c: DiffLine) -> bool {
-        if !self.row_of.contains_key(&(c.file as u32, c.at.side, c.at.line)) {
+        if self.row_of(c.file, c.at).is_none() {
             return false;
         }
         !(self.mode == DiffMode::Split

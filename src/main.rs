@@ -38,6 +38,8 @@ mod design_tests;
 mod desktop;
 mod dev_servers;
 mod diff_find;
+#[cfg(test)]
+mod diff_rows_tests;
 mod draft_markdown;
 mod drafts;
 #[cfg(test)]

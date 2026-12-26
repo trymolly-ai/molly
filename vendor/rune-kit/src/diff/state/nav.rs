@@ -24,7 +24,7 @@ impl DiffState {
         if self.collapsed(file) {
             self.set_collapsed(file, false);
         }
-        if !self.row_of.contains_key(&(file as u32, at.side, at.line)) {
+        if self.row_of(file, at).is_none() {
             let gap = self.gaps.get(file).and_then(|g| {
                 g.iter().position(|g| {
                     let first = if at.side == Side::Old { g.old } else { g.new };
@@ -35,7 +35,7 @@ impl DiffState {
                 self.expand(file, gap, Expand::All);
             }
         }
-        let Some(&r) = self.row_of.get(&(file as u32, at.side, at.line)) else { return };
+        let Some(r) = self.row_of(file, at) else { return };
         self.reveal_below_header(r, tx);
         self.visible = file;
         self.nav = Some(r);
@@ -127,13 +127,13 @@ impl DiffState {
 
     fn focus_in_annotation(&self, tx: &Tx, rows_prefix: &str) -> bool {
         let mut selector = String::new();
-        for key in self.by_line.keys() {
-            let Some(&row) = self.row_of.get(key) else { continue };
-            let Some(row_key) = self.keys.get(row as usize) else { continue };
+        for &(file, side, line) in self.by_line.keys() {
+            let Some(row) = self.row_of(file as usize, LineRef::new(side, line)) else { continue };
+            let Some(row_key) = self.row_key(row as usize) else { continue };
             selector.clear();
             selector.push_str(rows_prefix);
             selector.push('/');
-            selector.push_str(row_key);
+            selector.push_str(&row_key);
             selector.push_str("/notes");
             if tx.focus_within(&selector) {
                 return true;
@@ -200,9 +200,9 @@ impl DiffState {
             Row::Gap { f, .. } => self.opens(f as usize),
             row => self.has_annotation.get() && self.row_has_annotations(row),
         });
-        let Some(key) = next.and_then(|r| self.keys.get(r)) else { return false };
-        self.scroll_key_into_view(key, tx);
-        tx.focus_when_shown(key.clone(), true);
+        let Some(key) = next.and_then(|r| self.row_key(r)) else { return false };
+        self.scroll_key_into_view(&key, tx);
+        tx.focus_when_shown(key, true);
         true
     }
 
@@ -211,7 +211,7 @@ impl DiffState {
         let scope = self.view_scope.borrow();
         let (_, rest) = tx.focused_path()?.split_once(&format!("/{}/", scope.rows))?;
         let key = rest.split('/').next()?;
-        self.keys.iter().position(|k| k == key).map(|r| r as u32)
+        self.row_with_key(key).map(|r| r as u32)
     }
 
     fn in_sticky(&self, tx: &Tx) -> bool {
@@ -224,14 +224,14 @@ impl DiffState {
 
     /// Molly: the key of `file`'s head in the list.
     pub fn file_key(&self, file: usize) -> Option<String> {
-        self.keys.get(*self.file_rows.get(file)? as usize).cloned()
+        self.row_key(*self.file_rows.get(file)? as usize)
     }
 
     /// Molly: keep range `gap`'s buttons on screen as its lines open above them.
     pub(crate) fn reveal_gap(&self, file: usize, gap: usize, tx: &mut Tx) {
         let at = Row::Gap { f: file as u32, gap: gap as u32 };
-        if let Some(key) = self.rows.iter().position(|&r| r == at).and_then(|r| self.keys.get(r)) {
-            self.scroll_key_into_view(key, tx);
+        if let Some(key) = self.rows.iter().position(|&r| r == at).and_then(|r| self.row_key(r)) {
+            self.scroll_key_into_view(&key, tx);
         }
     }
 
@@ -252,6 +252,7 @@ impl DiffState {
     /// what is held at the top or the ring round the whole view changed.
     pub(crate) fn set_visible_rows(&mut self, rows: std::ops::Range<usize>) -> (Option<usize>, bool) {
         let before = (self.sticky(), self.cursor_in_sight());
+        self.top_key = self.row_key(rows.start);
         self.visible_rows = rows;
         if let Some(&r) = self.rows.get(self.visible_rows.start) {
             self.visible = r.file();
@@ -301,15 +302,15 @@ impl DiffState {
 
     /// Keep cursor row `r` inside the viewport and clear of any sticky file header.
     pub(super) fn reveal_cursor(&self, r: u32, tx: &mut Tx) {
-        let Some(key) = self.keys.get(r as usize) else { return };
+        let Some(key) = self.row_key(r as usize) else { return };
         if self.visible_rows.is_empty() {
-            self.scroll_key_into_view(key, tx);
+            self.scroll_key_into_view(&key, tx);
             return;
         }
         if self.row_below_header().is_some_and(|top| r < top) {
             self.reveal_below_header(r, tx);
         } else if (r as usize).saturating_add(1) >= self.visible_rows.end {
-            self.scroll_key_into_view(key, tx);
+            self.scroll_key_into_view(&key, tx);
         }
     }
 
@@ -324,12 +325,12 @@ impl DiffState {
 
     /// Scroll so row `r` is at the top.
     fn reveal_at_top(&self, r: u32, tx: &mut Tx) {
-        let Some(key) = self.keys.get(r as usize) else { return };
+        let Some(key) = self.row_key(r as usize) else { return };
         // Molly: the lines of a file folded just now would close up after this had landed, and
         // carry the row off the top with them.
         tx.instant();
         // Molly: straight there. By way of the end, focus going to the row was lost on the way.
-        tx.scroll_key_to(key.clone(), 0.0);
+        tx.scroll_key_to(key, 0.0);
     }
 
     /// Scroll so row `r` sits just below the sticky header: the row a header's height above

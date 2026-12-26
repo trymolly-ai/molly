@@ -1,10 +1,11 @@
 //! Virtual row layout, row keying, line lookup, gap discovery, and chunked syntax highlighting.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::{DiffMode, DiffState, Gap, Row};
-use crate::diff::{FileDiff, LineKind, Side, SplitRow};
+use crate::diff::{FileDiff, LineKind, LineRef, Side, SplitRow};
 use crate::syntax::Highlight;
 
 /// Highlights of 128 lines of one side, by line number.
@@ -22,6 +23,10 @@ impl Chunk {
 }
 
 pub(super) const CHUNK: u32 = 128;
+
+/// Molly: the row each line of a file is in, by side and number. A file's are looked up the first
+/// time one is asked for: a large change has tens of thousands, and few are.
+pub(super) type LineRows = RefCell<HashMap<usize, HashMap<(Side, u32), u32>>>;
 
 impl DiffState {
     /// Line `n` of `side` of file `f`, from its whole text, its hunks or an unchanged range.
@@ -195,45 +200,89 @@ impl DiffState {
                 }
             }
         }
-        self.row_of.clear();
-        for (i, &r) in rows.iter().enumerate() {
-            for side in [Side::Old, Side::New] {
-                if let Some(n) = self.row_line(r, side) {
-                    self.row_of.insert((r.file() as u32, side, n), i as u32);
-                }
-            }
-        }
-        let mut seen: HashMap<(u32, u8, u32), u32> = HashMap::with_capacity(rows.len());
-        let mut keys: Vec<String> = rows
-            .iter()
-            .map(|&r| {
-                let slot = self.key_slot(r);
-                let count = seen.entry(slot).or_insert(0);
-                *count += 1;
-                let base = key_from_slot((self.ids[slot.0 as usize].2, slot.1, slot.2));
-                if *count == 1 { base } else { format!("{base}#{}", *count - 1) }
-            })
-            .collect();
+        self.rows = rows;
+        self.row_of.take();
+        self.other_keys = self.repeated_keys();
         if let Some(e) = &self.edit
-            && let Some(&r) = self.row_of.get(&(e.file as u32, Side::New, e.line))
+            && let Some(r) = self.row_of(e.file, LineRef::new(Side::New, e.line))
         {
-            keys[r as usize] = super::edit::edit_row_key(self.ids[e.file].2);
+            self.other_keys.insert(r as usize, super::edit::edit_row_key(self.ids[e.file].2));
         }
         if !self.visible_rows.is_empty() {
-            if let Some(top) = self.keys.get(self.visible_rows.start)
-                && let Some(start) = keys.iter().position(|k| k == top)
-            {
+            if let Some(start) = self.top_key.as_deref().and_then(|top| self.row_with_key(top)) {
                 let len = self.visible_rows.len();
-                self.visible_rows = start..start.saturating_add(len).min(rows.len());
+                self.visible_rows = start..start.saturating_add(len).min(self.rows.len());
             } else {
                 self.visible_rows = 0..0;
             }
         }
-        self.keys = keys;
         static KEYS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         self.keys_rev = KEYS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.rows = rows;
         self.prune_cursor();
+    }
+
+    /// The keys of rows whose lines have the same number as one before them in their file, as a
+    /// patch that isn't in order can have.
+    fn repeated_keys(&self) -> HashMap<usize, String> {
+        // In a patch in order each kind of row counts up, and nothing repeats.
+        let mut last = [None; 6];
+        let mut file = None;
+        let in_order = self.rows.iter().all(|&r| {
+            let (f, kind, n) = self.key_slot(r);
+            if file.replace(f) != Some(f) {
+                last = [None; 6];
+            }
+            last[kind as usize].replace(n).is_none_or(|before| before < n)
+        });
+        if in_order {
+            return HashMap::new();
+        }
+        let mut seen: HashMap<(u32, u8, u32), u32> = HashMap::with_capacity(self.rows.len());
+        let mut keys = HashMap::new();
+        for (i, &r) in self.rows.iter().enumerate() {
+            let slot = self.key_slot(r);
+            let count = seen.entry(slot).or_insert(0);
+            if *count > 0 {
+                keys.insert(i, format!("{}#{count}", self.slot_key(slot)));
+            }
+            *count += 1;
+        }
+        keys
+    }
+
+    /// Row `r`'s key: the same for a line that is still there after the rows change.
+    pub(crate) fn row_key(&self, r: usize) -> Option<String> {
+        let &row = self.rows.get(r)?;
+        Some(self.other_keys.get(&r).cloned().unwrap_or_else(|| self.slot_key(self.key_slot(row))))
+    }
+
+    /// The key of a slot, by the number that stays with its file ([`DiffState::ids`]).
+    fn slot_key(&self, (file, kind, n): (u32, u8, u32)) -> String {
+        key_from_slot((self.ids[file as usize].2, kind, n))
+    }
+
+    /// The row that has `key`, wherever its file is in the list now.
+    pub(super) fn row_with_key(&self, key: &str) -> Option<usize> {
+        let id = key.strip_prefix("df")?.split(['.', '#']).next()?.parse::<u32>().ok()?;
+        let file = self.ids.iter().position(|(.., number)| *number == id)?;
+        self.file_range(file).find(|&r| self.row_key(r).as_deref() == Some(key))
+    }
+
+    fn file_range(&self, file: usize) -> std::ops::Range<usize> {
+        let at = |f: usize| self.file_rows.get(f).map_or(self.rows.len(), |&r| r as usize);
+        at(file)..at(file.saturating_add(1))
+    }
+
+    /// The row line `at` of `file` is in, while it shows.
+    pub(crate) fn row_of(&self, file: usize, at: LineRef) -> Option<u32> {
+        let mut files = self.row_of.borrow_mut();
+        let lines = files.entry(file).or_insert_with(|| {
+            let lines = |r: usize| {
+                [Side::Old, Side::New].map(|side| self.row_line(self.rows[r], side).map(|n| ((side, n), r as u32)))
+            };
+            self.file_range(file).flat_map(lines).flatten().collect()
+        });
+        lines.get(&(at.side, at.line)).copied()
     }
 
     /// A row's identity tuple: identical for an unchanged or removed line in both modes, so

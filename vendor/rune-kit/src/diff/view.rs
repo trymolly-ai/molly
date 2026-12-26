@@ -587,9 +587,9 @@ impl<S: 'static> DiffView<S> {
     }
 }
 
-/// The row-key closure for [`El::virtual_rows`], borrowing the keys from the state.
+/// The row-key closure for [`El::virtual_rows`].
 fn keys<S: 'static>(get: Get<S>) -> impl for<'a> Fn(&'a S, usize) -> Cow<'a, str> + 'static {
-    move |s, i| Cow::Borrowed(get(s).keys[i].as_str())
+    move |s, i| Cow::Owned(get(s).row_key(i).expect("a row that shows"))
 }
 
 /// One side's line in a row: what a cell draws.
@@ -777,7 +777,8 @@ impl View {
 
     fn row_itself(&self, s: &dyn Any, st: &DiffState, i: usize) -> El {
         let r = st.rows[i];
-        let key = st.keys[i].as_str();
+        let key = st.row_key(i).expect("a row that shows");
+        let key = key.as_str();
         match r {
             Row::File(f) => self.file_header(s, st, f as usize, false),
             Row::Note(f) => memo(key, (self.look.version, st.rev, st.view_width().to_bits(), self.labels_version), || self.note(st, f as usize)),

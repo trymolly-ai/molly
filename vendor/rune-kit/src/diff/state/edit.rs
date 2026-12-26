@@ -195,7 +195,7 @@ impl DiffState {
 
     fn reveal_caret(&self, tx: &mut Tx) {
         let Some(e) = &self.edit else { return };
-        if let Some(&r) = self.row_of.get(&(e.file as u32, Side::New, e.line)) {
+        if let Some(r) = self.row_of(e.file, LineRef::new(Side::New, e.line)) {
             self.reveal_cursor(r, tx);
         } else if let Some(key) = self.edit_key() {
             self.scroll_key_into_view(&key, tx);

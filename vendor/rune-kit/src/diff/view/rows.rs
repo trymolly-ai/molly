@@ -63,7 +63,7 @@ impl View {
                 .focus_selected(selected)
                 .label(self.cell_label(&c))
                 .child(gutter)
-                .child(self.code_or_field(st, f, &c, copy, side, &st.keys[i], highlights).key("code"))
+                .child(self.code_or_field(st, f, &c, copy, side, &st.row_key(i).unwrap_or_default(), highlights).key("code"))
                 .children(discard.then(|| self.discard(st, i, side, c.kind, is_cursor)).flatten()),
         );
         if is_cursor {
@@ -113,7 +113,7 @@ impl View {
                 .label(self.label(DiffLabel::Line { kind: cell.kind, number, text: cell.text }))
                 .child(self.bar(kind))
                 .child(self.number(st, i, f, n, side, kind, selected, is_cursor, digits, n.is_some_and(|n| self.bind.can_comment(f, LineRef::new(side, n)))).key("n"))
-                .child(self.code_or_field(st, f, &cell, copy, side, &st.keys[i], side_hl).key("code"))
+                .child(self.code_or_field(st, f, &cell, copy, side, &st.row_key(i).unwrap_or_default(), side_hl).key("code"))
                 .children(discard.then(|| self.discard(st, i, side, kind, is_cursor)).flatten());
             if let Some(at) = n.map(|n| LineRef::new(side, n)).filter(|&at| self.bind.can_comment(f, at)) {
                 // Molly: the "+" takes the place of the number it comments on, centred on it.

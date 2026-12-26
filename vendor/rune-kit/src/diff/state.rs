@@ -212,13 +212,16 @@ pub struct DiffState {
     /// viewport's `on_scroll_offset` with zero view commits.
     split_scroll_x: rune::Live<[f32; 2]>,
     pub(crate) rows: Vec<Row>,
-    pub(crate) keys: Vec<String>,
-    row_of: HashMap<(u32, Side, u32), u32>,
+    /// Molly: the keys of rows that don't go by their line alone ([`DiffState::row_key`]).
+    other_keys: HashMap<usize, String>,
+    /// Molly: the key of the first row in view.
+    top_key: Option<String>,
+    row_of: layout::LineRows,
     file_rows: Vec<u32>,
     hunk_rows: Vec<u32>,
     /// Bumped whenever the rows change, so built rows rebuild.
     pub(crate) rev: u64,
-    /// Changes with `keys`, unique across states so a swapped-in state never matches.
+    /// Changes with the rows' keys, unique across states so a swapped-in state never matches.
     pub(crate) keys_rev: u64,
     visible_rows: std::ops::Range<usize>,
     view_w: std::cell::Cell<f32>,
@@ -288,8 +291,9 @@ impl DiffState {
             file_widths: RefCell::new(None),
             split_scroll_x: rune::Live::new([0.0, 0.0]),
             rows: Vec::new(),
-            keys: Vec::new(),
-            row_of: HashMap::new(),
+            other_keys: HashMap::new(),
+            top_key: None,
+            row_of: Default::default(),
             file_rows: Vec::new(),
             hunk_rows: Vec::new(),
             rev: 0,
@@ -559,15 +563,15 @@ impl DiffState {
 
     /// The selection's first and last rows.
     fn selected_rows(&self, sel: &LineRange) -> Option<(u32, u32)> {
-        let a = *self.row_of.get(&(sel.file as u32, sel.start.side, sel.start.line))?;
-        let b = *self.row_of.get(&(sel.file as u32, sel.end.side, sel.end.line))?;
+        let a = self.row_of(sel.file, sel.start)?;
+        let b = self.row_of(sel.file, sel.end)?;
         Some((a.min(b), a.max(b)))
     }
 
     /// Whether line `at` is in `sel`.
     pub(crate) fn contains(&self, sel: &LineRange, at: LineRef) -> bool {
         let Some((a, b)) = self.selected_rows(sel) else { return false };
-        self.row_of.get(&(sel.file as u32, at.side, at.line)).is_some_and(|r| (a..=b).contains(r))
+        self.row_of(sel.file, at).is_some_and(|r| (a..=b).contains(&r))
     }
 
     /// Whether row `r`'s line on `side` is selected.
@@ -586,8 +590,9 @@ impl DiffState {
         self.cursor_before_drag = self.cursor;
         let point = DiffLine { file, at };
         let event = LineEvent::Press { at: point, column: Column::Numbers, shift };
-        let row_of = &self.row_of;
-        let _ = self.lines.step(event, |p| row_of.get(&(p.file as u32, p.at.side, p.at.line)).copied());
+        let mut lines = std::mem::take(&mut self.lines);
+        let _ = lines.step(event, |p| self.row_of(p.file, p.at));
+        self.lines = lines;
         if self.cursor_valid(point) {
             self.cursor = Some(point);
             self.cursor_side = at.side;
