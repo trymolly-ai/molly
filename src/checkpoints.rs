@@ -12,6 +12,7 @@
 //! commit, as Git does. Its files have no copy here, so a restore leaves it alone and says so.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
@@ -770,7 +771,8 @@ fn finish(
 /// What going back says when it had to leave some files.
 const SOME_LEFT: &str = "Some files still differ from the checkpoint.";
 
-/// The files an Undo left where they are, since they're in what became a repository of its own.
+/// The files an Undo left where they are, since they're in what became a repository of its own, or
+/// something else is in their place.
 #[derive(Debug, Default, PartialEq)]
 struct Left {
     paths: Vec<String>,
@@ -796,7 +798,7 @@ impl Left {
 /// What an Undo did.
 #[derive(Debug, Default, PartialEq)]
 struct Undone {
-    /// It stopped partway with this error.
+    /// Why not all is back. What's in `left` can still be undone then.
     error: Option<String>,
     left: Left,
 }
@@ -807,9 +809,58 @@ fn undo(dir: &str, prefix: &str, before: &str, expect: &str, paths: &[String]) -
     put_back(dir, prefix, before, Some(expect), paths, false)
 }
 
+/// Whether something else is where the file `path` goes: a folder, a file with its name in other case
+/// on a disk that takes them for the same, or a file in place of its folder. What `goes` first isn't:
+/// that's in lower case, and `apply` still looks on a disk that keeps such names apart.
+fn in_the_way(top: &Path, path: &str, goes: &HashSet<String>) -> bool {
+    fn all_go(top: &Path, folder: &Path, goes: &HashSet<String>) -> bool {
+        let Ok(inside) = std::fs::read_dir(folder) else { return false };
+        let mut some = false;
+        for entry in inside {
+            some = true;
+            let Ok((path, kind)) = entry.and_then(|e| Ok((e.path(), e.file_type()?))) else { return false };
+            // Git writes paths with `/`, also on Windows.
+            let slashes = |p: &str| if cfg!(windows) { p.replace('\\', "/") } else { p.to_owned() };
+            let name = path.strip_prefix(top).ok().and_then(Path::to_str).map(|p| slashes(p).to_lowercase());
+            let went = if kind.is_dir() { all_go(top, &path, goes) } else { name.is_some_and(|n| goes.contains(&n)) };
+            if !went {
+                return false;
+            }
+        }
+        // Only a folder whose files go is taken away with them.
+        some
+    }
+    let is_file = |p: &Path| top.join(p).symlink_metadata().is_ok_and(|m| !m.is_dir());
+    let mut folders = Path::new(path).ancestors().skip(1).filter(|a| *a != Path::new(""));
+    if let Some(file) = folders.find(|a| is_file(a)) {
+        return !file.to_str().is_some_and(|f| goes.contains(&f.to_lowercase()));
+    }
+    let full = top.join(path);
+    match full.symlink_metadata() {
+        Ok(m) if m.is_dir() => !all_go(top, &full, goes),
+        Ok(_) => !goes.contains(&path.to_lowercase()),
+        Err(_) => false,
+    }
+}
+
+/// Whether `path` or a folder it's in is there by a name in other case. Git may go on calling it `path`.
+/// `lists` keeps the names in each folder, so that one with many files is read once.
+fn in_other_case(top: &Path, path: &str, lists: &mut HashMap<PathBuf, Option<HashSet<OsString>>>) -> bool {
+    let mut listed = |p: &Path| {
+        let folder = p.parent()?;
+        let names = lists.entry(folder.to_owned()).or_insert_with(|| {
+            let inside = std::fs::read_dir(top.join(folder)).ok()?;
+            Some(inside.flatten().map(|e| e.file_name()).collect())
+        });
+        Some(names.as_ref()?.contains(p.file_name()?))
+    };
+    let mut parts = Path::new(path).ancestors().filter(|p| *p != Path::new(""));
+    parts.any(|p| top.join(p).symlink_metadata().is_ok() && listed(p) == Some(false))
+}
+
 /// An Undo, or with `again` the rest of one that was cut off. A file that's neither as the restore
-/// left it (`expect`) nor back already is never written over: that stops a new Undo before it
-/// begins, and the rest of one goes on without it and says so.
+/// left it (`expect`) nor back already is never written over, nor is what stands in a file's place:
+/// that stops a new Undo before it begins, and the rest of one goes on without it and says so.
 fn put_back(
     dir: &str,
     prefix: &str,
@@ -821,7 +872,7 @@ fn put_back(
     exists(dir, before)?;
     let top = toplevel(dir)?;
     let mut here: Vec<(bool, String)> = paths.iter().map(|p| (false, p.clone())).collect();
-    let left = Left::out_of(&top, &mut here);
+    let mut left = Left::out_of(&top, &mut here);
     if here.is_empty() {
         return Ok(Undone { error: None, left });
     }
@@ -841,19 +892,46 @@ fn put_back(
     };
     // Git takes a file away before it writes the new one, so one that's gone was cut off there.
     let gone = |p: &str| top.join(p).symlink_metadata().is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
-    let all = changes.len();
-    changes.retain(|(_, p)| as_left.contains(p) || (again && expect.is_some() && gone(p)));
-    let stayed = changes.len() < all;
-    if stayed && !again {
+    let mut stay: Vec<String> = Vec::new();
+    changes.retain(|(_, p)| {
+        let goes_on = as_left.contains(p) || (again && expect.is_some() && gone(p));
+        if !goes_on {
+            stay.push(p.clone());
+        }
+        goes_on
+    });
+    // What's in a file's place can hide it from Git, so it's looked for from the files themselves.
+    let set = |paths: Vec<String>| paths.into_iter().collect::<HashSet<String>>();
+    let (had, has) = (set(tree_paths(dir, before)?), set(tree_paths(dir, &now)?));
+    let goes: HashSet<String> = changes.iter().filter(|(gone, _)| *gone).map(|(_, p)| p.to_lowercase()).collect();
+    let taken = |p: &&String| had.contains(*p) && !has.contains(*p) && in_the_way(&top, p, &goes);
+    let taken: HashSet<String> = paths.iter().filter(taken).cloned().collect();
+    changes.retain(|(_, p)| !taken.contains(p));
+    if !again && !(stay.is_empty() && taken.is_empty()) {
         return Err("Its files changed since then.".to_owned());
     }
+    // Once that's moved away, or has its name again, they can be undone after all.
+    let mut lists = HashMap::new();
+    let later = !taken.is_empty() || !left.paths.is_empty() || stay.iter().any(|p| in_other_case(&top, p, &mut lists));
+    stay.extend(taken);
     let mark = cut_off::mark(prefix);
     git(dir, &["update-ref", &mark, &commit(dir, &now)?])?;
-    let done = discard::still(dir, &now, paths)
+    let touched: Vec<String> = changes.iter().map(|(_, p)| p.clone()).collect();
+    let done = discard::still(dir, &now, &touched)
         .and_then(|still| if still { Ok(apply(dir, before, &changes, &[])) } else { Err(WRITING.to_owned()) });
     let _ = git(dir, &["update-ref", "-d", &mark]);
-    let differ = || format!("{SOME_LEFT} The pre-restore checkpoint is {before}.");
-    done.map(|applied| Undone { error: applied.err().or_else(|| stayed.then(differ)), left })
+    let mut error = done?.err();
+    if error.is_some() {
+        left.paths.clear();
+    } else if !stay.is_empty() {
+        error = Some(format!("{SOME_LEFT} The pre-restore checkpoint is {before}."));
+        if later {
+            left.paths.extend(stay);
+        } else {
+            left.paths.clear();
+        }
+    }
+    Ok(Undone { error, left })
 }
 
 /// Deletes the checkpoint refs under `prefix` in `dir`'s repository.
@@ -1501,12 +1579,16 @@ impl Molly {
         });
     }
 
-    /// Says what the Undo `u` did. What it left can still be undone, once that's a plain folder again.
+    /// Says what the Undo `u` did. What it left can still be undone, once nothing keeps it from that.
     fn undo_ended(&mut self, mut u: Undo, done: Undone) {
         match (done.error, done.left.said) {
-            (Some(e), _) => {
+            (Some(e), _) if done.left.paths.is_empty() => {
                 self.restoring_done();
                 self.notify(format!("Couldn't undo the restore. {e}"));
+            }
+            (Some(e), _) => {
+                (u.paths, u.message) = (done.left.paths, format!("Couldn't undo the restore. {e}"));
+                self.undo_stays(u);
             }
             (None, Some(said)) => {
                 (u.paths, u.message) = (done.left.paths, said);
@@ -2654,6 +2736,27 @@ mod tests {
         assert_eq!(r.read("notes/keep.log").as_deref(), Some("only copy\n"));
         assert!(done.error.as_deref().is_some_and(|e| e.contains("notes")), "{:?}", done.error);
         assert_eq!(r.read("kept.txt").as_deref(), Some("one\ntwo\n"), "the rest is restored");
+    }
+
+    /// What the restore itself put in a file's place, or in its folder's, goes first. So it's never in
+    /// the way of the Undo.
+    #[test]
+    fn a_file_and_a_folder_that_took_turns_are_restored_and_undone() {
+        let odd = if cfg!(windows) { "notes/a b" } else { "notes/a\\b" };
+        for (n, (old, new)) in
+            [(odd, "notes"), ("notes", odd), ("Notes/in/x", "notes"), ("notes", "Notes/in/x")].into_iter().enumerate()
+        {
+            let r = Repo::new(&format!("took-turns-{n}"));
+            r.write(old, "old\n");
+            let cp = snapshot(r.d(), PREFIX, &Allow::default()).unwrap();
+            let first = r.0.join(old.split('/').next().unwrap());
+            if first.is_dir() { std::fs::remove_dir_all(first) } else { std::fs::remove_file(first) }.unwrap();
+            r.write(new, "new\n");
+            let done = restore(r.d(), PREFIX, &cp).unwrap().unwrap();
+            assert_eq!((r.read(old).as_deref(), done.error.as_deref()), (Some("old\n"), None), "{old} for {new}");
+            assert_eq!(undo(r.d(), PREFIX, &done.before, &done.expect, &done.paths), Ok(Undone::default()));
+            assert_eq!(r.read(new).as_deref(), Some("new\n"), "{new} for {old}");
+        }
     }
 
     #[test]

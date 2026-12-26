@@ -433,6 +433,125 @@ mod tests {
         assert_eq!(serde_json::from_value::<Underway>(saved).unwrap(), work);
     }
 
+    /// Something else is where a file goes back: the same name in other case, a folder, a folder with
+    /// a repository in it, or a file where its folder was. Pressed, Undo waits until that's gone. At the
+    /// next launch it puts back the rest, and stays for that one.
+    fn undo_with_something_in_a_files_place(launch: bool) {
+        use super::super::tests::{nest, restored_in};
+        // In two steps, since some disks do nothing when only the case changes.
+        let moved = |r: &Repo, file: &str, to: &str| {
+            std::fs::rename(r.0.join(file), r.0.join("between")).unwrap();
+            std::fs::rename(r.0.join("between"), r.0.join(to)).unwrap();
+        };
+        type Change<'a> = &'a dyn Fn(&Repo);
+        let cases: [(&str, Change, Change); 8] = [
+            (
+                "other case, in Git",
+                &|r| {
+                    r.write("site/Added.txt", "newer\n");
+                    r.run(&["add", "site/Added.txt"]);
+                },
+                &|r| {
+                    r.run(&["rm", "-q", "--cached", "site/Added.txt"]);
+                    moved(r, "site/Added.txt", "away");
+                },
+            ),
+            ("other case", &|r| r.write("site/Added.txt", "newer\n"), &|r| moved(r, "site/Added.txt", "away")),
+            (
+                "renamed to other case",
+                &|r| {
+                    moved(r, "site/index.html", "site/Index.html");
+                    r.write("site/Index.html", "newer\n");
+                },
+                &|r| {
+                    moved(r, "site/Index.html", "site/index.html");
+                    r.write("site/index.html", "old\n");
+                },
+            ),
+            ("folder", &|r| r.write("site/added.txt/new", "newer\n"), &|r| moved(r, "site/added.txt", "away")),
+            ("empty folder", &|r| std::fs::create_dir(r.0.join("site/added.txt")).unwrap(), &|r| {
+                moved(r, "site/added.txt", "away")
+            }),
+            ("ignored", &|r| r.write("site/added.txt/new.log", "newer\n"), &|r| moved(r, "site/added.txt", "away")),
+            (
+                "repository inside",
+                &|r| {
+                    r.write("site/added.txt/own/new", "newer\n");
+                    nest(r, "site/added.txt/own", true);
+                },
+                &|r| moved(r, "site/added.txt", "away"),
+            ),
+            (
+                "file for the folder",
+                &|r| {
+                    moved(r, "site", "aside");
+                    r.write("site", "newer\n");
+                },
+                &|r| {
+                    moved(r, "site", "away");
+                    moved(r, "aside", "site");
+                },
+            ),
+        ];
+        for (n, (case, change, away)) in cases.into_iter().enumerate() {
+            let when = format!("{case}, next launch {launch}");
+            let (r, mut s) = (Repo::new(&format!("in-place-{n}-{launch}")), crate::tests::hermetic());
+            if !r.0.join("KEPT.TXT").exists() && case.contains("other case") {
+                // This disk keeps both, so nothing is in the way.
+                continue;
+            }
+            restored_in(&r, &mut s);
+            if launch {
+                let u = s.checkpoints.undo.take().unwrap();
+                s.toast = None;
+                r.run(&["update-ref", &mark(&s.ref_prefix(7)), "HEAD"]);
+                s.checkpoints.underway = Some(Underway::undo(&u));
+            }
+            change(&r);
+            let new = [
+                "site/Added.txt",
+                "site/Index.html",
+                "site/added.txt/new",
+                "site/added.txt/new.log",
+                "site/added.txt/own/new",
+                "site",
+            ];
+            let newer = || new.map(|f| r.0.join(f).is_file() && r.read(f).as_deref() == Some("newer\n"));
+            let there = newer();
+            for _ in 0..2 {
+                if s.checkpoints.underway.is_some() {
+                    s.finish_restore()
+                } else {
+                    s.undo_restore()
+                }
+                let (said, offered) = on_screen(&s);
+                let said = said.unwrap_or_else(|| panic!("{when}: Undo says all is back: {:?}", files(&r)));
+                assert!(offered, "{when}: {said}");
+                assert!(
+                    said == CHANGED || launch && said.starts_with(&format!("Couldn't undo the restore. {SOME_LEFT}")),
+                    "{when}: {said}"
+                );
+                assert_eq!(newer(), there, "{when}");
+                assert_eq!(r.read("kept.txt").as_deref(), Some(if launch { "work\n" } else { "one\ntwo\n" }), "{when}");
+                assert_eq!(s.threads[0].items.len(), 1, "the chat still tells of the restore: {when}");
+            }
+            away(&r);
+            s.undo_restore();
+            are(&r, [Some("work"); 3], &format!("{when}: {:?}", on_screen(&s)));
+            assert_eq!((on_screen(&s), s.threads[0].items.len()), ((None, false), 0), "{when}");
+        }
+    }
+
+    #[test]
+    fn an_undo_waits_for_what_is_in_a_files_place() {
+        undo_with_something_in_a_files_place(false);
+    }
+
+    #[test]
+    fn an_undo_at_the_next_launch_brings_back_all_but_what_has_something_in_its_place() {
+        undo_with_something_in_a_files_place(true);
+    }
+
     /// Molly as another process, for `an_undo_cut_off_by_a_kill_never_writes_over_newer_work`: it's
     /// killed while Git writes the files an Undo puts back.
     #[cfg(unix)]
