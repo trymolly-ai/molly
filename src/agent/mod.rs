@@ -488,6 +488,8 @@ const SIGN_IN_WAIT: Duration = Duration::from_secs(30 * 60);
 enum Halt {
     /// The user stopped the turn and the agent didn't end it.
     Stopped,
+    /// The chat it worked for is gone, and nobody waits for its answer.
+    PutAway,
     /// The agent went quiet.
     Silent,
 }
@@ -1676,6 +1678,9 @@ impl Molly {
 
     /// Asks the chat's agent to summarize the conversation now, as `/compact` does.
     pub fn compact_thread(&mut self, thread_id: usize) {
+        if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
+            t.only_its_task = false;
+        }
         self.dispatch_turn(thread_id, Prompt::new("/compact".to_owned(), Vec::new()));
         if self.turn_running(thread_id)
             && let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id)
@@ -2190,6 +2195,7 @@ impl Molly {
                 context: context.clone(),
                 checkpoint: None,
             });
+            t.only_its_task = false;
             Some(message)
         } else {
             None
@@ -3344,6 +3350,16 @@ impl Molly {
         }
     }
 
+    /// Ends the chat's turn, however far it is, without waiting for its agent: nothing that is
+    /// written there next meets a turn that is still stopping.
+    pub(crate) fn end_turn(&mut self, thread_id: usize) {
+        if self.agents.is_running(thread_id) {
+            self.force_stop(thread_id, Halt::PutAway);
+        } else if self.turn_running(thread_id) {
+            self.stop_turn(thread_id);
+        }
+    }
+
     /// Stops a turn still being set up (a checkpoint, a worktree, files being restored): what
     /// waited is dropped, and whatever finishes late sends nothing.
     fn cancel_preparing(&mut self, thread_id: usize) {
@@ -3378,7 +3394,7 @@ impl Molly {
         let Some(session) = self.agents.sessions.get_mut(&thread_id) else {
             return;
         };
-        let ending = session.conn.take().map(|c| c.kill());
+        let ending = session.conn.take().map(|c| if why == Halt::PutAway { c.end(false) } else { c.kill() });
         session.generation = generation;
         session.rest();
         let name = provider_name(&session.provider);
@@ -3394,14 +3410,14 @@ impl Molly {
             t.controls.clear();
             t.agent_status = None;
             match why {
-                // The agent may already have reported the stop without going idle.
-                Halt::Stopped if matches!(t.items.last(), Some(Item::Notice { text, .. }) if text == "Stopped") => {}
-                Halt::Stopped => t.notice("Stopped", false),
                 Halt::Silent => t.push(Item::Notice {
                     text: format!("{name} stopped responding."),
                     error: true,
                     action: Some(NoticeAction::SendAgain),
                 }),
+                // The agent may already have reported the stop without going idle.
+                _ if matches!(t.items.last(), Some(Item::Notice { text, .. }) if text == "Stopped") => {}
+                _ => t.notice("Stopped", false),
             }
             if !active {
                 t.unread = true;
@@ -3415,7 +3431,7 @@ impl Molly {
             self.refresh_rail_diff();
         }
         let told = match why {
-            Halt::Stopped => crate::delegation::STOPPED,
+            Halt::Stopped | Halt::PutAway => crate::delegation::STOPPED,
             Halt::Silent => "The subagent stopped responding.",
         };
         self.cancel_delegate(thread_id, told);
