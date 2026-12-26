@@ -75,7 +75,17 @@ impl Folder {
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = std::fs::write(self.0.join("stop"), "");
-        std::thread::sleep(Duration::from_secs(3));
+        // Windows doesn't rename a folder that a program works in, so once it does, all have stopped.
+        // `stop` has to stay until then.
+        let over = self.0.with_extension("over");
+        let until = Instant::now() + Duration::from_secs(3);
+        while self.0.exists() && Instant::now() < until {
+            if std::fs::rename(&self.0, &over).is_ok() {
+                let _ = std::fs::remove_dir_all(&over);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
@@ -358,6 +368,26 @@ mod browser {
         processes().into_iter().filter(|(pid, (_, name))| name == program && !before.contains_key(pid)).collect()
     }
 
+    /// The browser's processes once it has a window and has started no other for two seconds, and
+    /// everything with a window. After eight seconds, whatever is there.
+    fn opened(program: &str, before: &Processes) -> (Processes, std::collections::BTreeSet<u32>) {
+        let until = Instant::now() + Duration::from_secs(8);
+        let (mut open, mut since) = (new_ones(program, before), Instant::now());
+        loop {
+            std::thread::sleep(Duration::from_millis(100));
+            let now = new_ones(program, before);
+            if !now.keys().eq(open.keys()) {
+                since = Instant::now();
+            }
+            open = now;
+            let seen = open_apps::with_windows();
+            let ready = since.elapsed() >= Duration::from_secs(2) && open.keys().any(|pid| seen.contains(pid));
+            if ready || Instant::now() >= until {
+                return (open, seen);
+            }
+        }
+    }
+
     /// Ends the browser this test opened, and nothing that was there `before`.
     fn close_all(program: &str, before: &Processes) {
         let until = Instant::now() + Duration::from_secs(15);
@@ -409,15 +439,17 @@ mod browser {
             agent.end(way);
             return None;
         }
-        // Until it has its window and all its processes.
-        std::thread::sleep(Duration::from_secs(8));
-        let open = new_ones(&program, &before);
-        let seen = open_apps::with_windows();
+        let (open, seen) = opened(&program, &before);
         let windows = |all: &Processes| all.keys().filter(|pid| seen.contains(pid)).count();
         say(&format!("{what}: opened {program} ({name}): {} processes, {} with a window", open.len(), windows(&open)));
 
+        let command = folder.pid("beside");
         let waited = agent.end(way);
-        let beside = !folder.running(&["beside"]).is_empty();
+        // It is one process, so there's nothing to wait for once that is gone.
+        let beside = runs(command, "cmd.exe") && !folder.running(&["beside"]).is_empty();
+        // What is to end goes on ending for half a second (`jobs::SETTLES`), and for three when Molly
+        // is gone (`guard`). The browser has to be there after that too.
+        std::thread::sleep(Duration::from_secs(if way == Way::Crash { 4 } else { 2 }));
         let now = new_ones(&program, &before);
         let left = open.keys().filter(|pid| now.contains_key(pid)).count();
         let main =
@@ -454,15 +486,25 @@ mod browser {
             say("SKIPPED through Git Bash, which isn't here");
         }
         let mut wrong = Vec::new();
-        for way in [Way::Stop, Way::Closing, Way::Quitting, Way::Crash] {
-            for (through, bash) in [("cmd", None), ("Git Bash", bash.as_deref())] {
-                if through == "Git Bash" && bash.is_none() {
-                    continue;
-                }
-                // Where Windows has no default browser yet, it asks which one to use and opens none.
-                let found = stays(way, through, bash, "").or_else(|| stays(way, through, bash, "msedge"));
-                wrong.extend(found.into_iter().flatten().map(|what| format!("{way:?} through {through}: {what}")));
+        // Closing and quitting end an agent as Stop does (`jobs::kill`), and what each leaves open is
+        // tested above, so one way of opening the browser is enough for them.
+        for (way, through) in [
+            (Way::Stop, "cmd"),
+            (Way::Stop, "Git Bash"),
+            (Way::Closing, "cmd"),
+            (Way::Quitting, "Git Bash"),
+            (Way::Crash, "cmd"),
+            (Way::Crash, "Git Bash"),
+        ] {
+            // Without Git Bash, quitting is still tested.
+            let bash = bash.as_deref().filter(|_| through == "Git Bash");
+            if through == "Git Bash" && bash.is_none() && way != Way::Quitting {
+                continue;
             }
+            let through = if bash.is_some() { through } else { "cmd" };
+            // Where Windows has no default browser yet, it asks which one to use and opens none.
+            let found = stays(way, through, bash, "").or_else(|| stays(way, through, bash, "msedge"));
+            wrong.extend(found.into_iter().flatten().map(|what| format!("{way:?} through {through}: {what}")));
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
