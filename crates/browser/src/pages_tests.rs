@@ -1,6 +1,7 @@
 use browser_shared::message::{At, Cursor, Dialog, DialogKind, Permission, Pointer, ToMolly};
 
 use super::*;
+use crate::engine::End;
 use crate::{Event, News, StandIn};
 
 fn started() -> (Pages, StandIn) {
@@ -178,6 +179,106 @@ fn an_engine_that_never_says_hello_is_given_up() {
     assert_eq!(pages.news_at(later(80.0)).wake.map(|wait| wait.as_secs() < 11), Some(true));
     pages.news_at(later(91.0));
     assert_eq!(*pages.state(), State::Failed(Why::Hung.into()));
+}
+
+/// Pages whose engine plays `part`, and the folder it all goes in.
+fn playing(part: &'static str) -> (Pages, std::path::PathBuf) {
+    static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let folder = std::env::temp_dir().join(format!("molly-pages-{part}-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let home = Home { state: folder.join("state"), data: folder.join("data") };
+    let mut pages = Pages { plays: Some(part), blank_matters: false, ..Pages::default() };
+    pages.set_up(home, Arc::new(|| {}), |_| false);
+    (pages, folder)
+}
+
+/// Waits until the engine runs, or Molly says that it doesn't.
+fn settles(pages: &mut Pages) {
+    let until = later(30.0);
+    while *pages.state() == State::Starting {
+        assert!(Instant::now() < until, "it still starts");
+        std::thread::sleep(Duration::from_millis(5));
+        pages.news();
+    }
+}
+
+/// What's in a file of the engine's folder, line by line.
+fn lines(folder: &std::path::Path, name: &str) -> Vec<String> {
+    let profile = std::fs::read_dir(folder.join("state")).unwrap().next().unwrap().unwrap().path();
+    std::fs::read_to_string(profile.join(name)).unwrap_or_default().lines().map(str::to_owned).collect()
+}
+
+#[test]
+fn an_engine_that_quits_before_its_first_word_is_started_once_more() {
+    let (mut pages, folder) = playing("quits-first");
+    pages.open("https://example.com/");
+    settles(&mut pages);
+    assert_eq!((pages.state().clone(), lines(&folder, "starts").len()), (State::Running, 2));
+    // Neither what it said nor that there was a first start is lost.
+    let log = lines(&folder, crate::log::THIS_RUN);
+    let first = "molly: a second start, since the browser engine quit while starting: ";
+    assert!(log[0].starts_with(first) && log[0].contains("no room for a browser here"), "{log:?}");
+    pages.quit();
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn an_engine_that_quits_twice_is_left_until_the_person_asks() {
+    let (mut pages, folder) = playing("quits");
+    for starts in [2, 4] {
+        if starts == 2 {
+            pages.warm()
+        } else {
+            pages.restart()
+        }
+        settles(&mut pages);
+        let State::Failed(failure) = pages.state() else { panic!("{:?}", pages.state()) };
+        assert_eq!(failure.why, Why::QuitStarting);
+        for _ in 0..20 {
+            pages.news();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(lines(&folder, "starts"), vec!["as usual"; starts]);
+    }
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn where_the_graphics_card_may_be_to_blame_the_second_start_is_without_it() {
+    let (mut pages, folder) = playing("quits");
+    pages.blank_matters = true;
+    pages.open("https://example.com/");
+    settles(&mut pages);
+    assert_eq!(*pages.state(), State::Failed(Why::Drawing.into()));
+    assert_eq!(lines(&folder, "starts"), ["as usual", "without the card"]);
+    let _ = std::fs::remove_dir_all(folder);
+
+    // A tab that opens between the two gives no third.
+    let (mut pages, folder) = playing("quits");
+    pages.blank_matters = true;
+    pages.warm();
+    while !pages.again {
+        std::thread::sleep(Duration::from_millis(5));
+        pages.news();
+    }
+    pages.open("https://example.com/");
+    settles(&mut pages);
+    assert!(matches!(pages.state(), State::Failed(Failure { why: Why::QuitStarting, .. })));
+    assert_eq!(lines(&folder, "starts").len(), 2);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn what_wont_change_by_itself_gets_no_second_start() {
+    for why in [Why::Damaged, Why::CouldntStart, Why::OutOfMemory, Why::DiskFull, Why::CouldntSave] {
+        let mut pages = Pages::default();
+        let (engine, _said) = Engine::played(Arc::new(|| {}));
+        pages.greet(engine);
+        pages.engine.as_ref().unwrap().inbox.finish(End::Failed(why.into()));
+        pages.news();
+        assert_eq!((pages.state().clone(), pages.again), (State::Failed(why.into()), false));
+    }
 }
 
 #[test]

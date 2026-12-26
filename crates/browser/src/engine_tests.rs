@@ -22,15 +22,8 @@ impl Run {
     }
 
     fn start(state: &std::path::Path, part: &str) -> Engine {
-        let args = ["engine::tests::pretend", "--exact", "--ignored", "--nocapture"].map(str::to_owned).to_vec();
-        // The part is told in the one variable that nothing else here reads.
-        let start = Start {
-            state: state.to_owned(),
-            language: Some(part.to_owned()),
-            gpu: None,
-            instead: Some((std::env::current_exe().unwrap(), args)),
-        };
-        Engine::start(start, Arc::new(|| {}))
+        let start = Start { state: state.to_owned(), language: None, gpu: None, after: None, instead: None };
+        Engine::start(played_by(part, &start), Arc::new(|| {}))
     }
 
     fn hears(&self) -> ToMolly {
@@ -74,6 +67,19 @@ fn hello() -> ToEngine {
     }
 }
 
+/// `start` with this program as the engine. It plays `part`, which is told in the one variable that nothing
+/// else here reads, and writes down each start.
+pub(crate) fn played_by(part: &str, start: &Start) -> Start {
+    let args = ["engine::tests::pretend", "--exact", "--ignored", "--nocapture"].map(str::to_owned).to_vec();
+    Start {
+        state: start.state.clone(),
+        language: Some(part.to_owned()),
+        gpu: Some(start.gpu.clone().unwrap_or_default()),
+        after: start.after.clone(),
+        instead: Some((std::env::current_exe().unwrap(), args)),
+    }
+}
+
 /// Not a test of its own.
 #[test]
 #[ignore]
@@ -93,9 +99,15 @@ fn pretend() {
         let (hears, says) = names.split_once(',').unwrap();
         (fs::File::open(hears).unwrap(), fs::File::options().write(true).open(says).unwrap())
     };
+    if let Ok(card) = std::env::var("MOLLY_BROWSER_GPU") {
+        let mut starts = fs::File::options().create(true).append(true).open("starts").unwrap();
+        writeln!(starts, "{}", if card == "off" { "without the card" } else { "as usual" }).unwrap();
+    }
     let mut say = |message: ToMolly| wire::write(&mut to, &message, &[]).unwrap();
     match &*part {
-        "quits" => {
+        // Only with a run before it, whose log is still there.
+        "quits-first" if std::path::Path::new("molly-engine-before.log").exists() => {}
+        "quits" | "quits-first" => {
             eprintln!("no room for a browser here");
             std::process::exit(3);
         }

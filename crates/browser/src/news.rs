@@ -144,9 +144,13 @@ impl Pages {
             Some(End::Missing) => (self.engine, self.state) = (None, State::Missing),
             Some(End::Unsupported) => (self.engine, self.state) = (None, State::Unsupported),
             Some(End::Failed(failure)) => {
-                let gave_up = matches!(failure.why, Why::QuitStarting | Why::Stopped);
-                if gave_up && self.blank_matters && !self.drew && !self.tabs.is_empty() {
-                    self.draw_another_way();
+                let quit = failure.why == Why::QuitStarting;
+                let card = self.blank_matters && !self.drew && !self.tabs.is_empty();
+                // Where the card may be to blame, the second start is the one without it.
+                if quit && !self.again && (self.plain || !card) {
+                    self.begin_again(&failure);
+                } else if card && (self.plain || !self.again) && (quit || failure.why == Why::Stopped) {
+                    self.draw_another_way(&failure);
                 } else {
                     self.fail(failure);
                 }
@@ -187,7 +191,7 @@ impl Pages {
         self.blank = blank.map(|tab| self.blank.filter(|(before, _)| *before == tab).unwrap_or((tab, now)));
         let blank = self.blank.is_some_and(|(_, since)| news.past(now, since, FIRST_PICTURE));
         if blank || !self.plain && self.tabs.iter().any(|tab| tab.picture.trouble()) {
-            self.draw_another_way();
+            self.draw_another_way(&Why::Drawing.into());
         }
 
         for tab in self.tabs.iter_mut().filter(|tab| tab.shown) {
@@ -214,12 +218,12 @@ impl Pages {
     }
 
     /// Starts the engine again without the graphics card. Once: if that doesn't help, nothing does.
-    fn draw_another_way(&mut self) {
+    fn draw_another_way(&mut self, failure: &Failure) {
         if self.plain {
             return self.fail(Why::Drawing.into());
         }
         self.plain = true;
-        self.restart();
+        self.begin_again(failure);
     }
 
     fn take_in(&mut self, message: ToMolly, bytes: Vec<u8>, news: &mut News) {
@@ -336,7 +340,7 @@ impl Pages {
 
     fn take_in_general(&mut self, message: ToMolly, bytes: Vec<u8>, news: &mut News) {
         match message {
-            ToMolly::Hello { revision: ENGINE_REVISION } => self.state = State::Running,
+            ToMolly::Hello { revision: ENGINE_REVISION } => (self.state, self.again) = (State::Running, false),
             // It belongs to another Molly, and nothing it says can be trusted to mean the same.
             ToMolly::Hello { .. } => {
                 if let Some(engine) = self.engine.take() {
