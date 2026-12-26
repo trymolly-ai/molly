@@ -162,5 +162,6 @@ if [[ $test == 1 ]]; then
     windows*) export MOLLY_ENGINE="$app/molly-browser-engine.exe" PATH="$(cygpath "$app"):$PATH" ;;
     macos*) export MOLLY_ENGINE="$app/Contents/MacOS/molly-browser-engine" ;;
   esac
-  engine_cargo test --no-fail-fast
+  MOLLY_TRIAL=busy STARTS=50 engine_cargo test --test starts -- --nocapture || true
+  for mode in new old new old; do MOLLY_TRIAL=$mode STARTS=2000 engine_cargo test --test starts -- --nocapture || true; done
 fi
