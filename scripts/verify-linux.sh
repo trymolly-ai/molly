@@ -27,7 +27,7 @@ trap finish EXIT
 
 if [[ -z "${DISPLAY:-}" ]]; then
   command -v Xvfb >/dev/null || die "no display, and Xvfb isn't installed"
-  Xvfb -displayfd 3 -screen 0 1400x900x24 3>"$work/display" >/dev/null 2>&1 &
+  Xvfb -displayfd 3 -noreset -screen 0 1400x900x24 3>"$work/display" >/dev/null 2>&1 &
   xvfb=$!
   for ((i = 0; i < 50; i++)); do [[ -s "$work/display" ]] && break; sleep 0.1; done
   [[ -s "$work/display" ]] || die "Xvfb didn't start"
