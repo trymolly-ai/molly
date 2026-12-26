@@ -48,6 +48,8 @@ jobs:
       CARGO_INCREMENTAL: 0
       # Debug information fills the machine's disk, and nobody opens a debugger here.
       CARGO_PROFILE_DEV_DEBUG: 0
+      # Most tests wait for something, so twice as many as there are processors are done sooner.
+      RUST_TEST_THREADS: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
