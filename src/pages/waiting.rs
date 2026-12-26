@@ -41,9 +41,12 @@ fn message(s: &Molly, t: &Thread, n: usize, k: &Kit, mc: &MollyColors) -> El {
     let (id, draft) = (t.id, &t.followups[n]);
     let busy = s.turn_running(id);
     // Stopped, undone or opened again: nothing sends it until you do.
-    let held = !busy || t.queue_access.is_none();
+    let resets = t.queue_later.is_some();
+    let held = !resets && (!busy || t.queue_access.is_none());
     let when = if held {
         "Not sent yet"
+    } else if n == 0 && resets {
+        "Sends when the usage limit resets"
     } else if n == 0 {
         "Sends when this answer is done"
     } else {

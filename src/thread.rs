@@ -985,6 +985,10 @@ pub struct Thread {
     /// The chat's board (`board/`).
     #[serde(default, skip_serializing_if = "crate::board::model::Board::is_blank")]
     pub board: crate::board::model::Board,
+    /// Compacting met a usage limit with messages queued behind it: what the chat was allowed to do,
+    /// and when they go. Never saved, as a relaunch pauses every queue.
+    #[serde(skip)]
+    pub(crate) queue_later: Option<((crate::state::Permission, bool), i64)>,
     /// The chat that delegated this one (its answer goes back as a tool result).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegated_from: Option<usize>,
@@ -1157,6 +1161,7 @@ impl Thread {
             board: Default::default(),
             delegated_from: None,
             only_its_task: false,
+            queue_later: None,
             delegate_result: None,
             host: None,
             remote: None,
@@ -1263,6 +1268,7 @@ impl Thread {
     /// editable in dispatch order, including queues saved by older versions.
     pub(crate) fn pause_queue(&mut self) {
         self.queue_access = None;
+        self.queue_later = None;
         self.clear_checkpoint_failure();
         self.review_dispatched();
         let mut drafts = Vec::new();
