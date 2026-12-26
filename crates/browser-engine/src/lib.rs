@@ -67,6 +67,11 @@ fn try_run(sandbox: bool, sandbox_info: *mut u8) -> std::io::Result<()> {
     // For the log. One that ends or hangs at its start had no other chance to say where.
     let step = |what: &str| eprintln!("starting {what} after {} ms", start.elapsed().as_millis());
     let (reader, writer) = channel::take()?;
+    #[cfg(target_os = "macos")]
+    {
+        step(&format!("to load Chromium in {} thread", start::threads()));
+        start::load_chromium()?;
+    }
     step("with the profile");
     let named = std::env::var_os("MOLLY_BROWSER_PROFILE")
         .ok_or_else(|| std::io::Error::other("MOLLY_BROWSER_PROFILE isn't set"))?;

@@ -10,7 +10,7 @@ use std::ptr::{null, null_mut};
 use cef::application_mac::{CefAppProtocol, CrAppControlProtocol, CrAppProtocol};
 use cef::*;
 use objc2::rc::Retained;
-use objc2::runtime::Bool;
+use objc2::runtime::{Bool, NSObjectProtocol};
 use objc2::{AnyThread, ClassType, DefinedClass, MainThreadMarker, define_class, msg_send};
 use objc2_app_kit::{NSApplication, NSEvent, NSImage, NSImageNameApplicationIcon};
 use objc2_foundation::NSSize;
@@ -95,21 +95,40 @@ define_class!(
     unsafe impl CefAppProtocol for Application {}
 );
 
-/// Whoever asks for the app first decides its class, so this comes before anything of the system's.
-/// The framework is loaded while running, since a nested app has it at a place of its own.
-pub fn before_chromium() -> io::Result<()> {
-    MainThreadMarker::new().ok_or_else(|| io::Error::other("this isn't the main thread"))?;
-    // SAFETY: `sharedApplication` on the subclass makes one, and gives it back every other time. It
-    // starts zeroed, which is how the flag starts too.
-    let application: Option<Retained<NSApplication>> = unsafe { msg_send![Application::class(), sharedApplication] };
-    application.ok_or_else(|| io::Error::other("macOS gave no application"))?;
-    name_an_icon();
+/// Loads Chromium's framework, which a nested app has at a place of its own. It takes over the process's
+/// memory while it loads, and ends the engine when another thread uses some in that moment. So this comes
+/// before AppKit, the keychain, and all else of the system's that has threads.
+pub fn load_chromium() -> io::Result<()> {
     let framework = library_loader::LibraryLoader::new(&std::env::current_exe()?, false);
     if !framework.load() {
         return Err(io::Error::other("Chromium's framework couldn't be loaded"));
     }
     // It stays loaded until the process ends.
     std::mem::forget(framework);
+    Ok(())
+}
+
+/// How many threads this process has.
+pub fn threads() -> i32 {
+    // SAFETY: numbers alone, for which zeros are fine. The system writes no more than the size it's given.
+    unsafe {
+        let mut task: libc::proc_taskinfo = std::mem::zeroed();
+        let size = size_of_val(&task) as i32;
+        libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDTASKINFO, 0, (&raw mut task).cast(), size);
+        task.pti_threadnum
+    }
+}
+
+/// Whoever asks for the app first decides its class, so this comes before anything else that wants one.
+pub fn before_chromium() -> io::Result<()> {
+    MainThreadMarker::new().ok_or_else(|| io::Error::other("this isn't the main thread"))?;
+    // SAFETY: `sharedApplication` on the subclass makes one, and gives it back every other time. It
+    // starts zeroed, which is how the flag starts too.
+    let application: Option<Retained<NSApplication>> = unsafe { msg_send![Application::class(), sharedApplication] };
+    if !application.is_some_and(|application| application.isKindOfClass(Application::class())) {
+        return Err(io::Error::other("macOS gave no application, or another one"));
+    }
+    name_an_icon();
     Ok(())
 }
 
