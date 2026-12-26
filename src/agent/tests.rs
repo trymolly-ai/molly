@@ -2919,6 +2919,7 @@ fn codex_models_come_from_the_cli_cache_in_priority_order() {
 fn real_turn(provider: &str, model: Option<&str>) {
     let dir = scratch(&format!("real-{provider}"));
     let mut s = Molly::default();
+    s.providers = crate::state::detect_providers();
     s.providers.retain(|p| p.id == provider && p.path.is_some());
     assert!(!s.providers.is_empty(), "{provider} isn't installed");
     s.projects.push(crate::state::Project { id: 1, name: "real".into(), path: dir.to_string_lossy().into_owned() });
@@ -2966,6 +2967,7 @@ fn real_opencode_writes_elsewhere_after_two_answers() {
     std::fs::create_dir(&there).unwrap();
     std::fs::write(there.join("plan.md"), "- Dig\n- Plant\n- Water\n").unwrap();
     let mut s = Molly::default();
+    s.providers = crate::state::detect_providers();
     s.providers.retain(|p| p.id == "opencode" && p.path.is_some());
     assert!(!s.providers.is_empty(), "OpenCode isn't installed");
     s.projects.push(crate::state::Project { id: 1, name: "real".into(), path: here.to_string_lossy().into_owned() });
@@ -3024,6 +3026,7 @@ fn real_opencode_writes_elsewhere_after_two_answers() {
 fn real_opencode_asks_before_editing_when_supervised() {
     let dir = scratch("real-opencode-ask");
     let mut s = Molly::default();
+    s.providers = crate::state::detect_providers();
     s.providers.retain(|p| p.id == "opencode" && p.path.is_some());
     assert!(!s.providers.is_empty(), "OpenCode isn't installed");
     s.projects.push(crate::state::Project { id: 1, name: "real".into(), path: dir.to_string_lossy().into_owned() });
