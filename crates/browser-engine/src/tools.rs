@@ -1,6 +1,6 @@
 //! What the engine asks of a page through Chromium's own tools for developers: scripts and pictures
-//! for Molly, the dark theme, stopping its clock, and whether it still answers. Molly names none of these methods, so nothing
-//! else can be asked.
+//! for Molly, the dark theme, stopping its clock, and whether it still answers. Molly names none of
+//! these methods, so nothing else can be asked.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
