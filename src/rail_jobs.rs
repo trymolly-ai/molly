@@ -211,6 +211,8 @@ impl Molly {
     pub fn window_activated(&mut self) {
         self.project_folders.look_soon();
         if self.workspace_root().is_none() {
+            // A chat without a project has pages too.
+            self.browser.refresh_files();
             return;
         }
         self.refresh_outside_changes();

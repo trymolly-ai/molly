@@ -1049,6 +1049,22 @@ mod tests {
     }
 
     #[test]
+    fn coming_back_shows_a_page_as_it_is_now_in_a_chat_without_a_project() {
+        let (b, _engine, dir, page, tab) = page_beside("back", "<h1>Tea</h1>");
+        let mut s = crate::tests::hermetic();
+        s.browser = b;
+        s.active_project = None;
+        s.projects.clear();
+        assert!(s.workspace_root().is_none());
+        s.window_activated();
+        assert!(!s.browser.pages.tab(tab).unwrap().loading, "nothing changed");
+        rewrite(&page, "<h1>Green tea</h1>", 5);
+        s.window_activated();
+        assert!(s.browser.pages.tab(tab).unwrap().loading);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn what_was_beside_the_chat_is_there_when_molly_opens_again() {
         let dir = std::env::temp_dir().join(format!("molly-beside-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
