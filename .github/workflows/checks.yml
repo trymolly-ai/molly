@@ -25,19 +25,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows builds for the target Molly ships there, as scripts/package-windows.sh does.
+        # Windows builds for the target Molly ships there, as scripts/package-windows.sh does. It's the
+        # slowest at running the tests, so two machines share them.
         # Intel Macs take the longest and rarely differ, so they wait for main and for releases.
         system: >-
           ${{ fromJSON(github.ref == 'refs/heads/main' && '[
             {"name": "Linux (x64)", "os": "ubuntu-24.04"},
             {"name": "Linux (ARM)", "os": "ubuntu-24.04-arm"},
-            {"name": "Windows", "os": "windows-2025", "target": "x86_64-pc-windows-gnu"},
+            {"name": "Windows, half 1", "os": "windows-2025", "target": "x86_64-pc-windows-gnu", "half": "1"},
+            {"name": "Windows, half 2", "os": "windows-2025", "target": "x86_64-pc-windows-gnu", "half": "2"},
             {"name": "macOS (Apple silicon)", "os": "macos-26"},
             {"name": "macOS (Intel)", "os": "macos-26-intel"}
           ]' || '[
             {"name": "Linux (x64)", "os": "ubuntu-24.04"},
             {"name": "Linux (ARM)", "os": "ubuntu-24.04-arm"},
-            {"name": "Windows", "os": "windows-2025", "target": "x86_64-pc-windows-gnu"},
+            {"name": "Windows, half 1", "os": "windows-2025", "target": "x86_64-pc-windows-gnu", "half": "1"},
+            {"name": "Windows, half 2", "os": "windows-2025", "target": "x86_64-pc-windows-gnu", "half": "2"},
             {"name": "macOS (Apple silicon)", "os": "macos-26"}
           ]') }}
     defaults:
@@ -95,8 +98,9 @@ jobs:
       - name: Start sccache
         run: '"$RUSTC_WRAPPER" --start-server'
       - name: Every test, and no warnings
-        run: scripts/dev.sh full 2>&1 | tee "$RUNNER_TEMP/tests.log"
+        run: scripts/dev.sh full $HALF 2>&1 | tee "$RUNNER_TEMP/tests.log"
         env:
+          HALF: ${{ matrix.system.half }}
           # Most tests wait for something, so twice as many as there are processors are done sooner.
           RUST_TEST_THREADS: 8
       - name: Sum up the tests
@@ -104,11 +108,12 @@ jobs:
         run: scripts/test-summary.sh "$RUNNER_TEMP/tests.log" "$NAME" >> "$GITHUB_STEP_SUMMARY"
         env:
           NAME: ${{ matrix.system.name }}
+      # The first half has no app to draw them with.
       - name: Draw a few screens
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.system.half != '1' }}
         run: scripts/dev.sh look onboarding timeline board settings-mcp
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.system.half != '1' }}
         with:
           name: screens-${{ matrix.system.os }}
           path: shots/

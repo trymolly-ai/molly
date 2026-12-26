@@ -9,7 +9,7 @@
 #   scripts/dev.sh test [text ...]             Molly's tests, or those whose path has any `text`
 #   scripts/dev.sh speed [text]                times what people do most in a release build, or the steps with `text`
 #   scripts/dev.sh lint                        the formatting, and what Clippy finds in the code
-#   scripts/dev.sh full                        every test in the workspace, and no warnings
+#   scripts/dev.sh full [1 or 2]               every test in the workspace, and no warnings; or a half
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -86,17 +86,30 @@ look() {
   return $failed
 }
 
+# Checks runs the tests on two machines where that's sooner. The first half is every test with one of
+# these in its path, mostly those that run Git. The second is every test with none of them, so each test
+# is in one half, a new one too. They take about as long as each other on Windows.
+halves=(agent checkpoints copy_back git_ worktrees)
+
 full() {
-  local log
+  local log word only=() build=(--bins --tests)
+  case ${1:-} in
+    '') ;;
+    1) only=("${halves[@]}") build=(--tests) ;;
+    2) for word in "${halves[@]}"; do only+=(--skip "$word"); done ;;
+    *) say "The halves are 1 and 2."; return 2 ;;
+  esac
   log=$(mktemp)
   # Cargo repeats a crate's warnings on every build, so none is missed when nothing was compiled.
-  { cargo build && cargo test --workspace --no-run; } 2>&1 | tee "$log"
+  # The app and the tests at once, which is a third sooner than one after the other. The first half has
+  # nothing to draw, so it leaves the app out.
+  { cargo build --workspace "${build[@]}" && cargo test --workspace --no-run; } 2>&1 | tee "$log"
   if grep -q '^warning' "$log"; then
     say "The build has warnings; Molly's has none."
     return 1
   fi
   rm -f "$log"
-  as_user cargo test --workspace --no-fail-fast
+  as_user cargo test --workspace --no-fail-fast -- ${only[@]+"${only[@]}"}
 }
 
 # Everything in the workspace. The browser's engine is a workspace of its own and isn't held to this yet.
@@ -115,6 +128,6 @@ case $command in
   test) as_user cargo test -- "$@" ;;
   speed) MOLLY_SPEED="${1:-}" cargo test --release --bin molly -- --ignored --exact speed_tests::timings --nocapture --test-threads=1 ;;
   lint) lint ;;
-  full) full ;;
+  full) full "$@" ;;
   *) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p;}' "$0" >&2; exit 2 ;;
 esac
