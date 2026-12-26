@@ -202,7 +202,11 @@ pub(crate) fn wait_in(text: &str) -> Option<i64> {
     let t = text.to_lowercase();
     let from = ["reset after", "reset in", "resets after", "resets in", "try again in", "try again after"]
         .iter()
-        .find_map(|p| t.find(p).map(|i| i + p.len()))?;
+        .find_map(|p| {
+            // "Reset information" isn't "reset in".
+            let whole = |end: &usize| !t[*end..].starts_with(char::is_alphabetic);
+            t.match_indices(p).map(|(i, _)| i + p.len()).find(whole)
+        })?;
     let mut rest = t[from..].trim_start_matches([':', ' ', '~']);
     rest = rest.strip_prefix("about ").unwrap_or(rest);
     let mut total = 0i64;
@@ -965,6 +969,7 @@ mod tests {
         assert_eq!(wait_in("Try again in about 2 hours."), Some(2 * HOUR));
         assert_eq!(wait_in("Your limit resets in: 3h 20m"), Some(3 * HOUR + 20 * 60));
         assert_eq!(wait_in("Your limit resets in about a while"), None);
+        assert_eq!(wait_in("Quota reset information unavailable. Try again in 3 hours."), Some(3 * HOUR));
     }
 
     #[test]
