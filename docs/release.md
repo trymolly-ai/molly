@@ -45,7 +45,7 @@ Test both a new install and an upgrade from the last public version.
 
 ```sh
 scripts/build-engine.sh out/engine-arm64
-scripts/package-app.sh --version 0.2.1 --engine-app "out/engine-arm64/Molly Browser Engine.app" out
+scripts/package-app.sh --version X.Y.Z --engine-app "out/engine-arm64/Molly Browser Engine.app" out
 scripts/verify-app.sh out
 ```
 

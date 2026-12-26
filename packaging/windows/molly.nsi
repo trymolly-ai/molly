@@ -10,7 +10,7 @@
 ; The new copy is unpacked beside the old one and the two folders change places by renaming, once
 ; neither Molly nor its browser runs. So Molly is replaced whole or not at all.
 ;
-; makensis -DVERSION=0.2.1 -DSTAGE=<folder with molly.exe> -DOUT=<setup.exe> -DICON=<Molly.ico>
+; makensis -DVERSION=X.Y.Z -DSTAGE=<folder with molly.exe> -DOUT=<setup.exe> -DICON=<Molly.ico>
 Unicode true
 Target amd64-unicode
 ManifestDPIAware true
