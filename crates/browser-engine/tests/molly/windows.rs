@@ -80,3 +80,8 @@ pub fn runs(process: u32) -> bool {
 pub fn end(process: u32) {
     assert!(Command::new("taskkill").args(["/F", "/PID", &process.to_string()]).output().unwrap().status.success());
 }
+
+/// Windows writes nothing of its own.
+pub fn crash(_: std::time::SystemTime) -> &'static str {
+    ""
+}

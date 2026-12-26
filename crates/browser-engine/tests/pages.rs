@@ -342,6 +342,21 @@ fn a_page_can_ask_before_its_left() {
     }
 }
 
+/// Without this a failed test only knows that there was no hello.
+#[test]
+fn an_engine_says_how_far_its_start_got() {
+    let mut whole = start();
+    let went = whole.how_it_went();
+    assert!(went.contains("still runs") && went.contains("starting Chromium after "), "{went}");
+    // One that has no folder for its profile.
+    let mut ends = molly::begin(std::path::Path::new("not-a-whole-path"));
+    let went = ends.how_it_went();
+    for part in ["ended with", "starting with the profile", "names no whole path"] {
+        assert!(went.contains(part), "{part}: {went}");
+    }
+    assert!(!went.contains("starting Chromium"), "{went}");
+}
+
 /// An empty tab has no page that could want to keep the person.
 #[test]
 fn a_new_tab_loads_its_first_page_at_once() {
