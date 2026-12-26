@@ -202,6 +202,10 @@ if ($itself) {
   $page.Stay = $false
   Load-Page 'its browser loaded the page again' $root
   Check 'its browser saves a cookie' (Has-Cookie)
+  $fresh = Join-Path ([IO.Path]::GetTempPath()) "molly-fresh-$PID"
+  Load-Page 'its browser loaded the page in an empty folder' $fresh
+  Load-Page 'and again' $fresh
+  Write-Host "  note  a cookie from right before the published Molly quit is $(if (Has-Cookie) { 'kept' } else { 'lost' })"
 
   $env:RUNE_DIRS_ROOT = $root # The installer hands it on to the Molly it opens.
   Start-Process $exe
