@@ -1099,3 +1099,140 @@ fn a_task_whose_agent_goes_quiet_can_be_replaced() {
     assert!(told.contains("call delegate_task again"), "{told}");
     assert_eq!(s.replaced_subtask(1, "hold here"), Some(child));
 }
+
+/// Archives or deletes the first chat.
+fn put_away(s: &mut Molly, how: &str) {
+    if how == "archive" { s.archive_chats(&[1]) } else { s.delete_thread(1) }
+}
+
+fn own(child: usize, text: &str) -> crate::drafts::Draft {
+    crate::drafts::Draft { thread: Some(child), text: text.into(), ..Default::default() }
+}
+
+fn stops(s: &Molly, id: usize) -> usize {
+    thread(s, id).items.iter().filter(|i| matches!(i, Item::Notice { text, .. } if text == "Stopped")).count()
+}
+
+/// Nobody reads the answer any more. What's written there next goes at once, and not into a turn
+/// that is still stopping.
+#[test]
+fn putting_a_chat_away_ends_the_agents_nobody_has_spoken_to() {
+    for how in ["archive", "delete"] {
+        for at in ["work", "setup"] {
+            let dir = scratch(&format!("ends-{how}-{at}"));
+            let mut s = molly(&dir);
+            say(&mut s, "wait for parent");
+            wait(&mut s, "the turn", |_| launched(&dir, "wait for parent") == 1);
+            let (done, _answers) = delegate(&mut s, serde_json::json!({ "prompt": "Check the docs" }));
+            wait(&mut s, "its answer", |s| !s.turn_running(done));
+            let (child, answers) = delegate(&mut s, serde_json::json!({ "prompt": "wait for child" }));
+            if at == "work" {
+                wait(&mut s, "the task", |_| launched(&dir, "wait for child") == 1);
+            } else {
+                // As it is while Molly makes its copy or saves its files.
+                s.agents.close(child);
+                let t = s.threads.iter_mut().find(|t| t.id == child).unwrap();
+                t.preparing = Some("Making its own copy".into());
+                t.held.push(crate::thread::Prompt::new("wait for child", Vec::new()));
+            }
+            put_away(&mut s, how);
+            assert!(!s.turn_running(child), "{how} at {at}: it still works");
+            assert_eq!((stops(&s, child), stops(&s, done)), (1, 0), "{how} at {at}");
+            assert!(answers.try_recv().unwrap().is_err() && !s.delegated.contains_key(&child));
+            s.send_to_chat(child, "my own words".into(), Vec::new(), Vec::new());
+            wait(&mut s, "the person's answer", |s| !s.turn_running(child));
+            assert_eq!((launched(&dir, "my own words"), stops(&s, child)), (1, 1), "{how} at {at}");
+        }
+    }
+}
+
+/// Whatever the person or the first chat has said there since, the turn goes on and every word of
+/// it gets through.
+#[test]
+fn putting_a_chat_away_leaves_the_agents_somebody_has_spoken_to() {
+    for how in ["archive", "delete"] {
+        for said in ["into", "behind", "compact", "after", "compact after", "follow-up", "follow-up, then behind"] {
+            let dir = scratch(&format!("leaves-{how}-{}", said.replace([' ', ','], "-")));
+            let agent = AGENT.replace(
+                "    *'fail here'*)",
+                "    *'/compact'*) while [ ! -f \"$here/child\" ]; do sleep 0.02; done; ok done; continue;;\n    *'fail here'*)",
+            );
+            assert_ne!(agent, AGENT);
+            let mut s = molly_with(&dir, "claude", &agent);
+            let first = matches!(said, "into" | "behind" | "compact");
+            let prompt = if first { "wait for child" } else { "Check the docs" };
+            let (child, _answers) = delegate(&mut s, serde_json::json!({ "prompt": prompt }));
+            wait(&mut s, "the task", |s| launched(&dir, prompt) == 1 && (first || !s.turn_running(child)));
+            match said {
+                "into" => {
+                    s.enqueue_draft(child, own(child, "my own words"));
+                    s.send_followup(child, 0);
+                }
+                "behind" => s.enqueue_draft(child, own(child, "my own words")),
+                "after" => s.send_to_chat(child, "my own words, wait for child".into(), Vec::new(), Vec::new()),
+                "compact" | "compact after" => s.compact_thread(child),
+                _ => {
+                    s.deliver_chat_message(1, child, "Go on, wait for child".into(), Vec::new()).unwrap();
+                    wait(&mut s, "the follow-up", |_| launched(&dir, "Go on") == 1);
+                    if said.ends_with("behind") {
+                        s.enqueue_draft(child, own(child, "my own words"));
+                    }
+                }
+            }
+            put_away(&mut s, how);
+            assert!(s.turn_running(child) && !thread(&s, child).stopping, "{how}, {said}: stopped");
+            // Written just after, it isn't held back either.
+            let late = !first && !said.contains("after") && !said.ends_with("behind");
+            if late {
+                s.enqueue_draft(child, own(child, "my own words"));
+            }
+            release(&dir, "child");
+            let words = !said.starts_with("compact");
+            wait(&mut s, "everything", |s| {
+                !s.turn_running(child) && launched(&dir, if words { "my own words" } else { "/compact" }) == 1
+            });
+            settle(&mut s);
+            assert_eq!((stops(&s, child), thread(&s, child).followups.len()), (0, 0), "{how}, {said}");
+        }
+    }
+}
+
+/// Molly quit while the task and the person's own words waited to go. Nobody can tell afterwards
+/// whose turn that makes it, so it goes on.
+#[test]
+fn putting_a_chat_away_after_a_relaunch_stops_nothing_that_waited() {
+    for how in ["archive", "delete"] {
+        let dir = scratch(&format!("relaunch-{how}"));
+        let data = dir.join("data");
+        let mut s = molly(&dir);
+        s.store = Some(crate::store::Store::open_at(data.clone()).0);
+        let mut t = Thread::new(2, "Check".into(), None);
+        (t.provider, t.delegated_from) = ("claude".into(), Some(1));
+        t.cwd = Some(dir.to_string_lossy().into_owned());
+        t.preparing = Some("Saving your files as they are".into());
+        t.only_its_task = true;
+        t.push(Item::User { text: "wait for child".into(), attachments: vec![], context: vec![], checkpoint: None });
+        let mut first = crate::thread::Prompt::new("wait for child", vec![]);
+        first.checkpoint_message = Some(0);
+        t.held.push(first);
+        s.threads.insert(0, t);
+        s.next_thread_id = 3;
+        s.enqueue_draft(2, own(2, "my own words"));
+        s.send_followup(2, 0);
+        assert_eq!(thread(&s, 2).held.len(), 2, "both wait");
+        s.persist_now();
+        assert!(s.store.as_mut().unwrap().saved());
+        let providers = std::mem::take(&mut s.providers);
+        drop(s);
+        let mut s = crate::tests::hermetic();
+        let (store, loaded) = crate::store::Store::open_at(data);
+        s.apply_workspace(loaded);
+        (s.store, s.providers) = (Some(store), providers);
+        s.resume_unsent();
+        wait(&mut s, "the turn", |_| launched(&dir, "wait for child") == 1);
+        put_away(&mut s, how);
+        release(&dir, "child");
+        wait(&mut s, "the person's answer", |s| !s.turn_running(2) && launched(&dir, "my own words") == 1);
+        assert_eq!(stops(&s, 2), 0, "{how}");
+    }
+}

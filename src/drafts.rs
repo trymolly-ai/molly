@@ -733,6 +733,7 @@ impl Molly {
             t.queue_access = Some(access);
         }
         t.followups.push(draft);
+        t.only_its_task = false;
         t.touch();
     }
 

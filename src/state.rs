@@ -2489,6 +2489,7 @@ impl Molly {
         }
         self.overlay = None;
         self.renaming_thread = None;
+        self.end_tasks_of(id);
         self.park_worktree(id);
         Some(title)
     }
@@ -2576,6 +2577,7 @@ impl Molly {
         self.worktrees.leftovers.extend(leftover);
         self.leave_asks(id);
         self.threads.retain(|t| t.id != id);
+        self.end_tasks_of(id);
         self.discard_workflow_edits(id);
         if let Some(ui) = self.boards.remove(&Some(id)) {
             images.extend(ui.history.steps().flat_map(|step| crate::drafts::card_image_paths(step.remembered())));
