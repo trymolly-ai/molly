@@ -452,6 +452,22 @@ fn the_pointer_keeps_its_look_while_the_page_scrolls() {
 }
 
 #[test]
+fn a_files_zoom_stays_when_it_is_loaded_again_and_doesnt_go_to_a_site() {
+    let (mut pages, engine) = started();
+    let file = || Source::File { folder: "/w".into(), name: "tea.html".into() };
+    let tab = pages.open_as(file(), "file:///w/tea.html", None);
+    pages.zoom(tab, Some(true));
+    engine.heard();
+    pages.show_instead(tab, file(), "file:///w/tea.html");
+    assert!(matches!(&engine.heard()[..], [ToEngine::Close { .. }, ToEngine::Open { zoom: 1.1, .. }]));
+    pages.go(tab, "https://example.com/");
+    assert_eq!(pages.tab(tab).unwrap().zoom, 1.0);
+    pages.zoom(tab, Some(true));
+    pages.show_instead(tab, file(), "file:///w/tea.html");
+    assert_eq!(pages.tab(tab).unwrap().zoom, 1.0);
+}
+
+#[test]
 fn a_zoomed_site_stays_so_in_every_tab() {
     let (mut pages, engine) = started();
     let (first, second) = (pages.open("https://example.com/a"), pages.open("https://example.com/b"));

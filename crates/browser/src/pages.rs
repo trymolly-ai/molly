@@ -343,6 +343,10 @@ impl Pages {
     pub fn show_instead(&mut self, tab: TabId, source: Source, address: &str) {
         self.tell(tab, |tab| ToEngine::Close { tab });
         let Some(it) = self.tab_mut(tab) else { return };
+        // A size chosen for a file stays with it, and a site has its own.
+        if it.is_web() {
+            it.zoom = 1.0;
+        }
         (it.source, it.url, it.title) = (source, address.to_owned(), String::new());
         (it.back, it.forward, it.broke, it.refused) = (false, false, None, false);
         self.open_again(tab);
@@ -358,7 +362,9 @@ impl Pages {
         if let Source::Web(url) = &mut it.source {
             url.clone_from(&it.url);
         }
-        it.zoom = if it.is_web() { self.sites.zoom(&it.url) } else { 1.0 };
+        if it.is_web() {
+            it.zoom = self.sites.zoom(&it.url);
+        }
         let open = ToEngine::Open {
             tab: number,
             source: it.source.clone(),

@@ -980,6 +980,41 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A page open in the Browser, as `html`, and the folder it's in.
+    fn page_beside(name: &str, html: &str) -> (Browser, ::browser::StandIn, PathBuf, String, u64) {
+        let dir = std::env::temp_dir().join(format!("molly-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let page = dir.join("tea.html").to_string_lossy().into_owned();
+        std::fs::write(&page, html).unwrap();
+        let mut b = Browser::default();
+        let engine = b.pages.stand_in();
+        assert!(b.open_file(preview(&page).unwrap(), &page));
+        let tab = b.active.unwrap();
+        b.pages.say_at(tab, &crate::desktop::file_url(&page), "Tea");
+        engine.heard();
+        (b, engine, dir, page, tab)
+    }
+
+    /// Writes the page again, `later` seconds on, however fast the test runs.
+    fn rewrite(page: &str, html: &str, later: u64) {
+        std::fs::write(page, html).unwrap();
+        let at = std::time::SystemTime::now() + std::time::Duration::from_secs(later);
+        std::fs::File::options().write(true).open(page).unwrap().set_modified(at).unwrap();
+    }
+
+    #[test]
+    fn a_preview_keeps_its_zoom_when_its_file_changes() {
+        let (mut b, _engine, dir, page, tab) = page_beside("zoom", "<h1>Tea</h1>");
+        b.pages.zoom(tab, Some(true));
+        let zoom = b.pages.tab(tab).unwrap().zoom;
+        assert!(zoom > 1.0);
+        rewrite(&page, "<h1>Green tea</h1>", 5);
+        b.refresh_files();
+        let now = b.pages.tab(tab).unwrap();
+        assert!(now.loading && now.zoom == zoom);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn what_was_beside_the_chat_is_there_when_molly_opens_again() {
         let dir = std::env::temp_dir().join(format!("molly-beside-{}", std::process::id()));
