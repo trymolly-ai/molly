@@ -1189,6 +1189,15 @@ fn reloading_a_page_that_never_came_asks_for_it_again() {
         }
     });
     let mut molly = start();
+    // One whose first address was refused has the empty page for its own.
+    molly.open(2, Source::Web("file:///etc/passwd".into()));
+    molly.loaded(2, "about:blank");
+    molly.say(ToEngine::Go { tab: 2, url: url.clone() });
+    let _first = asked.recv_timeout(patience).unwrap();
+    molly.say(ToEngine::Reload { tab: 2, fresh: false });
+    let _again = asked.recv_timeout(patience).unwrap();
+    molly.say(ToEngine::Close { tab: 2 });
+
     molly.open(1, Source::Web(url.clone()));
     let mut waiting = vec![asked.recv_timeout(patience).unwrap()];
     // By a person who has waited long enough, then after its process ended, and once more.
@@ -1208,7 +1217,7 @@ fn reloading_a_page_that_never_came_asks_for_it_again() {
     write!(waiting.last().unwrap(), "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{page}", page.len()).unwrap();
     let mut told = Vec::new();
     molly.wait("the page", |m, _| {
-        let ToMolly::At { at, .. } = m else { return None };
+        let ToMolly::At { tab: 1, at } = m else { return None };
         told.extend([at.url.clone(), at.title.clone()]);
         (at.url == url && !at.loading).then_some(())
     });
