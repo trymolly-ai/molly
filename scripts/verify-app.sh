@@ -115,7 +115,7 @@ check_app() {
   local notices="$app/Contents/Resources/THIRD-PARTY-NOTICES.txt" missing=()
   if [[ -s "$notices" ]]; then
     local needle
-    for needle in "LICENSE-opencode-rune" "anomalyco/rune" "alacritty_terminal " "Inter-LICENSE.txt" "GeistMono-LICENSE.txt" \
+    for needle in "anomalyco/rune" "alacritty_terminal " "Inter-LICENSE.txt" "GeistMono-LICENSE.txt" \
       "IBMPlexMono-LICENSE.txt" "SIL Open Font License"; do
       grep -qF -- "$needle" "$notices" || missing+=("$needle")
     done

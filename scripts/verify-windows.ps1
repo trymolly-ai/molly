@@ -52,7 +52,7 @@ Check 'the Start menu has Molly' (Test-Path $menu)
 Check 'Settings > Apps lists this version' ((Get-ItemProperty $apps -ErrorAction SilentlyContinue).DisplayVersion -eq $version)
 Check 'molly.exe says its version' ((Get-Item $exe).VersionInfo.ProductVersion -eq $version)
 $notices = Get-Content -Raw (Join-Path $app 'THIRD-PARTY-NOTICES.txt')
-foreach ($needle in 'GNU GENERAL PUBLIC LICENSE', 'LICENSE-opencode-rune', 'Inter-LICENSE.txt', 'GeistMono-LICENSE.txt') {
+foreach ($needle in 'GNU GENERAL PUBLIC LICENSE', 'Inter-LICENSE.txt', 'GeistMono-LICENSE.txt') {
   Check "the notices have $needle" ($notices.Contains($needle))
 }
 

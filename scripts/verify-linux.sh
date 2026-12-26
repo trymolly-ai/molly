@@ -78,7 +78,7 @@ check "the app is installed" test -x "$app/molly"
 check "\`molly\` runs from ~/.local/bin" test "$(readlink -f "$HOME/.local/bin/molly")" = "$app/molly"
 check "the app menu entry opens it" grep -qxF "Exec=\"$app/molly\"" "$entry"
 if command -v desktop-file-validate >/dev/null; then check "the app menu entry is valid" desktop-file-validate "$entry"; fi
-for needle in "GNU GENERAL PUBLIC LICENSE" "LICENSE-opencode-rune" "Inter-LICENSE.txt" "GeistMono-LICENSE.txt"; do
+for needle in "GNU GENERAL PUBLIC LICENSE" "Inter-LICENSE.txt" "GeistMono-LICENSE.txt"; do
   check "the notices have $needle" grep -qF -- "$needle" "$app/THIRD-PARTY-NOTICES.txt"
 done
 for f in "$app/molly" "$app/Molly Browser Engine/"{molly-browser-engine,molly-browser-engine-helper,libcef.so}; do

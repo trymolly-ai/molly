@@ -79,7 +79,7 @@ for f in molly-browser-engine molly-browser-engine-helper libcef.so; do runs_on_
 
 echo "==> Writing third-party notices for $target"
 (cd "$root" && cargo run --quiet --locked -p third-party-notices -- --target "$target" --product Molly \
-  --notice "$root/LICENSE" --notice "$root/crates/LICENSE-opencode-rune" --notice "$root/crates/LICENSE-rune-kit" --notice "$root/crates/LICENSE-rune-taffy" --notice "$root/crates/LICENSE-rune-notify" --notice "$root/packaging/fonts/GeistMono-LICENSE.txt" \
+  --notice "$root/LICENSE" --notice "$root/crates/LICENSE-rune-kit" --notice "$root/crates/LICENSE-rune-taffy" --notice "$root/crates/LICENSE-rune-notify" --notice "$root/packaging/fonts/GeistMono-LICENSE.txt" \
   --out "$stage/THIRD-PARTY-NOTICES.txt") || die "third-party notices failed"
 
 # The app menu entry. Its name matches the id Molly's windows report, so the desktop shows

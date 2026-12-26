@@ -126,7 +126,7 @@ package() {
   local notices="$work/notices-$target.txt"
   echo "==> Writing third-party notices for $target"
   (cd "$root" && cargo run --quiet --locked -p third-party-notices -- --target "$target" --product Molly \
-    --notice "$root/LICENSE" --notice "$root/crates/LICENSE-opencode-rune" --notice "$root/crates/LICENSE-rune-kit" \
+    --notice "$root/LICENSE" --notice "$root/crates/LICENSE-rune-kit" \
     --notice "$root/crates/LICENSE-rune-taffy" --notice "$root/crates/LICENSE-rune-notify" --notice "$root/packaging/fonts/GeistMono-LICENSE.txt" --out "$notices") || die "third-party notices failed for $target"
 
   local exe="$built/$target/molly"

@@ -97,7 +97,6 @@ mod tests {
         let meta = third_party_notices::cargo_metadata(&root.join("Cargo.toml"), &target, true)
             .expect("cargo metadata runs offline");
         let graph = third_party_notices::collect(&meta, Some("molly")).expect("every shipped licence is allowed");
-        let vendored = std::fs::read_to_string(root.join("crates/LICENSE-opencode-rune")).unwrap();
         let kit = std::fs::read_to_string(root.join("crates/LICENSE-rune-kit")).unwrap();
         let taffy = std::fs::read_to_string(root.join("crates/LICENSE-rune-taffy")).unwrap();
         let notify = std::fs::read_to_string(root.join("crates/LICENSE-rune-notify")).unwrap();
@@ -106,7 +105,6 @@ mod tests {
             "Molly",
             &graph,
             &[
-                ("LICENSE-opencode-rune".to_owned(), vendored),
                 ("LICENSE-rune-kit".to_owned(), kit),
                 ("LICENSE-rune-taffy".to_owned(), taffy),
                 ("LICENSE-rune-notify".to_owned(), notify),
@@ -115,7 +113,6 @@ mod tests {
         )
         .expect("every shipped crate has a licence text");
         for needle in [
-            "opencode-rune",
             "\nrune ",
             "LICENSE-rune-kit",
             "LICENSE-rune-taffy",

@@ -46,6 +46,6 @@ Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING
 
 Molly is free software under the [GNU General Public License, version 3](LICENSE). You may use, change and share it. If you share a changed version, share its code under the same license.
 
-Some parts come from other projects and keep their own licenses: the [browser crates](crates/LICENSE-opencode-rune) from opencode-rune, the [Rune](https://github.com/anomalyco/rune) crates in `vendor/`, the [Geist Mono font](packaging/fonts/GeistMono-LICENSE.txt) and the [background paintings](packaging/backgrounds/NOTICE.md).
+Some parts come from other projects and keep their own licenses: the [Rune](https://github.com/anomalyco/rune) crates in `vendor/`, the [Geist Mono font](packaging/fonts/GeistMono-LICENSE.txt) and the [background paintings](packaging/backgrounds/NOTICE.md).
 
 The names and logos of the agents belong to their makers. The license covers Molly's code, not those, nor Molly's own name and logo.

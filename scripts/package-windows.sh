@@ -121,7 +121,7 @@ verify_exe "$stage/molly.exe"
 cp -R "$engine_app" "$stage/Molly Browser Engine"
 # The same notices a Mac build ships; the generator runs on this machine.
 (cd "$root" && cargo run --quiet --locked -p third-party-notices -- --target "$target" --product Molly \
-  --notice "$root/LICENSE" --notice "$root/crates/LICENSE-opencode-rune" --notice "$root/crates/LICENSE-rune-kit" --notice "$root/crates/LICENSE-rune-taffy" --notice "$root/crates/LICENSE-rune-notify" --notice "$root/packaging/fonts/GeistMono-LICENSE.txt" \
+  --notice "$root/LICENSE" --notice "$root/crates/LICENSE-rune-kit" --notice "$root/crates/LICENSE-rune-taffy" --notice "$root/crates/LICENSE-rune-notify" --notice "$root/packaging/fonts/GeistMono-LICENSE.txt" \
   --out "$stage/THIRD-PARTY-NOTICES.txt") \
   || die "third-party notices failed"
 
