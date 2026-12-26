@@ -3767,7 +3767,7 @@ fn a_tool_run_folds_to_one_line_that_opens() {
     assert!(calls.iter().all(|k| rt.find(k).is_none()), "another folds it again");
 }
 
-// Live browser tests share one engine socket even with distinct profiles.
+// One engine at a time, so the live browser tests don't wait on each other's.
 pub(crate) static BROWSER_ENGINE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// A page served from this computer, so the live browser tests need the engine and no network. It
@@ -3800,6 +3800,18 @@ pub(crate) fn live_page() -> String {
     address
 }
 
+/// Folders for one test's browser, which its engine makes. The name is short: Chromium keeps a
+/// socket deep inside, and a socket's path has a most.
+pub(crate) fn browser_home() -> ::browser::Home {
+    static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let place = std::env::temp_dir().join(format!(
+        "mb-{}-{}",
+        std::process::id(),
+        LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    ::browser::Home { state: place.clone(), data: place }
+}
+
 fn real_browser(width: f32, mode: ColorMode) -> (Runtime<Molly>, std::path::PathBuf, String) {
     let mut state = hermetic();
     state.settings.color_mode = mode;
@@ -3810,16 +3822,15 @@ fn real_browser(width: f32, mode: ColorMode) -> (Runtime<Molly>, std::path::Path
         rt.frame(1.0 / 60.0);
     }
     click(&mut rt, "rail-tab-browser");
-    rt.state.browser.setup(std::sync::Arc::new(|| {}));
-    let profile =
-        std::env::temp_dir().join(format!("molly-pick-test-{}-{:?}", std::process::id(), std::thread::current().id()));
-    rt.state.browser.host.set_profile_dir(profile.clone());
+    let home = browser_home();
+    let place = home.state.clone();
+    rt.state.browser.setup_in(home, std::sync::Arc::new(|| {}));
     let site = live_page();
     rt.state.browser.go(&site);
     wait_for_page(&mut rt, "the page", |s| {
-        s.browser.active_tab().is_some_and(|t| t.title == "Example Domain" && !t.loading && t.load_error.is_none())
+        s.browser.active_tab().is_some_and(|t| t.title == "Example Domain" && !t.loading && t.broke.is_none())
     });
-    (rt, profile, site)
+    (rt, place, site)
 }
 
 fn wait_for_page(rt: &mut Runtime<Molly>, what: &str, done: impl Fn(&Molly) -> bool) {
@@ -3886,7 +3897,7 @@ fn real_page_markup_captures_the_selected_region() {
         // The page is let go before the next round starts, as it is between two frames of the app.
         wait_for_page(&mut rt, "the page to be let go", |s| !s.browser.notes.ready());
     }
-    rt.state.browser.host.shutdown_sidecar();
+    rt.state.browser.shutdown();
     let _ = std::fs::remove_dir_all(profile);
 }
 
@@ -3944,7 +3955,7 @@ fn check_page_comment(width: f32, mode: ColorMode, name: &str) {
     rt.frame(0.016);
     assert!(rt.find("composer-context-0").is_some(), "the element shows as a chip");
     assert!(!rt.state.browser.commenting());
-    rt.state.browser.host.shutdown_sidecar();
+    rt.state.browser.shutdown();
     let _ = std::fs::remove_dir_all(profile);
 }
 
@@ -3952,23 +3963,17 @@ fn check_page_comment(width: f32, mode: ColorMode, name: &str) {
 fn snap_page(rt: &mut Runtime<Molly>, name: &str) {
     let Ok(dir) = std::env::var("MOLLY_SNAP_DIR") else { return };
     let tab = rt.state.browser.active.unwrap();
-    let req = rt
-        .state
-        .browser
-        .host
-        .send_typed_cdp(tab, "Page.captureScreenshot", serde_json::json!({"format":"png"}), None)
-        .unwrap();
+    let req = rt.state.browser.pages.picture(tab, None, 1.0).unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let shot = loop {
         rt.state.browser.step(true);
-        if let Some(reply) = rt.state.browser.host.take_cdp_response(req) {
+        if let Some(reply) = rt.state.browser.pages.take_answer(req) {
             break reply.unwrap();
         }
         assert!(std::time::Instant::now() < deadline, "no painted frame");
         std::thread::sleep(std::time::Duration::from_millis(10));
     };
-    let png =
-        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, shot["data"].as_str().unwrap()).unwrap();
+    let png = shot.picture().unwrap();
     std::fs::write(std::path::Path::new(&dir).join(format!("{name}-page.png")), png).unwrap();
     snap(rt, name);
 }
@@ -4037,7 +4042,7 @@ fn a_real_page_keeps_its_comments_through_a_reload() {
     assert_eq!(rt.state.browser.notes_here().unwrap().notes[0].mark.label(), "button \"Buy now\"");
     snap_page(&mut rt, "notes-all");
 
-    rt.state.browser.host.reload(tab);
+    rt.state.browser.pages.reload(tab, false);
     wait_for_page(&mut rt, "the reload", |s| s.browser.active_tab().unwrap().loading || !s.browser.notes.ready());
     wait_for_page(&mut rt, "the page again", |s| !s.browser.active_tab().unwrap().loading && s.browser.notes.ready());
     settle(&mut rt);
@@ -4062,7 +4067,7 @@ fn a_real_page_keeps_its_comments_through_a_reload() {
     for file in &rt.state.composer_files {
         std::fs::remove_file(&file.path).unwrap();
     }
-    rt.state.browser.host.shutdown_sidecar();
+    rt.state.browser.shutdown();
     let _ = std::fs::remove_dir_all(profile);
 }
 
@@ -10229,7 +10234,7 @@ fn the_agent_strip_sits_above_the_page_not_over_it() {
     assert!(strip[1] + strip[3] <= moved[1], "the strip ends above the page: {strip:?} vs {moved:?}");
     assert!(moved[1] > page[1], "the page starts lower while the strip shows: {page:?} vs {moved:?}");
     eprintln!("strip {strip:?} page {page:?} -> {moved:?}");
-    rt.state.browser.host.shutdown_sidecar();
+    rt.state.browser.shutdown();
     let _ = std::fs::remove_dir_all(profile);
 }
 

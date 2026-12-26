@@ -605,7 +605,7 @@ mod tests {
         s.rail.toggle();
         s.rail_tab = crate::state::RailTab::Browser;
         s.dev_servers.scanned = true;
-        s.browser.host.set_mock_status(browser_pane::EngineStatus::Ready);
+        s.browser.pages.pretend(::browser::State::Running);
         assert_eq!(
             s.chat_pages(),
             ["tea.html", "menu.html"].map(|name| dir.join(name).to_string_lossy().into_owned()),
@@ -634,7 +634,7 @@ mod tests {
             let mut s = crate::tests::hermetic();
             s.rail.toggle();
             s.rail_tab = crate::state::RailTab::Browser;
-            s.browser.host.set_mock_status(browser_pane::EngineStatus::Ready);
+            s.browser.pages.pretend(::browser::State::Running);
             let mut rt = Runtime::new(s, crate::shell::view, (1240.0, 780.0), Env::new(dark, 1.0));
             rt.frame(0.0);
             assert!(rt.find("browser-empty").is_none(), "nothing it might take back while it looks");
@@ -687,7 +687,7 @@ mod tests {
             let mut s = crate::tests::hermetic();
             s.rail.toggle();
             s.rail_tab = crate::state::RailTab::Browser;
-            s.browser.host.set_mock_status(browser_pane::EngineStatus::NotInstalled);
+            s.browser.pages.pretend(::browser::State::Missing);
             s.dev_servers.scanned = true;
             s.dev_servers.list = vec![server(5173, "Molly site".into(), "Vite", "site")];
             let mut rt = Runtime::new(s, crate::shell::view, (1240.0, 780.0), Env::new(dark, 1.0));

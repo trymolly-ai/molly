@@ -146,9 +146,7 @@ const SHOWN: &[&str] = &[
 /// computer that Molly's browser shows. `None` for anything else.
 #[cfg(any(windows, test))]
 fn link(url: &str) -> Option<Link> {
-    use browser_pane::policy::{
-        AppSchemeSource, destination_origin, is_confirmed_app_scheme_url, is_http_with_credentials,
-    };
+    use browser::address::{Refusal, app_link, refusal};
     let url = url.trim();
     if url.contains(char::is_control) {
         return None;
@@ -164,14 +162,16 @@ fn link(url: &str) -> Option<Link> {
             name.rsplit_once('.').is_some_and(|(_, ending)| SHOWN.iter().any(|s| s.eq_ignore_ascii_case(ending)));
         return (drive && shown).then(|| Link::File(path.into()));
     }
-    if destination_origin(url).is_some() || is_http_with_credentials(url) {
+    let begins = |start: &str| url.get(..start.len()).is_some_and(|own| own.eq_ignore_ascii_case(start));
+    let web = begins("http://") || begins("https://");
+    if web && refusal(url) != Some(Refusal::NotWeb) {
         // As a browser writes them itself.
         let plain = |c: char| !c.is_whitespace() && !r#""\<>^`{|}"#.contains(c);
         let whole =
             url.chars().map(|c| if plain(c) { c.to_string() } else { crate::percent::encode(&c.to_string(), "") });
         return Some(Link::Address(whole.collect()));
     }
-    is_confirmed_app_scheme_url(url, AppSchemeSource::Page).then(|| Link::Address(url.to_owned()))
+    app_link(url).then(|| Link::Address(url.to_owned()))
 }
 
 /// Opens an address, which Windows takes whole. Run off the UI thread.
@@ -534,6 +534,7 @@ mod tests {
         whole("http://localhost:5173/shop?item=1,2&size=M#reviews");
         whole("https://example.com/maps/@52.37,4.89,14z?q=100%25");
         whole("http://ann:secret@192.168.1.1/");
+        whole("HTTPS://Example.com/");
         whole("mailto:ann@example.com?subject=Hello&body=One,%20two");
         whole("vscode://file/home/ann/cart.rs:4");
         let query = link(r#"https://example.com/?q="a|b" c"#);
@@ -591,6 +592,8 @@ mod tests {
             "/home/ann",
             r"C:\Users\ann",
             "https://",
+            "httpfoo:x@site.com",
+            "httpd:a@b.com",
             "file:///home/ann/a.html",
             "file:///C:/a%0A.html",
         ] {

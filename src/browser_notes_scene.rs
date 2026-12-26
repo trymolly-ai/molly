@@ -28,16 +28,18 @@ fn page(s: &mut Molly) -> &mut Set {
     s.rail.toggle();
     s.rail_tab = RailTab::Browser;
     let b = &mut s.browser;
-    // Calls to the engine go nowhere, but they go.
-    std::mem::forget(b.host.capture_sent());
-    let tab = b.host.insert_mock_tab(URL, "Fernhill Pottery", browser_pane::EngineStatus::Ready);
+    // What the page is asked goes nowhere, but it goes.
+    b.pages.stand_in();
+    let tab = b.pages.open(URL);
+    b.pages.show(&[tab]);
+    b.pages.say_at(tab, URL, "Fernhill Pottery");
     let picture = std::env::var_os("MOLLY_SCENE_PAGE").and_then(|path| image::open(path).ok());
     if let Some(picture) = picture {
         let mut page = picture.into_rgba8();
         for px in page.pixels_mut() {
             px.0.swap(0, 2);
         }
-        b.host.set_mock_frame(tab, page.width(), page.height(), page.into_raw());
+        b.pages.say_picture(tab, page.width(), page.height(), page.into_raw());
     }
     b.tabs.push(tab);
     b.active = Some(tab);

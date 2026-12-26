@@ -36,7 +36,7 @@ scripts/dev.sh setup   # Linux only: installs the packages the build needs (apt)
 cargo run
 ```
 
-The first build takes a while. The in-app browser is a separate program, and Molly runs without it. To build it too, see [crates/browser-pane](crates/browser-pane/README.md).
+The first build takes a while. The in-app browser is a separate program, and Molly runs without it. To build it too, install CMake and Ninja, then run `scripts/build-engine.sh`.
 
 ## Take part
 

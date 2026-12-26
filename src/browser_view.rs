@@ -2,13 +2,14 @@
 //! page asks of the person on top of it. State and engine plumbing live in `browser.rs`.
 
 use crate::streamer::{self, one_line, text};
-use browser_pane::{
-    BrowserHost, ContextMenuCommand, DialogKind, Fault, Net, PermissionDecision, PermissionKind, host_of,
+use ::browser::{
+    Broke, Dialog, DialogKind, Edit, Failure, MenuChoice, Permission, PermissionAnswer, Question, State, Tab, Why,
+    address,
 };
 use rune::{El, Icon, Tx, col, el, icon, row};
 use rune_kit::{Kit, Spinner, TextInput};
 
-use crate::browser::{ADDRESS_KEY, AUTH_USER_KEY, FIND_KEY, PROMPT_KEY, Phase, SURFACE_KEY, open_external};
+use crate::browser::{ADDRESS_KEY, AUTH_USER_KEY, FIND_KEY, PROMPT_KEY, SURFACE_KEY, open_external};
 use crate::find_bar::{self, Found};
 use crate::overlays::dialogs::quiet_labeled;
 use crate::pages::empty::empty;
@@ -17,6 +18,9 @@ use crate::{icons, theme};
 
 const NAV_H: f32 = crate::rail::BAR_H;
 const MENU_W: f32 = 220.0;
+const STATUS_KEY: &str = "browser-address-status";
+/// The note about the address, while it's over a page.
+const STATUS_H: f32 = 56.0;
 
 pub(crate) fn icon_btn(
     key: impl Into<String>,
@@ -118,7 +122,8 @@ pub(crate) fn button(
 
 pub fn build(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool, area: (f32, f32), software: bool) -> El {
     let b = &s.browser;
-    b.host.set_color_scheme(dark);
+    b.pages.set_dark(dark);
+    b.pages.set_software(software);
     let mut root = col().key("browser-pane").w_full().grow(1.0).min_h(0.0);
     if b.tabs.len() > 1 || (b.active.is_none() && !b.tabs.is_empty()) {
         root = root.child(tab_strip(s, k, mc));
@@ -126,23 +131,23 @@ pub fn build(s: &Molly, k: &Kit, mc: &theme::MollyColors, dark: bool, area: (f32
     s.browser.notes.look.set((dark, k.motion.control == rune::Spring::NONE));
     root = root.child(nav_bar(s, k, mc));
     let strip = if b.tabs.len() > 1 || (b.active.is_none() && !b.tabs.is_empty()) { crate::tabs::STRIP_H } else { 0.0 };
-    let status =
-        b.status.as_ref().map(|note| text(note.clone()).font(k.ty.small).color(mc.text_muted).wrap().min_w(0.0));
-    let status_height = if status.is_some() { 56.0 } else { 0.0 };
-    if let Some(status) = status {
+    // A page can't be covered, so over one the note stays under the address bar.
+    let status = b.status.as_ref().filter(|_| shows_page(b));
+    let status_height = if status.is_some() { STATUS_H } else { 0.0 };
+    if let Some(note) = status {
         root = root.child(
             col()
-                .key("browser-address-status")
+                .key(STATUS_KEY)
                 .role("status")
                 .w_full()
                 .h(status_height)
                 .px(12.0)
                 .center_y()
-                .child(status),
+                .child(text(note.clone()).font(k.ty.small).color(mc.text_muted).wrap().min_w(0.0)),
         );
     }
     let page_area = (area.0, (area.1 - NAV_H - strip - status_height).max(0.0));
-    root.child(body(s, k, mc, page_area, software))
+    root.child(body(s, k, mc, page_area))
 }
 
 fn tab_strip(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
@@ -152,7 +157,7 @@ fn tab_strip(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
         .tabs
         .iter()
         .filter_map(|&id| {
-            let t = b.host.tab(id)?;
+            let t = b.pages.tab(id)?;
             let lead = if t.loading {
                 Spinner::new().size(14.0).color(c.text_muted).build(k)
             } else {
@@ -204,7 +209,7 @@ pub(crate) fn header_actions(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Opt
 fn nav_bar(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
     let b = &s.browser;
     let tab = b.active_tab();
-    let (back, fwd, loading) = tab.map_or((false, false, false), |t| (t.can_go_back, t.can_go_forward, t.loading));
+    let (back, fwd, loading) = tab.map_or((false, false, false), |t| (t.back, t.forward, t.loading));
     let has_page = tab.is_some();
 
     let mut address = crate::rail::search_input(&b.address)
@@ -233,7 +238,7 @@ fn nav_bar(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
         Some("Wait for the page to finish loading")
     } else if external.is_none() {
         Some("Open a page first")
-    } else if tab.is_some_and(|t| t.load_error.is_some()) {
+    } else if tab.is_some_and(|t| t.broke.is_some()) {
         Some("Reload the page first")
     } else {
         None
@@ -287,155 +292,95 @@ fn nav_bar(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
     .child(crate::browser_notes_view::nav_button(s, unavailable, k, mc))
 }
 
-/// The setup bar's width and thickness.
-const SETUP_BAR: (f32, f32) = (200.0, 4.0);
-
-/// Where the engine is, in the shape of every empty page: one line, then the setup bar with its size
-/// beneath or the next step. The bar's fill springs to each new size, and lands
-/// at once under Reduce Motion.
-fn setup(
-    line: impl Into<String>,
-    progress: Option<(f32, String)>,
-    action: Option<El>,
-    k: &Kit,
-    mc: &theme::MollyColors,
-) -> El {
-    let bar = progress.map(|(frac, caption)| {
-        let (w, h) = SETUP_BAR;
-        let fill = el()
-            .key("browser-setup-fill")
-            .w(w * frac.clamp(0.0, 1.0))
-            .h(h)
-            .radius(h / 2.0)
-            .fill(mc.primary_key)
-            .motion(theme::settle(k));
-        let bar = row()
-            .key("browser-setup-bar")
-            .role("progressbar")
-            .label(caption.clone())
-            .w(w)
-            .h(h)
-            .radius(h / 2.0)
-            .fill(mc.card_edge)
-            .child(fill);
-        let caption = text(caption).font(k.ty.text_xsmall.features("'tnum' 1")).color(k.c.text_muted);
-        col().center().gap(8.0).child(bar).child(caption)
-    });
-    let next = (bar.is_some() || action.is_some())
-        .then(|| col().items_center().gap(theme::SETTINGS_PAD).children(bar).children(action));
-    empty(line, None, next, k).key("browser-setup")
+/// Whether a page fills the pane, rather than a message in its place.
+fn shows_page(b: &crate::browser::Browser) -> bool {
+    matches!(b.pages.state(), State::Running) && b.active_tab().is_some_and(|t| t.broke.is_none() || t.loading)
 }
 
-/// What the Browser tab says when this build has no engine download. Only a development build
+/// A message where there's no page: small, with its lines centered.
+fn message(words: impl Into<String>, k: &Kit, mc: &theme::MollyColors) -> El {
+    text(words.into())
+        .font(k.ty.small)
+        .color(mc.text_muted)
+        .align(rune::Align::Center)
+        .wrap()
+        .max_w(45.0 * theme::GUTTER)
+}
+
+/// The note about the address, where there's no page.
+fn status_message(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> Option<El> {
+    s.browser.status.as_ref().map(|note| message(note.clone(), k, mc).key(STATUS_KEY).role("status"))
+}
+
+/// The pane with no page in it: one line, the note about the address if there is one, then the
+/// next step.
+fn no_page(s: &Molly, line: &str, more: Option<String>, action: Option<El>, k: &Kit, mc: &theme::MollyColors) -> El {
+    let below = match status_message(s, k, mc) {
+        Some(note) => Some(col().items_center().gap(2.0 * theme::GUTTER).child(note).children(action)),
+        None => action,
+    };
+    empty(line, more, below, k)
+}
+
+/// Where the engine is, in the shape of every empty page.
+fn setup(s: &Molly, line: &str, action: Option<El>, k: &Kit, mc: &theme::MollyColors) -> El {
+    no_page(s, line, None, action, k, mc).key("browser-setup")
+}
+
+/// What the Browser tab says when there's no engine beside this Molly. Only a development build
 /// (`dev`) points at the script that builds the engine here; people using a release never see it.
-/// `install-local.sh` builds the engine only on a Mac; elsewhere a development build has none.
 pub(crate) fn not_installed_line(dev: bool) -> &'static str {
-    if dev && cfg!(target_os = "macos") {
-        "Run install-local.sh to install the browser"
+    if dev {
+        "Run scripts/build-engine.sh to build the browser"
     } else {
         "The browser isn't available in this version yet"
     }
 }
 
-/// A failure in a few plain words, and whether Try again sets the browser up again (else it
+/// A failure in a few plain words, and whether Try again says what to do about it (else it
 /// restarts one that ran).
-fn failure(fault: &Fault) -> (String, bool) {
-    let mb = |b: &u64| b.div_ceil(1_000_000);
-    let line = match fault {
-        Fault::Unreachable { why: Net::Secure, .. } => "Couldn't connect securely to download the browser".to_owned(),
-        Fault::Unreachable { why: Net::Proxy, .. } => "The proxy stopped the browser download".to_owned(),
-        Fault::Unreachable { .. } => "Couldn't connect to download the browser".to_owned(),
-        Fault::Blocked { .. } => "The network blocked the browser download".to_owned(),
-        Fault::Server { status: 404 | 410, .. } => "The browser download wasn't found".to_owned(),
-        Fault::Server { .. } => "The download server isn't working right now".to_owned(),
-        Fault::Unexpected { .. } => "The network answered instead of the download server".to_owned(),
-        Fault::Interrupted { have, total } => format!("The download stopped at {} of {} MB", mb(have), mb(total)),
-        Fault::Corrupt => "The download was damaged".to_owned(),
-        Fault::Untrusted(_) => "The download didn't pass its security check".to_owned(),
-        Fault::NoSpace { need, .. } => format!("The browser needs {} MB of free disk space", mb(need)),
-        Fault::DiskFull => "The disk is full".to_owned(),
-        Fault::NoMemory => "Not enough memory to set up the browser".to_owned(),
-        Fault::Write(_) | Fault::Dirs(_) => "Couldn't save the browser's files".to_owned(),
-        Fault::Busy => "Another app is downloading the browser".to_owned(),
-        Fault::NotPublished | Fault::Incompatible { .. } => "No browser download fits this version of Molly".to_owned(),
-        Fault::Damaged(_) => "The browser's files are damaged".to_owned(),
-        Fault::Launch(_) | Fault::Prevented(_) => "The browser couldn't start".to_owned(),
-        Fault::Exited(_) => "The browser quit while starting".to_owned(),
-        Fault::Stopped { .. } => "The browser stopped unexpectedly".to_owned(),
-        Fault::OutOfMemory => "The browser ran out of memory".to_owned(),
-        Fault::Hung => "The browser isn't responding".to_owned(),
-        #[cfg(windows)]
-        Fault::Drawing => {
-            "The Browser couldn't start drawing on this PC. Links open in your default browser.".to_owned()
+pub(crate) fn failure(failure: &Failure) -> (String, bool) {
+    let (line, again) = match failure.why {
+        Why::Damaged => ("The browser's files are damaged", true),
+        Why::DiskFull => ("The disk is full", true),
+        Why::CouldntSave => ("Couldn't save the browser's files", true),
+        Why::Drawing => {
+            ("The Browser couldn't start drawing on this computer. Links open in your default browser.", true)
         }
+        Why::CouldntStart => ("The browser couldn't start", false),
+        Why::QuitStarting => ("The browser quit while starting", false),
+        Why::Stopped => ("The browser stopped unexpectedly", false),
+        Why::OutOfMemory => ("The browser ran out of memory", false),
+        Why::Hung => ("The browser isn't responding", false),
     };
-    let setup = !matches!(
-        fault,
-        Fault::Launch(_)
-            | Fault::Prevented(_)
-            | Fault::Exited(_)
-            | Fault::Stopped { .. }
-            | Fault::OutOfMemory
-            | Fault::Hung
-    );
-    (line, setup)
+    (line.to_owned(), again)
 }
 
 /// Why a design's page can't run yet, and whether setting the browser up is what helps.
 pub(crate) fn unready(b: &crate::browser::Browser) -> Option<(String, bool)> {
-    match b.phase() {
-        Phase::Page | Phase::Starting => None,
-        Phase::Downloading { done, total } => {
-            Some((format!("Setting up the browser, {}", progress(done, total).1), false))
-        }
-        Phase::Verifying => Some(("Setting up the browser".to_owned(), false)),
-        Phase::Paused(why) => Some((why, true)),
-        Phase::NotInstalled if BrowserHost::engine_downloadable() => {
-            Some(("Designs run in Molly’s browser".to_owned(), true))
-        }
-        Phase::NotInstalled => Some((not_installed_line(cfg!(debug_assertions)).to_owned(), false)),
-        Phase::Unsupported => Some(("The browser isn't available on this computer".to_owned(), false)),
-        Phase::Failed(fault) => Some(failure(&fault)),
+    match b.pages.state() {
+        State::Idle | State::Starting | State::Running => None,
+        State::Missing => Some((not_installed_line(cfg!(debug_assertions)).to_owned(), false)),
+        State::Unsupported => Some((UNSUPPORTED.to_owned(), false)),
+        State::Failed(why) => Some(failure(why)),
     }
 }
 
-/// The download's size so far, against the whole once the index has said it.
-fn progress(done: u64, total: Option<u64>) -> (f32, String) {
-    let mb = |b: u64| b.div_ceil(1_000_000);
-    match total.filter(|&t| t > 0) {
-        Some(t) => {
-            let amount = if done >= t {
-                mb(t).to_string()
-            } else if done < 1_000_000 && done > 0 {
-                "<1".to_owned()
-            } else {
-                (done / 1_000_000).to_string()
-            };
-            ((done.min(t) as f64 / t as f64) as f32, format!("{amount} MB of {} MB", mb(t)))
-        }
-        None if done == 0 => (0.0, "Starting the download".to_owned()),
-        None => (0.0, format!("{} MB", mb(done))),
-    }
-}
+const UNSUPPORTED: &str = "The browser isn't available on this computer";
 
-fn body(s: &Molly, k: &Kit, mc: &theme::MollyColors, area: (f32, f32), software: bool) -> El {
+fn body(s: &Molly, k: &Kit, mc: &theme::MollyColors, area: (f32, f32)) -> El {
     let b = &s.browser;
-    let phase = b.phase();
     let tab = b.active_tab();
-    let set_up = |label: &'static str| {
-        Some(button("browser-retry", label, false, true, k, mc, |s: &mut Molly, _| s.browser.host.retry_install()))
-    };
-    let cancel = || {
-        Some(button("browser-cancel-setup", "Cancel setup", false, true, k, mc, |s: &mut Molly, _| {
-            s.browser.cancel_setup()
-        }))
+    let restart = |label: &'static str| {
+        Some(button("browser-retry", label, false, true, k, mc, |s: &mut Molly, _| s.browser.pages.restart()))
     };
     // The page asked for (the tab's address, else what's in the address bar), opened in the
-    // Mac's default browser; with nothing asked for there's nothing to open.
+    // default browser. There's nothing to open when none was asked for, or one that Molly's browser
+    // refuses: the system would open a file, or start a program.
     let external = |s: &Molly| {
         let url = s.browser.active_tab().map(|t| t.url.clone()).unwrap_or_else(|| s.browser.address.text.clone());
-        let url = if url.trim().is_empty() { String::new() } else { browser_pane::resolve_address(&url) };
-        if url.is_empty() || url == "about:blank" {
+        let url = if url.trim().is_empty() { String::new() } else { address::typed(&url) };
+        if url.is_empty() || url == "about:blank" || address::refusal(&url).is_some() {
             return Some(button("browser-enter-address", "Enter an address", false, true, k, mc, |_, tx| {
                 tx.focus(ADDRESS_KEY, false)
             }));
@@ -446,7 +391,7 @@ fn body(s: &Molly, k: &Kit, mc: &theme::MollyColors, area: (f32, f32), software:
             }
         }))
     };
-    // Look again for a download, or open the page in the Mac's browser meanwhile:
+    // Look again for the engine, or open the page in the Mac's browser meanwhile:
     // Check again stays a next step when there's no address to open yet.
     let check_or_open = |s: &Molly| {
         Some(
@@ -455,86 +400,58 @@ fn body(s: &Molly, k: &Kit, mc: &theme::MollyColors, area: (f32, f32), software:
                 .flex_wrap()
                 .gap(8.0)
                 .center_y()
-                .children(set_up("Check again"))
+                .children(restart("Check again"))
                 .children(external(s)),
         )
     };
     // With no engine to come, an empty tab still lists the local servers; they open in the
     // default browser, under a line that says why.
-    let no_engine = match &phase {
-        Phase::NotInstalled => {
-            (!BrowserHost::engine_downloadable()).then(|| not_installed_line(cfg!(debug_assertions)).to_owned())
-        }
-        Phase::Unsupported => Some("The browser isn't available on this computer".to_owned()),
-        Phase::Failed(fault @ (Fault::NotPublished | Fault::Incompatible { .. })) => Some(failure(fault).0),
+    let no_engine = match b.pages.state() {
+        State::Missing | State::Unsupported => unready(b).map(|(line, _)| line),
         _ => None,
     };
-    #[cfg(windows)]
-    if matches!(phase, Phase::Failed(Fault::Drawing)) {
-        let line = failure(&Fault::Drawing).0;
+    if b.cant_draw() {
+        let line = failure(&Why::Drawing.into()).0;
         if tab.is_none() {
-            let note = text(line).key("browser-drawing-failed").font(k.ty.small).color(mc.text_muted).wrap();
-            return start_page(s, k, mc, Some(note));
+            return start_page(s, k, mc, Some(message(line, k, mc).key("browser-drawing-failed")));
         }
-        return setup(line, None, external(s), k, mc);
+        return setup(s, &line, external(s), k, mc);
     }
     if let Some(line) = no_engine.filter(|_| tab.is_none() && b.address.text.trim().is_empty()) {
         let note = col()
             .key("browser-no-engine")
-            .w_full()
-            .items_start()
-            .child(
-                text(format!("{line}. These open in your default browser."))
-                    .font(k.ty.small)
-                    .color(mc.text_muted)
-                    .wrap()
-                    .px(theme::GUTTER),
-            )
+            .items_center()
+            .gap(theme::GUTTER)
+            .child(message(format!("{line}. These open in your default browser."), k, mc))
             .child(crate::pages::settings::row_action("browser-retry", "Check again", k, mc, |s| {
-                s.browser.host.retry_install()
+                s.browser.pages.restart()
             }));
         return start_page(s, k, mc, Some(note));
     }
-    match phase {
-        Phase::Page | Phase::Starting if tab.is_none() => start_page(s, k, mc, None),
-        Phase::Page => page(s, tab.expect("guarded above"), k, mc, area, software),
-        Phase::Starting => setup("Starting the browser", None, None, k, mc),
-        Phase::Downloading { done, total } => {
-            setup("Setting up the browser", Some(progress(done, total)), cancel(), k, mc)
-        }
-        Phase::Verifying => {
-            setup("Setting up the browser", Some((1.0, "Checking the download".to_owned())), None, k, mc)
-        }
-        Phase::Paused(why) => setup(why, None, set_up("Download now"), k, mc),
-        Phase::NotInstalled if BrowserHost::engine_downloadable() => {
-            setup("The browser isn't set up yet", None, set_up("Set up the browser"), k, mc)
-        }
-        // No download in this build: a development build builds the engine on this Mac; a
-        // release says so plainly and offers the Mac's own browser meanwhile.
-        Phase::NotInstalled => {
+    match (b.pages.state(), tab) {
+        (State::Idle | State::Starting | State::Running, None) => start_page(s, k, mc, None),
+        (State::Running, Some(tab)) => page(s, tab, k, mc, area),
+        (State::Idle | State::Starting, Some(_)) => setup(s, "Starting the browser", None, k, mc),
+        // A development build builds the engine on a Mac; a release says so plainly and offers
+        // the default browser meanwhile.
+        (State::Missing, _) => {
             let dev = cfg!(debug_assertions);
-            let actions = if dev { set_up("Check again") } else { check_or_open(s) };
-            setup(not_installed_line(dev), None, actions, k, mc)
+            setup(s, not_installed_line(dev), if dev { restart("Check again") } else { check_or_open(s) }, k, mc)
         }
-        Phase::Unsupported => setup("The browser isn't available on this computer", None, external(s), k, mc),
-        Phase::Failed(fault) => {
-            let (line, again) = failure(&fault);
-            let action = match fault {
-                // A download may be published later; meanwhile the Mac's own browser opens the page.
-                Fault::NotPublished | Fault::Incompatible { .. } => check_or_open(s),
-                _ if again => set_up("Try again"),
-                _ => set_up("Restart the browser"),
-            };
-            setup(line, None, action, k, mc)
+        (State::Unsupported, _) => setup(s, UNSUPPORTED, external(s), k, mc),
+        (State::Failed(why), _) => {
+            let (line, again) = failure(why);
+            setup(s, &line, restart(if again { "Try again" } else { "Restart the browser" }), k, mc)
         }
     }
 }
 
-/// Under the address bar: the local servers this computer is running, one press each, in one
-/// group that stays put as servers start and stop. With none, how to start one. With no engine
-/// (`no_engine` says why, with its next step), each server opens in the default browser.
 const PLACE_H: f32 = 32.0;
 
+/// Under the address bar: the local servers this computer is running, one press each, in one
+/// group that stays put as servers start and stop. What there is to say is in the middle of the
+/// room that leaves, and a long list scrolls above it. With no engine (`no_engine` says why, with
+/// its next step), each server opens in the default browser.
 fn start_page(s: &Molly, k: &Kit, mc: &theme::MollyColors, no_engine: Option<El>) -> El {
     let external = no_engine.is_some();
     let servers = &s.dev_servers.list;
@@ -621,19 +538,16 @@ fn start_page(s: &Molly, k: &Kit, mc: &theme::MollyColors, no_engine: Option<El>
     };
     // What the tab is for, while there's nothing in it. A group is named once it has something,
     // and until the first look for servers is done nothing is said that it might take back.
-    let hint = (s.dev_servers.scanned && pages.is_empty() && rows.is_empty()).then(|| {
-        text("Pages your agent makes and sites running on this computer show up here.")
-            .key("browser-empty")
-            .font(k.ty.ui)
-            .color(mc.text_muted)
-            .wrap()
-            .px(theme::GUTTER)
-            .pt(6.0)
+    let nothing = pages.is_empty() && rows.is_empty();
+    let status = status_message(s, k, mc);
+    let hint = (s.dev_servers.scanned && nothing && (status.is_none() || external)).then(|| {
+        message("Pages your agent makes and sites running on this computer show up here.", k, mc).key("browser-empty")
     });
-    col()
+    let said: Vec<El> = [hint, status, no_engine].into_iter().flatten().collect();
+    let list = col()
         .key("dev-servers")
         .w_full()
-        .grow(1.0)
+        .shrink()
         .min_h(0.0)
         .child(
             col()
@@ -643,14 +557,28 @@ fn start_page(s: &Molly, k: &Kit, mc: &theme::MollyColors, no_engine: Option<El>
                 .px(crate::rail::BTN_INSET)
                 .py(theme::GUTTER)
                 .children((!pages.is_empty()).then(|| group("Pages in this chat", pages)))
-                .children((!rows.is_empty()).then(|| group("Local servers", rows)))
-                .children(hint)
-                .children(no_engine),
+                .children((!rows.is_empty()).then(|| group("Local servers", rows))),
         )
-        .scroll(rune::ScrollSpec::default())
+        .scroll(rune::ScrollSpec::default());
+    col().key("browser-start").w_full().grow(1.0).min_h(0.0).children((!nothing).then_some(list)).children(
+        (!said.is_empty()).then(|| {
+            col()
+                .w_full()
+                .grow(1.0)
+                .shrink_by(0.0)
+                .center()
+                .gap(2.0 * theme::GUTTER)
+                .px(theme::SETTINGS_GAP)
+                .py(theme::GUTTER)
+                .children(said)
+        }),
+    )
 }
 
-fn page_failure(why: &str) -> String {
+fn page_failure(broke: &Broke) -> String {
+    let Broke::Load(why) = broke else {
+        return "The page stopped responding and closed. Reload to open it again.".into();
+    };
     match why.trim().trim_start_matches("net::") {
         "ERR_INTERNET_DISCONNECTED" | "net error -106" => {
             "This computer is offline. Reconnect to the internet and reload.".into()
@@ -664,7 +592,6 @@ fn page_failure(why: &str) -> String {
         "ERR_TIMED_OUT" | "ERR_CONNECTION_TIMED_OUT" | "net error -118" => {
             "The server took too long to respond. Check your connection and try again.".into()
         }
-        "page_crashed" => "The page stopped responding and closed. Reload to open it again.".into(),
         code if code.starts_with("ERR_CERT_") => {
             "The site’s certificate couldn’t be verified. Check the address or contact the site owner.".into()
         }
@@ -680,41 +607,28 @@ fn page_escape(s: &mut Molly, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     ev.key == rune::Key::Escape && ev.mods == rune::Mods::default() && s.browser_key(ev, tx)
 }
 
-fn page(
-    s: &Molly,
-    t: &browser_pane::BrowserTab,
-    k: &Kit,
-    mc: &theme::MollyColors,
-    area: (f32, f32),
-    software: bool,
-) -> El {
+fn page(s: &Molly, t: &Tab, k: &Kit, mc: &theme::MollyColors, area: (f32, f32)) -> El {
     let b = &s.browser;
     let agent = s.agent_uses_browser();
     let area = if agent.is_some() { (area.0, (area.1 - AGENT_STRIP).max(0.0)) } else { area };
     let id = t.id;
     let surface = b
-        .host
-        .surface_el::<Molly>(
-            SURFACE_KEY,
-            id,
-            s.ui_scale,
-            1.0,
-            software,
-            |s| &mut s.browser.host,
-            |s, _| {
-                s.browser.menu_action(None);
-            },
-        )
+        .pages
+        .page::<Molly>(SURFACE_KEY, id, s.ui_scale, |s| &mut s.browser.pages, |s| s.browser.menu_action(None))
         .on_key_preview(|s: &mut Molly, ev, tx| crate::browser_notes_view::keys(s, ev, tx) || s.notes_page_key(ev, tx));
     let mut stack =
         el().key(format!("browser-page-{id}")).w_full().grow(1.0).min_h(0.0).fill(mc.page_card).child(surface);
 
-    if let Some(why) = t.load_error.as_ref().filter(|_| !t.loading) {
-        stack = stack.child(col().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(mc.page_card).child(empty(
+    if let Some(broke) = t.broke.as_ref().filter(|_| !t.loading) {
+        stack = stack.child(col().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(mc.page_card).child(no_page(
+            s,
             "This page didn't load",
-            Some(page_failure(why)),
-            Some(quiet_labeled("browser-reload-page", "Reload page", k, mc, move |s| s.browser.host.reload(id))),
+            Some(page_failure(broke)),
+            Some(quiet_labeled("browser-reload-page", "Reload page", k, mc, move |s| {
+                s.browser.pages.reload(id, false)
+            })),
             k,
+            mc,
         )));
     }
 
@@ -729,69 +643,63 @@ fn page(
         bars = bars.child(find_in_page(s, t, k, mc));
         any_bar = true;
     }
-    if let Some(q) = t.prompts.permission.active() {
-        let armed = t.prompts.permission.armed();
-        let req = q.request.id;
-        let what = q.request.kinds.iter().map(|k| permission_name(*k)).collect::<Vec<_>>().join(" and ");
-        let msg = format!("{} wants to use your {what}", host_of(&q.request.origin));
+    if let Some(q) = t.permissions.first() {
+        let (req, armed) = (q.id, q.ready);
+        let what = q.asks.of.iter().map(|k| permission_name(*k)).collect::<Vec<_>>().join(" and ");
+        let msg = format!("{} wants to use your {what}", address::site(&q.asks.origin));
         bars = bars.child(bar(
             "browser-permission",
             msg,
             vec![
                 button("browser-permission-block", "Block", false, armed, k, mc, move |s, _| {
-                    s.browser.answer_permission(id, req, PermissionDecision::BlockOnce)
+                    s.browser.answer_permission(id, req, PermissionAnswer::Block)
                 }),
                 button("browser-permission-once", "Allow this time", false, armed, k, mc, move |s, _| {
-                    s.browser.answer_permission(id, req, PermissionDecision::AllowOnce)
+                    s.browser.answer_permission(id, req, PermissionAnswer::AllowNow)
                 }),
                 button("browser-permission-always", "Always allow", true, armed, k, mc, move |s, _| {
-                    s.browser.answer_permission(id, req, PermissionDecision::AllowAlways)
+                    s.browser.answer_permission(id, req, PermissionAnswer::AllowAlways)
                 }),
             ],
-            Some(Box::new(move |s: &mut Molly| s.browser.answer_permission(id, req, PermissionDecision::Dismiss))),
+            Some(Box::new(move |s: &mut Molly| s.browser.answer_permission(id, req, PermissionAnswer::Dismiss))),
             k,
             mc,
         ));
         any_bar = true;
     }
-    if let Some((_, count, live)) = t.prompts.popup.blocked() {
+    if let Some(q) = &t.blocked {
+        let count = q.asks;
         let msg = if count > 1 { format!("{count} pop-ups blocked") } else { "Pop-up blocked".to_owned() };
         bars = bars.child(bar(
             "browser-popup",
-            if live { msg } else { format!("{msg} · request expired") },
-            live.then(|| {
-                button("browser-popup-open", "Open pop-up", true, true, k, mc, move |s, _| {
-                    if s.browser.at_capacity() {
-                        s.notify(crate::browser::TAB_LIMIT);
-                    } else {
-                        s.browser.open_blocked_popup(id);
-                    }
-                })
-            })
-            .into_iter()
-            .collect(),
+            msg,
+            vec![button("browser-popup-open", "Open pop-up", true, q.ready, k, mc, move |s, _| {
+                if s.browser.at_capacity() {
+                    s.notify(crate::browser::TAB_LIMIT);
+                } else {
+                    s.browser.open_blocked_popup(id);
+                }
+            })],
             Some(Box::new(move |s: &mut Molly| {
-                s.browser.host.dismiss_blocked_popup(id);
+                s.browser.pages.wave_off_blocked(id);
             })),
             k,
             mc,
         ));
         any_bar = true;
     }
-    if let Some((tab, url)) = b.app_link.as_ref().filter(|(tab, _)| *tab == id) {
-        let scheme = url.split(':').next().unwrap_or_default().to_owned();
-        let (url, tab) = (url.clone(), *tab);
+    if let Some(q) = &t.app_link {
+        let scheme = q.asks.split(':').next().unwrap_or_default();
         bars = bars.child(bar(
             "browser-app-link",
             format!("This page wants to open a {scheme}: link in another app"),
-            vec![button("browser-app-link-open", "Open link", true, true, k, mc, move |s, _| {
-                open_external(&url);
-                s.browser.app_link = None;
+            vec![button("browser-app-link-open", "Open link", true, q.ready, k, mc, move |s, _| {
+                if let Some(url) = s.browser.pages.take_app_link(id, true) {
+                    open_external(&url);
+                }
             })],
             Some(Box::new(move |s: &mut Molly| {
-                if s.browser.app_link.as_ref().is_some_and(|(t, _)| *t == tab) {
-                    s.browser.app_link = None;
-                }
+                s.browser.pages.take_app_link(id, false);
             })),
             k,
             mc,
@@ -802,14 +710,14 @@ fn page(
         stack = stack.child(bars);
     }
 
-    if let Some(d) = t.prompts.dialog.open() {
-        stack = stack.child(dialog_card(s, id, d, t.prompts.dialog.armed(), t.prompts.dialog.repeat(), k, mc));
-    } else if let Some(q) = t.prompts.auth.active() {
-        stack = stack.child(auth_card(s, id, q.challenge.id, &q.challenge, t.prompts.auth.armed(), k, mc));
+    if let Some(q) = &t.dialog {
+        stack = stack.child(dialog_card(s, id, q, k, mc));
+    } else if let Some(q) = &t.sign_in {
+        stack = stack.child(auth_card(s, id, q, k, mc));
     }
 
     if let Some(m) = b.menu.as_ref().filter(|m| m.tab == id) {
-        stack = stack.child(context_menu(&m.menu, id, k, mc, area));
+        stack = stack.child(context_menu(&m.menu, t, k, mc, area));
     }
     // An agent is driving this browser: say so above the page, not over it, and let the person
     // take it back.
@@ -837,13 +745,12 @@ fn page(
         .child(stack)
 }
 
-fn permission_name(kind: PermissionKind) -> &'static str {
+fn permission_name(kind: Permission) -> &'static str {
     match kind {
-        PermissionKind::Camera => "camera",
-        PermissionKind::Microphone => "microphone",
-        PermissionKind::Location => "location",
-        PermissionKind::Notifications => "notifications",
-        PermissionKind::ClipboardRead => "clipboard",
+        Permission::Camera => "camera",
+        Permission::Microphone => "microphone",
+        Permission::Location => "location",
+        Permission::Clipboard => "clipboard",
     }
 }
 
@@ -919,14 +826,13 @@ pub(crate) fn place_card(rect: Option<[f32; 4]>, card: (f32, f32), pane: (f32, f
     (left, top.min(max_top))
 }
 
-fn find_in_page(s: &Molly, t: &browser_pane::BrowserTab, k: &Kit, mc: &theme::MollyColors) -> El {
+fn find_in_page(s: &Molly, t: &Tab, k: &Kit, mc: &theme::MollyColors) -> El {
     let query = &s.browser.find.text;
     // Nothing is said while the page is still looked through.
-    let found =
-        t.find.matches().filter(|_| !query.is_empty() && t.find.query() == query).map(|(active, total)| Found {
-            at: Some(usize::try_from(active).unwrap_or(1).saturating_sub(1)),
-            total: usize::try_from(total).unwrap_or(0),
-        });
+    let found = t
+        .found
+        .filter(|_| !query.is_empty() && t.finds == *query)
+        .map(|(current, total)| Found { at: Some((current as usize).saturating_sub(1)), total: total as usize });
     let input = crate::rail::search_input(&s.browser.find)
         .label("Find in page")
         .placeholder("Find in page")
@@ -986,25 +892,18 @@ fn modal(
     )
 }
 
-fn dialog_card(
-    s: &Molly,
-    tab: u64,
-    d: &browser_pane::PageDialog,
-    armed: bool,
-    repeat: bool,
-    k: &Kit,
-    mc: &theme::MollyColors,
-) -> El {
+fn dialog_card(s: &Molly, tab: u64, q: &Question<Dialog>, k: &Kit, mc: &theme::MollyColors) -> El {
     let c = &k.c;
-    let id = d.id;
-    let site = if d.origin.is_empty() { "This page".to_owned() } else { host_of(&d.origin) };
+    let (id, d, armed) = (q.id, &q.asks, q.ready);
+    let site = address::site(&d.origin);
+    let site = if site.is_empty() { "This page".to_owned() } else { site };
     let title = match d.kind {
         DialogKind::Leave => "Leave this page?".to_owned(),
         _ => format!("{site} says"),
     };
     let mut body = col().gap(8.0).child(text(title.clone()).font(k.ty.ui_medium).color(c.text_base));
-    if !d.message.is_empty() && d.kind != DialogKind::Leave {
-        body = body.child(text(d.message.clone()).font(k.ty.ui).color(c.text_base).max_lines(12));
+    if !d.text.is_empty() && d.kind != DialogKind::Leave {
+        body = body.child(text(d.text.clone()).font(k.ty.ui).color(c.text_base).max_lines(12));
     }
     if d.kind == DialogKind::Leave {
         body = body.child(text("Changes you made may not be saved.").font(k.ty.ui).color(c.text_muted));
@@ -1021,7 +920,7 @@ fn dialog_card(
         );
     }
     let mut actions = row().w_full().flex_wrap().justify_end().gap(8.0).center_y();
-    if repeat {
+    if d.can_stop {
         actions =
             actions.child(button("browser-dialog-stop", "Block more dialogs", false, armed, k, mc, move |s, _| {
                 s.browser.answer_dialog(tab, id, false, true)
@@ -1049,22 +948,15 @@ fn dialog_card(
     })
 }
 
-fn auth_card(
-    s: &Molly,
-    tab: u64,
-    id: u64,
-    ch: &browser_pane::AuthChallenge,
-    armed: bool,
-    k: &Kit,
-    mc: &theme::MollyColors,
-) -> El {
+fn auth_card(s: &Molly, tab: u64, q: &Question<::browser::Asks>, k: &Kit, mc: &theme::MollyColors) -> El {
     let c = &k.c;
-    let title = format!("Sign in to {}", ch.host);
+    let (id, asks, armed) = (q.id, &q.asks, q.ready);
+    let title = format!("Sign in to {}", address::site(&asks.origin));
     let mut body = col().gap(8.0).child(text(title.clone()).font(k.ty.ui_medium).color(c.text_base));
-    if !ch.realm.is_empty() {
-        body = body.child(text(ch.realm.clone()).font(k.ty.ui).color(c.text_muted).max_lines(3));
+    if !asks.realm.is_empty() {
+        body = body.child(text(asks.realm.clone()).font(k.ty.ui).color(c.text_muted).max_lines(3));
     }
-    if ch.scheme.eq_ignore_ascii_case("http") || ch.origin.starts_with("http://") {
+    if asks.origin.starts_with("http://") {
         body = body.child(text("This site's connection isn't private.").font(k.ty.ui).color(mc.danger_text));
     }
     body = body
@@ -1110,7 +1002,11 @@ fn auth_card(
 
 #[derive(Clone)]
 enum MenuAct {
-    Engine(ContextMenuCommand),
+    Page(MenuChoice),
+    Paste,
+    Back,
+    Forward,
+    Reload,
     NewTab(String),
     Copy(String),
     External(String),
@@ -1118,8 +1014,9 @@ enum MenuAct {
     Chat(Option<String>),
 }
 
-fn context_menu(m: &browser_pane::PageContextMenu, tab: u64, k: &Kit, mc: &theme::MollyColors, area: (f32, f32)) -> El {
+fn context_menu(m: &::browser::Menu, tab: &Tab, k: &Kit, mc: &theme::MollyColors, area: (f32, f32)) -> El {
     let c = &k.c;
+    let tab = tab.id;
     let mut items: Vec<Option<(&'static str, String, MenuAct)>> = Vec::new();
     let section = |items: &mut Vec<Option<(&'static str, String, MenuAct)>>,
                    add: Vec<(&'static str, String, MenuAct)>| {
@@ -1131,23 +1028,17 @@ fn context_menu(m: &browser_pane::PageContextMenu, tab: u64, k: &Kit, mc: &theme
         }
         items.extend(add.into_iter().map(Some));
     };
-    if m.is_editable && !m.suggestions.is_empty() {
+    if m.editable && !m.spellings.is_empty() {
         section(
             &mut items,
-            m.suggestions
+            m.spellings
                 .iter()
                 .take(4)
-                .map(|w| {
-                    (
-                        "suggestion",
-                        w.clone(),
-                        MenuAct::Engine(ContextMenuCommand::ReplaceMisspelling { word: w.clone() }),
-                    )
-                })
+                .map(|w| ("suggestion", w.clone(), MenuAct::Page(MenuChoice::Spelling(w.clone()))))
                 .collect(),
         );
     }
-    if let Some(link) = m.link_url.clone().filter(|u| !u.is_empty()) {
+    if let Some(link) = m.link.clone() {
         section(
             &mut items,
             vec![
@@ -1157,46 +1048,46 @@ fn context_menu(m: &browser_pane::PageContextMenu, tab: u64, k: &Kit, mc: &theme
             ],
         );
     }
-    if m.is_image || m.has_image_contents {
+    if m.image || m.image_address.is_some() {
         let mut add = Vec::new();
-        if m.has_image_contents {
-            add.push(("image-copy", "Copy image".into(), MenuAct::Engine(ContextMenuCommand::CopyImage)));
+        if m.image {
+            add.push(("image-copy", "Copy image".into(), MenuAct::Page(MenuChoice::CopyImage)));
         }
-        if let Some(src) = m.src_url.clone().filter(|u| !u.is_empty()) {
-            add.push((
-                "image-save",
-                "Save image".into(),
-                MenuAct::Engine(ContextMenuCommand::SaveImage { url: src.clone() }),
-            ));
-            add.push(("image-copy-address", "Copy image address".into(), MenuAct::Copy(src)));
+        if let Some(address) = m.image_address.clone() {
+            add.push(("image-save", "Save image".into(), MenuAct::Page(MenuChoice::SaveImage)));
+            add.push(("image-copy-address", "Copy image address".into(), MenuAct::Copy(address)));
         }
         section(&mut items, add);
     }
     let mut edit = Vec::new();
-    if m.is_editable && m.can_cut {
-        edit.push(("cut", "Cut".into(), MenuAct::Engine(ContextMenuCommand::Cut)));
+    if m.editable && m.cut {
+        edit.push(("cut", "Cut".into(), MenuAct::Page(MenuChoice::Edit(Edit::Cut))));
     }
-    if m.can_copy && !m.selection_text.is_empty() {
-        edit.push(("copy", "Copy".into(), MenuAct::Engine(ContextMenuCommand::Copy)));
+    if m.copy && !m.selection.is_empty() {
+        edit.push(("copy", "Copy".into(), MenuAct::Page(MenuChoice::Edit(Edit::Copy))));
     }
-    if m.is_editable && m.can_paste {
-        edit.push(("paste", "Paste".into(), MenuAct::Engine(ContextMenuCommand::Paste)));
+    if m.editable && m.paste {
+        edit.push((
+            "paste",
+            "Paste".into(),
+            if !::browser::one_clipboard() { MenuAct::Paste } else { MenuAct::Page(MenuChoice::Edit(Edit::Paste)) },
+        ));
     }
-    if m.is_editable && m.can_select_all {
-        edit.push(("select-all", "Select all".into(), MenuAct::Engine(ContextMenuCommand::SelectAll)));
+    if m.editable && m.select_all {
+        edit.push(("select-all", "Select all".into(), MenuAct::Page(MenuChoice::Edit(Edit::SelectAll))));
     }
     section(&mut items, edit);
     if items.is_empty() {
         section(
             &mut items,
             vec![
-                ("back", "Back".into(), MenuAct::Engine(ContextMenuCommand::Back)),
-                ("forward", "Forward".into(), MenuAct::Engine(ContextMenuCommand::Forward)),
-                ("reload", "Reload".into(), MenuAct::Engine(ContextMenuCommand::Reload)),
+                ("back", "Back".into(), MenuAct::Back),
+                ("forward", "Forward".into(), MenuAct::Forward),
+                ("reload", "Reload".into(), MenuAct::Reload),
             ],
         );
     }
-    let selection = m.selection_text.trim();
+    let selection = m.selection.trim();
     section(
         &mut items,
         if selection.is_empty() {
@@ -1242,7 +1133,19 @@ fn context_menu(m: &browser_pane::PageContextMenu, tab: u64, k: &Kit, mc: &theme
                 .hover(mc.hover)
                 .press(mc.press)
                 .on_press_tx(move |s: &mut Molly, tx| match act.clone() {
-                    MenuAct::Engine(cmd) => s.browser.menu_action(Some(cmd)),
+                    MenuAct::Page(choice) => s.browser.menu_action(Some(choice)),
+                    MenuAct::Paste => {
+                        s.browser.menu_action(None);
+                        tx.read_clipboard(move |s: &mut Molly, content, _| s.browser.pages.paste(tab, content.text()));
+                    }
+                    MenuAct::Back | MenuAct::Forward | MenuAct::Reload => {
+                        s.browser.menu_action(None);
+                        match act {
+                            MenuAct::Back => s.browser.pages.back(tab),
+                            MenuAct::Forward => s.browser.pages.forward(tab),
+                            _ => s.browser.pages.reload(tab, false),
+                        }
+                    }
                     MenuAct::NewTab(url) => {
                         s.browser.menu_action(None);
                         if !s.browser.open_beside(&url, tab) {
@@ -1278,13 +1181,57 @@ fn context_menu(m: &browser_pane::PageContextMenu, tab: u64, k: &Kit, mc: &theme
 mod tests {
     use super::{not_installed_line, place_card};
 
-    #[cfg(windows)]
     #[test]
     fn drawing_failure_explains_where_links_open() {
         assert_eq!(
-            super::failure(&super::Fault::Drawing).0,
-            "The Browser couldn't start drawing on this PC. Links open in your default browser."
+            super::failure(&super::Why::Drawing.into()).0,
+            "The Browser couldn't start drawing on this computer. Links open in your default browser."
         );
+    }
+
+    /// The default browser would open a file, and the system would start a program.
+    #[test]
+    fn only_what_the_browser_opens_itself_is_offered_to_the_default_one() {
+        let shown = |ask: &dyn Fn(&mut crate::state::Molly)| {
+            let mut s = crate::tests::hermetic();
+            s.rail.toggle();
+            s.rail_tab = crate::state::RailTab::Browser;
+            s.browser.pages.pretend(super::State::Unsupported);
+            ask(&mut s);
+            let mut rt = rune::Runtime::new(s, crate::shell::view, (1240.0, 780.0), rune::Env::new(false, 1.0));
+            rt.frame(0.0);
+            assert_ne!(rt.find("browser-open-external").is_some(), rt.find("browser-enter-address").is_some());
+            rt
+        };
+        let handed_over = |text: &str| {
+            let mut rt = shown(&|s| s.browser.address = rune::TextEdit::new(text));
+            let (x, y) = rt.find("browser-open-external")?;
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.0);
+            Some(rt.take_url_requests())
+        };
+        for (text, url) in [
+            ("example.com/a", "https://example.com/a"),
+            ("http://localhost:5173/", "http://localhost:5173/"),
+            ("how do tides work", "https://www.google.com/search?q=how%20do%20tides%20work"),
+        ] {
+            assert_eq!(handed_over(text), Some(vec![url.to_owned()]));
+        }
+        for text in [
+            "file:///home/ana/notes.txt",
+            "file:///C:/Windows/System32/calc.exe",
+            "file://server/share/a.mp4",
+            "https://me:password@example.com",
+            "mailto:ana@example.com",
+            "/home/ana/notes.txt",
+            r"C:\Windows\System32\calc.exe",
+        ] {
+            assert!(shown(&|s| s.browser.address = rune::TextEdit::new(text)).find("browser-open-external").is_none());
+        }
+        // A link from a chat has a tab, which keeps an address that was refused.
+        let rt = shown(&|s| s.browser.go("file://server/share/a.mp4"));
+        assert!(rt.state.browser.active.is_some() && rt.find("browser-open-external").is_none());
     }
 
     #[test]
@@ -1295,22 +1242,13 @@ mod tests {
         s.browser.go("http://localhost:46321/");
         let tab = s.browser.active.unwrap();
         s.browser.find_open = true;
-        s.browser.menu = Some(crate::browser::Menu {
-            tab,
-            menu: serde_json::from_value(serde_json::json!({"id": 1, "x": 20, "y": 20})).unwrap(),
-        });
+        s.browser.menu =
+            Some(crate::browser::Menu { tab, id: 1, menu: ::browser::Menu { x: 20.0, y: 20.0, ..Default::default() } });
         let mut rt = rune::Runtime::new(
             s,
             |s, _| {
                 let tab = s.browser.active_tab().unwrap();
-                super::page(
-                    s,
-                    tab,
-                    &crate::theme::kit(false, true),
-                    &crate::theme::colors(false),
-                    (420.0, 380.0),
-                    false,
-                )
+                super::page(s, tab, &crate::theme::kit(false, true), &crate::theme::colors(false), (420.0, 380.0))
             },
             (420.0, 380.0),
             rune::Env::new(false, 1.0),
@@ -1336,7 +1274,8 @@ mod tests {
         s.browser.find_open = true;
         s.browser.menu = Some(crate::browser::Menu {
             tab: s.browser.active.unwrap(),
-            menu: serde_json::from_value(serde_json::json!({"id": 1, "x": 20, "y": 20})).unwrap(),
+            id: 1,
+            menu: ::browser::Menu { x: 20.0, y: 20.0, ..Default::default() },
         });
         let mut rt = rune::Runtime::new(
             s,
@@ -1347,7 +1286,6 @@ mod tests {
                     &crate::theme::kit(false, true),
                     &crate::theme::colors(false),
                     (420.0, 380.0),
-                    false,
                 )
             },
             (420.0, 380.0),
@@ -1392,8 +1330,91 @@ mod tests {
         assert!(
             rt.elements()
                 .iter()
-                .any(|el| el.text.as_deref() == Some("Only HTTP, HTTPS, and about:blank URLs are supported."))
+                .any(|el| el.text.as_deref() == Some("Enter a web address that starts with https:// or http://."))
         );
+    }
+
+    /// Each in the middle of the room under the address bar, both ways, in the narrowest pane.
+    #[test]
+    fn messages_sit_in_the_middle_where_there_is_no_page() {
+        use ::browser::{State, Why};
+        let refused = |s: &mut crate::state::Molly| {
+            s.browser.address = rune::TextEdit::new("ftp://files.example.com");
+            s.browser.submit_address();
+        };
+        let cases: [(&str, State, bool); 4] = [
+            (super::STATUS_KEY, State::Running, true),
+            ("browser-empty", State::Running, false),
+            ("browser-drawing-failed", State::Failed(Why::Drawing.into()), false),
+            ("browser-no-engine", State::Unsupported, false),
+        ];
+        for size in [(268.0, 400.0), (504.0, 716.0)] {
+            for (key, state, refuse) in cases.clone() {
+                let mut s = crate::tests::hermetic();
+                s.browser.pages.pretend(state);
+                // Where there's no engine the hint would sit above the note.
+                s.dev_servers.scanned = key == "browser-empty";
+                if refuse {
+                    refused(&mut s);
+                }
+                let mut rt = pane(s, size);
+                rt.frame(0.0);
+                let [x, y, w, h] = rect(&rt, key);
+                let middle = (super::NAV_H + size.1) / 2.0;
+                assert!((x + w / 2.0 - size.0 / 2.0).abs() < 1.0, "{key} in {size:?}: {x} {w}");
+                assert!((y + h / 2.0 - middle).abs() < 1.0, "{key} in {size:?}: {y} {h}, not {middle}");
+                assert!(x >= 0.0 && x + w <= size.0, "{key} fits {size:?}: {x} {w}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_list_of_servers_keeps_the_message_in_view() {
+        let mut s = crate::tests::hermetic();
+        s.browser.pages.pretend(::browser::State::Running);
+        s.dev_servers.scanned = true;
+        s.dev_servers.list = (0..30)
+            .map(|n| crate::dev_servers::DevServer {
+                port: 5173 + n,
+                title: "Fernhill Pottery".into(),
+                detail: "Vite".into(),
+            })
+            .collect();
+        s.browser.address = rune::TextEdit::new("ftp://files.example.com");
+        s.browser.submit_address();
+        let mut rt = pane(s, (268.0, 400.0));
+        rt.frame(0.0);
+        let [_, top, _, tall] = rect(&rt, "dev-servers");
+        let [_, y, _, h] = rect(&rt, super::STATUS_KEY);
+        assert!(top + tall <= y && y + h <= 400.0, "list {top} {tall}, message {y} {h}");
+    }
+
+    #[test]
+    fn a_message_stays_under_the_address_bar_while_a_page_shows() {
+        let mut s = crate::tests::hermetic();
+        s.browser.pages.stand_in();
+        let tab = s.browser.pages.open("http://localhost:46321/");
+        s.browser.tabs.push(tab);
+        s.browser.active = Some(tab);
+        s.browser.address = rune::TextEdit::new("https://ana:tulip@example.com");
+        s.browser.submit_address();
+        let mut rt = pane(s, (268.0, 400.0));
+        rt.frame(0.0);
+        let [_, y, _, h] = rect(&rt, super::STATUS_KEY);
+        let [_, page, _, _] = rect(&rt, &format!("browser-page-{tab}"));
+        assert_eq!((y, y + h), (super::NAV_H, page));
+    }
+
+    fn pane(s: crate::state::Molly, size: (f32, f32)) -> rune::Runtime<crate::state::Molly> {
+        let view: fn(&_, &mut _) -> _ = |s, _| {
+            let (k, mc) = (crate::theme::kit(false, true), crate::theme::colors(false));
+            super::build(s, &k, &mc, false, (268.0, 400.0), false)
+        };
+        rune::Runtime::new(s, view, size, rune::Env::new(false, 1.0))
+    }
+
+    fn rect(rt: &rune::Runtime<crate::state::Molly>, key: &str) -> [f32; 4] {
+        rt.elements().into_iter().find(|el| el.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect
     }
 
     #[test]
@@ -1435,24 +1456,42 @@ mod tests {
 
     #[test]
     fn repeated_page_dialog_fits_the_narrow_rail_and_takes_keyboard_focus() {
+        let mut s = crate::tests::hermetic();
+        let _engine = s.browser.pages.stand_in();
+        s.browser.go("http://127.0.0.1/");
+        let tab = s.browser.pages.engine_number(s.browser.active.unwrap()).unwrap();
+        let dialog = super::Dialog {
+            kind: super::DialogKind::Confirm,
+            origin: "http://127.0.0.1".into(),
+            text: "Offline confirm?".into(),
+            typed: String::new(),
+            can_stop: true,
+        };
+        s.browser.pages.say(::browser::message::ToMolly::AsksDialog { tab, id: 1, dialog });
+        let ready = |s: &crate::state::Molly| s.browser.active_tab().unwrap().dialog.as_ref().unwrap().ready;
+        s.browser.step(true);
+        assert!(!ready(&s), "nobody presses what they haven't read");
+        std::thread::sleep(std::time::Duration::from_millis(550));
+        s.browser.step(true);
+        assert!(ready(&s));
         let mut rt = rune::Runtime::new(
-            crate::tests::hermetic(),
+            s,
             |s, _| {
                 let k = crate::theme::kit(false, true);
                 let mc = crate::theme::colors(false);
-                let dialog = browser_pane::PageDialog {
-                    id: 1,
-                    kind: browser_pane::DialogKind::Confirm,
-                    origin: "http://127.0.0.1".into(),
-                    message: "Offline confirm?".into(),
-                    default_text: String::new(),
-                };
+                let tab = s.browser.active.unwrap();
                 rune::el()
-                    .key("browser-page-1")
+                    .key(format!("browser-page-{tab}"))
                     .w_full()
                     .h_full()
                     .child(rune::el().key("browser-surface").size(50.0, 50.0).focusable(true))
-                    .child(super::dialog_card(s, 1, &dialog, true, true, &k, &mc))
+                    .child(super::dialog_card(
+                        s,
+                        tab,
+                        s.browser.pages.tab(tab).unwrap().dialog.as_ref().unwrap(),
+                        &k,
+                        &mc,
+                    ))
             },
             (312.0, 380.0),
             rune::Env::new(false, 1.0),
@@ -1478,13 +1517,8 @@ mod tests {
     #[test]
     fn a_release_never_asks_people_to_run_a_developer_script() {
         let line = not_installed_line(false);
-        assert!(!line.contains("install-local"), "{line}");
         assert!(!line.contains(".sh"), "{line}");
-        assert_eq!(
-            not_installed_line(true).contains("install-local.sh"),
-            cfg!(target_os = "macos"),
-            "the script builds a Mac engine only"
-        );
+        assert!(not_installed_line(true).contains("scripts/build-engine.sh"));
     }
 
     const PANE: (f32, f32) = (480.0, 600.0);
@@ -1508,32 +1542,19 @@ mod tests {
 
     #[test]
     fn navigation_failures_explain_the_next_step() {
-        assert!(super::page_failure("net::ERR_INTERNET_DISCONNECTED").contains("offline"));
-        assert!(super::page_failure("net error -102").contains("server"));
-        assert!(super::page_failure("ERR_CERT_DATE_INVALID").contains("certificate"));
-        assert!(super::page_failure("ERR_UNEXPECTED").contains("ERR_UNEXPECTED"));
+        let said = |why: &str| super::page_failure(&super::Broke::Load(why.into()));
+        assert!(super::page_failure(&super::Broke::Crashed).contains("Reload"));
+        assert!(said("net::ERR_INTERNET_DISCONNECTED").contains("offline"));
+        assert!(said("net error -102").contains("server"));
+        assert!(said("ERR_CERT_DATE_INVALID").contains("certificate"));
+        assert!(said("ERR_UNEXPECTED").contains("ERR_UNEXPECTED"));
     }
 
     #[test]
-    fn the_setup_caption_counts_megabytes_and_never_passes_the_whole() {
-        use super::progress;
-        assert_eq!(progress(52_400_000, Some(124_800_000)).1, "52 MB of 125 MB");
-        assert!((progress(62_400_000, Some(124_800_000)).0 - 0.5).abs() < 1e-6);
-        assert_eq!(progress(0, None), (0.0, "Starting the download".to_owned()));
-        assert_eq!(progress(3_000_000, None), (0.0, "3 MB".to_owned()));
-        assert_eq!(progress(130_000_000, Some(124_800_000)), (1.0, "125 MB of 125 MB".into()));
-    }
-
-    #[test]
-    fn a_failed_download_tries_again_and_a_stopped_browser_restarts() {
-        use browser_pane::{Fault, Net};
-        let (line, again) = super::failure(&Fault::Unreachable { host: "github.com".into(), why: Net::NotFound });
-        assert_eq!((line.as_str(), again), ("Couldn't connect to download the browser", true));
-        assert_eq!(
-            super::failure(&Fault::Interrupted { have: 42_000_000, total: 118_000_000 }).0,
-            "The download stopped at 42 of 118 MB"
-        );
-        assert!(!super::failure(&Fault::Hung).1);
-        assert!(super::failure(&Fault::Damaged(1)).1);
+    fn damaged_files_are_tried_again_and_a_stopped_browser_restarts() {
+        use super::Why;
+        assert_eq!(super::failure(&Why::Damaged.into()), ("The browser's files are damaged".to_owned(), true));
+        assert_eq!(super::failure(&Why::Stopped.into()), ("The browser stopped unexpectedly".to_owned(), false));
+        assert!(!super::failure(&Why::Hung.into()).1);
     }
 }

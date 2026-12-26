@@ -17,7 +17,6 @@ mod bring_in;
 mod browser;
 mod browser_agent;
 mod browser_annotate;
-mod browser_document;
 mod browser_notes;
 mod browser_notes_scene;
 mod browser_notes_view;
@@ -1122,25 +1121,19 @@ fn scene_archive_confirm(s: &mut state::Molly, light: bool) {
     s.request_archive(vec![1]);
 }
 
-/// The Browser tab with the engine in `status` (fixture scenes only), light or dark.
-fn scene_browser_engine(s: &mut state::Molly, status: browser_pane::EngineStatus, light: bool) {
+/// The Browser tab with the engine in `state` (fixture scenes only), light or dark.
+fn scene_browser_engine(s: &mut state::Molly, state: ::browser::State, light: bool) {
     if light {
         s.settings.color_mode = state::ColorMode::Light;
     }
     s.rail.toggle();
     s.rail_tab = state::RailTab::Browser;
-    s.browser.host.set_mock_status(status);
+    s.browser.pages.pretend(state);
 }
 
-/// Mid-download, as the first run shows it.
-fn engine_downloading() -> browser_pane::EngineStatus {
-    browser_pane::EngineStatus::Downloading { downloaded_bytes: 52_400_000, total_bytes: Some(124_800_000) }
-}
-
-/// Offline when the download began.
-fn engine_failed() -> browser_pane::EngineStatus {
-    let fault = browser_pane::Fault::Unreachable { host: "github.com".into(), why: browser_pane::Net::NotFound };
-    browser_pane::EngineStatus::Failed(browser_pane::Failure { fault, retry_at: None })
+/// Every page went with the engine.
+fn engine_failed() -> ::browser::State {
+    ::browser::State::Failed(::browser::Why::Stopped.into())
 }
 
 /// The Changes tab with a modified and an added file (fixture scenes only).
@@ -2285,15 +2278,13 @@ fn main() {
             ("browser-comments", |s: &mut state::Molly| browser_notes_scene::list(s)),
             ("browser-comments-gone", |s: &mut state::Molly| browser_notes_scene::gone(s)),
             ("browser-comments-waiting", |s: &mut state::Molly| browser_notes_scene::waiting(s)),
-            ("browser-downloading", |s: &mut state::Molly| scene_browser_engine(s, engine_downloading(), false)),
-            ("light-browser-downloading", |s: &mut state::Molly| scene_browser_engine(s, engine_downloading(), true)),
             ("browser-failed", |s: &mut state::Molly| scene_browser_engine(s, engine_failed(), false)),
             ("light-browser-failed", |s: &mut state::Molly| scene_browser_engine(s, engine_failed(), true)),
             ("browser-not-installed", |s: &mut state::Molly| {
-                scene_browser_engine(s, browser_pane::EngineStatus::NotInstalled, false)
+                scene_browser_engine(s, ::browser::State::Missing, false)
             }),
             ("light-browser-not-installed", |s: &mut state::Molly| {
-                scene_browser_engine(s, browser_pane::EngineStatus::NotInstalled, true)
+                scene_browser_engine(s, ::browser::State::Missing, true)
             }),
             ("rail-files", |s: &mut state::Molly| {
                 s.rail.toggle();
@@ -2487,7 +2478,7 @@ fn main() {
     })
     .on_frame_drawn(move |rt| {
         if let Some(hz) = display_hz.get() {
-            rt.state.browser.host.set_display_hz(hz);
+            rt.state.browser.pages.set_rate(hz);
         }
         window_buttons::drawn(rt);
     });

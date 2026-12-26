@@ -1,0 +1,4 @@
+# A static C runtime over the system's universal one: CEF's bootstrap brings none, and the sandbox
+# can't load another.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/NODEFAULTLIB:libucrt.lib", "-C", "link-arg=/DEFAULTLIB:ucrt.lib"]

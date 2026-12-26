@@ -74,11 +74,7 @@ cp "$exe" "$stage/molly"
 strip "$stage/molly" 2>/dev/null || true
 cp "$root/packaging/Molly-256.png" "$stage/molly.png"
 
-echo "==> Bundling the pinned browser engine for $arch"
-engine_out="$work/engine"
-"$root/crates/browser-engine/scripts/package-linux.sh" --arch "$arch" "$engine_out"
-engine_archive="$(jq -er --arg target "linux-$arch" '.release.targets[$target].url' "$engine_out/index.json")"
-tar --zstd -xf "$engine_out/$engine_archive" -C "$stage"
+"$root/scripts/build-engine.sh" "$stage"
 for f in molly-browser-engine molly-browser-engine-helper libcef.so; do runs_on_glibc "$stage/Molly Browser Engine/$f"; done
 
 echo "==> Writing third-party notices for $target"

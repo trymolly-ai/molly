@@ -372,7 +372,7 @@ fn a_design_that_cannot_run_or_has_errors_offers_a_way_on() {
     let page = now(&s, id);
     s.open_chat(1);
     s.show_board(true);
-    s.browser.host.set_mock_status(browser_pane::EngineStatus::Unsupported);
+    s.browser.pages.pretend(::browser::State::Unsupported);
     let mut rt = runtime(s);
     let says = |rt: &rune::Runtime<Molly>, words: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(words));
     assert!(

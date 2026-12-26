@@ -1,6 +1,6 @@
 //! Agent control of Molly's browser. Molly runs a small MCP server (this same binary with
 //! `--mcp-browser`) for each agent session; the server relays tool calls over a local socket to
-//! the running app, which runs them as DevTools calls on the active tab. A chat allows it once,
+//! the running app, which runs them in the active tab's page. A chat allows it once,
 //! in an approval card, and the Browser tab shows a bar while an agent has control, with
 //! Take back control.
 
@@ -8,9 +8,9 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use ::browser::{Answer, Pages};
 use serde_json::{Value, json};
 
-use crate::browser_document::{self as document, Document};
 use crate::state::Molly;
 use crate::thread::{ApprovalOption, ApprovalState, Item, OptionKind};
 
@@ -24,6 +24,8 @@ const REFUSED: &str = "The user didn't allow Molly's tools in this chat.";
 
 /// How long a tool call waits for the app (a person may be answering the consent card).
 const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
+/// What an agent hears when its page can't be asked.
+pub(crate) const GONE: &str = "The page is no longer available.";
 /// An agent's control of the browser fades from the bar this long after its last call.
 const CONTROL_FADES: u64 = 60;
 /// The longest side, in pixels, and the most bytes of a picture handed to an agent. Models make
@@ -449,7 +451,7 @@ pub struct Controlling {
 }
 
 /// The app's side of agent browser control: the bridge, the chat consents, the calls waiting
-/// or running, and the one DevTools request in flight.
+/// or running, and the one question a page is answering.
 #[derive(Default)]
 pub struct AgentBrowser {
     pub bridge: Option<Bridge>,
@@ -481,29 +483,16 @@ struct Running {
 }
 
 enum Phase {
-    Opening {
-        doc: Document,
-        expression: String,
-        doing: Doing,
-    },
-    /// Waiting on one DevTools request.
-    Request {
-        req: u64,
-        doing: Doing,
-    },
+    /// Waiting on the page's answer.
+    Asked { id: u64, doing: Doing },
     /// The page is loading; wait until it stops (or ten seconds pass).
-    Loading {
-        url: String,
-        since: std::time::Instant,
-    },
+    Loading { url: String, since: std::time::Instant },
 }
 
 impl Phase {
-    fn discard(&self, devtools: &mut impl Devtools) {
-        match self {
-            Self::Opening { doc, .. } => devtools.discard(doc.req),
-            Self::Request { req, .. } => devtools.discard(*req),
-            Self::Loading { .. } => {}
+    fn forget(&self, pages: &mut Pages) {
+        if let Self::Asked { id, .. } = self {
+            pages.forget(*id);
         }
     }
 }
@@ -650,18 +639,6 @@ fn type_js(selector: &str, text: &str) -> String {
     )
 }
 
-/// The `value` of a page function reply, when it returned one.
-fn evaluated(reply: Result<Value, Value>) -> Result<Value, String> {
-    let v = reply.map_err(|e| e["message"].as_str().unwrap_or("The page refused that.").to_owned())?;
-    match v.get("result").and_then(|r| r.get("value")) {
-        Some(value) => Ok(value.clone()),
-        None => match v.get("exceptionDetails") {
-            Some(e) => Err(e["text"].as_str().unwrap_or("The page raised an error.").to_owned()),
-            None => Ok(Value::Null),
-        },
-    }
-}
-
 fn quote(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
 }
@@ -674,34 +651,13 @@ pub struct Page {
     pub url: String,
 }
 
-/// The browser as the agent bridge sees it: DevTools calls in, their answers out.
-pub trait Devtools {
-    fn discard(&mut self, req: u64);
-    fn send(&mut self, tab: u64, method: &str, params: Value) -> Result<u64, String>;
-    fn take(&mut self, req: u64) -> Option<Result<Value, Value>>;
-}
-
-impl Devtools for browser_pane::BrowserHost {
-    fn discard(&mut self, req: u64) {
-        self.cancel_cdp(req);
-    }
-
-    fn send(&mut self, tab: u64, method: &str, params: Value) -> Result<u64, String> {
-        self.send_typed_cdp(tab, method, params, None)
-    }
-
-    fn take(&mut self, req: u64) -> Option<Result<Value, Value>> {
-        self.take_cdp_response(req)
-    }
-}
-
 impl AgentBrowser {
     /// Takes the next calls in, decides consent, and moves the running one along. `page` is the
     /// active tab and whether it's loading. Returns whether anything changed.
     pub fn poll(
         &mut self,
         page: Option<Page>,
-        devtools: &mut impl Devtools,
+        pages: &mut Pages,
         threads: &mut [crate::thread::Thread],
         free: &[usize],
     ) -> (bool, Vec<Call>) {
@@ -748,7 +704,7 @@ impl AgentBrowser {
                 None => self.waiting.push(call),
             }
         }
-        changed |= self.step(page, devtools);
+        changed |= self.step(page, pages);
         if self.controlling.as_ref().is_some_and(|c| c.since.elapsed().as_secs() >= CONTROL_FADES) {
             self.controlling = None;
             changed = true;
@@ -796,7 +752,7 @@ impl AgentBrowser {
         }
     }
 
-    fn stop_calls(&mut self, thread: usize, reason: &str, devtools: &mut impl Devtools) {
+    fn stop_calls(&mut self, thread: usize, reason: &str, pages: &mut Pages) {
         self.waiting.retain(|call| {
             if call.thread != thread {
                 return true;
@@ -813,16 +769,16 @@ impl AgentBrowser {
         });
         if self.running.as_ref().is_some_and(|run| run.call.thread == thread) {
             let run = self.running.take().unwrap();
-            run.phase.discard(devtools);
+            run.phase.forget(pages);
             run.call.answer(Err(reason.into()));
         }
     }
 
     /// Runs one call at a time against the browser.
-    fn step(&mut self, page: Option<Page>, devtools: &mut impl Devtools) -> bool {
+    fn step(&mut self, page: Option<Page>, pages: &mut Pages) -> bool {
         let mut changed = false;
         if let Some(mut run) = self.running.take() {
-            match self.advance(&mut run, page.clone(), devtools) {
+            match self.advance(&mut run, page.clone(), pages) {
                 Some(()) => changed = true,
                 None => {
                     self.running = Some(run);
@@ -839,7 +795,7 @@ impl AgentBrowser {
             match page.as_ref().map(|p| p.tab) {
                 Some(tab) => {
                     self.controlling = Some(Controlling { thread: call.thread, since: std::time::Instant::now() });
-                    match Self::start(&call, tab, devtools) {
+                    match Self::start(&call, tab, pages) {
                         Ok(phase) => self.running = Some(Running { call, tab, phase }),
                         Err(e) => call.answer(Err(e)),
                     }
@@ -852,7 +808,7 @@ impl AgentBrowser {
         changed
     }
 
-    fn start(call: &Call, tab: u64, devtools: &mut impl Devtools) -> Result<Phase, String> {
+    fn start(call: &Call, tab: u64, pages: &mut Pages) -> Result<Phase, String> {
         let tool = call.tool.strip_prefix("browser_").unwrap_or(&call.tool);
         let (expression, doing) = match tool {
             "navigate" => {
@@ -883,45 +839,30 @@ impl AgentBrowser {
                 (format!("({})()", type_js(selector, text)), Doing::Type(selector.to_owned()))
             }
             "screenshot" => {
-                let req = devtools.send(tab, "Page.captureScreenshot", json!({ "format": "png" }))?;
-                return Ok(Phase::Request { req, doing: Doing::Screenshot });
+                let scale = pages.tab(tab).map_or(1.0, |tab| tab.scale());
+                let id = pages.picture(tab, None, scale).ok_or(GONE)?;
+                return Ok(Phase::Asked { id, doing: Doing::Screenshot });
             }
             "logs" => (format!("({LOGS_JS})()"), Doing::Logs),
             other => return Err(format!("Molly doesn't have a browser tool named {other}.")),
         };
-        Ok(Phase::Opening { doc: Document::start(devtools, tab)?, expression, doing })
+        let id = pages.run(tab, &format!("function() {{ return ({expression}); }}")).ok_or(GONE)?;
+        Ok(Phase::Asked { id, doing })
     }
 
     /// Moves a run along: `Some` when it's finished (answered), `None` when it still waits.
-    fn advance(&mut self, run: &mut Running, page: Option<Page>, devtools: &mut impl Devtools) -> Option<()> {
+    fn advance(&mut self, run: &mut Running, page: Option<Page>, pages: &mut Pages) -> Option<()> {
         if page.as_ref().map(|p| p.tab) != Some(run.tab) {
-            run.phase.discard(devtools);
+            run.phase.forget(pages);
             run.call.clone().answer(Err("The active browser tab changed.".into()));
             return Some(());
         }
         match &mut run.phase {
-            Phase::Opening { doc, expression, doing } => {
-                let req = doc.poll(devtools).and_then(|id| {
-                    let Some(id) = id else { return Ok(None) };
-                    let sent = document::call(devtools, run.tab, &id, expression);
-                    document::release(devtools, run.tab, &id);
-                    sent.map(Some)
-                });
-                match req {
-                    Ok(Some(req)) => run.phase = Phase::Request { req, doing: doing.clone() },
-                    Ok(None) => (),
-                    Err(e) => {
-                        run.call.clone().answer(Err(e));
-                        return Some(());
-                    }
-                }
-                None
-            }
-            Phase::Request { req, doing } => {
-                let reply = devtools.take(*req)?;
+            Phase::Asked { id, doing } => {
+                let reply = pages.take_answer(*id)?;
                 match doing {
                     Doing::Navigate => {
-                        if let Err(e) = evaluated(reply) {
+                        if let Err(e) = reply {
                             run.call.clone().answer(Err(e));
                             return Some(());
                         }
@@ -1026,10 +967,7 @@ impl AgentBrowser {
                         Some(())
                     }
                     Doing::Screenshot => {
-                        let png = reply.ok().and_then(|v| {
-                            let data = v.get("data")?.as_str()?;
-                            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data).ok()
-                        });
+                        let png = reply.ok().and_then(Answer::picture);
                         match png.and_then(save_shot) {
                             Some(path) => run.call.clone().answer(Ok(json!({
                                 "text": format!("Saved the screenshot to {}", path.display()),
@@ -1056,10 +994,9 @@ impl AgentBrowser {
     }
 }
 
-/// Answers a call from a page function reply, mapping its value to the tool's result.
-fn answer_eval(call: Call, reply: Result<Value, Value>, map: impl FnOnce(&Value) -> Result<Value, String>) {
-    let result = evaluated(reply).and_then(|v| map(&v));
-    call.answer(result);
+/// Answers a call with what `map` makes of the page's answer.
+fn answer_eval(call: Call, reply: Result<Answer, String>, map: impl FnOnce(&Value) -> Result<Value, String>) {
+    call.answer(reply.and_then(|answer| map(&answer.said().unwrap_or_default())));
 }
 
 /// Saves a screenshot where the agent can read it, and returns its path.
@@ -1103,7 +1040,7 @@ pub(crate) fn ask_once(threads: &mut [crate::thread::Thread], thread: usize) {
 }
 
 impl Molly {
-    /// The agent browser bridge, its calls and the running DevTools request, once per frame.
+    /// The agent browser bridge, its calls and the one that runs, once per frame.
     pub fn poll_browser_agent(&mut self) -> bool {
         if self.browser_agent.bridge.is_none()
             && !cfg!(test)
@@ -1119,7 +1056,7 @@ impl Molly {
             url: self.browser.active_tab().map(|t| t.url.clone()).unwrap_or_default(),
         });
         let free: Vec<usize> = self.threads.iter().map(|t| t.id).filter(|&id| self.never_asks(id)).collect();
-        let (mut changed, delegated) = self.browser_agent.poll(page, &mut self.browser.host, &mut self.threads, &free);
+        let (mut changed, delegated) = self.browser_agent.poll(page, &mut self.browser.pages, &mut self.threads, &free);
         changed |= self.drop_lost_sends() | self.step_looks();
         for call in delegated {
             if crate::workspace_agent::is_workspace(&call.tool) {
@@ -1139,7 +1076,7 @@ impl Molly {
         self.settle_card(thread_id, &format!("browser-{thread_id}"), option_id, allow);
         if !allow {
             // Whatever waited for the answer won't run.
-            self.browser_agent.stop_calls(thread_id, REFUSED, &mut self.browser.host);
+            self.browser_agent.stop_calls(thread_id, REFUSED, &mut self.browser.pages);
         }
     }
 
@@ -1164,7 +1101,7 @@ impl Molly {
         let Some(control) = self.browser_agent.controlling.take() else { return };
         self.browser_agent.allowed.insert(control.thread, false);
         self.browser_agent.lent.remove(&control.thread);
-        self.browser_agent.stop_calls(control.thread, "The user took the browser back.", &mut self.browser.host);
+        self.browser_agent.stop_calls(control.thread, "The user took the browser back.", &mut self.browser.pages);
     }
 
     /// Whether an agent is using the browser right now (the bar shows).
@@ -1175,6 +1112,9 @@ impl Molly {
 
 #[cfg(test)]
 mod tests {
+    use ::browser::StandIn;
+    use ::browser::message::{ToEngine, ToMolly};
+
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
@@ -1184,27 +1124,13 @@ mod tests {
         dir
     }
 
-    /// A browser that records the DevTools calls and hands back prepared answers.
-    #[derive(Default)]
-    struct Fake {
-        sent: Vec<(u64, String, Value)>,
-        discarded: Vec<u64>,
-        replies: std::collections::VecDeque<Result<Value, Value>>,
-    }
-
-    impl Devtools for Fake {
-        fn discard(&mut self, req: u64) {
-            self.discarded.push(req);
-        }
-
-        fn send(&mut self, tab: u64, method: &str, params: Value) -> Result<u64, String> {
-            self.sent.push((tab, method.to_owned(), params));
-            Ok(self.sent.len() as u64)
-        }
-
-        fn take(&mut self, _req: u64) -> Option<Result<Value, Value>> {
-            self.replies.pop_front()
-        }
+    /// A page that's open, and the engine it runs in.
+    fn open(pages: &mut Pages) -> (StandIn, Option<Page>) {
+        let engine = pages.stand_in();
+        let url = "https://x.test/".to_owned();
+        let tab = pages.open(&url);
+        engine.heard();
+        (engine, Some(Page { tab, loading: false, url }))
     }
 
     #[test]
@@ -1212,25 +1138,19 @@ mod tests {
         let mut s = crate::tests::hermetic();
         s.threads.push(crate::thread::Thread::new(1, "Chat".into(), None));
         s.browser_agent.allowed.insert(1, true);
-        let mut dev = Fake::default();
-        dev.replies.push_back(Ok(json!({"root": {"backendNodeId": 7}})));
-        dev.replies.push_back(Ok(json!({"object": {"objectId": "doc"}})));
-        dev.replies.push_back(Ok(json!({ "result": { "type": "object", "value": { "url": "https://x.test/", "title": "X", "text": "Hello" } } })));
+        let (engine, page) = open(&mut s.browser.pages);
         let (call, answers) = Call::new(1, "browser_snapshot", json!({}));
         s.browser_agent.take_call(call, &mut s.threads);
-        let page = Some(Page { tab: 3, loading: false, url: "https://x.test/".into() });
-        s.browser_agent.step(page.clone(), &mut dev);
-        assert_eq!(dev.sent[0].0, 3, "the active tab");
-        assert_eq!(dev.sent[0].1, "DOM.getDocument");
-        s.browser_agent.step(page.clone(), &mut dev);
-        assert_eq!(dev.sent[1].2["backendNodeId"], 7);
-        s.browser_agent.step(page.clone(), &mut dev);
-        assert_eq!(dev.sent[2].1, "Runtime.callFunctionOn");
-        assert_eq!(dev.sent[2].2["objectId"], "doc");
-        assert!(dev.sent[2].2["functionDeclaration"].as_str().unwrap().contains("document.body"));
-        assert_eq!(dev.sent[3].1, "Runtime.releaseObject");
-        // The next frame reads the page's answer.
-        s.browser_agent.step(page, &mut dev);
+        s.browser_agent.step(page.clone(), &mut s.browser.pages);
+        let said = engine.heard();
+        let [ToEngine::Run { tab, id, function }] = &said[..] else { panic!("{said:?}") };
+        assert_eq!(Some(*tab), s.browser.pages.engine_number(page.as_ref().unwrap().tab), "the active tab");
+        assert!(function.starts_with("function() { return (") && function.contains("document.body"));
+        s.browser_agent.step(page.clone(), &mut s.browser.pages);
+        assert!(answers.try_recv().is_err(), "the page hasn't answered");
+        let answer = json!({ "url": "https://x.test/", "title": "X", "text": "Hello" }).to_string();
+        s.browser.pages.say(ToMolly::Ran { id: *id, answer: Ok(answer) });
+        s.browser_agent.step(page, &mut s.browser.pages);
         let got = answers.recv_timeout(std::time::Duration::from_secs(1)).unwrap().unwrap();
         assert_eq!(got["text"], "https://x.test/\nX\n\nHello");
     }
@@ -1241,14 +1161,20 @@ mod tests {
             let mut browser = AgentBrowser::default();
             let mut threads = vec![crate::thread::Thread::new(1, "Chat".into(), None)];
             browser.allowed.insert(1, true);
-            let mut dev = Fake::default();
+            let mut pages = Pages::default();
+            let (engine, page) = open(&mut pages);
             let (call, answers) = Call::new(1, tool, json!({}));
             browser.take_call(call, &mut threads);
-            let page = |tab| Some(Page { tab, loading: false, url: "https://x.test".into() });
-            browser.step(page(1), &mut dev);
-            browser.step(page(2), &mut dev);
+            browser.step(page.clone(), &mut pages);
+            let other = page.map(|page| Page { tab: page.tab + 1, ..page });
+            browser.step(other, &mut pages);
             assert_eq!(answers.try_recv().unwrap().unwrap_err(), "The active browser tab changed.");
-            assert_eq!(dev.discarded, [1], "{tool}");
+            let said = engine.heard();
+            let [ToEngine::Run { id, .. } | ToEngine::Picture { id, .. }, ToEngine::Forget { id: dropped }] = &said[..]
+            else {
+                panic!("{said:?}")
+            };
+            assert_eq!(id, dropped, "{tool}");
         }
     }
 
@@ -1533,15 +1459,15 @@ mod tests {
             s.browser_agent.take_call(call, &mut s.threads);
         }
         s.answer_browser_consent(2, "allow");
-        let mut dev = Fake::default();
-        let page = Some(Page { tab: 3, loading: false, url: "https://x.test".into() });
-        s.browser_agent.step(page.clone(), &mut dev);
+        let (engine, page) = open(&mut s.browser.pages);
+        s.browser_agent.step(page.clone(), &mut s.browser.pages);
         assert_eq!(s.browser_agent.running.as_ref().unwrap().call.thread, 2);
         s.take_back_browser();
         assert!(s.browser_agent.running.is_none());
         assert_eq!(s.browser_agent.pending.front().unwrap().thread, 1);
-        s.browser_agent.step(page, &mut dev);
-        assert_eq!(dev.sent.len(), 1);
+        engine.heard();
+        s.browser_agent.step(page, &mut s.browser.pages);
+        assert!(engine.heard().is_empty());
     }
 
     #[test]
@@ -1556,7 +1482,7 @@ mod tests {
         let (other, _other_rx) = Call::new(2, "changes", json!({}));
         let poll = |s: &mut Molly| {
             let free: Vec<usize> = s.threads.iter().map(|t| t.id).filter(|&id| s.never_asks(id)).collect();
-            s.browser_agent.poll(None, &mut Fake::default(), &mut s.threads, &free).1.len()
+            s.browser_agent.poll(None, &mut Pages::default(), &mut s.threads, &free).1.len()
         };
         s.browser_agent.arrived = vec![call, other];
         assert_eq!(poll(&mut s), 1);
@@ -1575,9 +1501,9 @@ mod tests {
         s.threads.push(crate::thread::Thread::new(1, "Chat".into(), None));
         let (call, answers) = Call::new(1, "browser_snapshot", json!({}));
         s.browser_agent.take_call(call, &mut s.threads);
-        let mut dev = Fake::default();
-        s.browser_agent.step(Some(Page { tab: 1, loading: false, url: "https://x.test".into() }), &mut dev);
-        assert!(dev.sent.is_empty(), "nothing runs while the consent card is pending");
+        let (engine, page) = open(&mut s.browser.pages);
+        s.browser_agent.step(page, &mut s.browser.pages);
+        assert!(engine.heard().is_empty(), "nothing runs while the consent card is pending");
         // Unasked: a consent card shows and the agent waits.
         assert!(s.threads[0].items.iter().any(|i| matches!(i, Item::Approval { request_id, state: ApprovalState::Pending, .. } if request_id == "browser-1")));
         assert!(answers.recv_timeout(std::time::Duration::from_millis(50)).is_err(), "still waiting");
@@ -1591,7 +1517,7 @@ mod tests {
         s.answer_approval(1, "browser-1", "allow");
         let (call, answers) = Call::new(1, "browser_snapshot", json!({}));
         s.browser_agent.take_call(call, &mut s.threads);
-        s.browser_agent.step(None, &mut Fake::default());
+        s.browser_agent.step(None, &mut Pages::default());
         assert!(
             answers.recv_timeout(std::time::Duration::from_secs(1)).unwrap().unwrap_err().contains("No page is open")
         );
@@ -1609,7 +1535,7 @@ mod tests {
         s.threads.push(crate::thread::Thread::new(1, "Chat".into(), None));
         let (ctx, ctx_answers) = Call::new(1, "molly_context", json!({}));
         s.browser_agent.take_workspace(ctx, &mut s.threads);
-        let mut dev = Fake::default();
+        let mut dev = Pages::default();
         let (_, ready) = s.browser_agent.poll(None, &mut dev, &mut s.threads, &[]);
         assert!(ready.is_empty(), "nothing runs before the chat answers");
         let cards = s.threads[0]
@@ -1653,7 +1579,7 @@ mod tests {
         let take = |s: &mut Molly, thread: usize, tool: &str, args: Value| {
             let (call, _answers) = Call::new(thread, tool, args);
             s.browser_agent.take_workspace(call, &mut s.threads);
-            let (_, ready) = s.browser_agent.poll(None, &mut Fake::default(), &mut s.threads, &[]);
+            let (_, ready) = s.browser_agent.poll(None, &mut Pages::default(), &mut s.threads, &[]);
             s.browser_agent.waiting.clear();
             (
                 ready.len(),

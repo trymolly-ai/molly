@@ -3,7 +3,7 @@
 //! until the person adds the ticked ones to the chat box together.
 //!
 //! The comments live here, one [`Set`] for each browser tab and chat. The page only draws pins:
-//! `browser_notes.js` runs on the verified document, takes the whole state with `apply` and
+//! `browser_notes.js` runs on the page's document, takes the whole state with `apply` and
 //! answers through `next`, a promise it keeps until something happens. Everything it says is a
 //! page's word, so it can propose a mark or a place and nothing else.
 
@@ -12,13 +12,13 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ::browser::{Answer, Pages, Rect};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use serde_json::{Value, json};
 
 use crate::browser::{Browser, NOTE_KEY, SURFACE_KEY};
-use crate::browser_agent::Devtools;
+use crate::browser_agent::GONE;
 use crate::browser_annotate::{context_ref, save_picture};
-use crate::browser_document::{self as document, Document};
 use crate::browser_pick::{is_page, snippet};
 use crate::state::Molly;
 
@@ -390,7 +390,6 @@ pub(crate) fn same_page(a: &str, b: &str) -> bool {
 }
 
 enum Stage {
-    Finding(Document),
     Installing(u64),
     Ready,
 }
@@ -406,7 +405,7 @@ enum Ask {
     Shoot(u64),
 }
 
-/// The script in one page, from finding the document to taking it out again.
+/// The script in one page, from putting it in to taking it out again.
 struct Link {
     tab: u64,
     chat: Option<usize>,
@@ -414,7 +413,6 @@ struct Link {
     look: Option<(bool, bool)>,
     /// The property the script keeps itself under: nothing a page could be looking for.
     key: String,
-    doc: String,
     stage: Stage,
     next: Option<u64>,
     asked: Vec<(u64, Ask)>,
@@ -427,29 +425,26 @@ struct Link {
 }
 
 impl Link {
-    fn call(&mut self, dev: &mut impl Devtools, what: &str, ask: Ask) -> Result<(), String> {
-        let req = document::call(dev, self.tab, &self.doc, &format!("this[{}]?.{what}", json!(self.key)))?;
-        self.asked.push((req, ask));
+    fn call(&mut self, pages: &mut Pages, what: &str, ask: Ask) -> Result<(), String> {
+        let id = self.said(pages, what)?;
+        self.asked.push((id, ask));
         Ok(())
     }
 
+    /// Has the page's script do something. On another page there's no such script, and no answer.
+    fn said(&self, pages: &mut Pages, what: &str) -> Result<u64, String> {
+        Ok(pages.run(self.tab, &format!("function() {{ return this[{}]?.{what}; }}", json!(self.key))).ok_or(GONE)?)
+    }
+
     /// Takes the script out of the page and forgets it.
-    fn close(mut self, dev: &mut impl Devtools) {
-        match self.stage {
-            Stage::Finding(doc) => dev.discard(doc.req),
-            Stage::Installing(req) => dev.discard(req),
-            Stage::Ready => {}
+    fn close(mut self, pages: &mut Pages) {
+        let installing = if let Stage::Installing(id) = self.stage { Some(id) } else { None };
+        for id in installing.into_iter().chain(self.next.take()).chain(self.asked.drain(..).map(|(id, _)| id)) {
+            pages.forget(id);
         }
-        for req in self.next.take().into_iter().chain(self.asked.drain(..).map(|(req, _)| req)) {
-            dev.discard(req);
+        if let Ok(id) = self.said(pages, "remove()") {
+            pages.forget(id);
         }
-        if self.doc.is_empty() {
-            return;
-        }
-        if let Ok(req) = document::call(dev, self.tab, &self.doc, &format!("this[{}]?.remove()", json!(self.key))) {
-            dev.discard(req);
-        }
-        document::release(dev, self.tab, &self.doc);
     }
 }
 
@@ -525,7 +520,6 @@ impl Notes {
             chat: self.chat,
             look: None,
             key: "stand-in".to_owned(),
-            doc: "page".to_owned(),
             stage: Stage::Ready,
             next: Some(0),
             asked: Vec::new(),
@@ -565,7 +559,7 @@ impl Notes {
     }
 
     /// Moves the script, its pins and their pictures along. `page` is what's on screen.
-    pub fn step(&mut self, dev: &mut impl Devtools, page: Option<&Shown>) -> Out {
+    pub fn step(&mut self, pages: &mut Pages, page: Option<&Shown>) -> Out {
         let mut out = Out::default();
         let chat = self.chat;
         if self.link.as_ref().is_some_and(|l| l.look.is_none()) {
@@ -587,7 +581,7 @@ impl Notes {
                 || l.look.is_some_and(|look| look != self.look.get())
         };
         if self.link.as_ref().is_some_and(stale) {
-            self.unlink(dev);
+            self.unlink(pages);
         }
         let Some(page) = target else {
             self.forget_poses(&mut out);
@@ -606,8 +600,8 @@ impl Notes {
         if page.loading {
             self.tries = 0;
         }
-        if self.advance(dev, page, &mut out).is_err() {
-            self.unlink(dev);
+        if self.advance(pages, page, &mut out).is_err() {
+            self.unlink(pages);
             out.changed = true;
             self.tries += 1;
             // Leaving a page ends its script with an error, so the next one gets a few goes.
@@ -639,7 +633,7 @@ impl Notes {
         out
     }
 
-    fn unlink(&mut self, dev: &mut impl Devtools) {
+    fn unlink(&mut self, pages: &mut Pages) {
         self.posed = None;
         self.wants.clear();
         if let Some(link) = self.link.take() {
@@ -655,7 +649,7 @@ impl Notes {
                     note.fresh = 0;
                 }
             }
-            link.close(dev);
+            link.close(pages);
         }
     }
 
@@ -673,19 +667,22 @@ impl Notes {
         out.changed = true;
     }
 
-    fn advance(&mut self, dev: &mut impl Devtools, page: &Shown, out: &mut Out) -> Result<(), String> {
+    fn advance(&mut self, pages: &mut Pages, page: &Shown, out: &mut Out) -> Result<(), String> {
         let Some(link) = self.link.as_mut() else {
             if page.loading {
                 return Ok(());
             }
-            let doc = Document::start(dev, page.tab)?;
+            let look = crate::theme::annotate_css(self.look.get().0);
+            let look = json!({ "ink": look.ink, "tint": look.tint, "dim": look.dim, "number": look.number, "ring": look.ring, "shadow": look.shadow });
+            let key = format!("_{:x}", u128::from_le_bytes(random()));
+            let script = format!("function() {{ return ({})(this, {}, {look}); }}", SCRIPT.trim(), json!(key));
+            let id = pages.run(page.tab, &script).ok_or(GONE)?;
             self.link = Some(Link {
                 tab: page.tab,
                 chat: self.chat,
                 look: Some(self.look.get()),
-                key: format!("_{:x}", u128::from_le_bytes(random())),
-                doc: String::new(),
-                stage: Stage::Finding(doc),
+                key,
+                stage: Stage::Installing(id),
                 next: None,
                 asked: Vec::new(),
                 told: String::new(),
@@ -696,17 +693,8 @@ impl Notes {
             return Ok(());
         };
         match &mut link.stage {
-            Stage::Finding(doc) => {
-                let Some(id) = doc.poll(dev)? else { return Ok(()) };
-                link.doc = id;
-                let look = crate::theme::annotate_css(self.look.get().0);
-                let look = json!({ "ink": look.ink, "tint": look.tint, "dim": look.dim, "number": look.number, "ring": look.ring, "shadow": look.shadow });
-                let script = format!("({})(this, {}, {look})", SCRIPT.trim(), json!(link.key));
-                link.stage = Stage::Installing(document::call(dev, link.tab, &link.doc, &script)?);
-                return Ok(());
-            }
-            Stage::Installing(req) => {
-                let Some(reply) = dev.take(*req) else { return Ok(()) };
+            Stage::Installing(id) => {
+                let Some(reply) = pages.take_answer(*id) else { return Ok(()) };
                 if value(reply)? != Value::Bool(true) {
                     return Err("no script in the page".to_owned());
                 }
@@ -717,10 +705,10 @@ impl Notes {
         }
         // A finished load may have brought a new document without a word to the old one's script.
         if std::mem::replace(&mut link.was_loading, page.loading) && !page.loading {
-            link.call(dev, "next && true", Ask::Alive)?;
+            link.call(pages, "next && true", Ask::Alive)?;
         }
-        if let Some(req) = link.next
-            && let Some(reply) = dev.take(req)
+        if let Some(id) = link.next
+            && let Some(reply) = pages.take_answer(id)
         {
             link.next = None;
             let events = value(reply)?;
@@ -729,12 +717,12 @@ impl Notes {
                 self.hear(event, page, out);
             }
         }
-        self.answers(dev, page, out)?;
+        self.answers(pages, page, out)?;
         self.jump_to(page, out);
-        self.tell(dev, page, out)?;
+        self.tell(pages, page, out)?;
         let link = self.link.as_mut().expect("checked above");
         if link.next.is_none() {
-            link.next = Some(document::call(dev, link.tab, &link.doc, &format!("this[{}]?.next()", json!(link.key)))?);
+            link.next = Some(link.said(pages, "next()")?);
         }
         Ok(())
     }
@@ -833,11 +821,11 @@ impl Notes {
     }
 
     /// Takes the page's answers to what Molly asked.
-    fn answers(&mut self, dev: &mut impl Devtools, page: &Shown, out: &mut Out) -> Result<(), String> {
+    fn answers(&mut self, pages: &mut Pages, page: &Shown, out: &mut Out) -> Result<(), String> {
         let asked = std::mem::take(&mut self.link.as_mut().expect("linked").asked);
-        for (req, ask) in asked {
-            let Some(reply) = dev.take(req) else {
-                self.link.as_mut().expect("linked").asked.push((req, ask));
+        for (id, ask) in asked {
+            let Some(reply) = pages.take_answer(id) else {
+                self.link.as_mut().expect("linked").asked.push((id, ask));
                 continue;
             };
             match ask {
@@ -858,21 +846,20 @@ impl Notes {
                     value(reply)?;
                 }
                 Ask::Pose(id) if self.poses.front() == Some(&id) => {
-                    let posed = value(reply).ok().and_then(|v| shot(&v));
+                    let zoom = pages.tab(page.tab).map_or(1.0, |tab| tab.zoom);
+                    let posed = value(reply).ok().and_then(|v| shot(&v, zoom));
                     let link = self.link.as_mut().expect("linked");
-                    match posed.and_then(|params| dev.send(page.tab, "Page.captureScreenshot", params).ok()) {
-                        Some(req) => link.asked.push((req, Ask::Shoot(id))),
+                    match posed.and_then(|(part, scale)| pages.picture(page.tab, Some(part), scale)) {
+                        Some(asked) => link.asked.push((asked, Ask::Shoot(id))),
                         None => {
-                            link.call(dev, "unshoot()", Ask::Other)?;
+                            link.call(pages, "unshoot()", Ask::Other)?;
                             self.drop_pose(out);
                         }
                     }
                 }
                 Ask::Shoot(id) if self.poses.front() == Some(&id) => {
-                    self.link.as_mut().expect("linked").call(dev, "unshoot()", Ask::Other)?;
-                    let png = reply.ok().and_then(|v| {
-                        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, v["data"].as_str()?).ok()
-                    });
+                    self.link.as_mut().expect("linked").call(pages, "unshoot()", Ask::Other)?;
+                    let png = reply.ok().and_then(Answer::picture);
                     match png.filter(|png| png.starts_with(b"\x89PNG\r\n\x1a\n")) {
                         Some(png) => {
                             if let Some(note) =
@@ -915,7 +902,7 @@ impl Notes {
     }
 
     /// Tells the page what changed: the tool, the comments that belong on it, and any asks.
-    fn tell(&mut self, dev: &mut impl Devtools, page: &Shown, out: &mut Out) -> Result<(), String> {
+    fn tell(&mut self, pages: &mut Pages, page: &Shown, out: &mut Out) -> Result<(), String> {
         let chat = self.chat;
         let Some(set) = self.sets.iter().find(|s| s.tab == page.tab && s.chat == chat) else { return Ok(()) };
         let link = self.link.as_mut().expect("linked");
@@ -955,10 +942,10 @@ impl Notes {
             let state = json!({ "tool": tool, "open": state.0, "lit": state.1, "seen": link.seen, "still": self.look.get().1, "pins": pins });
             link.known = notes.iter().map(|(_, n)| n.id).collect();
             link.told = told;
-            link.call(dev, &format!("apply({state})"), Ask::Apply)?;
+            link.call(pages, &format!("apply({state})"), Ask::Apply)?;
         }
         for (what, ask) in self.wants.drain(..) {
-            link.call(dev, &what, ask)?;
+            link.call(pages, &what, ask)?;
         }
         // One picture at a time, each with only its own lines on the page.
         while self.posed.is_none()
@@ -970,7 +957,7 @@ impl Notes {
                 continue;
             };
             let id = if note.mark.kind == Kind::Page { 0 } else { id };
-            link.call(dev, &format!("shoot({id})"), Ask::Pose(note.id))?;
+            link.call(pages, &format!("shoot({id})"), Ask::Pose(note.id))?;
             self.posed = Some(Instant::now());
         }
         Ok(())
@@ -1043,25 +1030,21 @@ fn random() -> [u8; 16] {
 }
 
 /// What a call returned, or why it couldn't run.
-fn value(reply: Result<Value, Value>) -> Result<Value, String> {
-    let mut reply = reply.map_err(document::page_error)?;
-    if reply.get("exceptionDetails").is_some() {
-        return Err("no script in the page".to_owned());
-    }
-    Ok(reply.pointer_mut("/result/value").map(Value::take).unwrap_or_default())
+fn value(reply: Result<Answer, String>) -> Result<Value, String> {
+    reply.map(|answer| answer.said().unwrap_or_default())
 }
 
-/// The screenshot a posed page asks for, no larger than it needs to be.
-fn shot(v: &Value) -> Option<Value> {
+/// The part of the page to take for a picture, and its pixels to a point, no more than it needs.
+/// The page measures in its own way, which `zoom` makes larger.
+fn shot(v: &Value, zoom: f64) -> Option<(Rect, f64)> {
     let [x, y, w, h] = numbers::<4>(&v["clip"], 1e6)?.map(f64::from);
     if w < 1.0 || h < 1.0 {
         return None;
     }
+    let (w, h) = (w.min(8000.0 / zoom), h.min(8000.0 / zoom));
     let dpr = v["dpr"].as_f64().filter(|d| d.is_finite()).unwrap_or(1.0).clamp(0.25, 8.0);
-    let scale = (PICTURE_EDGE / (w.max(h) * dpr)).min(1.0);
-    Some(
-        json!({ "format": "png", "clip": { "x": x, "y": y, "width": w.min(8000.0), "height": h.min(8000.0), "scale": scale } }),
-    )
+    let scale = dpr.min(PICTURE_EDGE / w.max(h));
+    Some((Rect { x: x * zoom, y: y * zoom, w: w * zoom, h: h * zoom }, scale / zoom))
 }
 
 impl Browser {
@@ -1081,15 +1064,13 @@ impl Browser {
 
     fn shown_page(&self) -> Option<Shown> {
         let t = self.active_tab()?;
-        let usable = is_page(&t.url) && t.load_error.is_none();
+        let usable = is_page(&t.url) && t.broke.is_none();
         Some(Shown { tab: t.id, url: t.url.clone(), title: t.title.clone(), loading: t.loading, usable })
     }
 
-    /// Page points to points on the page's surface: the page's own zoom, and a pretend device's fit.
+    /// Page points to points on the page's surface: the page's own zoom.
     pub fn page_scale(&self) -> f32 {
-        let Some(t) = self.active_tab() else { return 1.0 };
-        let zoom = if t.zoom > 0.0 { t.zoom as f32 } else { 1.0 };
-        zoom * t.emulation_info().0 as f32
+        self.active_tab().map_or(1.0, |t| t.zoom as f32)
     }
 
     /// Turns comment mode on or off. Comments not in the chat yet stay with the tab.
@@ -1197,11 +1178,11 @@ impl Browser {
             return Out::default();
         }
         let page = self.shown_page();
-        let out = self.notes.step(&mut self.host, page.as_ref());
+        let out = self.notes.step(&mut self.pages, page.as_ref());
         if let Some(url) = &out.go
             && let Some(tab) = self.active
         {
-            self.host.navigate(tab, url);
+            self.pages.go(tab, url);
         }
         out
     }

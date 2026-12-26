@@ -9,7 +9,7 @@
 #        scripts/package-windows.sh --verify-exe <molly.exe>
 #   --check   build-check only (fast), then stop
 #   --verify-exe   verify a packaged executable has no COFF symbol table
-#   --engine-app   "Molly Browser Engine" from package-windows.ps1 -Arch x64 -StageOnly
+#   --engine-app   "Molly Browser Engine" that scripts/build-engine.sh made on Windows
 #   out-dir   where the installer is written (required to pack)
 set -euo pipefail
 
@@ -55,7 +55,7 @@ done
 
 if [[ $check -eq 0 ]]; then
   [[ -n "$out" ]] || die "give an output folder to pack into"
-  [[ -d "$engine_app" ]] || die "pass --engine-app from crates/browser-engine/scripts/package-windows.ps1 -Arch x64 -StageOnly"
+  [[ -d "$engine_app" ]] || die "pass --engine-app with the folder scripts/build-engine.sh made on Windows"
   for f in molly-browser-engine.exe molly-browser-engine.dll chrome_elf.dll libcef.dll \
       dxcompiler.dll d3dcompiler_47.dll vk_swiftshader.dll vk_swiftshader_icd.json vulkan-1.dll \
       resources.pak chrome_100_percent.pak chrome_200_percent.pak icudtl.dat v8_context_snapshot.bin \

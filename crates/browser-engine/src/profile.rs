@@ -1,221 +1,299 @@
-//! Where Chromium keeps cookies, logins and site data.
-//!
-//! The engine that holds the lock on its profile (`MOLLY_BROWSER_PROFILE`, which the app always
-//! passes; else `com.chloevpin.molly/browser-profile` in Application Support on macOS,
-//! `%LOCALAPPDATA%` on Windows) keeps it across launches, so sign-ins stick. CEF allows one process
-//! per profile, so a second engine running at the same time gets a throwaway profile beside it
-//! (`<profile>-throwaway\pid-<pid>`), deleted when it exits.
+//! The folder that holds the person's cookies and sign-ins, and who may use it: one engine at a
+//! time, since two Chromiums in one profile destroy it.
 
-use std::fs::File;
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
+/// What came of the folder that Molly named.
 pub struct Profile {
-    /// CEF's `root_cache_path`.
-    pub root: PathBuf,
-    /// The lasting profile root (even when running on a throwaway profile), used to locate
-    /// sibling ephemeral isolated downloads and validate human Save destinations.
-    pub lasting_root: PathBuf,
-    /// Sibling directory outside `root` for ephemeral isolated-context agent downloads.
-    pub isolated_downloads_base: PathBuf,
-    /// CEF's `cache_path`: the profile itself, inside `root`.
-    pub cache: PathBuf,
-    /// Deleted on exit (the throwaway profile).
-    pub temporary: bool,
-    _lock: Option<File>,
+    pub folder: PathBuf,
+    /// Held for the engine's whole life.
+    _lock: File,
+    /// It's emptied and gone after this run.
+    passing: bool,
+}
+
+static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
+/// The folder in use.
+pub fn folder() -> &'static Path {
+    FOLDER.get().map_or(Path::new(""), PathBuf::as_path)
 }
 
 impl Profile {
-    pub fn open() -> Self {
-        let lasting_root = std::env::var_os("MOLLY_BROWSER_PROFILE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| state_dir().join("browser-profile"));
-        let isolated_downloads_base = isolated_downloads_dir(&lasting_root);
-        #[cfg(target_os = "macos")]
-        let decision = crate::mac_app::decide_cookie_key();
-        let lasting = acquire_lock(&lasting_root);
-        #[cfg(target_os = "macos")]
-        let lasting = lasting.filter(|_| match lasting_key_check(&lasting_root, &decision) {
-            Ok(()) => true,
-            Err(why) => {
-                eprintln!("engine-profile: {why}; this run uses a throwaway profile");
-                false
+    /// The lasting folder, or one for this run alone when another engine has it, or when `lasting` says
+    /// its cookies can't be read by this engine, which would make Chromium delete them.
+    pub fn open(named: PathBuf, lasting: impl FnOnce(&Path) -> bool) -> io::Result<Self> {
+        if !named.is_absolute() {
+            return Err(io::Error::other("MOLLY_BROWSER_PROFILE names no whole path"));
+        }
+        private_folder(&named)?;
+        let beside = with_ending(&named, "-throwaway");
+        sweep(&beside);
+        let profile = match lock(&named)? {
+            Some(lock) if lasting(&named) => Self { folder: named, _lock: lock, passing: false },
+            taken => {
+                eprintln!(
+                    "the profile {}, so this run uses an empty one",
+                    if taken.is_some() { "can't be read safely" } else { "is in use" }
+                );
+                let folder = beside.join(format!("pid-{}", std::process::id()));
+                private_folder(&beside)?;
+                private_folder(&folder)?;
+                let lock = lock(&folder)?.ok_or(io::ErrorKind::ResourceBusy)?;
+                Self { folder, _lock: lock, passing: true }
             }
-        });
-        if let Some(lock) = lasting {
-            return Self {
-                cache: lasting_root.join("Default"),
-                root: lasting_root.clone(),
-                lasting_root,
-                isolated_downloads_base,
-                temporary: false,
-                _lock: Some(lock),
-            };
-        }
-        let scratch = scratch_dir(&lasting_root);
-        remove_dead_scratch(&scratch);
-        let root = scratch.join(format!("pid-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&root);
-        // Held while this engine runs, so another engine's sweep can tell it's alive.
-        let lock = acquire_lock(&root);
-        Self {
-            cache: root.join("Default"),
-            root,
-            lasting_root,
-            isolated_downloads_base,
-            temporary: true,
-            _lock: lock,
-        }
+        };
+        let _ = FOLDER.set(profile.folder.clone());
+        Ok(profile)
     }
-}
 
-#[cfg(target_os = "linux")]
-pub(crate) fn xdg_dir(variable: &str, fallback: &str) -> PathBuf {
-    std::env::var_os(variable).map(PathBuf::from).filter(|p| p.is_absolute())
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").expect("set HOME or XDG directories")).join(fallback))
-        .join("com.chloevpin.molly")
-}
-
-#[cfg(target_os = "linux")]
-fn state_dir() -> PathBuf {
-    xdg_dir("XDG_STATE_HOME", ".local/state")
-}
-
-#[cfg(target_os = "macos")]
-fn state_dir() -> PathBuf {
-    let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".into()));
-    home.join("Library/Application Support/com.chloevpin.molly")
-}
-
-/// macOS: whether this run may use the lasting profile without making its saved sign-ins
-/// unreadable (READER-9 #378 should-fix 3). The key that encrypts the profile's cookies is recorded
-/// beside them in `molly-cookie-key`, written only by a run that may use the profile:
-/// - A Developer ID build on the mock key (its keychain is locked or missing, or
-///   `MOLLY_BROWSER_MOCK_KEYCHAIN=1`) never uses the lasting profile, whatever it holds, so it
-///   neither writes mock-key cookies into a Keychain profile nor records `mock` on a fresh one.
-/// - A run whose key differs from the recorded one never uses it.
-/// - A profile with cookies and no record is taken as written with the Keychain, as every
-///   Developer ID engine since `156.0.26-3` wrote it. A Developer ID run on the Keychain uses it
-///   and records `keychain`. A mock-key run never guesses, and does not use it.
-#[cfg(target_os = "macos")]
-fn lasting_key_check(root: &Path, decision: &crate::mac_app::KeyDecision) -> Result<(), String> {
-    use crate::mac_app::CookieKey;
-    if decision.signed && decision.key == CookieKey::Mock {
-        return Err("a Developer ID build without its Keychain (locked or missing keychain, or MOLLY_BROWSER_MOCK_KEYCHAIN=1) never writes into the lasting profile".into());
-    }
-    let marker = root.join("molly-cookie-key");
-    let recorded = std::fs::read_to_string(&marker).ok().and_then(|s| CookieKey::parse(s.trim()));
-    match recorded {
-        Some(recorded) if recorded != decision.key => Err(format!(
-            "the profile's cookies use the {} key and this run the {} key",
-            recorded.name(),
-            decision.key.name()
-        )),
-        Some(_) => Ok(()),
-        None if decision.key == CookieKey::Mock && has_cookie_database(root) => {
-            Err("the profile holds cookies with no record of their key, and a mock-key run never guesses it".into())
+    /// An empty folder for what Chromium writes for a moment, which goes with this run. When the run is
+    /// killed the next one removes it.
+    pub fn temporary(&self) -> io::Result<PathBuf> {
+        remove_temporary(&self.folder);
+        let folder = temporary_folder(&self.folder)?;
+        #[cfg(unix)]
+        if let Err(e) = fs::write(self.folder.join(TEMPORARY), folder.as_os_str().as_encoded_bytes()) {
+            remove(&folder);
+            return Err(e);
         }
-        None => std::fs::write(&marker, decision.key.name())
-            .map_err(|e| format!("could not record the profile's cookie key ({e})")),
+        Ok(folder)
     }
-}
 
-/// macOS: whether any cookie database exists in the profile: `<context>/Network/Cookies` since
-/// Chromium 96, `<context>/Cookies` before it, in `Default` and in every storage partition under
-/// it. Caches are skipped; the walk is bounded in depth.
-#[cfg(target_os = "macos")]
-fn has_cookie_database(root: &Path) -> bool {
-    const SKIP: [&str; 6] = ["Cache", "Code Cache", "GPUCache", "Service Worker", "IndexedDB", "Temp"];
-    let mut stack = vec![(root.to_path_buf(), 0u8)];
-    while let Some((dir, depth)) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Ok(kind) = entry.file_type() else { continue };
-            if kind.is_file() && name == "Cookies" {
-                return true;
-            }
-            if kind.is_dir() && depth < 7 && !SKIP.iter().any(|s| name == *s) {
-                stack.push((entry.path(), depth + 1));
+    /// After Chromium ended.
+    pub fn close(self) {
+        let Self { folder, _lock: lock, passing } = self;
+        remove_temporary(&folder);
+        // Windows removes no file that's open.
+        drop(lock);
+        if passing {
+            remove(&folder);
+            // Another run may still have its folder there.
+            if let Some(all) = folder.parent() {
+                let _ = fs::remove_dir(all);
             }
         }
     }
-    false
 }
 
-/// Throwaway profiles go beside the lasting one, under the same root.
-pub(crate) fn scratch_dir(root: &Path) -> PathBuf {
-    let name = root.file_name().map_or_else(|| "browser-profile".into(), |n| n.to_string_lossy().into_owned());
-    root.with_file_name(format!("{name}-throwaway"))
+/// The file in a profile that names its folder for a moment's files.
+#[cfg(unix)]
+const TEMPORARY: &str = "temporary-folder";
+
+#[cfg(windows)]
+fn temporary_folder(profile: &Path) -> io::Result<PathBuf> {
+    let folder = profile.join("Temp");
+    private_folder(&folder)?;
+    Ok(folder)
 }
 
-/// Ephemeral isolated-tab agent downloads go beside the lasting profile, never inside it.
-pub(crate) fn isolated_downloads_dir(lasting_root: &Path) -> PathBuf {
-    let name = lasting_root
-        .file_name()
-        .map_or_else(|| "browser-profile".into(), |n| n.to_string_lossy().into_owned());
-    lasting_root.with_file_name(format!("{name}-isolated-downloads"))
+/// Chromium has a socket in it, whose whole path may have about a hundred letters. Most profiles are
+/// too deep for that, and so is a Mac's own folder for such files.
+#[cfg(unix)]
+fn temporary_folder(_: &Path) -> io::Result<PathBuf> {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    const NAME: &str = "molly-XXXXXX";
+    const SOCKET: &str = "org.chromium.Chromium.XXXXXX/SingletonSocket";
+    // SAFETY: an address of zeros is one.
+    let room = unsafe { std::mem::zeroed::<libc::sockaddr_un>() }.sun_path.len();
+    let usual = std::env::temp_dir();
+    let base = if usual.join(NAME).join(SOCKET).as_os_str().len() < room { usual } else { "/tmp".into() };
+    let mut path = base.join(NAME).as_os_str().as_bytes().to_vec();
+    path.push(0);
+    // SAFETY: the name ends with a zero, and the function writes over the six letters before it. The
+    // folder is new and nobody else's.
+    if unsafe { libc::mkdtemp(path.as_mut_ptr().cast()) }.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    path.pop();
+    Ok(std::ffi::OsString::from_vec(path).into())
 }
 
 #[cfg(windows)]
-fn state_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map_or_else(std::env::temp_dir, PathBuf::from)
-        .join("com.chloevpin.molly")
+fn remove_temporary(profile: &Path) {
+    remove(&profile.join("Temp"));
 }
 
-
-/// The user's home directory, used to reject overly broad workspace `file_roots`.
-pub fn home_dir() -> Option<String> {
-    #[cfg(windows)]
-    {
-        std::env::var_os("USERPROFILE")
-            .or_else(|| std::env::var_os("HOME"))
-            .and_then(|v| v.into_string().ok())
-            .filter(|s| !s.is_empty())
+/// Removes the folder that a run had, which the profile names. Nothing but such a folder ever goes:
+/// the name has to be one that `mkdtemp` made for Molly.
+#[cfg(unix)]
+fn remove_temporary(profile: &Path) {
+    let file = profile.join(TEMPORARY);
+    let Ok(folder) = fs::read_to_string(&file).map(PathBuf::from) else { return };
+    let made = |name: &std::ffi::OsStr| {
+        let letters = name.as_encoded_bytes().strip_prefix(b"molly-");
+        letters.is_some_and(|letters| letters.len() == 6 && letters.iter().all(u8::is_ascii_alphanumeric))
+    };
+    if folder.is_absolute() && folder.file_name().is_some_and(made) {
+        remove(&folder);
     }
-    #[cfg(not(windows))]
-    {
-        std::env::var_os("HOME")
-            .and_then(|v| v.into_string().ok())
-            .filter(|s| !s.is_empty())
-    }
+    let _ = fs::remove_file(file);
 }
 
-/// An exclusive lock on `root`, held until the returned file closes (the process exits).
-pub(crate) fn acquire_lock(root: &Path) -> Option<File> {
-    std::fs::create_dir_all(root).ok()?;
+fn with_ending(path: &Path, ending: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(ending);
+    name.into()
+}
+
+fn private_folder(folder: &Path) -> io::Result<()> {
+    fs::create_dir_all(folder)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700));
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o700))?;
     }
-    // Not truncated: on Windows another engine's lock covers the file.
-    let file = File::options().create(true).truncate(false).write(true).open(root.join("engine.lock")).ok()?;
-    file.try_lock().is_ok().then_some(file)
+    Ok(())
 }
 
-/// Throwaway profiles left by engines that crashed before deleting their own.
-fn remove_dead_scratch(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for e in entries.flatten() {
-        let name = e.file_name();
-        let Some(pid) = name.to_str().and_then(|n| n.strip_prefix("pid-")).and_then(|p| p.parse::<i32>().ok())
-        else {
-            continue;
-        };
-        if is_pid_dead(&e.path(), pid) {
-            let _ = std::fs::remove_dir_all(e.path());
+/// The lock of a profile, or `None` when another engine has it. The file is never emptied: an older
+/// engine may hold it during an update.
+fn lock(folder: &Path) -> io::Result<Option<File>> {
+    let file = OpenOptions::new().create(true).truncate(false).write(true).open(folder.join("engine.lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
+/// Removes the folders of runs that ended without doing so.
+fn sweep(folder: &Path) {
+    for one in fs::read_dir(folder).into_iter().flatten().flatten() {
+        if let Ok(Some(lock)) = lock(&one.path()) {
+            drop(lock);
+            remove_temporary(&one.path());
+            remove(&one.path());
         }
     }
 }
 
-#[cfg(unix)]
-pub(crate) fn is_pid_dead(_dir: &Path, pid: i32) -> bool {
-    (unsafe { libc::kill(pid, 0) }) != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+/// Rust removes links in it, not what they lead to.
+fn remove(folder: &Path) {
+    if let Err(e) = fs::remove_dir_all(folder)
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        eprintln!("an old folder stays: {e}");
+    }
 }
 
-/// Each throwaway profile's engine holds its lock while it runs.
+/// Marks a file as from the web, if Chromium didn't, so the system warns before it's opened.
+#[cfg(target_os = "linux")]
+pub fn mark_from_web(_: &Path, _: &str) {}
+
+#[cfg(target_os = "macos")]
+pub fn mark_from_web(file: &Path, _: &str) {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(file.as_os_str().as_bytes()) else { return };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let mark = format!("0083;{now:08x};Molly;");
+    // SAFETY: the names end with a zero and the length is the mark's own. XATTR_CREATE keeps a mark
+    // that's there already.
+    unsafe {
+        libc::setxattr(
+            path.as_ptr(),
+            c"com.apple.quarantine".as_ptr(),
+            mark.as_ptr().cast(),
+            mark.len(),
+            0,
+            libc::XATTR_NOFOLLOW | libc::XATTR_CREATE,
+        );
+    }
+}
+
 #[cfg(windows)]
-pub(crate) fn is_pid_dead(dir: &Path, _pid: i32) -> bool {
-    acquire_lock(dir).is_some()
+pub fn mark_from_web(file: &Path, url: &str) {
+    let mark = with_ending(file, ":Zone.Identifier");
+    if mark.exists() {
+        return;
+    }
+    // Only the site: the rest of an address can hold what gives access.
+    let site = browser_shared::address::origin(url).unwrap_or_default();
+    let from = if site.is_empty() { String::new() } else { format!("HostUrl={site}/\r\n") };
+    // A disk without room for marks has none to give.
+    let _ = fs::write(mark, format!("[ZoneTransfer]\r\nZoneId=3\r\n{from}"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("molly-profile-{name}-{}", std::process::id()));
+        remove(&folder);
+        folder
+    }
+
+    #[test]
+    fn a_second_engine_gets_a_folder_that_goes_with_it() {
+        let named = folder("two");
+        let first = Profile::open(named.clone(), |_| true).unwrap();
+        fs::write(named.join("cookies"), "kept").unwrap();
+        assert_eq!(first.folder, named);
+        let second = Profile::open(named.clone(), |_| true).unwrap();
+        assert!(second.passing && second.folder != named);
+        let passing = second.folder.clone();
+        second.close();
+        assert!(!passing.exists());
+        first.close();
+        // Free again, and what's in it stayed.
+        let third = Profile::open(named.clone(), |_| true).unwrap();
+        assert_eq!(fs::read_to_string(third.folder.join("cookies")).unwrap(), "kept");
+        third.close();
+        remove(&named);
+        remove(&with_ending(&named, "-throwaway"));
+    }
+
+    #[test]
+    fn a_profile_that_cant_be_read_isnt_touched_and_dead_runs_are_swept() {
+        let named = folder("key");
+        let dead = with_ending(&named, "-throwaway").join("pid-1");
+        fs::create_dir_all(&dead).unwrap();
+        let profile = Profile::open(named.clone(), |_| false).unwrap();
+        assert!(profile.passing && !dead.exists());
+        profile.close();
+        remove(&named);
+        remove(&with_ending(&named, "-throwaway"));
+    }
+
+    #[test]
+    fn a_moments_files_go_with_their_run_or_with_the_next_one() {
+        // As deep as a profile gets, and further than a socket's path can.
+        let named = folder("temporary").join("a name of the usual length for a person/and for a folder".repeat(2));
+        let killed = Profile::open(named.clone(), |_| true).unwrap();
+        let left = killed.temporary().unwrap();
+        fs::write(left.join("x"), "").unwrap();
+        drop(killed);
+        let next = Profile::open(named.clone(), |_| true).unwrap();
+        let its = next.temporary().unwrap();
+        assert!(!left.join("x").exists());
+        assert_eq!(fs::read_dir(&its).unwrap().count(), 0);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&its).unwrap().permissions().mode() & 0o777, 0o700);
+            std::os::unix::net::UnixListener::bind(its.join("org.chromium.Chromium.abcdef-SingletonSocket")).unwrap();
+        }
+        next.close();
+        assert!(!its.exists());
+        // A folder that no engine made is left alone, whatever the profile says.
+        #[cfg(unix)]
+        for name in ["kept", "Temp", "molly-kept", "molly-kept-for-good"] {
+            let kept = folder("others").join(name);
+            fs::create_dir_all(&kept).unwrap();
+            fs::write(named.join(TEMPORARY), kept.to_str().unwrap()).unwrap();
+            remove_temporary(&named);
+            assert!(kept.exists(), "{name}");
+        }
+        remove(&folder("others"));
+        remove(&folder("temporary"));
+    }
+
+    #[test]
+    fn a_profile_without_a_whole_path_is_refused() {
+        assert!(Profile::open("profile".into(), |_| true).is_err());
+    }
 }
