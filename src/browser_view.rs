@@ -236,7 +236,7 @@ fn nav_bar(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
 
     let unavailable = if loading {
         Some("Wait for the page to finish loading")
-    } else if external.is_none() {
+    } else if external.is_none() || tab.is_some_and(|t| b.outgrown(t.id).is_some()) {
         Some("Open a page first")
     } else if tab.is_some_and(|t| t.broke.is_some()) {
         Some("Reload the page first")
@@ -294,7 +294,8 @@ fn nav_bar(s: &Molly, k: &Kit, mc: &theme::MollyColors) -> El {
 
 /// Whether a page fills the pane, rather than a message in its place.
 fn shows_page(b: &crate::browser::Browser) -> bool {
-    matches!(b.pages.state(), State::Running) && b.active_tab().is_some_and(|t| t.broke.is_none() || t.loading)
+    matches!(b.pages.state(), State::Running)
+        && b.active_tab().is_some_and(|t| (t.broke.is_none() || t.loading) && b.outgrown(t.id).is_none())
 }
 
 /// A message where there's no page: small, with its lines centered.
@@ -619,8 +620,21 @@ fn page(s: &Molly, t: &Tab, k: &Kit, mc: &theme::MollyColors, area: (f32, f32)) 
     let mut stack =
         el().key(format!("browser-page-{id}")).w_full().grow(1.0).min_h(0.0).fill(mc.page_card).child(surface);
 
-    if let Some(broke) = t.broke.as_ref().filter(|_| !t.loading) {
-        stack = stack.child(col().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(mc.page_card).child(no_page(
+    let over = || col().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(mc.page_card);
+    let outgrown = b.outgrown(id);
+    if let Some(why) = outgrown {
+        let open =
+            button("browser-open-file", "Open in default browser", false, true, k, mc, move |s: &mut Molly, tx| {
+                if let Some(path) = s.browser.file_in(id).map(str::to_owned) {
+                    s.open_file(&path, tx);
+                }
+            });
+        let said = [Some(message(why, k, mc).role("status")), status_message(s, k, mc), Some(open)];
+        stack = stack.child(
+            over().center().gap(2.0 * theme::GUTTER).px(theme::SETTINGS_GAP).children(said.into_iter().flatten()),
+        );
+    } else if let Some(broke) = t.broke.as_ref().filter(|_| !t.loading) {
+        stack = stack.child(over().child(no_page(
             s,
             "This page didn't load",
             Some(page_failure(broke)),
@@ -633,7 +647,7 @@ fn page(s: &Molly, t: &Tab, k: &Kit, mc: &theme::MollyColors, area: (f32, f32)) 
     }
 
     // Commenting sits under the page's own notices, so a permission or dialog still shows.
-    if let Some(set) = b.notes_here().filter(|set| set.on) {
+    if let Some(set) = b.notes_here().filter(|set| set.on && outgrown.is_none()) {
         stack = stack.children(crate::browser_notes_view::layer(s, set, k, mc, area));
     }
 
