@@ -988,6 +988,10 @@ pub struct Thread {
     /// The chat that delegated this one (its answer goes back as a tool result).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegated_from: Option<usize>,
+    /// Nobody has said anything here since that chat asked its task. Not known after a relaunch,
+    /// which takes it that somebody has.
+    #[serde(skip)]
+    pub(crate) only_its_task: bool,
     /// Pin the original answer so continuing this chat cannot change an earlier task result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegate_result: Option<Result<usize, String>>,
@@ -1152,6 +1156,7 @@ impl Thread {
             effort: None,
             board: Default::default(),
             delegated_from: None,
+            only_its_task: false,
             delegate_result: None,
             host: None,
             remote: None,

@@ -549,6 +549,7 @@ impl Molly {
         t.model = selected;
         t.effort = effort.clone();
         t.delegated_from = Some(parent_id);
+        t.only_its_task = true;
         t.push(Item::User { text: prompt.clone(), attachments: files.clone(), context: vec![], checkpoint: None });
         // What the person allowed for this chat covers the chats it starts, so a child never waits
         // on a card nobody sees.
@@ -690,6 +691,20 @@ impl Molly {
         }
         out.push_str("\ntask_wait gives the answer of one that is completed or running. chat_send with its id as chat asks one that was cut short to go on.]");
         Some(out)
+    }
+
+    /// Chat `id` was archived or deleted, so nobody reads what the agents it started are at work on:
+    /// they end at once, as its own did. One that anybody has said something to since goes on.
+    pub(crate) fn end_tasks_of(&mut self, id: usize) {
+        let tasks: Vec<usize> = self
+            .threads
+            .iter()
+            .filter(|t| t.delegated_from == Some(id) && t.only_its_task && t.delegate_result.is_none())
+            .map(|t| t.id)
+            .collect();
+        for child in tasks {
+            self.end_turn(child);
+        }
     }
 
     pub fn finish_delegate(&mut self, child: usize) {

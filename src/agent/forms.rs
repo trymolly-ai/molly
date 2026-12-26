@@ -586,6 +586,7 @@ impl Molly {
     ) {
         let delivered = self.agents.send(thread_id, Cmd::Form { request_id: request_id.to_owned(), reply });
         if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
+            t.only_its_task = false;
             for item in t.items.iter_mut().rev() {
                 if let Item::Form { request_id: r, state, answers, .. } = item
                     && r == request_id
