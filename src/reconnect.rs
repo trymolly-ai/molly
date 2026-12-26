@@ -36,6 +36,8 @@ pub struct Wait {
     access: Option<(Permission, bool)>,
     /// A workflow's step was cut short: that step goes on, or runs again if it hadn't begun.
     step: bool,
+    /// The conversation was being compacted: that goes again, and nothing else does.
+    compact: bool,
 }
 
 impl Wait {
@@ -58,7 +60,12 @@ impl Thread {
         {
             return false;
         }
-        let mut wait = before.clone().unwrap_or(Wait { access: self.turn_access, step, ..Wait::default() });
+        let mut wait = before.clone().unwrap_or(Wait {
+            access: self.turn_access,
+            step,
+            compact: crate::limits::compacting(self),
+            ..Wait::default()
+        });
         let said = said.to_lowercase();
         if wait.heard || before.is_some() && BROKE_OFF.iter().any(|words| said.contains(words)) {
             (wait.tries, wait.cuts, wait.heard) = (0, wait.cuts + 1, false);
@@ -130,13 +137,17 @@ impl Molly {
         }
         let active = t.updated_at;
         let step = wait.step && t.workflow.as_ref().is_some_and(|w| w.phase == Phase::Interrupted);
-        if step {
+        if step || wait.compact {
             if let Item::Notice { action, .. } =
                 &mut self.threads.iter_mut().find(|t| t.id == thread_id).unwrap().items[notice]
             {
                 *action = None;
             }
-            self.resume_step(thread_id);
+            if step {
+                self.resume_step(thread_id);
+            } else {
+                wait.compact = self.compact_again(thread_id);
+            }
         } else if crate::trouble::cut_short(t, notice) {
             self.carry_on(thread_id, notice, wait.access);
         } else {

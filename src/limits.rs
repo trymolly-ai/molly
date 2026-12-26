@@ -231,6 +231,12 @@ pub(crate) fn wait_in(text: &str) -> Option<i64> {
     found.then_some(total)
 }
 
+/// Whether the turn that ends only compacts the conversation, which nobody wrote a message for.
+/// With a message on its way too, the work it asked for comes first.
+pub(crate) fn compacting(t: &Thread) -> bool {
+    !t.queued.is_empty() && t.queued.iter().all(|p| p.text == "/compact" && p.checkpoint_message.is_none())
+}
+
 /// Whether an agent did anything since the chat's last message.
 fn answered(t: &Thread) -> bool {
     t.items
@@ -259,6 +265,17 @@ pub fn on_limit(
         .and_then(|a| i64::try_from(epoch_secs(a)).ok())
         .or_else(|| said.and_then(wait_in).map(|wait| now.saturating_add(wait)))
         .filter(|&a| a > now);
+    if compacting(t) {
+        // No work was cut short, so nothing goes on or again. Only what was written meanwhile waits.
+        let waits = t.queue_access.filter(|_| auto && !t.followups.is_empty());
+        t.queue_later = waits.map(|access| (access, at.unwrap_or_else(|| now.saturating_add(HOUR)))).or(t.queue_later);
+        if matches!(t.items.last(), Some(i @ Item::Notice { action: None, .. }) if is_notice(i)) {
+            t.items.pop();
+        }
+        let text = said.filter(|_| at.is_none()).map_or_else(|| limit_text(at, now, use_24h, zone), str::to_owned);
+        t.push(Item::Notice { text, error: t.queue_later.is_none(), action: None });
+        return;
+    }
     let idle = !answered(t);
     let tries = if idle { t.limit_wait.tries } else { 0 };
     let step = t.workflow.as_ref().is_some_and(|w| w.phase == Phase::Running);
@@ -390,6 +407,7 @@ impl Molly {
             for id in waits {
                 self.cancel_resume(id);
             }
+            self.threads.iter_mut().for_each(|t| t.queue_later = None);
             return;
         }
         let now = clock::now();
@@ -431,6 +449,7 @@ impl Molly {
                 t.touch();
             }
             t.limit_wait = Wait::default();
+            t.queue_later = None;
             t.reconnect = None;
         }
     }
@@ -486,12 +505,56 @@ impl Molly {
         for &id in &due {
             self.resume_chat(id, now, zone);
         }
+        self.move_queues(now) || !due.is_empty()
+    }
+
+    /// Sends what waited behind compacting for a limit that has reset by `now`.
+    fn move_queues(&mut self, now: i64) -> bool {
+        let due: Vec<usize> = self
+            .threads
+            .iter()
+            .filter(|t| t.queue_later.is_some_and(|(_, at)| resume_deadline(at) <= now) && !self.turn_running(t.id))
+            .map(|t| t.id)
+            .collect();
+        for &id in &due {
+            // What can't be saved can't be sent: the wait stays.
+            if self.store.as_ref().is_some_and(|store| store.timeline_write_protected(id)) {
+                self.resume_clock.1 = now + 60;
+                continue;
+            }
+            let access = self.access(id);
+            let Some(t) = self.threads.iter_mut().find(|t| t.id == id) else { continue };
+            let Some((was, at)) = t.queue_later.take() else { continue };
+            // As for any queue: what the chat may do has changed, or it's long ago.
+            if was == access && now.saturating_sub(at) <= TOO_LATE {
+                self.send_followup(id, 0);
+            }
+        }
         !due.is_empty()
+    }
+
+    /// Compacts a chat that a lost connection kept from it. With another agent picked since, there
+    /// is nothing to compact, and only its queue moves on. Whether it compacts.
+    pub(crate) fn compact_again(&mut self, thread_id: usize) -> bool {
+        let picked = self.next_agent(thread_id).is_some();
+        let access = self.access(thread_id);
+        let Some(t) = self.threads.iter().find(|t| t.id == thread_id) else { return false };
+        let again = !picked && t.handoff_from.is_none() && self.can_compact(t);
+        if again {
+            self.compact_thread(thread_id);
+        } else if t.queue_access == Some(access) && !t.followups.is_empty() {
+            self.send_followup(thread_id, 0);
+        } else if let Some(t) = self.threads.iter_mut().find(|t| t.id == thread_id) {
+            // As for any queue: what the chat may do has changed.
+            t.queue_access = None;
+        }
+        again
     }
 
     /// When the next waiting chat resumes.
     pub fn next_resume_due(&self) -> Option<i64> {
-        let next = self.threads.iter().filter_map(|t| t.resume_at).map(resume_deadline).min()?;
+        let queues = self.threads.iter().filter_map(|t| t.queue_later.map(|(_, at)| at));
+        let next = self.threads.iter().filter_map(|t| t.resume_at).chain(queues).map(resume_deadline).min()?;
         Some(next.max(self.resume_clock.1))
     }
 
@@ -1219,5 +1282,280 @@ mod tests {
             "{:?}",
             s.threads[0].items
         );
+    }
+}
+
+/// An agent for the tests of what happens after a limit or a lost connection.
+#[cfg(all(test, unix))]
+mod stand_in {
+    use serde_json::{Value, json};
+
+    use crate::state::Molly;
+    use crate::thread::Thread;
+
+    /// A Claude Code that ends each turn as the file `says` has it, and answers when there is none.
+    pub(crate) struct StandIn {
+        dir: std::path::PathBuf,
+        pub s: Molly,
+    }
+
+    impl StandIn {
+        pub fn new(name: &str) -> StandIn {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = std::env::temp_dir().join(format!("molly-test-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let bin = dir.join("claude");
+            std::fs::write(
+                &bin,
+                r#"#!/bin/bash
+here="$(dirname "$0")"
+while read -r line; do
+  case "$line" in
+    *'"subtype":"initialize"'*)
+      echo '{"type":"control_response","response":{"subtype":"success","request_id":"molly-init","response":{"commands":[],"models":[]}}}'
+      continue;;
+    *'"type":"control_request"'*) continue;;
+  esac
+  echo "$line" >> "$here/asked.log"
+  echo '{"type":"system","subtype":"init","session_id":"sess-1"}'
+  if [ -f "$here/says" ]; then cat "$here/says"; continue; fi
+  echo '{"type":"assistant","message":{"content":[{"type":"text","text":"All done."}]},"parent_tool_use_id":null}'
+  echo '{"type":"result","subtype":"success","is_error":false,"result":"All done."}'
+done
+"#,
+            )
+            .unwrap();
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let mut s = crate::tests::hermetic();
+            s.settings.resume_after_limit = true;
+            let p = s.providers.iter_mut().find(|p| p.id == "claude").unwrap();
+            (p.path, p.installed, p.enabled) = (Some(bin), true, true);
+            let mut t = Thread::new(1, "Port settings".into(), None);
+            t.provider = "claude".into();
+            t.cwd = Some(dir.to_string_lossy().into_owned());
+            s.threads.push(t);
+            StandIn { dir, s }
+        }
+
+        /// Every turn from now on fails with `text`, or is answered.
+        pub fn fails(&self, text: Option<&str>) {
+            let says = self.dir.join("says");
+            match text {
+                Some(text) => {
+                    let end = json!({"type":"result","subtype":"success","is_error":true,"result":text});
+                    std::fs::write(says, format!("{end}\n")).unwrap();
+                }
+                None => std::fs::remove_file(says).unwrap(),
+            }
+        }
+
+        pub fn ended(&mut self) {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while self.s.agents.is_running(1) || !self.s.agents.pending_threads().is_empty() {
+                assert!(std::time::Instant::now() < deadline, "the turn goes on: {:?}", self.s.threads[0].items);
+                self.s.drain_jobs();
+                self.s.drain_agent_events();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+
+        /// What Molly sent, in order.
+        pub fn asked(&self) -> Vec<String> {
+            let log = std::fs::read_to_string(self.dir.join("asked.log")).unwrap_or_default();
+            log.lines()
+                .map(|l| {
+                    let content = &serde_json::from_str::<Value>(l).unwrap()["message"]["content"];
+                    content.as_str().or(content[0]["text"].as_str()).expect("words").to_owned()
+                })
+                .collect()
+        }
+    }
+
+    impl Drop for StandIn {
+        fn drop(&mut self) {
+            self.s.agents.close(1);
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod compact_tests {
+    use super::stand_in::StandIn;
+    use super::*;
+    use crate::thread::Prompt;
+
+    /// The chat had finished its work, so nothing in it waits for the reset.
+    #[test]
+    fn compacting_that_ran_into_a_limit_never_has_the_chat_go_on() {
+        let mut a = compacting_at_its_limit("limit-compact", None);
+        let t = &a.s.threads[0];
+        assert!(t.resume_at.is_none() && t.limit_wait.is_default(), "nothing is saved of it");
+        assert!(matches!(t.items.last(), Some(Item::Notice { error: true, action: None, .. })), "{:?}", t.items);
+        assert_eq!(a.s.next_resume_due(), None);
+        // Neither does turning the setting on again, nor a second time.
+        a.s.set_resume_after_limit(true);
+        a.s.compact_thread(1);
+        a.ended();
+        assert!(!a.s.resume_due(clock::now() + DAY, &Local));
+        assert_eq!(a.asked(), ["do the work", "/compact", "/compact"]);
+        let notices = a.s.threads[0].items.iter().filter(|i| matches!(i, Item::Notice { .. })).count();
+        assert_eq!(notices, 1);
+    }
+
+    /// A message written while it compacted goes at the reset, and waits as any does if the limit
+    /// is still there.
+    #[test]
+    fn a_message_behind_compacting_goes_once_the_limit_resets() {
+        let mut a = compacting_at_its_limit("limit-compact-queue", Some("and then this"));
+        let at = a.s.next_resume_due().expect("it waits");
+        assert!(!a.s.resume_due(at - 1, &Local));
+        assert!(a.s.resume_due(at, &Local));
+        a.ended();
+        let asked = a.asked();
+        assert!(asked.len() == 3 && asked[2].ends_with("and then this"), "{asked:?}");
+        let t = &a.s.threads[0];
+        assert!(t.followups.is_empty() && t.queue_later.is_none() && t.resume_at.is_some());
+    }
+
+    #[test]
+    fn whatever_pauses_a_queue_keeps_what_waits_behind_compacting() {
+        for (what, end) in [
+            ("stop", (|s| s.stop_chat(1)) as fn(&mut Molly)),
+            ("the setting", |s| s.set_resume_after_limit(false)),
+            ("archiving", |s| s.archive_chats(&[1])),
+            ("other permissions", |s| s.permission = Permission::FullAccess),
+            ("putting back a removed message", |s| {
+                s.remove_followup(1, 0);
+                assert!(s.next_resume_due().is_none() && s.undo_last());
+            }),
+        ] {
+            let mut a = compacting_at_its_limit("limit-compact-end", Some("and then this"));
+            end(&mut a.s);
+            a.s.resume_due(clock::now() + DAY, &Local);
+            assert!(!a.s.turn_running(1), "{what}");
+            assert_eq!((a.asked().len(), a.s.threads[0].followups.len()), (2, 1), "{what}");
+        }
+    }
+
+    /// Molly quit meanwhile: the message is still there, paused, and nothing goes by itself.
+    #[test]
+    fn a_quit_pauses_what_waits_behind_compacting() {
+        let mut a = compacting_at_its_limit("limit-compact-quit", Some("and then this"));
+        let saved = serde_json::to_value(&a.s.threads[0]).unwrap();
+        assert!(saved.get("limit_wait").is_none() && saved.get("queue_later").is_none(), "{saved}");
+        let items = std::mem::take(&mut a.s.threads[0].items);
+        a.s.threads[0] = serde_json::from_value(saved).unwrap();
+        a.s.threads[0].items = items;
+        assert!(!a.s.resume_due(clock::now() + DAY, &Local) && a.s.next_resume_due().is_none());
+        assert_eq!((a.asked().len(), a.s.threads[0].followups.len()), (2, 1));
+    }
+
+    /// Released versions save an ordinary wait with and without what ran into the limit (`ran`).
+    /// Both still go on after an update.
+    #[test]
+    fn waits_saved_by_released_versions_still_go_on() {
+        for known in [true, false] {
+            let mut a = StandIn::new("limit-released");
+            a.fails(Some("You've hit your limit"));
+            a.s.send_to_chat(1, "do the work".into(), Vec::new(), Vec::new());
+            a.ended();
+            let mut saved = serde_json::to_value(&a.s.threads[0]).unwrap();
+            let wait = saved["limit_wait"].as_object_mut().unwrap();
+            assert!(wait.contains_key("ran"));
+            if !known {
+                wait.remove("ran");
+            }
+            let items = std::mem::take(&mut a.s.threads[0].items);
+            a.s.threads[0] = serde_json::from_value(saved).unwrap();
+            a.s.threads[0].items = items;
+            a.fails(None);
+            let at = a.s.next_resume_due().expect("it still waits");
+            assert!(a.s.resume_due(at, &Local));
+            a.ended();
+            let asked = a.asked();
+            assert!(asked.len() == 2 && asked[1].ends_with("do the work"), "{known}: {asked:?}");
+        }
+    }
+
+    /// Compacting was asked for while the agent worked, so both were on their way.
+    #[test]
+    fn work_the_limit_stopped_goes_on_though_compacting_was_to_follow() {
+        let mut t = Thread::new(1, "Port settings".into(), None);
+        let mut work = Prompt::new("Split the settings page", Vec::new());
+        work.checkpoint_message = Some(0);
+        t.queued = vec![work, Prompt::new("/compact", Vec::new())];
+        assert!(!compacting(&t));
+        t.queued.remove(0);
+        assert!(compacting(&t));
+    }
+
+    /// The chat had finished its work: once the connection is back it's compacted, and never told
+    /// to go on or sent its last message again.
+    #[test]
+    fn compacting_cut_off_by_the_connection_goes_again_and_nothing_else_does() {
+        for answered in [true, false] {
+            let mut a = StandIn::new("offline-compact");
+            a.s.send_to_chat(1, "do the work".into(), Vec::new(), Vec::new());
+            a.ended();
+            if !answered {
+                // Stopped before it said anything.
+                a.s.threads[0].items.truncate(1);
+                a.s.threads[0].notice("Stopped", false);
+            }
+            a.fails(Some("API Error: Connection error."));
+            a.s.compact_thread(1);
+            a.ended();
+            let at = a.s.next_reconnect().expect("it waits");
+            a.s.reconnect_due(at, false);
+            a.ended();
+            a.fails(None);
+            let at = a.s.next_reconnect().expect("another try");
+            a.s.reconnect_due(at, false);
+            a.ended();
+            assert_eq!(a.asked(), ["do the work", "/compact", "/compact", "/compact"]);
+            assert_eq!(a.s.next_reconnect(), None);
+        }
+    }
+
+    /// Another agent was picked while the connection was gone, so only the message is left to send:
+    /// by itself with the permissions it was written under, and not with any given since.
+    #[test]
+    fn a_message_behind_compacting_never_goes_with_other_permissions() {
+        for (given, sent) in [(Permission::Supervised, 1), (Permission::FullAccess, 0)] {
+            let mut a = StandIn::new("offline-compact-access");
+            a.s.permission = Permission::Supervised;
+            a.s.send_to_chat(1, "do the work".into(), Vec::new(), Vec::new());
+            a.ended();
+            a.fails(Some("API Error: Connection error."));
+            a.s.compact_thread(1);
+            let draft = crate::drafts::Draft { thread: Some(1), text: "and then this".into(), ..Default::default() };
+            a.s.submit_followup_draft(1, draft, crate::state::FollowupBehavior::Queue);
+            a.ended();
+            a.fails(None);
+            // As after picking another agent: there's nothing to compact.
+            a.s.threads[0].handoff_from = Some("codex".into());
+            a.s.permission = given;
+            assert!(!a.s.compact_again(1));
+            let t = &a.s.threads[0];
+            assert_eq!(t.followups.len(), 1 - sent, "{given:?}");
+            assert!(sent == 1 || t.queue_access.is_none(), "it's paused");
+        }
+    }
+
+    /// A chat with an answer, whose compacting then met the limit, with `next` written meanwhile.
+    fn compacting_at_its_limit(name: &str, next: Option<&str>) -> StandIn {
+        let mut a = StandIn::new(name);
+        a.s.send_to_chat(1, "do the work".into(), Vec::new(), Vec::new());
+        a.ended();
+        a.fails(Some("You've hit your limit"));
+        a.s.compact_thread(1);
+        if let Some(text) = next {
+            let draft = crate::drafts::Draft { thread: Some(1), text: text.into(), ..Default::default() };
+            a.s.submit_followup_draft(1, draft, crate::state::FollowupBehavior::Queue);
+        }
+        a.ended();
+        a
     }
 }

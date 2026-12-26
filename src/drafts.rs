@@ -745,6 +745,7 @@ impl Molly {
         let Some(t) = self.threads.iter_mut().find(|t| t.id == id && index < t.followups.len()) else { return };
         let draft = t.followups.remove(index);
         t.queue_access = None;
+        t.queue_later = None;
         t.touch();
         self.add_draft(draft);
     }
@@ -754,6 +755,7 @@ impl Molly {
             let draft = t.followups.remove(index);
             if t.followups.is_empty() {
                 t.queue_access = None;
+                t.queue_later = None;
                 t.panel = None;
             }
             t.touch();

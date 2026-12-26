@@ -129,7 +129,7 @@ pub fn build(s: &Molly, t: &Thread, k: &Kit, mc: &MollyColors) -> Option<El> {
     // The keys' own padding starts at the box's, so their glyphs stand over its words.
     let mut head = row().w_full().px(theme::GUTTER).center_y().flex_wrap().gap(2.0);
     if queued > 0 {
-        let status = if busy && t.queue_access.is_some() { "queued" } else { "paused" };
+        let status = if busy && t.queue_access.is_some() || t.queue_later.is_some() { "queued" } else { "paused" };
         head = head.child(toggle(
             "queue-toggle",
             &icons::CLOCK,
