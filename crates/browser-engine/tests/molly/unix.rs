@@ -80,3 +80,29 @@ pub fn runs(process: u32) -> bool {
 pub fn end(process: u32) {
     assert!(Command::new("kill").args(["-9", &process.to_string()]).status().unwrap().success());
 }
+
+/// The start of what macOS writes about a program that broke down, which it does a little later. It has the
+/// reason and where the program was.
+#[cfg(target_os = "macos")]
+pub fn crash(since: std::time::SystemTime) -> String {
+    let folder = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let folder = folder.join("Library/Logs/DiagnosticReports");
+    let ours = |file: std::fs::DirEntry| {
+        let name = file.file_name().to_string_lossy().to_lowercase().replace(' ', "-");
+        let new = file.metadata().ok()?.modified().ok()? >= since;
+        (new && name.contains("molly-browser-engine") && !name.contains("helper")).then(|| file.path())
+    };
+    for _ in 0..20 {
+        let found = std::fs::read_dir(&folder).into_iter().flatten().flatten().find_map(ours);
+        if let Some(report) = found.and_then(|path| std::fs::read(path).ok()) {
+            return String::from_utf8_lossy(&report[..report.len().min(12_000)]).into_owned();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    "macOS wrote no report.".into()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn crash(_: std::time::SystemTime) -> &'static str {
+    ""
+}
