@@ -1016,6 +1016,39 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_chats_agent_no_longer_has_the_browser() {
+        let mut s = crate::tests::hermetic();
+        let engine = s.browser.pages.stand_in();
+        for chat in [7, 8] {
+            s.threads.push(crate::thread::Thread::new(chat, "Trip".into(), None));
+            s.browser_agent.allowed.insert(chat, true);
+        }
+        s.browser.go("https://x.test/");
+        let tab = s.browser.active.unwrap();
+        s.browser.pages.say_at(tab, "https://x.test/", "X");
+        let click = |s: &mut Molly, chat, on: &str| {
+            let args = serde_json::json!({ "selector": on });
+            let (call, answer) = crate::browser_agent::Call::new(chat, "browser_click", args);
+            s.browser_agent.take_call(call, &mut s.threads);
+            answer
+        };
+        let runs = |heard: Vec<ToEngine>| heard.iter().filter(|m| matches!(m, ToEngine::Run { .. })).count();
+        let (first, second) = (click(&mut s, 7, "#a"), click(&mut s, 7, "#b"));
+        s.poll_browser_agent();
+        assert_eq!(runs(engine.heard()), 1);
+        s.delete_thread(8);
+        assert!(s.agent_uses_browser().is_some(), "another chat's agent keeps it");
+        s.delete_thread(7);
+        assert!(s.agent_uses_browser().is_none());
+        let late = click(&mut s, 7, "#c");
+        s.poll_browser_agent();
+        assert_eq!(runs(engine.heard()), 0);
+        for answer in [first, second, late] {
+            assert_eq!(answer.try_recv().unwrap(), Err("That chat is gone.".to_owned()));
+        }
+    }
+
+    #[test]
     fn what_was_beside_the_chat_is_there_when_molly_opens_again() {
         let dir = std::env::temp_dir().join(format!("molly-beside-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

@@ -2553,6 +2553,7 @@ impl Molly {
         self.cancel_worktree(id);
         self.cancel_delegate(id, "The subagent's chat was deleted.");
         self.agents.close(id);
+        self.browser_agent.forget_chat(id, &mut self.browser.pages);
         self.drop_checkpoints(id);
         let shown: Vec<String> = self
             .threads

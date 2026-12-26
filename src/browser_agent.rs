@@ -26,6 +26,8 @@ const REFUSED: &str = "The user didn't allow Molly's tools in this chat.";
 const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 /// What an agent hears when its page can't be asked.
 pub(crate) const GONE: &str = "The page is no longer available.";
+/// What the agent of a deleted chat hears.
+const GONE_CHAT: &str = "That chat is gone.";
 /// An agent's control of the browser fades from the bar this long after its last call.
 const CONTROL_FADES: u64 = 60;
 /// The longest side, in pixels, and the most bytes of a picture handed to an agent. Models make
@@ -727,7 +729,7 @@ impl AgentBrowser {
     /// A workspace call waits for the chat's consent like a browser call; the one card covers both.
     pub(crate) fn take_workspace(&mut self, call: Call, threads: &mut [crate::thread::Thread]) {
         if !threads.iter().any(|t| t.id == call.thread) {
-            return call.answer(Err("That chat is gone.".into()));
+            return call.answer(Err(GONE_CHAT.into()));
         }
         if !self.allowed.contains_key(&call.thread) && !self.asked_for(&call) {
             ask_once(threads, call.thread);
@@ -743,7 +745,7 @@ impl AgentBrowser {
             Some(false) => call.answer(Err(REFUSED.into())),
             None => {
                 if !threads.iter().any(|t| t.id == call.thread) {
-                    call.answer(Err("That chat is gone.".into()));
+                    call.answer(Err(GONE_CHAT.into()));
                     return;
                 }
                 ask_once(threads, call.thread);
@@ -771,6 +773,17 @@ impl AgentBrowser {
             let run = self.running.take().unwrap();
             run.phase.forget(pages);
             run.call.answer(Err(reason.into()));
+        }
+    }
+
+    /// A deleted chat's agent has no browser any more, nor a say in it.
+    pub(crate) fn forget_chat(&mut self, thread: usize, pages: &mut Pages) {
+        self.allowed.remove(&thread);
+        self.lent.remove(&thread);
+        self.asked_of_board.remove(&thread);
+        self.stop_calls(thread, GONE_CHAT, pages);
+        if self.controlling.as_ref().is_some_and(|control| control.thread == thread) {
+            self.controlling = None;
         }
     }
 
