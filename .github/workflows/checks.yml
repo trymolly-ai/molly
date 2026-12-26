@@ -70,6 +70,30 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+      # That leaves out the patched copies in vendor/, and Rune with them, which is most of what's left.
+      # sccache keeps those, by the content of what went into them, so a changed line is always built.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: compiled
+        with:
+          path: ${{ runner.temp }}/compiled
+          key: compiled-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'vendor/**', 'crates/**', '!crates/browser-engine/**') }}
+          restore-keys: compiled-${{ runner.os }}-${{ runner.arch }}-
+      # After rust-cache, which would otherwise count these settings into its key.
+      - name: Install sccache
+        run: |
+          temp=${RUNNER_TEMP//\\//}
+          scripts/install-sccache.sh "$temp/sccache"
+          {
+            echo "RUSTC_WRAPPER=$temp/sccache/sccache"
+            echo "SCCACHE_DIR=$temp/compiled"
+            echo "SCCACHE_CACHE_SIZE=200M"
+            echo "SCCACHE_IDLE_TIMEOUT=0"
+            # Without its server it compiles as usual.
+            echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
+          } >> "$GITHUB_ENV"
+      # Here and not by the first build, whose output it would keep open.
+      - name: Start sccache
+        run: '"$RUSTC_WRAPPER" --start-server'
       - name: Every test, and no warnings
         run: scripts/dev.sh full 2>&1 | tee "$RUNNER_TEMP/tests.log"
       - name: Sum up the tests
@@ -87,6 +111,16 @@ jobs:
           path: shots/
           if-no-files-found: ignore
           retention-days: 14
+      - name: Stop sccache
+        if: ${{ !cancelled() && env.RUSTC_WRAPPER != '' }}
+        # A server that's already gone is no reason to fail tests that passed.
+        run: '"$RUSTC_WRAPPER" --stop-server || true'
+      # Only main saves, once for each state of the code it covers.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ success() && steps.compiled.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        with:
+          path: ${{ runner.temp }}/compiled
+          key: ${{ steps.compiled.outputs.cache-primary-key }}
   # The same everywhere, so one machine is enough.
   lint:
     if: ${{ !github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork) }}
