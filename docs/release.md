@@ -11,6 +11,8 @@ How a Molly build is packaged, checked and smoke-tested before it goes out on th
    a draft release with the files and `SHA256SUMS.txt`. Only people who can change this repository see a draft.
 3. Try the draft's files (see Manual smoke), finish its page and press **Publish release**, which also makes the
    `vX.Y.Z` tag.
+4. Set `published` and the digests in `scripts/verify-app.sh` (two) and `scripts/verify-windows.ps1` (one) to this
+   release's, so the next one is tried as an update from it.
 
 Running it again before publishing replaces the draft's files. On another branch it makes no draft and keeps the files
 with the run. Everything runs on GitHub's standard machines, which are free while the repository is public.
@@ -58,6 +60,19 @@ its license and third-party notices. It signs CEF and the helper apps before the
 when using Developer ID, sign with hardened runtime and notarize the final DMG.
 
 The verifier also checks the nested signature, architecture and notices in the ZIP and DMG.
+
+On a Mac and on Windows the verifiers also update the published Molly to the new build. They download it from its
+release, compare it with the digest written in the script, have it save a chat and a cookie, and replace it while it's
+open. Then the new one has to open, load a page and still have both. What this can't show:
+
+- the update window itself, and Molly's own download: the published Molly only takes files from a release page. The
+  scripts do the steps after that, on a Mac as a copy of what `src/update_install.rs` does.
+- a Mac app signed with a Developer ID, whose cookies are locked with a key from the keychain. Builds signed ad hoc
+  use a fixed key.
+- what macOS and SmartScreen ask about a download. GitHub's machines may be set up not to ask, and the scripts
+  download without the mark a web browser leaves. If macOS holds the new app back, the script notes it and clears
+  the mark, as Open Anyway would.
+- that the chat looks right on screen: on a Mac only its files are checked. Windows also leaves a picture.
 On the native architecture it uses Python 3 to serve a loopback-only test page, opens it
 through the bundled engine with a fresh scratch profile and checks that the engine and its
 helpers quit. The engine updates with Molly and doesn't download on first use. For a build
