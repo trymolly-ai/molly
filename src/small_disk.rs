@@ -206,17 +206,78 @@ mod system {
         let create = format!("create vdisk file=\"{}\" maximum=64 type=expandable", place.join("disk.vhdx").display());
         let assign = format!("assign mount=\"{}\"", place.join("disk").display());
         let format = "format fs=ntfs quick label=molly";
-        diskpart(place, &[&create])?;
-        diskpart(place, &["select", "attach vdisk"])?;
-        diskpart(place, &["select", "create partition primary", format, &assign]).map_err(|e| match detach(place) {
+        // In one go: attaching selects the new disk, which selecting its file again later doesn't.
+        let steps = [&create, "select", "attach vdisk", "create partition primary", format, &assign];
+        diskpart(place, &steps).map_err(|e| match detach(place) {
             Ok(()) => e,
             // Skipping would hide it.
             Err(still) => panic!("{e}, and it is still attached: {still}"),
         })
     }
 
+    /// What `diskpart` says isn't taken for the answer: it calls a disk detached whose file is still
+    /// held, and says so in the system's language.
     pub fn detach(place: &Path) -> Result<(), String> {
-        diskpart(place, &["select", "detach vdisk"])
+        let image = place.join("disk.vhdx");
+        let first = diskpart(place, &["select", "detach vdisk"]);
+        super::let_go(
+            || std::fs::remove_file(&image),
+            || match powershell(&image, "(Get-DiskImage -ImagePath $env:MOLLY_DISK).Attached")?.trim() {
+                "True" => Ok(true),
+                "False" => Ok(false),
+                other => Err(format!("attached or not: {other:?}")),
+            },
+            || powershell(&image, "Dismount-DiskImage -ImagePath $env:MOLLY_DISK").map(drop),
+            std::time::Duration::from_secs(30),
+        )
+        .map_err(|e| format!("{e}\n{}", first.err().unwrap_or_default()))
+    }
+
+    fn powershell(image: &Path, line: &str) -> Result<String, String> {
+        let out = crate::desktop::command("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"])
+            .arg(format!("$ErrorActionPreference = 'Stop'; {line}"))
+            .env("MOLLY_DISK", image)
+            .output()
+            .map_err(|e| e.to_string())?;
+        let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
+        if out.status.success() { Ok(said(&out.stdout)) } else { Err(said(&out.stderr)) }
+    }
+}
+
+/// Deletes a disk's file, which the system may hold for a moment after the disk is detached. While
+/// it's `attached`, it's detached again. A file that's only held is left to the machine in the end,
+/// but a disk that stays attached, or may be, is an error.
+#[cfg(any(windows, target_os = "linux"))]
+fn let_go(
+    mut delete: impl FnMut() -> std::io::Result<()>,
+    mut attached: impl FnMut() -> Result<bool, String>,
+    mut detach: impl FnMut() -> Result<(), String>,
+    patience: std::time::Duration,
+) -> Result<(), String> {
+    let until = std::time::Instant::now() + patience;
+    let mut off = false;
+    loop {
+        let held = match delete() {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => e,
+            _ => return Ok(()),
+        };
+        let mut why = held.to_string();
+        if !off {
+            match attached() {
+                Ok(false) => off = true,
+                Ok(true) => why = detach().err().unwrap_or(why),
+                Err(e) => why = e,
+            }
+        }
+        if std::time::Instant::now() >= until {
+            if !off {
+                return Err(why);
+            }
+            eprintln!("the disk is detached, but its file stays: {held}");
+            return Ok(());
+        }
+        std::thread::sleep(patience / 60);
     }
 }
 
@@ -262,4 +323,34 @@ fn the_right_disk_is_detached() {
         image-type      : read/write\n/dev/disk6\tGUID_partition_scheme\t\n/dev/disk7\tEF57347C\t\n";
     assert_eq!(attached(info, "molly-disk-1").as_deref(), Some("/dev/disk6"));
     assert_eq!(attached(info, "molly-disk-2"), None);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_disk_must_let_go_but_its_file_may_take_a_while() {
+    use std::cell::Cell;
+    let (short, long) = (std::time::Duration::from_millis(20), std::time::Duration::from_secs(3));
+    let held = || Err(std::io::Error::other("held"));
+    let never = || -> Result<(), String> { panic!("it isn't attached") };
+    // Never made, and held for a moment.
+    assert!(let_go(|| Err(std::io::ErrorKind::NotFound.into()), || panic!("no file"), never, short).is_ok());
+    let tries = Cell::new(0);
+    let later = || {
+        tries.set(tries.get() + 1);
+        if tries.get() < 3 { held() } else { Ok(()) }
+    };
+    assert!(let_go(later, || Ok(false), never, long).is_ok());
+    assert_eq!(tries.get(), 3);
+    // Held for good, but detached.
+    assert!(let_go(held, || Ok(false), never, short).is_ok());
+    // Attached after all, until it's detached again.
+    let on = Cell::new(true);
+    let detach = || {
+        on.set(false);
+        Ok(())
+    };
+    assert!(let_go(|| if on.get() { held() } else { Ok(()) }, || Ok(on.get()), detach, long).is_ok());
+    // It stays attached, or nobody knows.
+    assert_eq!(let_go(held, || Ok(true), || Err("no".into()), short), Err("no".into()));
+    assert_eq!(let_go(held, || Err("what?".into()), never, short), Err("what?".into()));
 }
