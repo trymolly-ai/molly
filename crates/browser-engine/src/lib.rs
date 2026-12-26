@@ -69,8 +69,34 @@ fn try_run(sandbox: bool, sandbox_info: *mut u8) -> std::io::Result<()> {
     let (reader, writer) = channel::take()?;
     #[cfg(target_os = "macos")]
     {
-        step(&format!("to load Chromium in {} thread", start::threads()));
-        start::load_chromium()?;
+        // Trial only. "old" loads as before, after AppKit. "busy" has threads that use memory meanwhile.
+        let trial = std::env::var("MOLLY_TRIAL").unwrap_or_default();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let busy: Vec<_> = (0..if trial == "busy" { 4 } else { 0 })
+            .map(|n: usize| {
+                let stop = stop.clone();
+                std::thread::spawn(move || {
+                    let mut kept = std::collections::VecDeque::new();
+                    for i in 0_usize.. {
+                        kept.push_back(vec![1_u8; 16 + (i * 37 + n) % 4000]);
+                        if kept.len() > 50 {
+                            kept.pop_front();
+                        }
+                        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                            break;
+                        }
+                    }
+                })
+            })
+            .collect();
+        if trial != "old" {
+            step(&format!("to load Chromium in {} thread", start::threads()));
+            start::load_chromium()?;
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        for one in busy {
+            let _ = one.join();
+        }
     }
     step("with the profile");
     let named = std::env::var_os("MOLLY_BROWSER_PROFILE")

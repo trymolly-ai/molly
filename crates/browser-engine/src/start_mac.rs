@@ -129,6 +129,10 @@ pub fn before_chromium() -> io::Result<()> {
         return Err(io::Error::other("macOS gave no application, or another one"));
     }
     name_an_icon();
+    if std::env::var("MOLLY_TRIAL").as_deref() == Ok("old") {
+        eprintln!("the old way, in {} threads", threads());
+        load_chromium()?;
+    }
     Ok(())
 }
 
