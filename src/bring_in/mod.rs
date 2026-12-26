@@ -246,6 +246,9 @@ fn project_of(cwd: &str, home: Option<&Path>) -> String {
     let folder = Path::new(cwd);
     let passing = folder.starts_with(std::env::temp_dir())
         || ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"].iter().any(|t| folder.starts_with(t));
+    // The tests' own projects are in the checkout, which may itself be in a temporary folder.
+    #[cfg(test)]
+    let passing = passing && !std::env::current_dir().is_ok_and(|here| folder.starts_with(here.join("target")));
     if folder.parent().is_none() || home == Some(folder) || passing { String::new() } else { cwd.to_owned() }
 }
 
