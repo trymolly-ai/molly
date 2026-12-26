@@ -1152,10 +1152,7 @@ fn a_page_that_crashes_is_told_and_opens_again() {
     let id = molly.id();
     molly.say(ToEngine::Run { tab: 1, id, function: "() => new Promise(() => {})".into() });
     std::thread::sleep(std::time::Duration::from_millis(200));
-    for page in molly::pages(molly.engine.id()) {
-        molly::end(page);
-    }
-    molly.wait("the crash", |m, _| matches!(m, ToMolly::Crashed { tab: 1 }).then_some(()));
+    molly.crash(1);
     assert!(molly.ran(id).is_err());
     molly.drain();
     molly.say(ToEngine::Reload { tab: 1, fresh: false });
@@ -1218,10 +1215,7 @@ fn reloading_a_page_that_never_came_asks_for_it_again() {
     // By a person who has waited long enough, then after its process ended, and once more.
     for ends in [false, true, true] {
         if ends {
-            for page in molly::pages(molly.engine.id()) {
-                molly::end(page);
-            }
-            molly.wait("the crash", |m, _| matches!(m, ToMolly::Crashed { tab: 1 }).then_some(()));
+            molly.crash(1);
             // There's nothing to go back to.
             molly.say(ToEngine::Back { tab: 1 });
         }

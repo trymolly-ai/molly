@@ -48,7 +48,8 @@ fn processes() -> Vec<(u32, u32, String)> {
 }
 
 /// The processes of the engine that draw pages. On Linux each is a copy of one that Chromium keeps
-/// ready, whose name it still has. With the sandbox there's one more between.
+/// ready, whose name it still has. With the sandbox there's one more between. Those two have a single
+/// thread, and without them no page ever gets a process again.
 pub fn pages(engine: u32) -> Vec<u32> {
     let all = processes();
     let children = |of: u32| all.iter().filter(move |(_, parent, _)| *parent == of);
@@ -61,10 +62,11 @@ pub fn pages(engine: u32) -> Vec<u32> {
     let ready =
         children(engine).filter(|(_, _, line)| line.contains("--type=zygote") && !line.contains("--no-zygote-sandbox"));
     let mut look: Vec<u32> = ready.flat_map(|(pid, ..)| children(*pid)).map(|(pid, ..)| *pid).collect();
+    let threads = |of: u32| std::fs::read_dir(format!("/proc/{of}/task")).map_or(0, Iterator::count);
     let mut found = Vec::new();
     while let Some(pid) = look.pop() {
         let more: Vec<u32> = children(pid).map(|(pid, ..)| *pid).collect();
-        if more.is_empty() {
+        if more.is_empty() && threads(pid) > 1 {
             found.push(pid);
         }
         look.extend(more);
@@ -76,9 +78,9 @@ pub fn runs(process: u32) -> bool {
     processes().iter().any(|(pid, ..)| *pid == process)
 }
 
-/// Ends one of the engine's own processes without a word.
+/// Ends one of the engine's own processes without a word. It may just have ended by itself.
 pub fn end(process: u32) {
-    assert!(Command::new("kill").args(["-9", &process.to_string()]).status().unwrap().success());
+    let _ = Command::new("kill").args(["-9", &process.to_string()]).stderr(Stdio::null()).status().unwrap();
 }
 
 /// The start of what macOS writes about a program that broke down, which it does a little later. It has the
