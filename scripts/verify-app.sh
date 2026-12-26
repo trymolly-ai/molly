@@ -383,6 +383,9 @@ take_from() {
   return "$code"
 }
 
+# has_chats_open <pid> <folder>: an open Molly keeps the file `in-use` open in the folder with its chats.
+has_chats_open() { [[ -n "$(lsof -t -a -p "$1" "$2/in-use" 2>/dev/null)" ]]; }
+
 # update_published <Molly-<ver>-<cpu>.dmg>: puts this build in the published Molly's place while that
 # one is open, with the steps of `install` in src/update_install.rs. The published app can't be made to
 # take this file itself, since it only takes one from the release page.
@@ -415,8 +418,6 @@ update_published() {
   load_page "$published" "$app" "$dirs"
   load_page "$published again" "$app" "$dirs"
   if [[ "$(tail -n 1 "$work/asked")" == *kiln=warm* ]]; then pass "$published saves a cookie"; else fail "$published saved no cookie to keep"; fi
-  touch -t 200001010000 "$data/workspace.json"
-  touch -t 200101010000 "$work/before"
   if open_app "$app" "$dirs"; then pass "$published opened"; else fail "$published didn't open"; stop_serving; return; fi
   local old="$launched"
 
@@ -431,10 +432,7 @@ update_published() {
   sleep 1
   if kill -0 "$old" 2>/dev/null; then pass "$label: the open one carries on until it quits"; else fail "$label: the open one ended"; fi
 
-  # Molly saves its list of chats whenever it opens, so an old date means that it used another folder.
-  # The new one waits for the old one to end, and the date goes back in between.
-  [[ "$data/workspace.json" -nt "$work/before" ]] || fail "$published never opened the chat"
-  { while kill -0 "$old" 2>/dev/null; do sleep 0.01; done; touch -t 200001010000 "$data/workspace.json"; } &
+  has_chats_open "$old" "$data" || fail "$published never opened the chat"
   quit_pid "$old" || fail "$label: the quit Apple Event wasn't delivered"
   launched=""
   # Only when nothing started at all: a new Molly that starts and then hangs has to fail.
@@ -451,6 +449,7 @@ update_published() {
     at="$(ps -o comm= -p "$new" || true)"
     if [[ "$at" == "$app/Contents/MacOS/molly" ]]; then pass "$label: it runs where it's installed"; else fail "$label: it runs from $at"; fi
     sleep 3
+    if has_chats_open "$new" "$data"; then pass "$label: the new one opened the chat"; else fail "$label: the new one opened another folder"; fi
     quit_pid "$new" || fail "$label: the quit Apple Event wasn't delivered to the new one"
     if gone "$new"; then pass "$label: the new one quit"; else fail "$label: the new one still runs 20 s after quit"; kill -9 "$new" 2>/dev/null || true; fi
   else
@@ -462,9 +461,7 @@ update_published() {
   load_page "$label" "$app" "$dirs"
   stop_serving
   if [[ "$(tail -n 1 "$work/asked")" == *kiln=warm* ]]; then pass "$label: the cookie is kept"; else fail "$label: the cookie is gone"; fi
-  if [[ ! "$data/workspace.json" -nt "$work/before" ]]; then
-    fail "$label: the new one never opened the chat"
-  elif cmp -s "$work/chat.json" "$data/threads/1.json" && grep -q '"Rename the kiln helper"' "$data/workspace.json"; then
+  if cmp -s "$work/chat.json" "$data/threads/1.json" && grep -q '"Rename the kiln helper"' "$data/workspace.json"; then
     pass "$label: the chat is kept"
   else
     fail "$label: the chat is gone or changed"
