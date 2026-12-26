@@ -1,103 +1,26 @@
-# Runs Molly's tests on Linux, macOS and Windows, on both kinds of processor where there are two, then
-# draws a few screens there. Each system's page in the run lists what failed and why.
-# Someone else's pull request gets the same tests with nothing worth taking: no secrets, a token that
-# can only read, and no way to change what main has cached.
-# It only runs while the repository is public, where GitHub's standard machines are free.
-name: Checks
+# Trial only, not to merge: starts the browser engine some 500 times on each machine.
+name: Engine starts
 on:
   push:
-    branches: ["**"]
-  pull_request:
-  workflow_dispatch:
+    branches: [engine-starts]
 permissions:
   contents: read
-concurrency:
-  group: checks-${{ github.ref }}
-  # A newer push replaces the run before it, except on main, where each run also saves what it built.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
-  test:
-    # A branch in this repository was already tested when it was pushed.
-    if: ${{ !github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork) }}
-    name: ${{ matrix.system.name }}
-    runs-on: ${{ matrix.system.os }}
-    timeout-minutes: 90
+  starts:
+    name: Starts ${{ matrix.n }} (Apple silicon)
+    runs-on: macos-26
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        # Windows builds for the target Molly ships there, as scripts/package-windows.sh does.
-        # Intel Macs take the longest and rarely differ, so they wait for main and for releases.
-        system: >-
-          ${{ fromJSON(github.ref == 'refs/heads/main' && '[
-            {"name": "Linux (x64)", "os": "ubuntu-24.04"},
-            {"name": "Linux (ARM)", "os": "ubuntu-24.04-arm"},
-            {"name": "Windows", "os": "windows-2025", "target": "x86_64-pc-windows-gnu"},
-            {"name": "macOS (Apple silicon)", "os": "macos-26"},
-            {"name": "macOS (Intel)", "os": "macos-26-intel"}
-          ]' || '[
-            {"name": "Linux (x64)", "os": "ubuntu-24.04"},
-            {"name": "Linux (ARM)", "os": "ubuntu-24.04-arm"},
-            {"name": "Windows", "os": "windows-2025", "target": "x86_64-pc-windows-gnu"},
-            {"name": "macOS (Apple silicon)", "os": "macos-26"}
-          ]') }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: 0
-      # Debug information fills the machine's disk, and nobody opens a debugger here.
-      CARGO_PROFILE_DEV_DEBUG: 0
+        n: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Rust
-        env:
-          TARGET: ${{ matrix.system.target }}
-        run: |
+      - run: |
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
-          rustup toolchain install "$version" --profile minimal -c clippy -c rustfmt --no-self-update
+          rustup toolchain install "$version" --profile minimal --no-self-update
           rustup default "$version"
-          if [ -n "$TARGET" ]; then
-            rustup target add "$TARGET"
-            echo "CARGO_BUILD_TARGET=$TARGET" >> "$GITHUB_ENV"
-          fi
-      - name: Install what Linux needs
-        if: runner.os == 'Linux'
-        run: scripts/dev.sh setup
-      # What Molly depends on is most of the build and rarely changes, so main keeps it built.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
-      - name: Every test, and no warnings
-        run: scripts/dev.sh full 2>&1 | tee "$RUNNER_TEMP/tests.log"
-      - name: Sum up the tests
-        if: ${{ !cancelled() }}
-        run: scripts/test-summary.sh "$RUNNER_TEMP/tests.log" "$NAME" >> "$GITHUB_STEP_SUMMARY"
-        env:
-          NAME: ${{ matrix.system.name }}
-      # The same everywhere, so one machine is enough.
-      - name: Formatting and Clippy
-        if: ${{ !cancelled() && matrix.system.os == 'ubuntu-24.04' }}
-        run: scripts/dev.sh lint
-      - name: Draw a few screens
-        if: ${{ !cancelled() }}
-        run: scripts/dev.sh look onboarding timeline board settings-mcp
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: screens-${{ matrix.system.os }}
-          path: shots/
-          if-no-files-found: ignore
-          retention-days: 14
-  # One name to look for: it passes only when every system did.
-  all:
-    if: ${{ always() && needs.test.result != 'skipped' }}
-    needs: test
-    name: All systems
-    runs-on: ubuntu-24.04
-    steps:
-      - run: '[ "$RESULT" = success ]'
-        env:
-          RESULT: ${{ needs.test.result }}
+          command -v ninja >/dev/null || brew install ninja
+          scripts/build-engine.sh --test out/engine

@@ -162,5 +162,11 @@ if [[ $test == 1 ]]; then
     windows*) export MOLLY_ENGINE="$app/molly-browser-engine.exe" PATH="$(cygpath "$app"):$PATH" ;;
     macos*) export MOLLY_ENGINE="$app/Contents/MacOS/molly-browser-engine" ;;
   esac
-  engine_cargo test --no-fail-fast
+  bad=0
+  for round in 1 2 3 4 5 6 7 8 9 10; do
+    echo "ROUND $round"
+    engine_cargo test --no-fail-fast --test pages || bad=$((bad + 1))
+  done
+  echo "ROUNDS THAT FAILED: $bad"
+  [[ $bad == 0 ]]
 fi
