@@ -106,21 +106,20 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// `MOLLY_SMALL_DISK` is a folder on a disk of a few megabytes.
     #[test]
-    #[ignore = "needs a small disk to fill"]
     fn a_full_disk_leaves_the_file_as_it_was() {
-        let dir = std::path::PathBuf::from(std::env::var("MOLLY_SMALL_DISK").unwrap());
-        let (file, fill) = (dir.join("notes.txt"), dir.join("fill"));
+        let Some(disk) = crate::small_disk::small_disk() else { return };
+        let file = disk.folder.join("notes.txt");
         fs::write(&file, "what I wrote").unwrap();
-        let mut filling = fs::File::create(&fill).unwrap();
-        while filling.write_all(&[0; 4096]).is_ok() {}
+        disk.fill();
         let long = vec![b'x'; 1 << 20];
         assert!(write(&file, &long).is_err());
         assert_eq!(fs::read(&file).unwrap(), b"what I wrote");
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2, "nothing half written is left");
+        assert_eq!(fs::read_dir(&disk.folder).unwrap().count(), 1, "nothing half written is left");
         assert!(fs::write(&file, &long).is_err());
-        assert_ne!(fs::read(&file).unwrap(), b"what I wrote", "a plain write loses it");
-        fs::remove_file(fill).unwrap();
+        // A Mac may refuse even to empty the file first, and so happens to keep it.
+        if !cfg!(target_os = "macos") {
+            assert_ne!(fs::read(&file).unwrap(), b"what I wrote", "a plain write loses it");
+        }
     }
 }

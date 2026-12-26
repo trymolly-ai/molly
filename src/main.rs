@@ -117,6 +117,8 @@ mod sidebar;
 mod signals;
 mod skills;
 #[cfg(test)]
+mod small_disk;
+#[cfg(test)]
 mod speed_tests;
 mod state;
 mod store;
