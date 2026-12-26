@@ -912,7 +912,8 @@ fn put_back(
     }
     // Once that's moved away, or has its name again, they can be undone after all.
     let mut lists = HashMap::new();
-    let later = !taken.is_empty() || !left.paths.is_empty() || stay.iter().any(|p| in_other_case(&top, p, &mut lists));
+    let mut later: Vec<String> = stay.iter().filter(|p| in_other_case(&top, p, &mut lists)).cloned().collect();
+    later.extend(taken.iter().cloned());
     stay.extend(taken);
     let mark = cut_off::mark(prefix);
     git(dir, &["update-ref", &mark, &commit(dir, &now)?])?;
@@ -925,11 +926,8 @@ fn put_back(
         left.paths.clear();
     } else if !stay.is_empty() {
         error = Some(format!("{SOME_LEFT} The pre-restore checkpoint is {before}."));
-        if later {
-            left.paths.extend(stay);
-        } else {
-            left.paths.clear();
-        }
+        // Not a file with newer work: that would hold up the others at every press.
+        left.paths.extend(later);
     }
     Ok(Undone { error, left })
 }
