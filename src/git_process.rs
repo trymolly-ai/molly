@@ -15,6 +15,9 @@ pub(crate) const TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const COPY_LIMIT: Duration = Duration::from_secs(5 * 60);
 pub(crate) const TOO_LONG: &str = "Git took too long, so Molly stopped it.";
 const POLL: Duration = Duration::from_millis(10);
+/// The first looks at whether Git is done come this soon: most of what Molly asks takes it a few
+/// milliseconds, and going back to a message asks dozens of things, one after the other.
+const SOON: Duration = Duration::from_micros(500);
 const OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
 /// How long to wait for the end of what Git said once it has ended itself. All of it is there by
 /// then, but something a hook left running can hold on to where it was said for hours.
@@ -209,6 +212,7 @@ fn collect<T: Send + 'static>(
     }
     let (mut stdout, mut stderr, mut status, mut ended) = (None, None, None, None);
     let mut input_done = input.is_none();
+    let began = Instant::now();
     loop {
         check_deadline(cancel, deadline)?;
         for event in rx.try_iter() {
@@ -240,8 +244,14 @@ fn collect<T: Send + 'static>(
         {
             return Ok((status, said, complaint.take()));
         }
-        thread::sleep(POLL.min(deadline.saturating_duration_since(Instant::now())));
+        thread::sleep(nap(began.elapsed()).min(deadline.saturating_duration_since(Instant::now())));
     }
+}
+
+/// How long to wait before looking again at a Git that has `run` this long: ever longer, up to [`POLL`]
+/// from 80 milliseconds on.
+fn nap(run: Duration) -> Duration {
+    (run / 8).clamp(SOON, POLL)
 }
 
 /// What a program has said so far on one of its pipes.
@@ -394,6 +404,23 @@ wait
             assert!(Instant::now() < deadline, "hook did not write {}", path.display());
             thread::sleep(POLL);
         }
+    }
+
+    #[test]
+    fn a_quick_git_is_seen_to_end_at_once_and_a_slow_one_is_looked_at_no_more_than_before() {
+        let looks = |from: Duration, until: Duration| {
+            let (mut at, mut looks) = (from, 0);
+            while at < until {
+                at += nap(at);
+                looks += 1;
+            }
+            looks
+        };
+        assert!(nap(Duration::from_millis(2)) < Duration::from_millis(1));
+        assert!(nap(Duration::from_millis(20)) < Duration::from_millis(3));
+        let second = Duration::from_secs(1);
+        assert_eq!(looks(second, 2 * second), 100);
+        assert!(looks(Duration::ZERO, second) < 130);
     }
 
     #[test]
