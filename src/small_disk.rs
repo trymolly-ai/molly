@@ -161,7 +161,8 @@ mod system {
                 // It may be attached and only not in its folder.
                 match detach(place) {
                     Ok(()) => e,
-                    Err(still) => format!("{e}, and it is still attached: {still}"),
+                    // Skipping would hide it.
+                    Err(still) => panic!("{e}, and it is still attached: {still}"),
                 }
             })
         })
@@ -209,7 +210,8 @@ mod system {
         diskpart(place, &["select", "attach vdisk"])?;
         diskpart(place, &["select", "create partition primary", format, &assign]).map_err(|e| match detach(place) {
             Ok(()) => e,
-            Err(still) => format!("{e}, and it is still attached: {still}"),
+            // Skipping would hide it.
+            Err(still) => panic!("{e}, and it is still attached: {still}"),
         })
     }
 
