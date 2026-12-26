@@ -1729,6 +1729,122 @@ fn the_last_change_comes_back_once_after_a_kill() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// Molly as another process, for `a_molly_killed_while_it_saves_opens_whole`: it saves one change after
+/// another, and says so each time.
+#[test]
+#[ignore = "started by a_molly_killed_while_it_saves_opens_whole"]
+fn a_molly_that_keeps_saving() {
+    let Some(root) = std::env::var_os("MOLLY_TEST_KILL") else { return };
+    let mut s = reopen(Path::new(&root));
+    let last = s.composer.text.trim_end_matches('+').parse().unwrap_or(0);
+    for n in last + 1.. {
+        // Three chats that change each time, and one that makes way for the next.
+        s.threads.clear();
+        for id in [1, 2, 3, 100 + n] {
+            let mut t = Thread::new(id, format!("{n}"), None);
+            t.push(Item::Assistant { text: format!("{n} ").repeat(20_000) });
+            t.rev = n as u64 + 10;
+            s.threads.push(t);
+        }
+        s.active_thread = Some(1);
+        s.sync_draft();
+        s.composer = rune::TextEdit::new(n.to_string());
+        s.persist_now();
+        assert!(s.store.as_mut().unwrap().saved());
+        println!("saved {n}.");
+        // What's typed next goes in the small file, while the next save is made.
+        s.composer.text.push('+');
+        s.store.as_mut().unwrap().last_look = None;
+        s.persist();
+    }
+}
+
+/// Whatever moment it's killed at, all there is comes from one save, and never from one before the
+/// last that was done.
+#[test]
+fn a_molly_killed_while_it_saves_opens_whole() {
+    use std::io::{BufRead, BufReader};
+    let root = std::env::temp_dir().join(format!("molly-killed-saving-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(&root).unwrap();
+    let halfway = |dir: &Path| {
+        let files = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|file| file.path());
+        let staged = files(dir.join("pending-save")).chain(files(dir.join("pending-save/threads")));
+        staged.filter(|path| path.is_file()).count() > 0
+            || files(dir.to_path_buf()).any(|path| path.extension() == Some("tmp".as_ref()))
+    };
+    let mut during = 0;
+    for kill in 0..40 {
+        let mut molly = crate::desktop::command(std::env::current_exe().unwrap())
+            .args(["--exact", "store::tests::a_molly_that_keeps_saving", "--ignored", "--nocapture"])
+            .env("MOLLY_TEST_KILL", &root)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let said = |line: String| line.split_once("saved ")?.1.strip_suffix('.')?.parse::<usize>().ok();
+        let mut saves = BufReader::new(molly.stdout.take().unwrap()).lines().filter_map(|line| said(line.unwrap()));
+        let first = saves.next().expect("it saves");
+        std::thread::sleep(Duration::from_millis(kill * 7 % 40));
+        molly.kill().unwrap();
+        molly.wait().unwrap();
+        let done = saves.last().unwrap_or(first);
+        during += usize::from(halfway(&root));
+
+        let s = reopen(&root);
+        assert!(s.store.as_ref().unwrap().alert().is_none(), "{:?}", s.store.as_ref().unwrap().alert());
+        let n: usize = s.composer.text.trim_end_matches('+').parse().unwrap();
+        assert!(n >= done, "{done} was saved, and {n} came back");
+        assert_eq!(s.threads.iter().map(|t| t.id).collect::<Vec<_>>(), [1, 2, 3, 100 + n]);
+        for t in &s.threads {
+            assert_eq!(t.title, n.to_string());
+            assert!(t.items == [Item::Assistant { text: format!("{n} ").repeat(20_000) }], "chat {} of {n}", t.id);
+        }
+        drop(s);
+        if during == 5 {
+            break;
+        }
+    }
+    assert!(during > 0, "it was never killed in the middle of a save");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A disk that is really full, on the systems where a test can have one.
+#[test]
+fn a_full_disk_costs_nothing_and_saving_goes_on_once_there_is_room() {
+    let Some(disk) = crate::small_disk::small_disk() else { return };
+    let root = disk.folder.join("data");
+    let mut s = saved_once(&root);
+    disk.fill();
+    change_everything(&mut s);
+    let long = Item::Assistant { text: "long ".repeat(200_000) };
+    s.threads[1].items[1] = long.clone();
+    s.threads[1].touch();
+    s.persist_now();
+    assert!(!s.store.as_mut().unwrap().saved());
+    assert!(s.store.as_ref().unwrap().alert().unwrap().contains("aren’t saved"));
+    // Killed now, Molly has all that was there before.
+    let killed = std::env::temp_dir().join(format!("molly-full-disk-{}", uuid::Uuid::now_v7()));
+    copy_folder(&root, &killed);
+    let before = reopen(&killed);
+    assert!(before.store.as_ref().unwrap().alert().is_none());
+    assert_eq!((before.composer.text.as_str(), before.threads.len()), ("The first words", 3));
+    assert_eq!(before.threads[0].items[1], Item::Assistant { text: "Looking".into() });
+    drop(before);
+    std::fs::remove_dir_all(killed).unwrap();
+
+    disk.make_room();
+    // It tries again by itself.
+    let until = Instant::now() + Duration::from_secs(30);
+    while !s.store.as_mut().unwrap().check_health() {
+        assert!(Instant::now() < until, "it never saved again");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(s.store.as_ref().unwrap().alert().is_none());
+    s.store = None;
+    let s = reopen(&root);
+    everything_changed(&s);
+    assert_eq!(s.threads[1].items[1], long);
+}
+
 #[test]
 fn a_damaged_or_old_file_of_last_changes_never_replaces_a_save() {
     let (root, good) = killed_after_changes();
