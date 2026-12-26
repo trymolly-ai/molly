@@ -86,6 +86,19 @@ fn tail(bytes: &[u8], max: usize) -> &[u8] {
     &bytes[cut..]
 }
 
+#[cfg(not(windows))]
+fn words(output: &[u8]) -> String {
+    String::from_utf8_lossy(output).into_owned()
+}
+
+/// `cmd` and older programs write in the characters of the computer's language, newer ones in UTF-8.
+/// Several can write to one terminal, so each line is read by itself.
+#[cfg(windows)]
+fn words(output: &[u8]) -> String {
+    let lines = output.split_inclusive(|&b| b == b'\n');
+    lines.map(|line| std::str::from_utf8(line).map_or_else(|_| windows::older(line), str::to_owned)).collect()
+}
+
 #[derive(Default)]
 struct Buf {
     out: VecDeque<u8>,
@@ -249,6 +262,20 @@ mod windows {
             let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
             system.join(r"System32\cmd.exe")
         })
+    }
+
+    /// Words in the characters a console has on this computer.
+    pub(super) fn older(line: &[u8]) -> String {
+        use windows_sys::Win32::Globalization::{GetOEMCP, MultiByteToWideChar};
+        let Ok(long) = i32::try_from(line.len()) else { return String::from_utf8_lossy(line).into_owned() };
+        // No character takes more units in UTF-16 than bytes in one of these.
+        let mut wide = vec![0u16; line.len()];
+        // SAFETY: both buffers are as long as is said, and live through the call.
+        let read = unsafe { MultiByteToWideChar(GetOEMCP(), 0, line.as_ptr(), long, wide.as_mut_ptr(), long) };
+        match usize::try_from(read) {
+            Ok(read @ 1..) => String::from_utf16_lossy(&wide[..read]),
+            _ => String::from_utf8_lossy(line).into_owned(),
+        }
     }
 
     /// `cmd` looks in the folder it's in before `PATH`, where a project's own `git.bat` would run as `git`.
@@ -417,7 +444,7 @@ impl Terminals {
         let mut b = t.lock();
         let exit = exit_json(&b.exit);
         let truncated = b.truncated;
-        let out = String::from_utf8_lossy(b.out.make_contiguous()).into_owned();
+        let out = words(b.out.make_contiguous());
         Some(json!({ "output": out, "truncated": truncated, "exitStatus": exit }))
     }
 
@@ -426,7 +453,7 @@ impl Terminals {
         let t = self.map.get(id)?;
         let mut b = t.lock();
         let exited = b.exit.is_some();
-        let shown = String::from_utf8_lossy(tail(b.out.make_contiguous(), SHOWN)).into_owned();
+        let shown = words(tail(b.out.make_contiguous(), SHOWN));
         Some((shown, exited))
     }
 
@@ -659,6 +686,15 @@ mod windows_tests {
         assert_eq!(shop.line("echo no& exit 7"), ("no".to_owned(), json!(7)));
         // One word may be the shell's own too.
         assert!(shop.line("dir").0.contains("say.cmd"));
+    }
+
+    #[test]
+    fn a_name_with_an_accent_reads_right_whoever_writes_it() {
+        let shop = Folder::new("shop");
+        std::fs::write(shop.0.join("caf\u{e9}.txt"), "cr\u{e8}me \u{2713}").unwrap();
+        // `dir` writes the name as older programs do, `type` the file as it is.
+        let (said, _) = shop.line("dir /b & type caf\u{e9}.txt");
+        assert_eq!(said, "caf\u{e9}.txt\ncr\u{e8}me \u{2713}");
     }
 
     #[test]
