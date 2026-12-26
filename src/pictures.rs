@@ -377,6 +377,8 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(5));
                 image = s.picture(&path, 64.0);
             }
+            // It can land right after the last look, and only a look notes that it can't be drawn.
+            image = s.picture(&path, 64.0);
             for _ in 0..3 {
                 s.sync_pictures();
             }
