@@ -552,6 +552,29 @@ mod tests {
         undo_with_something_in_a_files_place(true);
     }
 
+    /// One file has newer work and another a folder in its place. Undo stays for the second alone, or
+    /// the first would hold it up at every press.
+    #[test]
+    fn newer_work_in_one_file_does_not_hold_up_the_undo_of_another() {
+        use super::super::tests::restored_in;
+        let (r, mut s) = (Repo::new("newer-and-in-place"), crate::tests::hermetic());
+        restored_in(&r, &mut s);
+        let u = s.checkpoints.undo.take().unwrap();
+        s.toast = None;
+        r.run(&["update-ref", &mark(&s.ref_prefix(7)), "HEAD"]);
+        s.checkpoints.underway = Some(Underway::undo(&u));
+        r.write("site/index.html", "newer\n");
+        r.write("site/added.txt/new", "newer\n");
+        s.finish_restore();
+        assert!(on_screen(&s).1, "{:?}", on_screen(&s));
+        std::fs::rename(r.0.join("site/added.txt"), r.0.join("away")).unwrap();
+        s.undo_restore();
+        assert_eq!(r.read("site/added.txt").as_deref(), Some("work\n"), "{:?}", on_screen(&s));
+        assert_eq!(r.read("site/index.html").as_deref(), Some("newer\n"));
+        assert_eq!(r.read("away/new").as_deref(), Some("newer\n"));
+        assert_eq!(on_screen(&s), (None, false));
+    }
+
     /// Molly as another process, for `an_undo_cut_off_by_a_kill_never_writes_over_newer_work`: it's
     /// killed while Git writes the files an Undo puts back.
     #[cfg(unix)]
