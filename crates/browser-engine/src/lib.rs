@@ -35,6 +35,7 @@ mod view;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 use cef::*;
 
@@ -62,7 +63,11 @@ fn run(sandbox: bool, sandbox_info: *mut u8) -> i32 {
 }
 
 fn try_run(sandbox: bool, sandbox_info: *mut u8) -> std::io::Result<()> {
+    let start = Instant::now();
+    // For the log. One that ends or hangs at its start had no other chance to say where.
+    let step = |what: &str| eprintln!("starting {what} after {} ms", start.elapsed().as_millis());
     let (reader, writer) = channel::take()?;
+    step("with the profile");
     let named = std::env::var_os("MOLLY_BROWSER_PROFILE")
         .ok_or_else(|| std::io::Error::other("MOLLY_BROWSER_PROFILE isn't set"))?;
     let key = start::CookieKey::choose();
@@ -79,6 +84,7 @@ fn try_run(sandbox: bool, sandbox_info: *mut u8) -> std::io::Result<()> {
     preferences::clean(&profile.folder)
         .map_err(|e| std::io::Error::other(format!("the profile couldn't be cleaned: {e}")))?;
 
+    step("with the system");
     start::before_chromium()?;
     // Chooses the API that the rest was built for. It has to be the first call.
     api_hash(cef_dll_sys::CEF_API_VERSION_LAST, 0);
@@ -86,6 +92,7 @@ fn try_run(sandbox: bool, sandbox_info: *mut u8) -> std::io::Result<()> {
     own.extend(key.switch().map(|name| (name, String::new())));
     let mut app = app::Engine::new(Arc::new(own));
     let program = start::program_only();
+    step("Chromium");
     let started = initialize(
         Some(program.as_main_args()),
         Some(&settings(&profile.folder, sandbox, &key)),
@@ -97,6 +104,7 @@ fn try_run(sandbox: bool, sandbox_info: *mut u8) -> std::io::Result<()> {
     }
 
     channel::start(reader, writer)?;
+    step("to listen");
     pump::run();
     // First every browser, then Chromium, then the rest. The other way loses the last cookies.
     tabs::close_all();

@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use browser_shared::message::*;
 use browser_shared::{ENGINE_REVISION, wire};
@@ -32,6 +32,9 @@ pub struct Molly {
     last: u64,
     screen: Option<(Child, String)>,
     pub profile: PathBuf,
+    /// What the engine and Chromium write to their standard error.
+    log: PathBuf,
+    began: SystemTime,
 }
 
 /// The engine with a profile of its own, that has said hello.
@@ -102,7 +105,11 @@ pub fn begin_with(profile: &Path, change: impl FnOnce(&mut Command)) -> Molly {
     let program = std::env::var_os("MOLLY_ENGINE").unwrap_or_else(|| env!("CARGO_BIN_EXE_molly-browser-engine").into());
     let trace = std::env::var_os("MOLLY_BROWSER_ENGINE_TRACE").is_some();
     let mut command = Command::new(program);
-    command.stdout(Stdio::null()).stderr(if trace { Stdio::inherit() } else { Stdio::null() });
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    let log = format!("molly-pages-{}-{}.log", std::process::id(), LAST.fetch_add(1, Ordering::Relaxed));
+    let log = std::env::temp_dir().join(log);
+    let errors = if trace { Stdio::inherit() } else { std::fs::File::create(&log).unwrap().into() };
+    command.stdout(Stdio::null()).stderr(errors);
     command
         .env("MOLLY_BROWSER_PROFILE", profile)
         .env("MOLLY_BROWSER_LANGUAGE", "en-US")
@@ -110,6 +117,7 @@ pub fn begin_with(profile: &Path, change: impl FnOnce(&mut Command)) -> Molly {
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("WAYLAND_SOCKET");
     change(&mut command);
+    let began = SystemTime::now();
     let (engine, mut from, ours) = system::start(command);
     let (to, said) = channel();
     std::thread::spawn(move || {
@@ -121,7 +129,17 @@ pub fn begin_with(profile: &Path, change: impl FnOnce(&mut Command)) -> Molly {
             }
         }
     });
-    Molly { engine, channel: Some(ours), said, kept: VecDeque::new(), last: 0, screen: None, profile: profile.into() }
+    Molly {
+        engine,
+        channel: Some(ours),
+        said,
+        kept: VecDeque::new(),
+        last: 0,
+        screen: None,
+        profile: profile.into(),
+        log,
+        began,
+    }
 }
 
 /// What a picture is of.
@@ -141,6 +159,7 @@ impl Drop for Molly {
             let _ = screen.wait();
         }
         let _ = std::fs::remove_dir_all(&self.profile);
+        let _ = std::fs::remove_file(&self.log);
     }
 }
 
@@ -170,12 +189,26 @@ impl Molly {
         None
     }
 
+    /// How the engine is, or how it ended, and the last it said. A test that fails has no other trace of it.
+    pub fn how_it_went(&mut self) -> String {
+        const LONGEST: usize = 6000;
+        let end = match self.left(Duration::from_secs(1)) {
+            Some(status) => format!("The engine ended with {status}. {}", system::crash(self.began)),
+            None => "The engine still runs.".into(),
+        };
+        let said = String::from_utf8_lossy(&std::fs::read(&self.log).unwrap_or_default()).into_owned();
+        let from = said.ceil_char_boundary(said.len().saturating_sub(LONGEST));
+        format!("{end} It said: {}", &said[from..])
+    }
+
     pub fn say(&mut self, message: ToEngine) {
         self.say_with(message, b"");
     }
 
     pub fn say_with(&mut self, message: ToEngine, bytes: &[u8]) {
-        wire::write(self.channel.as_mut().unwrap(), &message, bytes).unwrap();
+        if let Err(e) = wire::write(self.channel.as_mut().unwrap(), &message, bytes) {
+            panic!("the channel is closed: {e}. {}", self.how_it_went());
+        }
     }
 
     pub fn id(&mut self) -> Id {
@@ -220,7 +253,8 @@ impl Molly {
         self.look(PATIENCE, pick).unwrap_or_else(|| {
             let kept: Vec<_> =
                 self.kept.iter().map(|(m, _)| m).filter(|m| !matches!(m, ToMolly::Frame { .. })).collect();
-            panic!("no {what}. What came: {kept:#?}")
+            let kept = format!("{kept:#?}");
+            panic!("no {what}. What came: {kept}. {}", self.how_it_went())
         })
     }
 
